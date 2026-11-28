@@ -98,6 +98,8 @@ export function LineUpLiveRegion({ said }: { said: Announcement }) {
 /** What the line-up has to say, most pressing first; `barOneSeconds` null while the prompt is on show. */
 export interface LineUpNotice {
   online: boolean;
+  /** A video's frame is on the page: offline, one that had loaded and plays on from that. */
+  videoOnShow: boolean;
   saveError: unknown;
   /** The video's player will never answer. */
   unavailable: boolean;
@@ -125,7 +127,13 @@ export function LineUpMessage({ notice }: { notice: LineUpNotice }) {
 }
 
 function noticeContent(notice: LineUpNotice): ReactNode {
-  if (!notice.online) return <OfflineNote>{LINE_UP_COPY.offline}</OfflineNote>;
+  if (!notice.online) {
+    return (
+      <OfflineNote>
+        {notice.videoOnShow ? LINE_UP_COPY.offlineVideoKept : LINE_UP_COPY.offline}
+      </OfflineNote>
+    );
+  }
   if (notice.saveError) {
     return (
       <ErrorAlert>

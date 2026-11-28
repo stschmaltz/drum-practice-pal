@@ -11,8 +11,10 @@ import { createYouTubePlayer } from './youTubePlayer';
 /**
  * The player of the video frame on the page (Unit 19). `frameRef` goes on the
  * `<iframe>` (RecordingBox): the player is made when the frame is mounted and
- * disposed when it leaves (another video, offline, another source, the
- * screen), so nothing is asked of YouTube's API until a recording is on show.
+ * disposed when it leaves (another video, another source, the screen, or
+ * offline when its video hadn't loaded: `showsVideoFrame` in
+ * recordingGate.ts), so nothing is asked of YouTube's API until a recording
+ * is on show.
  * `player` is null in between.
  *
  * StrictMode mounts the frame's ref twice: the first player is disposed and

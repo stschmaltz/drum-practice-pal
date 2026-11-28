@@ -368,7 +368,7 @@ test.describe('with the service worker in charge of the page', () => {
   });
 });
 
-test('offline, the recording buttons are off and a press goes nowhere; on a recording the video gives way to a note', async ({
+test('offline, the recording buttons are off and a press goes nowhere; a video that has loaded stays, and none is opened', async ({
   user,
   page,
   context,
@@ -408,23 +408,53 @@ test('offline, the recording buttons are off and a press goes nowhere; on a reco
   // The tab under it has loaded (its file is on the device from here on).
   await expect(viewport(page).locator('svg').first()).toBeVisible({ timeout: 20_000 });
 
-  // The connection goes while the video is up: the frame is taken away, not left on an error page.
+  // The connection goes while the video is up and playing: a video that has loaded is left
+  // alone (Unit 20 batch 7). The same frame, never asked for again, its clock still running.
+  await videoStub(page).tapPlay();
+  await expect.poll(() => videoStub(page).playing()).toBe(true);
+  await recordingFrame(page).evaluate((frame) => frame.setAttribute('data-first-frame', ''));
   await context.setOffline(true);
-  await expect(page.getByText("You're offline. The video needs a connection.")).toBeVisible();
-  await expect(recordingFrame(page)).toHaveCount(0);
-  expect(await page.locator('iframe').count()).toBe(0);
+  const keptNote = 'You’re offline. The video may run out, and lining up needs a connection.';
+  await expect(lineUpMessage(page)).toHaveText(keptNote);
+  await expect(recordingFrame(page)).toHaveAttribute('data-first-frame', '');
+  await expect(page.getByText("You're offline. The video needs a connection.")).toHaveCount(0);
+  const clockOffline = await videoStub(page).time();
+  await expect.poll(() => videoStub(page).time()).toBeGreaterThan(clockOffline);
+  expect(await videoStub(page).playing()).toBe(true);
   // The way out is locked like the overview's: it would only open a page that can't load.
   await expect(openInYouTube(page)).toHaveAttribute('aria-disabled', 'true');
   const pagesOnRecording = context.pages().length;
   await openInYouTube(page).click({ force: true });
   await page.waitForTimeout(300);
   expect(context.pages()).toHaveLength(pagesOnRecording);
+
+  // Back: the video never left, so nothing starts from the top.
+  await context.setOffline(false);
+  await expect(lineUpMessage(page)).not.toHaveText(keptNote);
+  await expect(openInYouTube(page)).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(recordingFrame(page)).toHaveAttribute('data-first-frame', '');
+  expect(await videoStub(page).time()).toBeGreaterThan(clockOffline);
+  expect(services.frames()).toEqual([EMBED_URL]);
+
+  // No frame is made offline: the recording opened again without a connection is a note,
+  // not the browser's error page.
+  await context.setOffline(true);
+  await expect(lineUpMessage(page)).toHaveText(keptNote);
+  await sourceOption(page, 'Tab').click();
+  await expect(recordingFrame(page)).toHaveCount(0);
+  await sourceOption(page, 'Original').click();
+  await expect(page.getByText("You're offline. The video needs a connection.")).toBeVisible();
+  await expect(recordingFrame(page)).toHaveCount(0);
+  expect(await page.locator('iframe').count()).toBe(0);
+  await expect(openInYouTube(page)).toHaveAttribute('aria-disabled', 'true');
   // The score under it is still there to read, and the tab one press away.
   await expect(viewport(page).locator('svg').first()).toBeVisible({ timeout: 20_000 });
   await expect(sourceOption(page, 'Tab')).toBeVisible();
+  expect(services.frames()).toEqual([EMBED_URL]);
 
   await context.setOffline(false);
   await expect(recordingFrame(page)).toHaveAttribute('src', EMBED_URL);
+  await expect(recordingFrame(page)).not.toHaveAttribute('data-first-frame', '');
   await expect(openInYouTube(page)).not.toHaveAttribute('aria-disabled', 'true');
   await expect.poll(() => services.frames(), { timeout: 10_000 }).toEqual([EMBED_URL, EMBED_URL]);
   // The player's script was asked for once: the page keeps it across the frame's going and coming back.

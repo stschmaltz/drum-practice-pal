@@ -4951,6 +4951,172 @@ describe('SongPage recordings (Unit 14)', () => {
       });
     });
 
+    // Unit 20 batch 7 (D8): a video that has loaded is left alone when the connection drops.
+    describe('a loaded video when the connection goes (20 batch 7)', () => {
+      const KEPT_NOTE = 'You’re offline. The video may run out, and lining up needs a connection.';
+      const NO_VIDEO_NOTE = "You're offline. The video needs a connection.";
+      /** The frame's document has arrived, as the browser says it. */
+      const frameLoads = () => fireEvent.load(frame());
+      const wayOut = () => screen.getByRole('link', { name: /^Open in YouTube/ });
+
+      it('stays, the same frame and player, and the tab goes on following it; back online nothing starts again', async () => {
+        const { engine, video } = await openVideo();
+        const first = frame();
+        frameLoads();
+        act(() => video.playAt(6.5));
+        expect(marked(engine)).toEqual([2, 2]);
+        await waitFor(() => expect(playedWrites()).toHaveLength(1));
+
+        act(() => onlineManager.setOnline(false));
+        expect(await screen.findByText(KEPT_NOTE)).toBeVisible();
+        expect(frame()).toBe(first);
+        expect(screen.queryByText(NO_VIDEO_NOTE)).not.toBeInTheDocument();
+        expect(video.dispose).not.toHaveBeenCalled();
+        // The video plays on from what it has, and the mark with it.
+        act(() => video.tick(12.5));
+        expect(marked(engine)).toEqual([5, 5]);
+        // The way out would still open a page that can't load.
+        expectLocked(wayOut());
+        expect(fireEvent.click(wayOut())).toBe(false);
+
+        act(() => onlineManager.setOnline(true));
+        await waitFor(() => expect(screen.queryByText(KEPT_NOTE)).not.toBeInTheDocument());
+        expect(frame()).toBe(first);
+        expect(currentRecordingPlayer()).toBe(video);
+        expect(recordingPlayers()).toHaveLength(1);
+        expectUnlocked(wayOut());
+        act(() => video.tick(14.5));
+        expect(marked(engine)).toEqual([6, 6]);
+        await settle();
+        // One opening: the video never left.
+        expect(playedWrites()).toHaveLength(1);
+      });
+
+      it('that runs out of what it had loaded stands still with its mark, and goes on when the video does', async () => {
+        const { engine, video } = await openVideo();
+        frameLoads();
+        act(() => video.playAt(6.5));
+        act(() => onlineManager.setOnline(false));
+        await screen.findByText(KEPT_NOTE);
+        // Buffering: YouTube's player says it isn't playing, its clock where it stopped.
+        act(() => video.pauseAt(9));
+        expect(marked(engine)).toEqual([3, 3]);
+        expect(screen.getByText(KEPT_NOTE)).toBeVisible();
+        // Space still works the video that is there.
+        await userEvent.setup().keyboard(' ');
+        expect(video.play).toHaveBeenCalledTimes(1);
+
+        act(() => onlineManager.setOnline(true));
+        act(() => video.playAt(10.5));
+        expect(marked(engine)).toEqual([4, 4]);
+        expect(recordingPlayers()).toHaveLength(1);
+      });
+
+      it('gives way to the note when its frame had not loaded, also when the load arrives as the connection goes', async () => {
+        await openVideo();
+        act(() => {
+          onlineManager.setOnline(false);
+          // The browser's error page "loads" too: a load heard while offline proves nothing.
+          frameLoads();
+        });
+        expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+        noFrame();
+        expect(screen.queryByText(KEPT_NOTE)).not.toBeInTheDocument();
+      });
+
+      it('is not kept when its player never answered: back online a new frame asks again', async () => {
+        const { video } = await openVideo();
+        frameLoads();
+        // The player's script didn't load (the connection was already gone), or the video refused.
+        act(() => video.set({ status: 'unavailable' }));
+        act(() => onlineManager.setOnline(false));
+        expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+        noFrame();
+        expect(video.dispose).toHaveBeenCalled();
+
+        act(() => onlineManager.setOnline(true));
+        await frameShown();
+        expect(currentRecordingPlayer()).not.toBe(video);
+      });
+
+      it('makes no new frame offline: another video, or this one chosen again, shows the note until the connection is back', async () => {
+        const { user, video } = await openVideo({ links: [lined, drumlessVideo] });
+        frameLoads();
+        act(() => video.playAt(6.5));
+        act(() => onlineManager.setOnline(false));
+        await screen.findByText(KEPT_NOTE);
+
+        await choose(user, 'Drumless');
+        expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+        noFrame();
+        expect(video.dispose).toHaveBeenCalled();
+        // The first video's frame is gone, and "it had loaded" went with it.
+        await choose(user, 'Original');
+        await waitFor(() => expect(source('Original')).toBeChecked());
+        await settle();
+        noFrame();
+        expect(screen.getByText(NO_VIDEO_NOTE)).toBeVisible();
+        expect(recordingPlayers()).toHaveLength(1);
+
+        act(() => onlineManager.setOnline(true));
+        expect(await frameShown()).toHaveAttribute('src', expect.stringContaining('/embed/'));
+        expect(recordingPlayers()).toHaveLength(2);
+      });
+
+      it('loaded since the connection came back is kept at the next drop, and one that had not yet is not', async () => {
+        await openVideo();
+        act(() => onlineManager.setOnline(false));
+        await screen.findByText(NO_VIDEO_NOTE);
+        act(() => onlineManager.setOnline(true));
+        const second = await frameShown();
+        // Not loaded yet when the connection goes again.
+        act(() => onlineManager.setOnline(false));
+        await screen.findByText(NO_VIDEO_NOTE);
+        noFrame();
+        act(() => onlineManager.setOnline(true));
+        const third = await frameShown();
+        expect(third).not.toBe(second);
+        frameLoads();
+        act(() => onlineManager.setOnline(false));
+        expect(await screen.findByText(KEPT_NOTE)).toBeVisible();
+        expect(frame()).toBe(third);
+      });
+
+      describe('under StrictMode', () => {
+        beforeEach(() => configure({ reactStrictMode: true }));
+        afterEach(() => configure({ reactStrictMode: false }));
+
+        it('stays, and its player is still the one the line-up reads', async () => {
+          // (This file's engine mock doesn't load under StrictMode: the line-up stands for the follow.)
+          serve({ loops: [verse], links: [original] });
+          const client = testQueryClient();
+          client.setQueryData(songKeys.detail(USER, SONG_A), songRow(SONG_A));
+          client.setQueryData(linksKey, [original]);
+          renderRoutes(<Route path="/songs/:id/play" element={<SongPage />} />, {
+            path: `/songs/${SONG_A}/play?source=original`,
+            queryClient: client,
+          });
+          const first = await frameShown();
+          frameLoads();
+          const video = currentRecordingPlayer();
+          const made = recordingPlayers().length;
+
+          act(() => onlineManager.setOnline(false));
+          expect(await screen.findByText(KEPT_NOTE)).toBeVisible();
+          expect(frame()).toBe(first);
+          expect(currentRecordingPlayer()).toBe(video);
+          expect(recordingPlayers()).toHaveLength(made);
+          expect(video.listenerCount()).toBeGreaterThan(0);
+
+          act(() => onlineManager.setOnline(true));
+          await waitFor(() => expect(screen.queryByText(KEPT_NOTE)).not.toBeInTheDocument());
+          expect(frame()).toBe(first);
+          act(() => video.playAt(6.5));
+          expectUnlocked(lineUpButton('Bar 1 starts now'));
+        });
+      });
+    });
+
     describe('under StrictMode', () => {
       beforeEach(() => configure({ reactStrictMode: true }));
       afterEach(() => configure({ reactStrictMode: false }));
