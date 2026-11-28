@@ -706,7 +706,7 @@ The triage is `docs/loose-ends.md` (2026-11-28): every Carried forward line chec
 8. Focus and small jumps: a refused status change, C to Off, the Songs list's cold start (13.21, 13.35c, 13.37a, 13.37b). Done (docs/units/20-loose-ends.md, Batch 8); what it chose to live with is 20.8a to 20.8d in Accepted
 9. Stats copy and locale: English dates and grouped counts, the right error, the right "today", six songs named (17.3a, 17.3b, 17.4a, 17.4b, 17.5a, 17.5b, 17.5e). Done (docs/units/20-loose-ends.md, Batch 9); its Review took the same English dates to the three places outside Stats that say when a loop was practised
 10. Scripts and seed: a sweep for files in Storage with no song, which only lists them unless run with `--delete` (Shane is asked before it is ever run that way on the hosted project), and recordings in the seed (13.10, 14.5). Done (docs/units/20-loose-ends.md, Batch 10); what it chose to live with is 20.10a in Accepted
-11. Docs only: the triage itself, with the **Accepted** section of this plan written in the same pass (no ACCEPT line is left in a Carried forward list). At the end of the unit it only confirms that every Carried forward list is empty
+11. Docs only: the triage itself, with the **Accepted** section of this plan written in the same pass (no ACCEPT line is left in a Carried forward list). At the end of the unit it only confirms that every Carried forward list is empty. Done: confirmed on 2026-11-28 after batch 3, the last, merged. Every list says "None left" or "None yet", except "After 20: song volume", a change Shane asked for the same day, whose four lines are its own
 
 **Decisions for Shane**, asked on 2026-11-28 (options and the reasoning for each in `docs/loose-ends.md`). Each decision's recommendation is built as the default without waiting for his answer (AGENTS.md, Stage workflow: a question is asked, not parked). The unit keeps a running list of what was built for each decision, with the options beside it, in its handoff note (`docs/units/20-loose-ends.md`), and its report puts that list to him, so he can overrule any of them.
 
@@ -934,6 +934,10 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 | Hosted auth differs from the local stack                           | Settings listed in Hosted setup; a real sign-in on a preview URL       |
 
 ## Post-MVP backlog
+
+**From Shane at the kit (Nov 28, 2026), to be designed with `/design` before it becomes a unit:**
+
+- Organising a song's loops. A song with seven loops (Cowboys From Hell: "Pre-chorus" inside "prechorus with verse lead up", "Guitar Solo first 4", "second 4" and "Full") is already a long flat list in practice order, and "gets out of control sort of quick". Undesigned; first thoughts were song order by bar, loops that sit inside another loop shown under it, and loops at 100% folded away
 
 - Auto speed trainer
 - Practice routines (sequence of loops)
