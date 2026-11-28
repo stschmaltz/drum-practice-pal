@@ -430,15 +430,14 @@ test.describe('a sign-out the server forces with a loop speed still unsent', () 
     }
   });
 
-  // BUG (20 batch 6 Test, bug 1): when the server refuses the token to writes as well, as a
-  // real one does, the queued write meets the dead session itself, fails for good before
-  // anything has signed the device out, and its row is deleted. Take `fixme` off with the fix.
-  test.fixme('is kept when the write itself is the first thing refused for the token', async ({
+  // 20 batch 6 Test, bug 1, fixed: when the server refuses the token to writes as well, as a
+  // real one does, the queued write meets the dead session itself. It signs the device out
+  // before it fails (sessionRefresh.ts), so its row is still there for the next sign-in.
+  test('is kept when the write itself is the first thing refused for the token', async ({
     user,
     page,
     context,
-  }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop', 'nothing here depends on the size');
+  }) => {
     await openFixture(page, user, 'groove-120', 'Groove 120');
     await saveNewLoop(page, { name: 'Verse', firstBar: 5, lastBar: 6 });
     await openLoopPanel(page);
@@ -450,9 +449,13 @@ test.describe('a sign-out the server forces with a loop speed still unsent', () 
     await commit(loopPercentField(page), '80');
     await expect(page).toHaveURL(/\/login\?next=%2F/, { timeout: 30_000 });
     expect(await outboxRows(page)).toHaveLength(1);
+    // The sign-in page says nothing of a failed save: there is nothing for the user to retry.
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(await speedOnServer(user)).toBe(1);
 
     await server.serverIsBack();
     await signIn(page, user, '/stats');
     await expect.poll(() => speedOnServer(user)).toBe(0.8);
+    await expect.poll(async () => (await outboxRows(page)).length).toBe(0);
   });
 });

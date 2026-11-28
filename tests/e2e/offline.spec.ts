@@ -226,7 +226,8 @@ test('a start without a connection keeps the user signed in when the access toke
   await expect(page).not.toHaveURL(/\/login/);
 });
 
-test('signing out empties the device: song files, queued writes and the cache kept for offline', async ({
+// What a forced sign-out keeps (writes still unsent, for the next sign-in) is auth.spec.ts's.
+test("the user's own sign-out, with nothing left unsent, leaves nothing of theirs on the device: no song files, no cache kept for offline, an empty outbox", async ({
   page,
   context,
   user,

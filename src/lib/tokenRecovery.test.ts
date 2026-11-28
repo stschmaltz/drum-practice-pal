@@ -6,7 +6,12 @@ import {
   AuthUnknownError,
 } from '@supabase/supabase-js';
 import { onlineManager, QueryCache, QueryClient, QueryObserver } from '@tanstack/react-query';
-import { fakeSupabase, resetFakeSupabase } from '@/test/fakeSupabase';
+import {
+  FAKE_AUTH_STORAGE_KEY,
+  fakeSession,
+  fakeSupabase,
+  resetFakeSupabase,
+} from '@/test/fakeSupabase';
 import { settle } from '@/test/render';
 import { queryClient as appQueryClient } from './queryClient';
 import {
@@ -15,6 +20,7 @@ import {
   rereadRefusedQueries,
   retryUnlessTokenRefused,
 } from './tokenRecovery';
+import { TokenRefusedError, sendRefreshingToken } from './tokenRefresh';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
 
@@ -60,7 +66,12 @@ function shownQuery(client: QueryClient, name: string, answers: unknown[]) {
   return { reads: () => reads, state: () => observer.getCurrentResult() };
 }
 
-beforeEach(resetFakeSupabase);
+beforeEach(() => {
+  resetFakeSupabase();
+  // Signed in on this device: a session the server ends is one there is to sign out of
+  // (sessionRefresh.ts signs nobody out of a device with no session stored).
+  localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession()));
+});
 
 describe('a read refused for its access token', () => {
   it('refreshes the session once and reads again, so the screen recovers by itself', async () => {
@@ -254,6 +265,22 @@ describe('a read refused for its access token', () => {
     );
   });
 
+  // 20 batch 6, fixes after Test: a read sent before a sign-out and refused after it. The
+  // device is signed out already; a second sign-out would clear the caches again.
+  it('signs nobody out a second time when the refused refresh finds no session stored any more', async () => {
+    localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    fakeSupabase.auth.refreshSession.mockResolvedValue({
+      data: { session: null, user: null },
+      error: new AuthSessionMissingError(),
+    });
+    const client = clientRecoveringTokens();
+    const songs = shownQuery(client, 'songs', [tokenRefused]);
+    await vi.waitFor(() => expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    expect(songs.reads()).toBe(1);
+  });
+
   it('signs out once for a burst the server will not refresh, and a read refused while that sign-out is under way asks for nothing more', async () => {
     let answer!: (value: typeof refreshRefused) => void;
     fakeSupabase.auth.refreshSession.mockReturnValue(
@@ -279,6 +306,35 @@ describe('a read refused for its access token', () => {
     signedOut({ error: null });
     await settle();
     expect(queries.map((q) => q.reads())).toEqual([2, 1, 1]);
+  });
+
+  // 20 batch 6, fixes after Test: reads and queued writes ask sessionRefresh.ts, so a burst
+  // of both ends the session once.
+  it('signs out once when a read and a queued write are refused for the same dead session', async () => {
+    fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+    let signedOut!: (value: { error: null }) => void;
+    fakeSupabase.auth.signOut.mockReturnValue(
+      new Promise<{ error: null }>((resolve) => (signedOut = resolve)),
+    );
+    const client = clientRecoveringTokens();
+    const songs = shownQuery(client, 'songs', [tokenRefused]);
+    const write = sendRefreshingToken(async () => {
+      throw tokenRefused as unknown as Error;
+    }).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(songs.state().isError).toBe(true));
+    await settle();
+    // A second write, refused while the sign-out is still out, joins it.
+    const later = sendRefreshingToken(async () => {
+      throw tokenRefused as unknown as Error;
+    }).catch((error: unknown) => error);
+    await settle();
+    localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    signedOut({ error: null });
+    expect(await write).toBeInstanceOf(TokenRefusedError);
+    expect(await later).toBeInstanceOf(TokenRefusedError);
+    expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
+    expect(songs.reads()).toBe(1);
   });
 
   describe('with another tab, or supabase-js itself, refreshing at the same time', () => {

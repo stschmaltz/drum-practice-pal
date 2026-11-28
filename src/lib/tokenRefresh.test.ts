@@ -1,4 +1,10 @@
-import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
+import {
+  AuthApiError,
+  AuthRefreshDiscardedError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  AuthUnknownError,
+} from '@supabase/supabase-js';
 import {
   FAKE_AUTH_STORAGE_KEY,
   fakeSession,
@@ -66,16 +72,133 @@ describe('sendRefreshingToken (Copilot review: a token getSession still thinks i
     expect(retryNetworkFailures(1, failure)).toBe(true);
   });
 
-  it('a refused refresh is a final refusal: not sent again, and not retried', async () => {
-    fakeSupabase.auth.refreshSession.mockResolvedValue({
+  describe('when the refresh says the session is over (20 batch 6, fixes after Test)', () => {
+    const refreshRefused = {
       data: { session: null, user: null },
       error: new AuthApiError('Invalid Refresh Token', 400, 'refresh_token_not_found'),
+    };
+    const storeSession = () =>
+      localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession()));
+
+    it('signs this device out before the write fails, for good: not sent again, not retried', async () => {
+      // auth-js keeps the session while the stored token hasn't expired by this device's clock.
+      storeSession();
+      fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+      let signedOut = false;
+      fakeSupabase.auth.signOut.mockImplementation(async () => {
+        localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+        signedOut = true;
+        return { error: null };
+      });
+      const send = sendFailing(badSignature);
+      let signedOutWhenItFailed: boolean | undefined;
+      const failure = await sendRefreshingToken(send).catch((error: unknown) => {
+        signedOutWhenItFailed = signedOut;
+        return error;
+      });
+      expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
+      expect(signedOutWhenItFailed).toBe(true);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(retryNetworkFailures(1, failure)).toBe(false);
+      expect(failureKind(failure)).toBe('signIn');
+      expect(failure).toMatchObject({ message: expect.stringMatching(/sign in again/i) });
     });
-    const send = sendFailing(badSignature);
-    const failure = await sendRefreshingToken(send).catch((error: unknown) => error);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(retryNetworkFailures(1, failure)).toBe(false);
-    expect(failure).toMatchObject({ message: expect.stringMatching(/sign in again/i) });
+
+    it('waits for a sign-out that hangs on the server before it fails', async () => {
+      storeSession();
+      fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+      let finish!: (value: { error: null }) => void;
+      fakeSupabase.auth.signOut.mockReturnValue(
+        new Promise<{ error: null }>((resolve) => (finish = resolve)),
+      );
+      let failed = false;
+      const sending = sendRefreshingToken(sendFailing(expired)).catch(() => (failed = true));
+      await vi.waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+      await Promise.resolve();
+      expect(failed).toBe(false);
+      finish({ error: null });
+      await sending;
+      expect(failed).toBe(true);
+    });
+
+    it('a sign-out that throws (a subscriber did) still leaves the write failed for good', async () => {
+      storeSession();
+      fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+      fakeSupabase.auth.signOut.mockRejectedValue(new Error('subscriber threw'));
+      const failure = await sendRefreshingToken(sendFailing(expired)).catch((e: unknown) => e);
+      expect(retryNetworkFailures(1, failure)).toBe(false);
+      expect(failureKind(failure)).toBe('signIn');
+    });
+
+    it('two writes refused in the same burst sign out once, and both fail for good', async () => {
+      storeSession();
+      fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+      let finish!: (value: { error: null }) => void;
+      fakeSupabase.auth.signOut.mockReturnValue(
+        new Promise<{ error: null }>((resolve) => (finish = resolve)),
+      );
+      const first = sendRefreshingToken(sendFailing(expired)).catch((e: unknown) => e);
+      const second = sendRefreshingToken(sendFailing(expired)).catch((e: unknown) => e);
+      await vi.waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+      // A third, refused while the sign-out is still asking the server to revoke.
+      const third = sendRefreshingToken(sendFailing(expired)).catch((e: unknown) => e);
+      await Promise.resolve();
+      await Promise.resolve();
+      localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+      finish({ error: null });
+      for (const failure of await Promise.all([first, second, third])) {
+        expect(retryNetworkFailures(1, failure)).toBe(false);
+      }
+      expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1);
+    });
+
+    it('a write sent before a sign-out and refused after it signs nobody out again', async () => {
+      // Nothing stored: the device was signed out while the request was out.
+      fakeSupabase.auth.refreshSession.mockResolvedValue({
+        data: { session: null, user: null },
+        error: new AuthSessionMissingError(),
+      });
+      const failure = await sendRefreshingToken(sendFailing(expired)).catch((e: unknown) => e);
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+      expect(retryNetworkFailures(1, failure)).toBe(false);
+    });
+  });
+
+  // Bug 2 of 20 batch 6 Test: none of these says the session is over, or that the write
+  // was refused. Each failed the write for good, and its outbox row went with it.
+  it.each([
+    ['auth-js discarded it because another tab refreshed first', new AuthRefreshDiscardedError()],
+    [
+      'the auth server is rate limiting (429)',
+      new AuthApiError('Request rate limit reached', 429, 'over_request_rate_limit'),
+    ],
+    ['the answer was not the auth server’s (a gateway’s page)', new AuthUnknownError('<html>', {})],
+  ])(
+    'a refresh that failed because %s keeps the write for the retries, signed in',
+    async (_why, error) => {
+      localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession()));
+      fakeSupabase.auth.refreshSession.mockResolvedValueOnce({
+        data: { session: null, user: null },
+        error,
+      });
+      const send = sendFailing(expired, expired);
+      const failure = await sendRefreshingToken(send).catch((e: unknown) => e);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(failure).toBe(expired);
+      expect(retryNetworkFailures(1, failure)).toBe(true);
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+      // The next try asks again, and lands with the token it gets.
+      await expect(sendRefreshingToken(send)).resolves.toBe('saved');
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('a refresh that threw (a lock that timed out) keeps the write for the retries too', async () => {
+    fakeSupabase.auth.refreshSession.mockRejectedValueOnce(new Error('lock'));
+    const send = sendFailing(expired);
+    const failure = await sendRefreshingToken(send).catch((e: unknown) => e);
+    expect(retryNetworkFailures(1, failure)).toBe(true);
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
   });
 
   it('a new token refused too is a final refusal, so it never loops', async () => {

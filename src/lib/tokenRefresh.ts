@@ -7,15 +7,16 @@
  *   in auth-js 2.119), so a token refused for another reason (a bad signature,
  *   a server clock ahead of this one) would be sent again unchanged at every
  *   retry, and the write would never land or fail. So the write refreshes the
- *   session itself before it goes again.
+ *   session itself before it goes again, and signs the device out first if
+ *   the server says the session is over (see `sendRefreshingToken`).
  * - supabase-js has no session at all, though one is still stored: its refresh
  *   of an expired token failed for the connection. It then signs requests with
  *   the publishable key, so the write would go out as `anon` and come back
  *   42501, which is also what a missing grant says. So the write asks for the
  *   session before it sends, and waits for its retries when there is none.
  */
-import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { SessionNotLoadedError, isTokenRefusal } from './network';
+import { refreshSessionOrSignOut } from './sessionRefresh';
 import { readStoredSession } from './storedSession';
 import { supabase } from './supabase';
 
@@ -55,10 +56,20 @@ async function hasSessionInMemory(): Promise<boolean> {
  * the connection. With none stored either the user is signed out, and the
  * write goes to the server for its refusal as before.
  *
- * On a token refusal it refreshes the session and sends once more at once. A
- * refresh that couldn't reach the server leaves the token refusal to the
- * retries too; a refresh the server refused, or a new token refused too,
- * fails the write.
+ * On a token refusal it refreshes the session (sessionRefresh.ts) and sends
+ * once more at once. What the refresh says decides the rest:
+ *
+ * - The session is over: the device is signed out before the write fails
+ *   (`TokenRefusedError`, final). The order matters: a write that failed while
+ *   still signed in would have its outbox row deleted as answered, and the
+ *   practice in it would be gone before anything told the user to sign in.
+ *   Signed out first, its hold is void (outbox.ts) and the row waits for the
+ *   user's next sign-in.
+ * - Anything else that isn't a new token (no connection, a refresh auth-js
+ *   discarded because another tab refreshed first, a rate limit, an answer
+ *   that isn't the auth server's): the token refusal is left to the retries,
+ *   which wait and ask again. None of them says the write was refused.
+ * - A new token refused too fails the write, so it never loops.
  */
 export async function sendRefreshingToken<T>(send: () => Promise<T>): Promise<T> {
   // Storage is read after the answer, not before: a refresh the server refused
@@ -70,11 +81,9 @@ export async function sendRefreshingToken<T>(send: () => Promise<T>): Promise<T>
     return await send();
   } catch (error) {
     if (!isTokenRefusal(error)) throw error;
-    const { error: refreshError } = await supabase.auth.refreshSession();
-    if (refreshError) {
-      if (isAuthRetryableFetchError(refreshError)) throw error;
-      throw new TokenRefusedError();
-    }
+    const outcome = await refreshSessionOrSignOut();
+    if (outcome === 'signedOut') throw new TokenRefusedError();
+    if (outcome !== 'refreshed') throw error;
   }
   try {
     return await send();

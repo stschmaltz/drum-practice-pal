@@ -978,78 +978,146 @@ describe('writes still unsent at a sign-out the server forces', () => {
     await waitFor(async () => expect(await queuedIds()).toEqual([]));
   });
 
-  // BUG (20 batch 6 Test, bug 1; in tokenRefresh.ts, which the batch left alone): the forced
-  // sign-out is only what keeps a write when a READ meets the dead session first. When the
-  // queued write is the first to be refused for its token and the server won't refresh,
-  // the write fails for good before anything has signed the device out: its hold is still
-  // good, so its row is deleted and the practice is gone. `it.fails` states what 13.05a
-  // promises; take `.fails` off with the fix.
+  // 20 batch 6, bug 1 of its Test stage: while practising, the queued write is what meets a
+  // dead session first (reads are cached, a write goes out at once). auth-js keeps a session
+  // whose stored token hasn't expired by this device's clock, so nothing had signed the
+  // device out when the write failed for good: its hold was still good, its row was
+  // deleted, and the practice was gone. Now the write signs the device out first.
   describe('when the queued write is the first to meet the dead session', () => {
     const tokenRefused: FakeResult = {
       data: null,
       error: { message: 'JWT expired', code: 'PGRST303' },
     };
+    const refreshRefused = {
+      data: { session: null, user: null },
+      error: new AuthApiError('Invalid Refresh Token', 400, 'refresh_token_not_found'),
+    };
     const storeSession = () =>
       localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession(USER)));
+    /** As auth-js and AuthProvider do: the session leaves storage, then the caches and the device's data go. */
+    const signOutClears = (queryClient: ReturnType<typeof testQueryClient>) =>
+      fakeSupabase.auth.signOut.mockImplementation(async () => {
+        localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+        fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+        await signedOutByTheServer(queryClient);
+        return { error: null };
+      });
 
-    it.fails(
-      'a practice session refused for its token, with the refresh refused too, is kept for the next sign-in',
-      async () => {
-        // auth-js keeps the session after a refused refresh while the stored token hasn't
-        // expired by this device's clock, so nothing has signed the device out.
-        storeSession();
-        queryResult.mockResolvedValue(tokenRefused);
-        fakeSupabase.auth.refreshSession.mockResolvedValue({
-          data: { session: null, user: null },
-          error: new AuthApiError('Invalid Refresh Token', 400, 'refresh_token_not_found'),
-        });
-        const page = renderHook(() => useLogSession(), { wrapper: wrapperFor(testQueryClient()) });
-        act(() => page.result.current.mutate(record('s1')));
-        await waitFor(() => expect(page.result.current.isError).toBe(true));
-        await settle();
-        expect(await queuedIds()).toEqual(['s1']);
-      },
-    );
-
-    // Today's behaviour of the same case, so the loss is on record until the fix.
-    it('today: that session is dropped from the outbox, with nobody signed out', async () => {
+    it('a practice session refused for its token, with the refresh refused too, signs the device out and is kept for the next sign-in', async () => {
       storeSession();
       queryResult.mockResolvedValue(tokenRefused);
-      fakeSupabase.auth.refreshSession.mockResolvedValue({
-        data: { session: null, user: null },
-        error: new AuthApiError('Invalid Refresh Token', 400, 'refresh_token_not_found'),
-      });
-      const page = renderHook(() => useLogSession(), { wrapper: wrapperFor(testQueryClient()) });
+      fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+      const queryClient = testQueryClient();
+      signOutClears(queryClient);
+      const page = renderHook(() => useLogSession(), { wrapper: wrapperFor(queryClient) });
       act(() => page.result.current.mutate(record('s1')));
-      await waitFor(() => expect(page.result.current.isError).toBe(true));
-      await waitFor(async () => expect(await queuedIds()).toEqual([]));
-      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' }),
+      );
+      await settle();
+      await settle();
+      expect(await queuedIds()).toEqual(['s1']);
+      // Sent once, never again from this page, and nothing of it is left to show as a
+      // failed save: the sign-out took the mutation cache before the write failed.
       expect(sessionInserts()).toEqual(['s1']);
+      expect(queryClient.getMutationCache().getAll()).toEqual([]);
+      expect(hasUnsentWrites(queryClient, USER)).toBe(false);
+      page.unmount();
+
+      // The same user signs in again: the session is sent, once, and its row goes.
+      queryResult.mockResolvedValue(ok(null));
+      fakeSupabase.auth.getSession.mockResolvedValue({
+        data: { session: fakeSession(USER) },
+        error: null,
+      });
+      renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(testQueryClient()) });
+      await waitFor(() => expect(sessionInserts()).toEqual(['s1', 's1']));
+      await waitFor(async () => expect(await queuedIds()).toEqual([]));
     });
 
-    // BUG (bug 2, same module): what counts as the server's refusal of the session. A
-    // refresh auth-js discarded because another tab refreshed first, and one the auth
-    // server rate-limited, are neither; both drop the write today.
-    it.fails.each([
+    it('a loop speed refused the same way is kept too, with the edits queued behind it, and none is put back into the cleared cache', async () => {
+      storeSession();
+      // A token refusal while signed in; once signed out, the server's answer to nobody.
+      queryResult.mockImplementation(async () =>
+        localStorage.getItem(FAKE_AUTH_STORAGE_KEY) === null ? asNobody : tokenRefused,
+      );
+      fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+      const queryClient = testQueryClient();
+      signOutClears(queryClient);
+      queryClient.setQueryData(loopKeys.forSong(USER, LOOP_SONG_ID), [
+        loopRow('a', { speed_ratio: 1 }),
+      ]);
+      const page = renderHook(() => useUpdateLoop(LOOP_SONG_ID), {
+        wrapper: wrapperFor(queryClient),
+      });
+      act(() => page.result.current.mutate({ loopId: 'a', changes: { speed_ratio: 0.9 } }));
+      act(() => page.result.current.mutate({ loopId: 'a', changes: { speed_ratio: 0.8 } }));
+      // The second waits its turn behind the first (one scope), and goes out as nobody's.
+      await waitFor(() => expect(loopUpdates()).toHaveLength(2));
+      await settle();
+      await settle();
+      expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1);
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+      expect(await queuedIds()).toHaveLength(2);
+      expect(queryClient.getQueryData(loopKeys.forSong(USER, LOOP_SONG_ID))).toBeUndefined();
+    });
+
+    // Bug 2 (same module): what counts as the server's refusal of the session. A refresh
+    // auth-js discarded because another tab refreshed first, and one the auth server
+    // rate-limited, are neither: the write waits for its retries, signed in.
+    it.each([
       ['another tab refreshed first (discarded by auth-js)', new AuthRefreshDiscardedError()],
       [
         'the auth server is rate limiting (429)',
         new AuthApiError('Request rate limit reached', 429, 'over_request_rate_limit'),
       ],
-    ])('a session whose refresh failed because %s is not dropped', async (_case, error) => {
-      storeSession();
-      queryResult.mockResolvedValue(tokenRefused);
-      fakeSupabase.auth.refreshSession.mockResolvedValue({
-        data: { session: null, user: null },
-        error,
-      });
-      const page = renderHook(() => useLogSession(), { wrapper: wrapperFor(testQueryClient()) });
-      act(() => page.result.current.mutate(record('s1')));
-      await waitFor(() => expect(sessionInserts().length).toBeGreaterThan(0));
-      await settle();
-      await settle();
-      expect(await queuedIds()).toEqual(['s1']);
-    });
+    ])(
+      'a session whose refresh failed because %s is not dropped, and lands at its next try',
+      async (_case, error) => {
+        storeSession();
+        queryResult.mockResolvedValueOnce(tokenRefused).mockResolvedValue(ok(null));
+        fakeSupabase.auth.refreshSession.mockResolvedValue({
+          data: { session: null, user: null },
+          error,
+        });
+        const queryClient = testQueryClient();
+        const page = renderHook(() => useLogSession(), { wrapper: wrapperFor(queryClient) });
+        act(() => page.result.current.mutate(record('s1')));
+        await waitFor(() => expect(sessionInserts()).toEqual(['s1']));
+        await settle();
+        await settle();
+        // Still pending, still on the device, still signed in.
+        expect(page.result.current.isError).toBe(false);
+        expect(await queuedIds()).toEqual(['s1']);
+        expect(hasUnsentWrites(queryClient, USER)).toBe(true);
+        expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+
+        // Its retry, a second later, with whatever token is stored by then.
+        await waitFor(() => expect(page.result.current.isSuccess).toBe(true), { timeout: 3000 });
+        expect(sessionInserts()).toEqual(['s1', 's1']);
+        await waitFor(async () => expect(await queuedIds()).toEqual([]));
+      },
+    );
+
+    // The other side of the line: a refusal of the write itself, with a live session, is
+    // still final and still takes its row (batch 2's rule), and signs nobody out.
+    it.each([
+      ['a missing grant (42501)', { message: 'permission denied', code: '42501' }],
+      ['a failed check (23514)', { message: 'nope', code: '23514' }],
+    ])(
+      'a session the server refuses for %s still fails, leaves the outbox and signs nobody out',
+      async (_case, error) => {
+        storeSession();
+        queryResult.mockResolvedValue({ data: null, error });
+        const page = renderHook(() => useLogSession(), { wrapper: wrapperFor(testQueryClient()) });
+        act(() => page.result.current.mutate(record('s1')));
+        await waitFor(() => expect(page.result.current.isError).toBe(true));
+        await waitFor(async () => expect(await queuedIds()).toEqual([]));
+        expect(fakeSupabase.auth.refreshSession).not.toHaveBeenCalled();
+        expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+        expect(sessionInserts()).toEqual(['s1']);
+      },
+    );
   });
 
   // Known gap (20 batch 6 Build), pinned: "Sign out anyway" deletes the rows, but a write

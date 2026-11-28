@@ -11,6 +11,8 @@
  * - A refresh the server refuses signs this device out, and the guard sends
  *   the user to sign in (RequireAuth). One that only lacked a connection, or
  *   that auth-js threw away because the session changed under it, does not.
+ *   Which is which, and the sign-out, are sessionRefresh.ts's, shared with
+ *   queued writes.
  * - No loops: after a refresh, a query refused again within `FRESH_TOKEN_MS`
  *   gets one more read (it may have been sent with the old token) and then
  *   keeps its error until something else reads it.
@@ -21,15 +23,9 @@
  * one. It is read again when that refresh lands (`rereadRefusedQueries`, called
  * by AuthProvider on TOKEN_REFRESHED).
  */
-import {
-  isAuthApiError,
-  isAuthRefreshDiscardedError,
-  isAuthRetryableFetchError,
-  isAuthSessionMissingError,
-} from '@supabase/supabase-js';
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { isTokenRefusal } from './network';
-import { supabase } from './supabase';
+import { refreshSessionOrSignOut } from './sessionRefresh';
 
 /**
  * How long after a refresh a refused token counts as "the new one, or one sent
@@ -107,56 +103,17 @@ export function rereadRefusedQueries(client: QueryClient): void {
   for (const query of refused) reread(client, recovery, query);
 }
 
-/** The server refused to refresh: this device is signed out, and AuthProvider hears SIGNED_OUT. */
-async function signOutOfThisDevice(): Promise<void> {
-  try {
-    // Local scope removes the session before it asks the server to revoke it (auth-js
-    // 2.119), so the answer changes nothing here: the token it would revoke with is the
-    // one just refused.
-    await supabase.auth.signOut({ scope: 'local' });
-  } catch {
-    // A subscriber threw after the session was removed. The device is signed out all the same.
-  }
-}
-
-/** The auth server's "too many requests": an answer about the asking, not about the session. */
-const RATE_LIMITED = 429;
-
-/**
- * Whether a failed refresh says the session is over: the auth server's own
- * refusal of it, or no session left to refresh. Not a rate limit (20 batch 6
- * Test: a 429 signed the user out of a session the server would still have
- * refreshed a minute later), and not an answer that isn't the auth server's
- * (a gateway's or a captive portal's page, which auth-js reports as unknown).
- */
-function sessionIsOver(error: unknown): boolean {
-  if (isAuthSessionMissingError(error)) return true;
-  return isAuthApiError(error) && error.status !== RATE_LIMITED;
-}
-
 async function refreshOnce(client: QueryClient, recovery: Recovery): Promise<void> {
   const startedAt = Date.now();
-  let error: unknown;
-  try {
-    ({ error } = await supabase.auth.refreshSession());
-  } catch (thrown) {
-    // Not an answer from the server (a lock that timed out, storage that failed).
-    error = thrown ?? new Error('refresh failed');
-  }
-  if (error) {
-    // No connection: the user is still signed in. The next refusal asks again.
-    if (isAuthRetryableFetchError(error)) return;
-    // auth-js dropped its own result because the stored session changed meanwhile (another
-    // tab refreshed, or signed out): whatever is stored now is newer than what was refused.
-    if (isAuthRefreshDiscardedError(error)) {
-      rereadRefusedQueries(client);
-      return;
-    }
-    // Only the server's "no" to the session is a sign-out; anything else is left alone,
-    // and the next refusal asks again.
-    if (sessionIsOver(error)) await signOutOfThisDevice();
+  const outcome = await refreshSessionOrSignOut();
+  // A discarded refresh: whatever is stored now is newer than what was refused.
+  if (outcome === 'discarded') {
+    rereadRefusedQueries(client);
     return;
   }
+  // Signed out (the guard takes over), no connection, or an answer that says nothing
+  // about the session: nothing to read again. The next refusal asks again.
+  if (outcome !== 'refreshed') return;
   // AuthProvider has done it already if TOKEN_REFRESHED arrived first.
   if (recovery.refreshedAt === null || recovery.refreshedAt < startedAt) {
     rereadRefusedQueries(client);

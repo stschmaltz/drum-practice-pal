@@ -1205,6 +1205,73 @@ Items 13.01, 13.05a and 13.05b of `docs/loose-ends.md` (D2, option B; Shane said
 - `… tests/e2e/settings.spec.ts tests/e2e/design.spec.ts --project=phone --project=desktop`: 45 passed, 5 skipped (as before: size-specific design cases). No screenshot rewritten.
 - Throwaway users only, each deleted by its fixture or in a `finally`; nothing was reset or seeded.
 
+### Build (fixes after Test)
+
+**Summary.** Fixes bugs 1, 2 and 5 of this batch's Test stage, and nothing else. A queued write refused for its token now asks the same code a read does, and that code signs the device out when the server says the session is over, before the write fails. So the write's outbox row is kept for the next sign-in whichever of a read or a write meets the dead session first.
+
+**The walk** (a fix, so only what it touches)
+
+- _Practising, session ended on the server, device's clock says the token is good:_ the speed change is refused, the refresh is refused, the device signs out, the page goes to the sign-in page with the way back and no alert. Signing in sends the speed. Nothing is asked of the user but the sign-in the server already required.
+- _Two tabs, each with a queued write, both refused:_ both refresh, auth-js discards one. That tab's write waits a second and goes with the token the other tab stored. Nothing shown.
+- _Offline:_ unchanged. A write refused with the auth server unreachable was already left to the retries.
+
+**The shape, and why**
+
+- New `src/lib/sessionRefresh.ts`: `refreshSessionOrSignOut()` returns `refreshed`, `signedOut`, `discarded`, `noConnection` or `unclear`, and owns `sessionIsOver` (moved from `tokenRecovery.ts`, not copied) and the local sign-out. It is the one place that decides a session is over. `tokenRecovery.ts` (reads) and `tokenRefresh.ts` (queued writes) both call it and only act on the outcome, so they can't come to disagree about a rate limit or a discarded refresh again, which is what bug 2 was.
+- The write signs out through it rather than throwing something for a later read to act on: the row is deleted by the write's own `release()`, in its `onSettled`, so the generation has to have moved before the write fails. `signOut({ scope: 'local' })` emits `SIGNED_OUT` to `AuthProvider` before it resolves, which clears the client and calls `clearOfflineData()` (generation + 1); the write awaits that and only then throws `TokenRefusedError`.
+- One sign-out: callers that arrive while a sign-out is under way join it (a module-level promise); and a refusal that finds no session stored any more signs nobody out (auth-js removed the session itself and said so, or the request was sent before a sign-out and answered after it). The second rule also ends a double sign-out reads already had in that last case.
+
+**Bug 1.** `sendRefreshingToken`: on `signedOut`, `TokenRefusedError` as before, but the device is signed out by then. After that it is the path batch 6 Build already had and tested for "a write answered after a forced sign-out": the hold is void, the row stays, the optimistic value is rolled back into a cleared cache (`setCachedLoop` never creates an entry), the mutation cache was cleared before the failure so nothing lists it as a failed save, and loop edits queued behind it in the same scope go out as nobody's, are refused and are kept too.
+
+**Bug 2.** Every outcome that is neither a new token nor "the session is over" rethrows the token refusal, which `retryNetworkFailures` already retries with back-off: a refresh auth-js discarded, a 429, an answer that isn't the auth server's, and a refresh that threw (which used to fail the write for good as well). The write stays pending, its row stays, the user stays signed in.
+
+**Bug 5.** `offline.spec.ts`: "signing out empties the device: song files, queued writes…" is now "the user's own sign-out, with nothing left unsent, leaves nothing of theirs on the device: no song files, no cache kept for offline, an empty outbox", with a comment pointing at `auth.spec.ts` for the forced one. What it checks is unchanged and still true.
+
+**Files touched**
+
+- App: `src/lib/sessionRefresh.ts` (new), `src/lib/tokenRefresh.ts`, `src/lib/tokenRecovery.ts` (its refresh and sign-out moved out), `src/lib/network.ts` (a comment)
+- Tests: `src/lib/tokenRefresh.test.ts`, `src/lib/tokenRecovery.test.ts`, `src/features/offline/queuedWrites.test.tsx`, `tests/e2e/auth.spec.ts`, `tests/e2e/offline.spec.ts`
+- Docs: `AGENTS.md` (Sign-in and sign-out; the Queued bullet), this note
+
+**Tests**
+
+- `queuedWrites.test.tsx`, "when the queued write is the first to meet the dead session": the `it.fails` is an ordinary test (signs out once, the row is kept, sent once, nothing left in the mutation cache or counted as unsent, and the replay sends it when the same user is back). The test that pinned the loss is gone; in its place a loop speed refused the same way with a second edit queued behind it (one sign-out, one refresh, both rows kept, nothing put back into the cleared cache). The `it.fails.each` for bug 2 is an ordinary `it.each`, and now also proves the write lands at its next try. New: a 42501 and a 23514 with a live session still fail, take their row and sign nobody out.
+- `tokenRefresh.test.ts`: "a refused refresh is a final refusal" became a describe: signed out before the write fails; waits for a sign-out that hangs; a sign-out that throws; two writes in a burst and a third during the sign-out sign out once; a write answered after a sign-out signs nobody out. Plus discarded, 429, not the auth server's, and a thrown refresh: retried, signed in, landing at the next try.
+- `tokenRecovery.test.ts`: every test now starts signed in (a stored session); new "signs nobody out a second time when the refused refresh finds no session stored any more" and "signs out once when a read and a queued write are refused for the same dead session".
+- `auth.spec.ts`: the `test.fixme` is a test, and no longer skipped on phone. It also asserts the sign-in page shows no alert, the server still has 100% before the sign-in, and the outbox is empty after it.
+- Seen failing: with the sign-out taken out of `refreshSessionOrSignOut`, 11 tests fail (the two new queued-write tests among them); with `discarded` and `unclear` answered as `signedOut`, 7 fail.
+
+**Async windows and inputs**
+
+- _Between the write's token refusal and the refresh's answer._ A read refused meanwhile: `tokenRecovery` asks too; auth-js answers both from one request; both get the same outcome. `TOKEN_REFRESHED` from another tab: this refresh comes back `discarded`, the write is retried. Going offline: `noConnection`, retried.
+- _Between "the session is over" and the sign-out resolving_ (local scope: the session is gone and `SIGNED_OUT` heard at once; the promise then waits for the server's revoke). Another write or read refused: joins the same promise, no second `signOut`, no second refresh. The write does not fail until it resolves; a sign-out that throws counts as done.
+- _After the sign-out, a request sent before it is answered with a token refusal._ The refresh says no session; none is stored; outcome `signedOut` with no `signOut` call. The write fails for good with its hold already void.
+- _After the sign-out, the write's `onError` and `onSettled`._ They run against a cleared client, as for any write answered after a forced sign-out (batch 6 Build's list).
+- _A retry's wait after `discarded` or `unclear`_ (1, 2, 4… seconds). A sign-out by the user or the server: the next try finds no session and goes out for its refusal, hold void, row kept. "Sign out anyway": as batch 6 Build's known gap (the send in memory goes on).
+
+**Decisions**
+
+- A write may sign the device out. It only does what a read would do a moment later on the same evidence, and doing it first is what keeps the practice.
+- "No session stored" is read after the refresh's answer, not before: a refused refresh may remove the session itself. Where storage can't be read at all the device is treated as signed out already, as `sendRefreshingToken` and `AuthProvider` already do.
+- `unclear` is retried without limit, like a connection that never answers. The user can still sign out ("Sign out anyway" lists the write).
+
+**Known gaps**
+
+- A new token refused too (the refresh worked, the second send is still a token refusal) is still final and still takes the row: the session is not over by anything the app can see, so nothing signs out and nothing keeps the write. Not one of the three bugs; left as it was. It needs a server that issues a token it then refuses.
+- With storage unreadable, a session the server ended is never signed out of by force (see Decisions); the error stays on the screen.
+- The retries of an `unclear` refresh ask the auth server again at each try (auth-js answers a failed refresh from memory for 60 s per refresh token, so a rate limit is not made worse in that minute).
+
+**Manual verify**
+
+- Not possible by hand without ending a session on the server while the device's clock is behind; the e2e does it by route (`serverEndsTheSession(context, { writesToo: true })`).
+
+**Checks**
+
+- `npm run check`: green, with no expected failure left for bugs 1 and 2.
+- `E2E_PORT=4383 npx playwright test tests/e2e/auth.spec.ts --project=phone --project=desktop`: 30 passed, 2 skipped (the two desktop-only cases on phone). The un-fixme'd test 10 more times (`--repeat-each=5`, both sizes): 10 passed.
+- `E2E_PORT=4383 npx playwright test tests/e2e/offline.spec.ts tests/e2e/settings.spec.ts --project=phone --project=desktop`: 25 passed, 1 skipped by its own condition.
+- The port was free before; the preview server stopped with the run. No screenshot rewritten. No `db:reset`, no `db:seed`, nothing on port 54321.
+
 ## Batch 8: Focus and small jumps
 
 ### Build
