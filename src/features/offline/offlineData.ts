@@ -48,12 +48,25 @@ export async function clearOfflineData(): Promise<void> {
 /**
  * Deletes the user's writes that never reached the server, another tab's
  * included. Only for "Sign out anyway", once the user has been told what goes
- * and the device is signed out. Never rejects; rows that couldn't be deleted
- * are sent when the user signs in here again, which loses nothing.
+ * and the device is signed out. `listed` is the rows the question was counted
+ * from: only those go, so a write queued after the list was drawn, which
+ * nobody was told about, stays for the user's next sign-in. Without it (the
+ * outbox couldn't be read, and the question said so without a count) every
+ * row of the user's goes. Never rejects; rows that couldn't be deleted are
+ * sent when the user signs in here again, which loses nothing.
  */
-export async function discardUnsentWrites(userId: string): Promise<void> {
+export async function discardUnsentWrites(
+  userId: string,
+  listed?: readonly string[] | null,
+): Promise<void> {
   try {
-    await offlineDb.outbox.where('userId').equals(userId).delete();
+    const theirs = offlineDb.outbox.where('userId').equals(userId);
+    if (listed) {
+      const ids = new Set(listed);
+      await theirs.and((entry) => ids.has(entry.id)).delete();
+    } else {
+      await theirs.delete();
+    }
   } catch {
     // See above.
   }

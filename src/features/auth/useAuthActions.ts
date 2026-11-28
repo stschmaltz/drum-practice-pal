@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { discardUnsentWrites } from '@/features/offline/offlineData';
+import { signOutOfDevice } from '@/lib/deviceSignOut';
 import { readStoredSession } from '@/lib/storedSession';
 import { supabase } from '@/lib/supabase';
 import { throwIfError } from '@/lib/supabaseResult';
@@ -38,9 +39,11 @@ export function useVerifySignInCode() {
 export interface SignOutOptions {
   /**
    * "Sign out anyway": the user whose writes still unsent are deleted from this
-   * device once it is signed out. Only after they were told which (SignOutButton).
+   * device once it is signed out, and the outbox rows they were told about
+   * (SignOutButton); null when the outbox couldn't be read and the question
+   * said so, which takes every row of theirs.
    */
-  discardUnsentOf?: string;
+  discardUnsent?: { userId: string; listed: readonly string[] | null };
 }
 
 export function useSignOut() {
@@ -50,13 +53,15 @@ export function useSignOut() {
     // AuthProvider clears the query cache on the SIGNED_OUT event, and main.tsx the
     // device's files and persisted cache; writes still unsent are kept (offlineData.ts).
     mutationFn: async (options) => {
-      const result = await supabase.auth.signOut({ scope: 'local' });
-      // auth-js removes the local session before it asks the server to revoke it, so the
-      // device can be signed out and `result` still an error (a connection that never
-      // answers). What was promised then holds: the unsent writes go. With the session
+      // Answered once the device is signed out, not when the server has answered the
+      // revoke, which on the connection "Sign out anyway" is for may be never
+      // (deviceSignOut.ts). What was promised then holds: the unsent writes go. Signed
+      // out with `result` an error (the revoke failed) is the same. With the session
       // still stored the user is still signed in, and nothing is deleted.
-      if (options?.discardUnsentOf !== undefined && readStoredSession() === null) {
-        await discardUnsentWrites(options.discardUnsentOf);
+      const result = await signOutOfDevice();
+      const discard = options?.discardUnsent;
+      if (discard && readStoredSession() === null) {
+        await discardUnsentWrites(discard.userId, discard.listed);
       }
       throwIfError(result);
     },

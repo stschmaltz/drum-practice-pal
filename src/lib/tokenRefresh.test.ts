@@ -6,6 +6,7 @@ import {
   AuthUnknownError,
 } from '@supabase/supabase-js';
 import {
+  emitAuthEvent,
   FAKE_AUTH_STORAGE_KEY,
   fakeSession,
   fakeSupabase,
@@ -104,7 +105,7 @@ describe('sendRefreshingToken (Copilot review: a token getSession still thinks i
       expect(failure).toMatchObject({ message: expect.stringMatching(/sign in again/i) });
     });
 
-    it('waits for a sign-out that hangs on the server before it fails', async () => {
+    it('waits until the device is signed out before it fails', async () => {
       storeSession();
       fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
       let finish!: (value: { error: null }) => void;
@@ -119,6 +120,34 @@ describe('sendRefreshingToken (Copilot review: a token getSession still thinks i
       finish({ error: null });
       await sending;
       expect(failed).toBe(true);
+    });
+
+    // 20 batch 6 Review: auth-js removes the session and says SIGNED_OUT, then awaits the
+    // server's revoke with no time limit. The device is signed out by then; a revoke that
+    // never answers must not hold the write, or every later refusal on this page, for ever.
+    it('does not wait for the server to answer the revoke once the device is signed out, and the next sign-in is not held by it', async () => {
+      storeSession();
+      fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+      fakeSupabase.auth.signOut.mockImplementation(() => {
+        localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+        emitAuthEvent('SIGNED_OUT', null);
+        // The request to revoke, never answered.
+        return new Promise(() => {});
+      });
+      const failure = await sendRefreshingToken(sendFailing(expired)).catch((e: unknown) => e);
+      expect(failure).toBeInstanceOf(TokenRefusedError);
+      expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1);
+
+      // Someone signs in on the same page, and later a token of theirs is refused: it asks
+      // for a refresh of its own, and is not left waiting on the old sign-out.
+      storeSession();
+      fakeSupabase.auth.refreshSession.mockResolvedValue({
+        data: { session: null, user: null },
+        error: null,
+      });
+      await expect(sendRefreshingToken(sendFailing(expired))).resolves.toBe('saved');
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(2);
+      expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1);
     });
 
     it('a sign-out that throws (a subscriber did) still leaves the write failed for good', async () => {
@@ -201,6 +230,16 @@ describe('sendRefreshingToken (Copilot review: a token getSession still thinks i
       new AuthApiError('Request rate limit reached', 429, 'over_request_rate_limit'),
     ],
     ['the answer was not the auth server’s (a gateway’s page)', new AuthUnknownError('<html>', {})],
+    // 20 batch 6 Review: the auth server's own answers that are about the asking or about
+    // itself, not about the session.
+    [
+      'the auth server had too many refreshes of this session at once (409)',
+      new AuthApiError('Too many concurrent token refresh requests', 409, 'conflict'),
+    ],
+    [
+      'the auth server failed (a 5xx auth-js does not count as a dropped connection)',
+      new AuthApiError('HTTP Version Not Supported', 505, undefined),
+    ],
   ])(
     'a refresh that failed because %s keeps the write for the retries, signed in',
     async (_why, error) => {

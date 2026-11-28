@@ -191,7 +191,10 @@ test('Sign out anyway names every kind of write waiting, deletes nothing until i
   await context.setOffline(false);
   await expect(opener).not.toHaveAttribute('aria-disabled', 'true');
 
-  // The confirm: signed out, and only then is the device's copy gone.
+  // The confirm: signed out, and only then is the device's copy gone. A connection that
+  // never answers doesn't answer the server's revoke either (20 batch 6 Review): the device
+  // is signed out before that request is sent, and the delete doesn't wait for it.
+  await context.route('**/auth/v1/logout*', () => {});
   await opener.click();
   await expect(question.getByRole('listitem')).toHaveText(EVERY_KIND_LINES);
   await confirm.click();
@@ -205,6 +208,44 @@ test('Sign out anyway names every kind of write waiting, deletes nothing until i
   await page.waitForTimeout(1_500);
   expect(await sessionsOf(user)).toEqual([]);
   expect(await outboxRows(page)).toEqual([]);
+});
+
+// 20 batch 6, QA after fix round 1, new issue 1: with Settings never read on this device the
+// link lands on a short page ("Loading settings…"), and the form then appears above the
+// focused button. It is brought on screen again as the page grows.
+test('"Sign out anyway, in Settings" keeps its button on screen when the settings form arrives after it has landed', async ({
+  user,
+  page,
+  context,
+  viewport,
+}) => {
+  test.skip((viewport?.width ?? 0) < 768, 'the sidebar, and its link, are from 768 px');
+  // Stats reads no settings, so nothing of them is cached when the link is pressed.
+  await signIn(page, user, '/stats');
+  await writesNeverAnswer(context);
+  await leaveInOutbox(page, everyKindOfEntry(user.id));
+  await page.reload();
+  // The settings read answers well after the button has taken focus.
+  let settingsRead = false;
+  await page.route('**/rest/v1/user_settings*', async (route) => {
+    if (route.request().method() !== 'GET') return;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    settingsRead = true;
+    await route.continue();
+  });
+
+  await page.getByRole('link', { name: 'Sign out anyway, in Settings' }).click();
+  const opener = page.getByRole('main').getByRole('button', { name: 'Sign out anyway' });
+  await expect(opener).toBeFocused();
+  // The form is in, and it is taller than the window: the button would be below its foot.
+  await expect(page.getByRole('button', { name: 'Save settings' })).toBeVisible();
+  expect(settingsRead).toBe(true);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight),
+  ).toBe(true);
+  await expect(opener).toBeFocused();
+  await expect(opener).toBeInViewport({ ratio: 1 });
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test("Sign out anyway leaves another user's writes on the device where they are", async ({

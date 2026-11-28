@@ -230,6 +230,15 @@ describe('a read refused for its access token', () => {
       "the answer isn't the auth server's (a gateway's or a portal's page)",
       new AuthUnknownError('Unexpected token < in JSON', new Error('not JSON')),
     ],
+    // 20 batch 6 Review: the auth server's own answers that say nothing about the session.
+    [
+      'the auth server had too many refreshes of this session at once (409)',
+      new AuthApiError('Too many concurrent token refresh requests', 409, 'conflict'),
+    ],
+    [
+      'the auth server failed (a 5xx auth-js does not count as a dropped connection)',
+      new AuthApiError('HTTP Version Not Supported', 505, undefined),
+    ],
   ])(
     'is not a sign-out when %s: the error stays, and the next refusal asks again',
     async (_case, error) => {

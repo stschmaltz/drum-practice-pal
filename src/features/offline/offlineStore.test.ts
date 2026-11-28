@@ -356,6 +356,15 @@ describe('discardUnsentWrites', () => {
     expect((await outboxEntries('u2')).map((entry) => entry.id)).toEqual(['theirs']);
   });
 
+  // 20 batch 6 Review: what the question listed, and nothing queued since.
+  it("given the ids that were listed, deletes those of the user's and leaves the rest, a later one of theirs and another user's row of a listed id's kind included", async () => {
+    await leftBehind(session('listed'), session('later', 'u1', 2), session('theirs', 'u2'));
+    // 'theirs' is not the user's, whatever the list says.
+    await discardUnsentWrites('u1', ['listed', 'theirs', 'gone-already']);
+    expect((await outboxEntries('u1')).map((entry) => entry.id)).toEqual(['later']);
+    expect((await outboxEntries('u2')).map((entry) => entry.id)).toEqual(['theirs']);
+  });
+
   it('resolves even when the database is unusable', async () => {
     const where = vi.spyOn(offlineDb.outbox, 'where').mockImplementation(() => {
       throw new Error('blocked');

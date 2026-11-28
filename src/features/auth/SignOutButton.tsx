@@ -16,7 +16,7 @@ import {
   hasUnsentWrites,
   hasUnsentWritesAnywhere,
   useHasUnsentWrites,
-  useUnsentLines,
+  useUnsentSummary,
 } from '@/features/offline/unsentWrites';
 import { useSignedInUser } from '@/lib/auth';
 import { failureCopy } from '@/lib/errorCopy';
@@ -40,6 +40,32 @@ function bringOnScreen(element: Element | null | undefined) {
 }
 
 /**
+ * Keeps `root` on screen while `focused` has focus and the page is still being
+ * drawn, until `until`: the sidebar's link can land on Settings before its
+ * form has been read, and the form then appears above the button and pushes it
+ * off the window's foot (20 batch 6, QA after fix round 1). The page's growth
+ * is the body's height; nothing re-renders this component for it. Stops by
+ * itself when focus has moved on or the time is up. Returns the stop.
+ */
+function keepOnScreenWhilePageGrows(root: Element, focused: Element, until: number): () => void {
+  // jsdom has none; the one scroll at landing is all a test without a stub sees.
+  if (typeof ResizeObserver === 'undefined') return () => {};
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const observer = new ResizeObserver(() => {
+    if (Date.now() > until || document.activeElement !== focused) stop();
+    else bringOnScreen(root);
+  });
+  function stop() {
+    observer.disconnect();
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  }
+  observer.observe(document.body);
+  timer = setTimeout(stop, Math.max(0, until - Date.now()));
+  return stop;
+}
+
+/**
  * RequireAuth redirects to /login once the SIGNED_OUT event lands. Signing
  * out empties the device, so it is off while offline and while any write is
  * still on its way (a request that hangs, or one being tried again after the
@@ -49,7 +75,7 @@ function bringOnScreen(element: Element | null | undefined) {
  * On a connection that reports online and never answers, those writes never
  * land. "Sign out anyway" is the way round: it asks in place, says what
  * hasn't been saved, and only on the confirm signs out and deletes it
- * (`discardUnsentOf`). It is the one place unsent writes are thrown away.
+ * (`discardUnsent`). It is the one place unsent writes are thrown away.
  * Offline it is locked like Sign out itself. `anyway="inSettings"` (the
  * sidebar, too narrow to ask in) links to the Settings page's button instead:
  * the link carries `SIGN_OUT_ANYWAY_STATE`, and the button it names (this
@@ -106,24 +132,32 @@ export function SignOutButton({
   const location = useLocation();
   const summons = anyway === 'here' && asksForSignOutAnyway(location.state) ? location.key : null;
   const summonsHeard = useRef<{ key: string | null; until: number }>({ key: null, until: 0 });
+  // Once landed, the watch that keeps the button on screen while the page above it draws.
+  const stopKeepingOnScreen = useRef(() => {});
   useEffect(() => {
     if (summons === null) return;
     if (summonsHeard.current.key !== summons) {
       summonsHeard.current = { key: summons, until: Date.now() + FOCUS_WAIT_MS };
+      // The press before this one is done with.
+      stopKeepingOnScreen.current();
     }
-    if (Date.now() > summonsHeard.current.until) return;
+    const { until } = summonsHeard.current;
+    if (Date.now() > until) return;
+    const root = rootRef.current;
     const target =
-      rootRef.current?.querySelector<HTMLElement>(`[${ANYWAY_QUESTION}]`) ??
-      rootRef.current?.querySelector<HTMLElement>(`[${ANYWAY_OPENER}]`);
-    if (!target) return;
+      root?.querySelector<HTMLElement>(`[${ANYWAY_QUESTION}]`) ??
+      root?.querySelector<HTMLElement>(`[${ANYWAY_OPENER}]`);
+    if (!root || !target) return;
     summonsHeard.current.until = 0;
     const active = document.activeElement;
     // Still on the link that was pressed (it carries the opener's mark too), or nowhere.
     const free = active === null || active === document.body || active.hasAttribute(ANYWAY_OPENER);
     if (!free && active !== target) return;
     target.focus({ preventScroll: true });
-    bringOnScreen(rootRef.current);
+    bringOnScreen(root);
+    stopKeepingOnScreen.current = keepOnScreenWhilePageGrows(root, target, until);
   });
+  useEffect(() => () => stopKeepingOnScreen.current(), []);
 
   /** The user's own sign-out: only with nothing unsent, asked at the press. */
   const signOutWithNothingUnsent = () => {
@@ -135,8 +169,12 @@ export function SignOutButton({
     });
   };
 
-  /** The question's confirm, as it read when pressed. */
-  const confirmSignOut = (saidWhatIsLost: boolean) => {
+  /**
+   * The question's confirm, as it read when pressed. `listed` is the outbox rows its list
+   * was counted from: those are what goes, not whatever has been queued by the time the
+   * delete runs.
+   */
+  const confirmSignOut = (saidWhatIsLost: boolean, listed: readonly string[] | null) => {
     // Everything had arrived, so the button promised no loss: it is the plain sign-out, which
     // refuses if a write has started since. The question then lists it and can be asked again.
     if (!saidWhatIsLost) {
@@ -147,7 +185,7 @@ export function SignOutButton({
     if (!isOnline() || confirmed.current || signOut.isPending) return;
     confirmed.current = true;
     void signOut
-      .mutateAsync({ discardUnsentOf: user.id })
+      .mutateAsync({ discardUnsent: { userId: user.id, listed } })
       // The failure is `signOut.error`, shown below.
       .catch(() => {})
       .finally(() => {
@@ -221,7 +259,7 @@ export function SignOutButton({
           unsent={unsent}
           online={online}
           signingOut={signOut.isPending}
-          onConfirm={() => confirmSignOut(unsent)}
+          onConfirm={(listed) => confirmSignOut(unsent, listed)}
           onKeepWaiting={keepWaiting}
         />
       )}
@@ -257,10 +295,11 @@ function SignOutAnywayQuestion({
   unsent: boolean;
   online: boolean;
   signingOut: boolean;
-  onConfirm: () => void;
+  /** With the outbox rows the list on show was counted from (null: it couldn't be counted). */
+  onConfirm: (listed: readonly string[] | null) => void;
   onKeepWaiting: () => void;
 }) {
-  const lines = useUnsentLines(userId);
+  const { lines, listed } = useUnsentSummary(userId);
   const groupRef = useRef<HTMLDivElement>(null);
   const warningId = useId();
   const listId = useId();
@@ -308,7 +347,7 @@ function SignOutAnywayQuestion({
           type="button"
           className={unsent ? dangerButtonClass : buttonClass}
           aria-disabled={!online || signingOut ? true : undefined}
-          onClick={onConfirm}
+          onClick={() => onConfirm(listed)}
         >
           {signingOut ? 'Signing out…' : unsent ? 'Sign out and lose them' : 'Sign out'}
         </button>

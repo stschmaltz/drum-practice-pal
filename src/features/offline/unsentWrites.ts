@@ -16,7 +16,7 @@
  *
  * Where the writes never arrive (a connection that reports online and answers
  * nothing), "Sign out anyway" says what is waiting before it throws it away:
- * `useUnsentLines`.
+ * `useUnsentSummary`.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useIsMutating, type QueryClient } from '@tanstack/react-query';
@@ -109,11 +109,22 @@ function isUnqueuedWriteKey(key: readonly unknown[] | undefined, userId: string)
   );
 }
 
+export interface UnsentSummary {
+  /** One line per kind of thing waiting (unsentSummary.ts). */
+  lines: string[];
+  /**
+   * The outbox rows the lines were counted from, which is what "Sign out and
+   * lose them" may delete; null when the outbox hasn't been or couldn't be
+   * read, and the lines say so without a count.
+   */
+  listed: string[] | null;
+}
+
 /**
- * What the user has waiting, one line per kind (unsentSummary.ts), kept up to
- * date while it is on show. Only asked while `useHasUnsentWrites` is true.
+ * What the user has waiting, kept up to date while it is on show. Only asked
+ * while `useHasUnsentWrites` is true.
  */
-export function useUnsentLines(userId: string): string[] {
+export function useUnsentSummary(userId: string): UnsentSummary {
   const [read, setRead] = useState<{ userId: string; entries: OutboxEntry[] | null } | null>(null);
   useEffect(() => watchOutbox(userId, (entries) => setRead({ userId, entries })), [userId]);
   const savesInProgress =
@@ -122,5 +133,8 @@ export function useUnsentLines(userId: string): string[] {
     }) > 0;
   // Not read yet, or another user's answer: nothing to count from.
   const entries = read?.userId === userId ? read.entries : null;
-  return unsentLines(entries === null ? null : countUnsent(entries), savesInProgress);
+  return {
+    lines: unsentLines(entries === null ? null : countUnsent(entries), savesInProgress),
+    listed: entries === null ? null : entries.map((entry) => entry.id),
+  };
 }

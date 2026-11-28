@@ -4,9 +4,11 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { Route } from 'react-router';
+import { FOCUS_WAIT_MS } from '@/lib/useFocusWhenReady';
 import {
   FAKE_AUTH_STORAGE_KEY,
   fakeSession,
+  emitAuthEvent,
   fakeSupabase,
   queryResult,
   resetFakeSupabase,
@@ -404,6 +406,24 @@ describe('Sign out anyway', () => {
     await waitFor(async () => expect(await queuedIds()).toEqual([]));
   });
 
+  // 20 batch 6 Review: the connection this is for answers nothing, the server's revoke
+  // included. auth-js removes the session and says SIGNED_OUT first, then awaits that
+  // request with no time limit: the promised delete must not wait for it.
+  it('deletes them as soon as the device is signed out, though the server never answers the revoke', async () => {
+    localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession()));
+    fakeSupabase.auth.signOut.mockImplementation(() => {
+      localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+      act(() => emitAuthEvent('SIGNED_OUT', null));
+      return new Promise(() => {});
+    });
+    const { opener } = await renderWithUnsent(speed, practice('s1'), practice('theirs', 'u2'));
+    await userEvent.click(opener);
+    await userEvent.click(confirmButton());
+    await waitFor(async () => expect(await queuedIds()).toEqual(['theirs']));
+    expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('deletes nothing when the sign-out failed and the user is still signed in, and says it failed', async () => {
     localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession()));
     fakeSupabase.auth.signOut.mockResolvedValue({ error: { message: 'storage is locked' } });
@@ -720,17 +740,19 @@ describe('Sign out anyway', () => {
     expect(await queuedIds()).toEqual(['speed-1']);
   });
 
-  // Known gap (20 batch 6 Build), pinned: a write queued in the instant before the confirm,
-  // while others are listed, goes with them though the list had not caught up with it.
-  it('known gap: a write queued in the instant before the confirm is deleted with the listed ones, unnamed', async () => {
-    const { opener } = await renderWithUnsent(speed);
+  // The build's known gap, closed in 20 batch 6 Review: the confirm deletes the rows the list
+  // was counted from, not whatever is in the outbox when the delete runs.
+  it('deletes only what it named: a write queued in the instant before the confirm, which the list had not caught up with, is kept for the next sign-in', async () => {
+    const { opener } = await renderWithUnsent(speed, practice('theirs', 'u2'));
     await userEvent.click(opener);
     const confirm = confirmButton();
     await waitFor(() => expect(lines()).toEqual(['The new speed of 1 loop']));
     await offlineDb.outbox.put(practice('late'));
     fireEvent.click(confirm);
     await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
-    await waitFor(async () => expect(await queuedIds()).toEqual([]));
+    await waitFor(async () => expect(await queuedIds()).toEqual(['late', 'theirs']));
+    await settle();
+    expect(await queuedIds()).toEqual(['late', 'theirs']);
   });
 
   it('under StrictMode asks once, signs out once and deletes once; "Keep waiting" first changes nothing', async () => {
@@ -945,6 +967,104 @@ describe('Sign out anyway, where it is and what is said', () => {
       await userEvent.click(await link());
       await waitFor(() => expect(question()).toHaveFocus());
       expect(scrolled()).toHaveLength(1);
+    });
+
+    // 20 batch 6, QA after fix round 1, new issue 1: with Settings not read yet the button
+    // is focused on a short page ("Loading settings…"), and the form then appears above it
+    // and pushes it off the window's foot. jsdom lays nothing out, so the page's growth is
+    // a ResizeObserver the test fires.
+    describe('while the page above it is still being drawn', () => {
+      const observers: { fire: () => void; observed: Element[]; disconnected: boolean }[] = [];
+      const pageGrows = () => act(() => observers.forEach((observer) => observer.fire()));
+
+      beforeEach(() => {
+        observers.length = 0;
+        vi.stubGlobal(
+          'ResizeObserver',
+          class {
+            private readonly entry;
+            constructor(callback: () => void) {
+              this.entry = {
+                fire: () => {
+                  if (!this.entry.disconnected) callback();
+                },
+                observed: [] as Element[],
+                disconnected: false,
+              };
+              observers.push(this.entry);
+            }
+            observe(element: Element) {
+              this.entry.observed.push(element);
+            }
+            disconnect() {
+              this.entry.disconnected = true;
+            }
+          },
+        );
+      });
+      afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      });
+
+      async function landOnButton() {
+        await renderShell('/');
+        await userEvent.click(await link());
+        const target = await button();
+        await waitFor(() => expect(target).toHaveFocus());
+        expect(scrolled()).toHaveLength(1);
+        // The page is being watched: what follows that says nothing moved could have moved.
+        expect(observers.map((observer) => observer.disconnected)).toEqual([false]);
+        return target;
+      }
+
+      it('comes on screen again each time the page grows, for as long as focus is still on it', async () => {
+        const target = await landOnButton();
+        expect(observers.flatMap((observer) => observer.observed)).toEqual([document.body]);
+
+        pageGrows();
+        expect(scrolled()).toHaveLength(2);
+        expect(scrolled()[1]).toContainElement(target);
+        pageGrows();
+        expect(scrolled()).toHaveLength(3);
+      });
+
+      it('is left alone once the user has moved focus on, and nothing is watched after that', async () => {
+        const target = await landOnButton();
+        target.blur();
+        pageGrows();
+        expect(scrolled()).toHaveLength(1);
+        expect(observers.every((observer) => observer.disconnected)).toBe(true);
+      });
+
+      it('stops once the wait for the page is over: a page that grows later moves nothing', async () => {
+        await landOnButton();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(Date.now() + FOCUS_WAIT_MS + 1);
+        pageGrows();
+        expect(scrolled()).toHaveLength(1);
+        expect(observers.every((observer) => observer.disconnected)).toBe(true);
+      });
+
+      it('watches nothing once the button has left the page', async () => {
+        const target = await landOnButton();
+        // The writes arrive: the button, and the question it would ask, go.
+        await act(() => offlineDb.outbox.delete('speed-1'));
+        await waitFor(() => expect(target).not.toBeInTheDocument());
+        pageGrows();
+        expect(scrolled()).toHaveLength(1);
+        expect(observers.every((observer) => observer.disconnected)).toBe(true);
+      });
+
+      it('a second press watches afresh and lets the first watch go', async () => {
+        await landOnButton();
+        await userEvent.click(await link());
+        await waitFor(() => expect(scrolled()).toHaveLength(2));
+        expect(observers).toHaveLength(2);
+        expect(observers[0]!.disconnected).toBe(true);
+        pageGrows();
+        expect(scrolled()).toHaveLength(3);
+      });
     });
 
     it('takes no focus from a user who has moved on before the button shows', async () => {

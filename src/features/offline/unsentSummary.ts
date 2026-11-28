@@ -1,7 +1,7 @@
 /**
  * What "Sign out anyway" would throw away, in words: the user's queued writes
  * (the outbox), counted by what they are to a drummer, not by row. Pure, so
- * the wording is tested without a database; `useUnsentLines`
+ * the wording is tested without a database; `useUnsentSummary`
  * (unsentWrites.ts) feeds it.
  *
  * A loop's speed nudged five times is five entries and one thing lost (only

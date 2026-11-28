@@ -16,6 +16,7 @@ import {
   isAuthRetryableFetchError,
   isAuthSessionMissingError,
 } from '@supabase/supabase-js';
+import { signOutOfDevice } from './deviceSignOut';
 import { noteSignedOut } from './signedOutReason';
 import { readStoredSession } from './storedSession';
 import { supabase } from './supabase';
@@ -36,19 +37,28 @@ import { supabase } from './supabase';
  */
 export type RefreshOutcome = 'refreshed' | 'signedOut' | 'discarded' | 'noConnection' | 'unclear';
 
-/** The auth server's "too many requests": an answer about the asking, not about the session. */
+/**
+ * The auth server's answers that are about the asking, not about the session:
+ * "too many requests", and "too many concurrent token refresh requests on the
+ * same session" (a 409 it gives when refreshes of one session collide).
+ */
 const RATE_LIMITED = 429;
+const CONFLICT = 409;
 
 /**
  * Whether a failed refresh says the session is over: the auth server's own
- * refusal of it, or no session left to refresh. Not a rate limit (20 batch 6
- * Test: a 429 signed the user out of a session the server would still have
- * refreshed a minute later), and not an answer that isn't the auth server's
- * (a gateway's or a captive portal's page, which auth-js reports as unknown).
+ * refusal of it (a 4xx), or no session left to refresh. Not a rate limit (20
+ * batch 6 Test: a 429 signed the user out of a session the server would still
+ * have refreshed a minute later) or a conflict, not a failure of the server
+ * itself (auth-js counts most 5xx as a dropped connection, not all), and not
+ * an answer that isn't the auth server's (a gateway's or a captive portal's
+ * page, which auth-js reports as unknown).
  */
 export function sessionIsOver(error: unknown): boolean {
   if (isAuthSessionMissingError(error)) return true;
-  return isAuthApiError(error) && error.status !== RATE_LIMITED;
+  if (!isAuthApiError(error)) return false;
+  const { status } = error;
+  return status >= 400 && status < 500 && status !== RATE_LIMITED && status !== CONFLICT;
 }
 
 /** The sign-out under way, which every caller that arrives meanwhile joins. */
@@ -60,10 +70,11 @@ function signOutOfThisDevice(): Promise<void> {
     // Before the sign-out, which is what puts the sign-in page on show: it says why.
     noteSignedOut('session_ended');
     try {
-      // Local scope removes the session before it asks the server to revoke it (auth-js
-      // 2.119), so the answer changes nothing here: the token it would revoke with is the
-      // one just refused.
-      await supabase.auth.signOut({ scope: 'local' });
+      // Answered once the device is signed out, not when the server has been asked to
+      // revoke (deviceSignOut.ts): the token it would revoke with is the one just refused,
+      // and a request that never answers would leave `signingOut` set for whoever signs
+      // in on this page next.
+      await signOutOfDevice();
     } catch {
       // A subscriber threw after the session was removed. The device is signed out all the same.
     } finally {
