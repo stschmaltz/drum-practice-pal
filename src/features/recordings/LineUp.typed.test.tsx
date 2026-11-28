@@ -201,7 +201,8 @@ describe('typing where bar 1 starts', () => {
     expectLocked(button('Type a time'));
     await user.click(button('Type a time'));
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(message()).toHaveTextContent('You’re offline. Lining the tab up needs a connection.');
+    // With a player on the page offline, its video is one that had loaded and stayed (20 batch 7).
+    expect(message()).toHaveTextContent('You’re offline. The video may run out.');
   });
 });
 

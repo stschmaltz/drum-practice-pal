@@ -61,7 +61,7 @@ export function LineUp({
 }: {
   songId: string;
   link: Pick<SongLink, 'id' | 'barOneSeconds'>;
-  /** Null while no frame is on the page (offline). */
+  /** Null while no frame is on the page (offline, unless its video had loaded). */
   player: RecordingPlayer | null;
   follow: boolean;
   onFollowChange: (follow: boolean) => void;
@@ -204,6 +204,7 @@ export function LineUp({
           <LineUpMessage
             notice={{
               online,
+              videoOnShow: player !== null,
               saveError,
               unavailable,
               needsFirstTap,
