@@ -1,4 +1,4 @@
-import type { Ref } from 'react';
+import { useRef, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { Icon } from '@/components/icons';
 import {
@@ -17,6 +17,7 @@ import { durationLabel } from '@/features/practice/sessions';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useOnline } from '@/lib/network';
 import { sessionNoticeKind } from './sessionNotice';
+import { useHeightOf } from './useHeightOf';
 
 /*
  * The parts every screen that plays a song shares: the whole song (SongPage)
@@ -120,15 +121,7 @@ export function ScoreBox({
  * not in the loop panel, which is a closed sheet while practising; on the Tab
  * page under the score, so its coming never moves the score (13.30).
  *
- * `underScore` (the Tab page) keeps it readable there. The loop sheet's header
- * is fixed over the foot of the window, and a score box that ends just above
- * it (a tablet in portrait, a phone at the top of the page) left the notice's
- * own line behind that header (20 batch 3 QA, issue 1). So it sticks above
- * the header, rising over the score's lower edge by no more than
- * `UNDER_SCORE_RISE`: its wrapper starts that far up the score, and a sticky
- * box can't leave its wrapper. In the page's flow it is still the line under
- * the score, so its coming moves nothing; with the score's end below the
- * window it is below the window too, like anything under the score.
+ * `underScore` (the Tab page) keeps it readable there: see `UnderScore`.
  */
 export function SessionNotice({
   tracker,
@@ -144,29 +137,55 @@ export function SessionNotice({
 }) {
   const line = useSessionNoticeLine({ tracker, loops, showLogged });
   if (line === null || !underScore) return line;
+  return <UnderScore>{line}</UnderScore>;
+}
+
+/**
+ * A line under the score that stays readable there. The loop sheet's header
+ * is fixed over the foot of the window, and a score box that ends just above
+ * it (a tablet in portrait, a phone at the top of the page) left the line
+ * behind that header (20 batch 3 QA, issue 1). So it sticks above the header
+ * (`--under`: the header's height, and on a phone the tab bar's under it),
+ * rising over the score's lower edge as far as that takes.
+ *
+ * A sticky box can't leave its wrapper, so the wrapper starts `--rise` up the
+ * score, a negative margin filled by a spacer of the same length: in the
+ * page's flow the line is still the one under the score, and its coming moves
+ * nothing. The rise is the line's own height as drawn, the gap above it and
+ * `--under`: enough for all of the line to clear the header for as long as
+ * the score's end is in the window, however many lines a long loop name or
+ * the reader's text size makes it (Copilot review on #49: a fixed 4rem let a
+ * line taller than that run behind the header). With the score's end below
+ * the window it is below the window too, like anything under the score.
+ *
+ * Rendered only while there is something to say, so it measures the line it
+ * mounts with. Nothing of the wrapper is drawn or takes a press but the line:
+ * taps on the bars under its spacer go to the score.
+ */
+function UnderScore({ children }: { children: ReactNode }) {
+  const lineRef = useRef<HTMLDivElement>(null);
+  const height = useHeightOf(lineRef);
   return (
-    // Nothing of the wrapper is drawn or takes a press but the notice: taps on the bars under
-    // its spacer go to the score.
-    <div className={`pointer-events-none ${UNDER_SCORE_RISE.wrapper}`}>
-      <div className={UNDER_SCORE_RISE.spacer} aria-hidden="true" />
+    <div
+      className="pointer-events-none [--under:calc(6.75rem+env(safe-area-inset-bottom))] md:[--under:calc(3.25rem+env(safe-area-inset-bottom))]"
+      style={
+        {
+          '--rise': `calc(${height}px + 0.75rem + var(--under))`,
+          marginTop: 'calc(var(--rise) * -1)',
+        } as CSSProperties
+      }
+    >
+      <div style={{ height: 'var(--rise)' }} aria-hidden="true" />
       <div
-        // The sheet's header (and on a phone the tab bar under it), as the score box's own
-        // bottom scroll margin has them, less the space that margin leaves above the header.
-        className="pointer-events-auto sticky bottom-[calc(6.75rem+env(safe-area-inset-bottom))] w-fit max-w-full rounded-control bg-canvas px-2 py-1 md:bottom-[calc(3.25rem+env(safe-area-inset-bottom))]"
+        ref={lineRef}
+        className="pointer-events-auto sticky bottom-(--under) w-fit max-w-full rounded-control bg-canvas px-2 py-1"
         data-testid="session-notice-under-score"
       >
-        {line}
+        {children}
       </div>
     </div>
   );
 }
-
-/**
- * How far the notice may rise over the score's lower edge to stay above the
- * loop sheet's header: the wrapper's negative margin and the spacer that fills
- * it are one length, so in the flow the notice sits where it would without them.
- */
-const UNDER_SCORE_RISE = { wrapper: '-mt-16', spacer: 'h-16' } as const;
 
 /** The notice's line itself; null when there is nothing to say. */
 function useSessionNoticeLine({

@@ -309,6 +309,36 @@ describe('withLeadInOnShow (13.26: what leads in to the first bar stays on show)
     });
   });
 
+  // Copilot review on #49: the lead-in is kept only while all of the first bar still shows
+  // with it. Bar 1 being played with its last notes off the box's edge is worse than no clef.
+  describe('given the box’s width', () => {
+    const firstBar = (w: number): SystemBoundsLike[] => [
+      {
+        realBounds: { x: 0, y: 0, w: 3758, h: 202 },
+        bars: [
+          { index: 0, realBounds: { x: 47, y: 0, w, h: 202 } },
+          { index: 1, realBounds: { x: 47 + w, y: 0, w: 280, h: 202 } },
+        ],
+      },
+    ];
+
+    it.each([
+      ['fits with its lead-in (280 px in 358)', 280, 0],
+      ['fits to the pixel (311 px)', 311, 0],
+      ['fits alone but not with its lead-in (340 px)', 340, 47],
+      ['is wider than the box (400 px): its start is what is read first', 400, 47],
+    ])('a first bar that %s', (_, w, left) => {
+      expect(withLeadInOnShow(firstBar(w), { left: 47, behavior: 'smooth' }, 358)).toEqual({
+        left,
+        behavior: 'smooth',
+      });
+    });
+
+    it('a box not laid out yet (no width) keeps the lead-in', () => {
+      expect(withLeadInOnShow(firstBar(340), { left: 47 }, 0)).toEqual({ left: 0 });
+    });
+  });
+
   it('any other bar goes where it was asked to', () => {
     const second = { left: 327, behavior: 'smooth' } as const;
     expect(withLeadInOnShow(PHONE, second)).toBe(second);

@@ -501,7 +501,8 @@ function scrollBoxToBar(
  * Keeps what leads in to the first bar drawn on show: every scroll asked of
  * the score box through `scrollTo` goes where `withLeadInOnShow` says, which
  * is the box's start instead of the first bar's own left edge (13.26: a phone
- * opened the tab 47 px along, the track's name and the bar number cut off).
+ * opened the tab 47 px along, the track's name and the bar number cut off),
+ * unless the first bar is too wide to show whole from there.
  *
  * The box's own `scrollTo` is wrapped because alphaTab's scrolls can't be
  * reached any other way short of replacing its scroll handler: it scrolls the
@@ -533,7 +534,7 @@ function keepLeadInOnShow(scrollElement: HTMLElement, systems: StaffSystems): ()
       scrollTo(...(args as [number, number]));
       return;
     }
-    scrollTo(withLeadInOnShow(systems(), target));
+    scrollTo(withLeadInOnShow(systems(), target, scrollElement.clientWidth));
   };
   scrollElement.scrollTo = kept;
   return () => {

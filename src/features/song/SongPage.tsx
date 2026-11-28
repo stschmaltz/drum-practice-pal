@@ -279,6 +279,9 @@ function SongPlayer({
             ? 'playing'
             : null,
       scoreCovered: sheetRoom,
+      // Not the fold: with the controls shown again mid-song ("Show controls") a turn of the
+      // phone still has to bring the bar being played, or the count-in number, back.
+      running: !onRecording && isRunning(snapshot.status),
     },
   );
   // A soundfont failure still leaves readable notation; these leave an empty white box.

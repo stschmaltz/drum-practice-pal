@@ -738,6 +738,30 @@ None beyond the Accepted lines (20.3a to 20.3n) and D11 for Shane.
   - Not run: the rest of the suite, by this batch's rule; Safari and Firefox.
 - No migration, so `npm run test:db` was not run. Nothing was written to the shared database but the specs' throwaway users, which their fixture deletes by id, files first. No screenshot was rewritten.
 
+### Copilot review
+
+Three comments on PR #49 (at `5b809bd`). Each was checked with a failing test before anything changed; all three were real.
+
+1. **Real. `src/features/player/barScroll.ts`, `withLeadInOnShow`: the box's start can clip a first bar that fitted where the scroll was asked to go.** The rule sent every scroll aimed at the first bar's left edge to 0. A first bar 340 px wide at x 47 in a 358 px box shows whole at `scrollLeft` 47 and loses its last 29 px at 0, and that scroll is also the one alphaTab makes while bar 1 is being played.
+   - The rule now takes the box's width (`scrollElement.clientWidth`, passed by `keepLeadInOnShow`): the lead-in is kept only while all of the first bar still shows from the box's start; otherwise the scroll goes where it was asked. Notes over clef when both can't show; a box with no width yet keeps the lead-in.
+   - For the fixture and any first bar up to 311 px on a 390 px phone nothing changes: `jam.spec.ts`, "the tab opens with nothing scrolled away to the left of bar 1…", passes as it was at all three sizes. A wider first bar opens as it did before 13.26 (Accepted 20.3d says so).
+   - Test: `barScroll.test.ts`, "given the box's width" (fits, fits to the pixel, fits alone but not with its lead-in, wider than the box, no width). Two of the five failed before the change.
+2. **Real. `src/features/song/playerScreen.tsx`: the notice could rise 4rem and no more.** With a loop name long enough for three lines on a 320 px phone the notice is 68 px tall; with the score's end at the header's top it ran 15 px behind the header, and on a tablet with the score's end 30 px under the header's top, 26 px.
+   - `UnderScore` (new, in the same file) measures the line it holds (`useHeightOf`) and sets the rise to that height, the gap above it and the header's height (`--under`, which is also its sticky `bottom`). So all of the notice clears the header for as long as the score's end is in the window, at any number of lines and at the reader's text size. The negative margin and the spacer are the same length, so a new measure moves nothing in the flow.
+   - Test: `design.spec.ts`, "a “Practice logged” of several lines is all above the loop sheet's header…": a 77-character loop name, on a 320 px phone, a tablet and a laptop, at 100% and 125% text, with the score's end 20 px above the header's top, at it, and 30 px under it; each place is asserted to have been reached. It failed on the fixed 4rem at phone and tablet (the figures above) and passes with the measured rise.
+   - A two-line notice, the likely case in real use, was short too: the tablet's notice in that test is two lines (48 px) and is the one that ran 26 px behind. By the same sum a two-line notice with the score's end right at the header needed 66 px of rise against the 64 allowed; that place was not measured on its own.
+3. **Real. `src/features/song/useJamMode.ts`: "Show controls" took the turn's listeners away.** The turn was watched while `scoreOnScreen === 'playing'`, and the Tab page sets that from the fold, so with the controls shown again mid-song it was null and a turn left the bar being played below the window.
+   - `useJamMode` takes `running` as an option of its own; the Tab page passes `!onRecording && isRunning(snapshot.status)`. A turn brings the score while that is true and bars are not being picked (`scoreOnScreen !== 'picking-bars'`); left out, it is `scoreOnScreen === 'playing'` as before, which is what the practice screen passes anyway. "Show controls" itself still scrolls nothing.
+   - Tests: `useJamMode.test.tsx`, "playing with the controls shown (Show controls): a turn still brings the score…" (failed before) and "running while bars are being picked: a turn brings nothing"; `player.spec.ts`, "a phone turned on its side while playing with the controls shown keeps the beat cursor in the window" (phone project; three turns), which failed with the flag taken out of `SongPage.tsx` and passes with it.
+
+**Docs.** `docs/review-checklist.md`: three additions, since no row covered them: "A snap that doesn't know the box's size" (Gestures), "Listening while a stand-in for the state says so" (Gates), and "Words in a box that can't grow" now covers a fixed allowance. `AGENTS.md`, "The score stays put": the lead-in rule's width, `UnderScore` and its measured rise, and the turn watched on `running`. `docs/plan.md`, Accepted: 20.3d (a first bar too wide for the box and its lead-in opens at its own edge) and 20.3m (how far the notice can lie over the score now).
+
+**Checks**
+
+- `npm run check`: green, 171 test files passed and 1 skipped, 7220 tests passed and 2 skipped.
+- e2e, Chromium, a development build on `E2E_PORT=4383` (free when checked, stopped after): `player.spec.ts`, `design.spec.ts` and `jam.spec.ts` whole at phone and desktop, 120 passed and 18 skipped by their own size conditions; `practice.spec.ts` whole at phone and desktop, 35 passed and 1 skipped; the three new or changed tests at tablet too.
+- Each new e2e was run against the app without its fix and failed there.
+
 ## Batch 4: Tab page, the loop sheet
 
 ### Build

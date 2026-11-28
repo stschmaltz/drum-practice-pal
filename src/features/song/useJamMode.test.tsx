@@ -11,7 +11,7 @@ import { useJamMode, type ScoreOnScreen } from './useJamMode';
  * frames run when the test says so.
  */
 function setup(
-  start: { scoreOnScreen: ScoreOnScreen; scoreCovered?: boolean },
+  start: { scoreOnScreen: ScoreOnScreen; scoreCovered?: boolean; running?: boolean },
   { strict = false }: { strict?: boolean } = {},
 ) {
   const { player, engine } = loopPlayer();
@@ -32,17 +32,19 @@ function setup(
     service,
     scoreOnScreen,
     scoreCovered = false,
+    running,
   }: {
     service: PlayerService | null;
     scoreOnScreen: ScoreOnScreen;
     scoreCovered?: boolean;
+    running?: boolean;
   }) {
     const scrollRef = useRef<HTMLDivElement>(null);
     const stickyBarRef = useRef<HTMLDivElement>(null);
     useJamMode(
       service,
       { scrollRef, stickyBarRef },
-      { seekOnTap: true, scoreOnScreen, scoreCovered },
+      { seekOnTap: true, scoreOnScreen, scoreCovered, running },
     );
     return (
       <>
@@ -59,7 +61,11 @@ function setup(
     );
   }
 
-  let props = { scoreCovered: false, ...start };
+  let props: {
+    scoreOnScreen: ScoreOnScreen;
+    scoreCovered: boolean;
+    running?: boolean;
+  } = { scoreCovered: false, ...start };
   const view = render(<Screen service={player} {...props} />, { reactStrictMode: strict });
   return {
     brought,
@@ -179,6 +185,35 @@ describe('useJamMode, a turn of the device while playing (13.29)', () => {
     screen.resize(390);
     screen.frame();
     expect(screen.taken()).toEqual(['nearest instant']);
+  });
+
+  // Copilot review on #49: "Show controls" unfolds the bar while the song plays on, and the
+  // screen then asks for nothing at a start (`scoreOnScreen` null). The turn is still a turn.
+  it('playing with the controls shown (Show controls): a turn still brings the score, in its frame and at its drawing', () => {
+    const screen = setup({ scoreOnScreen: 'playing', running: true });
+    screen.taken();
+    screen.set({ scoreOnScreen: null });
+    expect(screen.taken(), 'Show controls scrolls nothing').toEqual([]);
+    screen.resize(844);
+    screen.frame();
+    expect(screen.taken()).toEqual(['nearest instant']);
+    screen.redrawn();
+    expect(screen.taken()).toEqual(['nearest instant']);
+    // Paused there: nothing more listens.
+    screen.set({ running: false });
+    screen.resize(390);
+    screen.frame();
+    screen.redrawn();
+    expect(screen.taken()).toEqual([]);
+  });
+
+  it('running while bars are being picked: a turn brings nothing', () => {
+    const screen = setup({ scoreOnScreen: 'picking-bars', running: true });
+    screen.taken();
+    screen.resize(844);
+    screen.frame();
+    screen.redrawn();
+    expect(screen.taken()).toEqual([]);
   });
 
   it('while nothing plays, or while bars are being picked, a turn brings nothing', () => {

@@ -37,6 +37,15 @@ export interface JamModeOptions {
    * it on.
    */
   scoreCovered?: boolean;
+  /**
+   * Playback is running (playing or counting in) on a score this screen
+   * shows, whatever `scoreOnScreen` says: a turn of the device then brings the
+   * score back (13.29). It is its own flag because `scoreOnScreen` is null
+   * while the song plays on with the controls shown ("Show controls"), which
+   * asks for no scroll at a start but is still a count-in or a bar being
+   * played. Left out, it is `scoreOnScreen === 'playing'`.
+   */
+  running?: boolean;
 }
 
 /**
@@ -47,11 +56,16 @@ export interface JamModeOptions {
 export function useJamMode(
   player: PlayerService | null,
   refs: JamModeRefs,
-  { seekOnTap, scoreOnScreen, scoreCovered = false }: JamModeOptions,
+  { seekOnTap, scoreOnScreen, scoreCovered = false, running }: JamModeOptions,
 ): void {
   useSeekOnTap(player, seekOnTap);
   useScoreOnScreen(refs, scoreOnScreen, scoreCovered);
-  useScoreOnScreenAfterTurn(player, refs, scoreOnScreen === 'playing');
+  // Never while bars are being picked: the score is where the form put it, above the sheet.
+  const turnsBringScore =
+    running === undefined
+      ? scoreOnScreen === 'playing'
+      : running && scoreOnScreen !== 'picking-bars';
+  useScoreOnScreenAfterTurn(player, refs, turnsBringScore);
 }
 
 function useSeekOnTap(player: PlayerService | null, enabled: boolean): void {

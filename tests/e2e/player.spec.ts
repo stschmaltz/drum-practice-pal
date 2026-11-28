@@ -1028,6 +1028,49 @@ test('a small phone turned on its side, back, and on its side again while playin
   await expect(playButton(page)).toHaveText('Play');
 });
 
+// Copilot review on #49: "Show controls" unfolds the bar while the song plays on. The page
+// then asks for no scroll at a start, and with that the turn's listeners went too: a phone
+// turned after it left the bar being played below the window.
+test('a phone turned on its side while playing with the controls shown keeps the beat cursor in the window', async ({
+  user,
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'a phone turned on its side');
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await closeLoopPanel(page);
+  await setSpeed(page, 50);
+  await chooseCountIn(page, 0);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await windowScrollSettled(page);
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await showControls(page);
+  await expect(controls(page).getByRole('button', { name: 'Hide controls' })).toBeVisible();
+  await windowScrollSettled(page);
+
+  for (const size of [
+    { width: 844, height: 390 },
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect
+      .poll(() => beatCursorOnScreen(page), {
+        message: `turned to ${size.width} x ${size.height}: beat cursor`,
+        timeout: 4_000,
+      })
+      .toBe(true);
+    await windowScrollSettled(page);
+    expect(await beatCursorOnScreen(page), `${size.width} x ${size.height}, once still`).toBe(true);
+    // Still playing, and the controls still shown: the turn folded nothing.
+    await expect(playButton(page)).toHaveText('Pause');
+    await expect(controls(page).getByRole('button', { name: 'Hide controls' })).toBeVisible();
+  }
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+});
+
 // Unit 20 batch 3 (20.7a): the app's offline banner comes and goes above the song. The score
 // must not move with it, or the bars being read jump whenever the connection does.
 test('the connection going and coming back leaves the score where it is, at the top of the page and scrolled', async ({

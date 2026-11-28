@@ -999,6 +999,69 @@ test('a refused Mark finished from the practice screen’s prompt: the prompt is
   await expect(page.getByText(/Couldn't (mark the loop finished|reopen the loop)/)).toHaveCount(0);
 });
 
+// Copilot review on #49: the notice rose over the score by a fixed 4rem at most, so one
+// taller than that (a long loop name over several lines, the narrowest phone, larger text)
+// still ran behind the sheet's header. Its whole box is asked about, not its middle.
+test('a “Practice logged” of several lines is all above the loop sheet’s header where it arrives, at the reader’s text size too', async ({
+  user,
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const name = 'The long fill that leads out of the second chorus and into the bridge, slowly';
+  await shortSessions(page, 2);
+  if (testInfo.project.name === 'phone') await page.setViewportSize({ width: 320, height: 640 });
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await chooseCountIn(page, 0);
+  await saveNewLoop(page, { name, firstBar: 1, lastBar: 2 });
+  await closeLoopPanel(page);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await playButton(page).click();
+  await playFor(page, 3_000);
+  const notice = page.getByTestId('session-notice-under-score');
+  await expect(notice).toContainText('into the bridge');
+
+  /** The notice against the header, with the score's lower edge at `offset` px above the header's top. */
+  const placed = async (offset: number | null) => {
+    if (offset !== null) {
+      const scoreNow = await boxOf(viewport(page), 'score');
+      const headerNow = await boxOf(loopSheetHeader(page), 'sheet header');
+      const by = scoreNow.y + scoreNow.height - headerNow.y + offset;
+      await page.evaluate((top) => window.scrollBy({ top, behavior: 'instant' }), by);
+    }
+    const box = await boxOf(notice, 'notice');
+    const header = await boxOf(loopSheetHeader(page), 'sheet header');
+    const score = await boxOf(viewport(page), 'score');
+    return {
+      // How far the header's top is under the notice's end: negative when it runs behind.
+      clear: Math.round(header.y - (box.y + box.height)),
+      beside: box.x < header.x + header.width && header.x < box.x + box.width,
+      scoreEnd: Math.round(header.y - (score.y + score.height)),
+      height: Math.round(box.height),
+    };
+  };
+  for (const text of ['', '125%']) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+    }, text);
+    const at = `[${testInfo.project.name}] text ${text || '100%'}`;
+    // The score's end a line above the header's top, right at it (the notice's own line is
+    // then all behind the header), and 30 px under it, still in the window: the notice has to
+    // rise over the score by all of its height and more. Each place is checked to have been
+    // reached, so a pass can't be a page that didn't scroll there.
+    for (const offset of [20, 0, -30]) {
+      const place = await placed(offset);
+      const where = `${at}, the score's end ${offset} px above the header: ${JSON.stringify(place)}`;
+      expect(Math.abs(place.scoreEnd - offset), `${where}: reached`).toBeLessThanOrEqual(2);
+      if (testInfo.project.name !== 'desktop') {
+        expect(place.height, `${where}: several lines`).toBeGreaterThan(40);
+      }
+      if (place.beside) expect(place.clear, where).toBeGreaterThanOrEqual(0);
+      await expect(notice, where).toBeInViewport({ ratio: 1 });
+    }
+    expect(await textSpillingOutOf(notice), at).toEqual([]);
+  }
+});
+
 /** What is drawn over the middle of `locator`, as words for the failure; null when nothing is. */
 const coveredBy = (locator: Locator) =>
   locator.evaluate((element) => {
