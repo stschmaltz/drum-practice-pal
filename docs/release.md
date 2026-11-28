@@ -116,4 +116,34 @@ Workers Builds runs `npm run build`, then `npx wrangler deploy` on `main` (`wran
 
 - A bad deploy: Workers, Deployments, roll back to the previous version. The service worker of the bad build stays until the next build is offered; users see "Reload to update" once the rollback is live.
 - A bad migration: migrations are not reversible by the CLI. Write a new migration that undoes it, check it locally with `npm run db:reset` and `npm run test:db`, then push that.
-- Storage files with no songs row (failed rollbacks, deleted users) are harmless; see the Carried forward list in `docs/plan.md` before cleaning them by hand.
+- Storage files with no songs row (failed rollbacks, deleted users) are harmless; section 7 lists and removes them. Never clean them by hand.
+
+## 7. Orphan files in Storage (`npm run db:sweep`)
+
+Not a release step: run it now and then, or when Storage use looks high. A file in `gp-files` with no songs row is left by a rollback that failed, by a deleted user (Storage objects aren't tied to `auth.users`), and by an upload whose insert answer was lost (the app keeps that file on purpose, since the insert may still commit). They block nothing and no one can reach them.
+
+The sweep reads every folder of the bucket and every `songs.file_path`, and prints each file that no row points at, plus anything whose path isn't `{user_id}/{song_id}.gp`. It is a dry run unless `--delete` is given, and it points at the local stack unless both `SWEEP_SUPABASE_URL` and `SWEEP_SUPABASE_SECRET_KEY` are set (its own two names: the variables the other scripts read can't aim it at a hosted project). Its first line says where it points (the project's name and the URL's origin). It never prints the key; set the key for the one command and don't leave it in the shell. The URL is the project's bare address: one with a username or password in it is refused.
+
+- [ ] Dry run first, and read the list:
+
+  ```bash
+  SWEEP_SUPABASE_URL=https://<project-ref>.supabase.co SWEEP_SUPABASE_SECRET_KEY=<secret key> npm run db:sweep
+  ```
+
+  Each line is a path, why it is listed ("no songs row" or "not a song file path"), when it was last written, and "(kept: not older than 24 h)" for one `--delete` would leave. The last line says "Dry run: nothing was removed" and how many `--delete` would remove. `--user <uuid>` (repeatable, or comma-separated) limits it to those users' folders.
+
+- [ ] Only then, and only Shane: the same command with the options after a `--` of their own:
+
+  ```bash
+  SWEEP_SUPABASE_URL=https://<project-ref>.supabase.co SWEEP_SUPABASE_SECRET_KEY=<secret key> npm run db:sweep -- --delete --yes-delete-on <project-ref>
+  ```
+
+  - The `--` matters. `npm run db:sweep --delete` gives the flag to npm, the script sees none, and it is a dry run: its second line says "Mode: dry run" and its last "nothing was removed". A run that deletes says "Mode: DELETE".
+
+  - It lists again and removes only what that run listed, so a file uploaded after the dry run is judged afresh.
+  - It removes only files last written more than a day ago (`--older-than <hours>` can raise that; away from the local stack it can't go under 24).
+  - Just before each batch goes it reads `songs` once more, and keeps any file a row has appeared for.
+  - It prints `removed <path>` for each file as it goes and stops at the first step that fails; what it printed before then is gone, the rest is untouched, and running it again carries on.
+  - Without `--yes-delete-on` naming the project it prints the target and stops. There is no undo: Storage has no trash.
+
+On the local stack `npm run db:sweep` needs nothing set, and `--delete` needs no `--yes-delete-on`. A local stack shared between worktrees gets `--user` with `--delete`, or it removes the orphans another session's tests have just made.

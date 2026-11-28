@@ -44,6 +44,11 @@ export async function removeUserFiles(admin: DbClient, userId: string): Promise<
     const { data: files, error: listError } = await bucket.list(userId);
     if (listError) throw listError;
     if (files.length === 0) return;
+    // A subfolder is listed by name with no id, and removing that name removes nothing:
+    // without this the loop would never end. The app never makes one.
+    if (files.some((file) => file.id === null)) {
+      throw new Error(`gp-files/${userId} has a subfolder; see npm run db:sweep`);
+    }
     const { error: removeError } = await bucket.remove(
       files.map((file) => `${userId}/${file.name}`),
     );
