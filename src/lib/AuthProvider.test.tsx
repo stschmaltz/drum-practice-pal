@@ -1,5 +1,5 @@
-import { act, render, renderHook, screen } from '@testing-library/react';
-import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { onlineManager, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import {
   authListenerCount,
   emitAuthEvent,
@@ -7,7 +7,7 @@ import {
   fakeSession,
   resetFakeSupabase,
 } from '@/test/fakeSupabase';
-import { testQueryClient, wrapperFor, signedOut } from '@/test/render';
+import { settle, testQueryClient, wrapperFor, signedOut } from '@/test/render';
 import { useAuth, useSignedInUser } from './auth';
 import { AuthProvider } from './AuthProvider';
 
@@ -125,6 +125,33 @@ describe('AuthProvider', () => {
     queryClient.setQueryData(['settings', 'u1'], { metronome_on: true });
     act(() => emitAuthEvent('TOKEN_REFRESHED', fakeSession('u1')));
     expect(queryClient.getQueryData(['settings', 'u1'])).toEqual({ metronome_on: true });
+  });
+
+  // 13.01: whoever refreshed the token (supabase-js's timer, a queued write, another tab),
+  // a screen left on "Your sign-in has run out" reads again by itself.
+  it('reads again a query refused for its token once the token is refreshed, and only then', async () => {
+    const { queryClient } = renderProvider();
+    act(() => emitAuthEvent('INITIAL_SESSION', fakeSession('u1')));
+    let reads = 0;
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ['songs', 'u1'],
+      queryFn: async () => {
+        reads += 1;
+        if (reads === 1) throw { message: 'JWT expired', code: 'PGRST303' } as unknown as Error;
+        return ['a song'];
+      },
+    });
+    const stop = observer.subscribe(() => {});
+    await waitFor(() => expect(observer.getCurrentResult().isError).toBe(true));
+
+    act(() => emitAuthEvent('SIGNED_IN', fakeSession('u1')));
+    await settle();
+    expect(reads).toBe(1);
+
+    act(() => emitAuthEvent('TOKEN_REFRESHED', fakeSession('u1')));
+    await waitFor(() => expect(observer.getCurrentResult().data).toEqual(['a song']));
+    expect(reads).toBe(2);
+    stop();
   });
 
   it('unsubscribes on unmount', () => {

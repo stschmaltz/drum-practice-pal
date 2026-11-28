@@ -1,5 +1,5 @@
 import type { IconName } from '@/components/icons';
-import { SONGS_PATH, STATS_PATH } from '@/lib/routes';
+import { SETTINGS_PATH, SONGS_PATH, STATS_PATH } from '@/lib/routes';
 
 export interface NavItem {
   to: string;
@@ -15,7 +15,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: SONGS_PATH, label: 'Songs', icon: 'music', alsoFor: ['/songs/'] },
   { to: STATS_PATH, label: 'Stats', icon: 'chart', alsoFor: [] },
-  { to: '/settings', label: 'Settings', icon: 'settings', alsoFor: [] },
+  { to: SETTINGS_PATH, label: 'Settings', icon: 'settings', alsoFor: [] },
 ];
 
 /** Whether the item is the current page: its own path exactly, or a path under one it stands for. */

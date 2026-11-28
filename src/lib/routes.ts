@@ -7,6 +7,7 @@ import { isUuid } from './randomUuid';
 
 export const SONGS_PATH = '/';
 export const STATS_PATH = '/stats';
+export const SETTINGS_PATH = '/settings';
 
 /** A song's overview: its loops and how far each has come. Loads no player. */
 export const songPath = (songId: string) => `/songs/${songId}`;

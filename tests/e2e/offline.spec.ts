@@ -108,7 +108,7 @@ function recordLoopWritesWhileOffline(context: BrowserContext) {
 
 /** The Sign out button in the page's main content (the sidebar has its own). */
 const settingsSignOut = (page: Page) =>
-  page.getByRole('main').getByRole('button', { name: 'Sign out' });
+  page.getByRole('main').getByRole('button', { name: 'Sign out', exact: true });
 
 test('offline, a song opened before plays its loops, and the practice syncs once with no duplicates', async ({
   page,
@@ -375,6 +375,10 @@ test('offline, a loop opens from the home page and every control that needs the 
   await expect(
     page.getByRole('main').getByText("You can sign out once you're back online."),
   ).toBeVisible();
+  // The finish is queued, so the way round is offered, and offline it is locked too.
+  await expect(
+    page.getByRole('main').getByRole('button', { name: 'Sign out anyway' }),
+  ).toHaveAttribute('aria-disabled', 'true');
 
   // The songs list: no edits or deletes.
   await navLink(page, 'Songs').click();

@@ -13,6 +13,10 @@
  * cache knows only its own) and entries an earlier page left before the
  * replay has sent them. It is read asynchronously, so the press asks
  * `hasUnsentWritesAnywhere`.
+ *
+ * Where the writes never arrive (a connection that reports online and answers
+ * nothing), "Sign out anyway" says what is waiting before it throws it away:
+ * `useUnsentLines`.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useIsMutating, type QueryClient } from '@tanstack/react-query';
@@ -22,7 +26,9 @@ import { keepaliveSendsPending, subscribeKeepaliveSends } from '@/features/pract
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import { songLinkKeys } from '@/features/recordings/songLinkKeys';
 import { settingsKeys } from '@/features/settings/useSettings';
-import { hasOutboxEntries, watchOutboxEntries } from './outbox';
+import type { OutboxEntry } from './offlineDb';
+import { hasOutboxEntries, watchOutbox, watchOutboxEntries } from './outbox';
+import { countUnsent, unsentLines } from './unsentSummary';
 
 const unsentFilters = (userId: string) => [
   { mutationKey: loopKeys.writes(userId) },
@@ -82,4 +88,39 @@ function useOutboxHasEntries(userId: string): boolean {
   );
   // Another user's answer, from before a switch of account, says nothing about this one.
   return hasEntries?.userId === userId && hasEntries.value;
+}
+
+/**
+ * The writes above that have no outbox entry to count: sent at once and never
+ * queued (an upload, a song edit or delete, a settings save, a save of a
+ * song's recordings).
+ */
+const unqueuedFilters = (userId: string) => [
+  { mutationKey: songKeys.writes(userId) },
+  { mutationKey: settingsKeys.writes(userId) },
+  { mutationKey: songLinkKeys.writes(userId) },
+];
+
+function isUnqueuedWriteKey(key: readonly unknown[] | undefined, userId: string): boolean {
+  if (!key) return false;
+  return unqueuedFilters(userId).some(
+    ({ mutationKey }) =>
+      mutationKey.length <= key.length && mutationKey.every((part, index) => key[index] === part),
+  );
+}
+
+/**
+ * What the user has waiting, one line per kind (unsentSummary.ts), kept up to
+ * date while it is on show. Only asked while `useHasUnsentWrites` is true.
+ */
+export function useUnsentLines(userId: string): string[] {
+  const [read, setRead] = useState<{ userId: string; entries: OutboxEntry[] | null } | null>(null);
+  useEffect(() => watchOutbox(userId, (entries) => setRead({ userId, entries })), [userId]);
+  const savesInProgress =
+    useIsMutating({
+      predicate: (mutation) => isUnqueuedWriteKey(mutation.options.mutationKey, userId),
+    }) > 0;
+  // Not read yet, or another user's answer: nothing to count from.
+  const entries = read?.userId === userId ? read.entries : null;
+  return unsentLines(entries === null ? null : countUnsent(entries), savesInProgress);
 }

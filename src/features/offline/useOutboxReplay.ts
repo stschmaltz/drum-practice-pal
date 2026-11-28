@@ -23,7 +23,9 @@ import { takeLeftoverOutboxEntries, type LeftoverEntry } from './outbox';
  *
  * No cancel on unmount: entries are claimed as they are read (so StrictMode's
  * second run finds none), and a claimed entry that isn't sent would wait for
- * the next page. After a sign-out the server refuses them, which drops them.
+ * the next page. After a sign-out the server refuses them as nobody's; their
+ * rows stay (outbox.ts) and this sends them when the same user is back.
+ * Another user's entries are never read: the outbox is asked for this user's.
  */
 export function useOutboxReplay(): void {
   const user = useSignedInUser();

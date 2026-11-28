@@ -17,7 +17,8 @@ import {
   type QueryCall,
 } from '@/test/fakeSupabase';
 import { LOOP_SONG_ID, loopRow } from '@/test/loopTable';
-import { settle, testQueryClient, wrapperFor } from '@/test/render';
+import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
+import { clearOfflineData } from './offlineData';
 import { offlineDb, type OutboxEntry } from './offlineDb';
 import { outboxEntries } from './outbox';
 import { hasUnsentWrites, useHasUnsentWrites } from './unsentWrites';
@@ -749,5 +750,87 @@ describe('the outbox while an answered write is being taken out of it (14.6), th
     });
     await settle();
     expect(sessionInserts()).toEqual(['s1']);
+  });
+});
+
+// 13.05a: a sign-out the server forces (a refresh it refused) used to empty the outbox,
+// and what was still on its way was answered as nobody's and dropped without a word.
+describe('writes still unsent at a sign-out the server forces', () => {
+  const asNobody: FakeResult = {
+    data: null,
+    error: { message: 'permission denied for table practice_sessions', code: '42501' },
+  };
+  const queuedIds = async (userId = USER) =>
+    (await outboxEntries(userId)).map((entry) => entry.id).sort();
+
+  /** What AuthProvider and main.tsx do on SIGNED_OUT. */
+  async function signedOutByTheServer(queryClient: ReturnType<typeof testQueryClient>) {
+    queryClient.clear();
+    await clearOfflineData();
+  }
+
+  it('a session log stays on the device, is sent once when the same user signs in again, and never from another account', async () => {
+    let answer!: (result: FakeResult) => void;
+    queryResult.mockReturnValueOnce(new Promise<FakeResult>((resolve) => (answer = resolve)));
+    const queryClient = testQueryClient();
+    const page = renderHook(() => useLogSession(), { wrapper: wrapperFor(queryClient) });
+    act(() => page.result.current.mutate(record('s1')));
+    await waitFor(() => expect(sessionInserts()).toEqual(['s1']));
+
+    await signedOutByTheServer(queryClient);
+    page.unmount();
+    // The request still out is answered for a session that no longer exists.
+    await act(async () => answer(asNobody));
+    await settle();
+    expect(await queuedIds()).toEqual(['s1']);
+
+    // Someone else signs in on this device: nothing of the first user's is read or sent.
+    queryResult.mockResolvedValue(ok(null));
+    const other = renderHook(() => useOutboxReplay(), {
+      wrapper: wrapperFor(testQueryClient(), signedInAs('someone-else')),
+      reactStrictMode: true,
+    });
+    await settle();
+    expect(sessionInserts()).toEqual(['s1']);
+    expect(await queuedIds()).toEqual(['s1']);
+    other.unmount();
+
+    // The same user again, on the same page: the kept practice goes, once.
+    renderHook(() => useOutboxReplay(), {
+      wrapper: wrapperFor(testQueryClient()),
+      reactStrictMode: true,
+    });
+    await waitFor(() => expect(sessionInserts()).toEqual(['s1', 's1']));
+    await waitFor(async () => expect(await queuedIds()).toEqual([]));
+    await settle();
+    expect(sessionInserts()).toEqual(['s1', 's1']);
+  });
+
+  it("a loop's speed waiting between tries stays too, and is saved when the user is back", async () => {
+    queryResult.mockResolvedValue(dropped);
+    const queryClient = testQueryClient();
+    queryClient.setQueryData(loopKeys.forSong(USER, LOOP_SONG_ID), [
+      loopRow('a', { speed_ratio: 1 }),
+    ]);
+    const page = renderHook(() => useUpdateLoop(LOOP_SONG_ID), {
+      wrapper: wrapperFor(queryClient),
+    });
+    act(() => page.result.current.mutate({ loopId: 'a', changes: { speed_ratio: 0.8 } }));
+    await waitFor(() => expect(loopUpdates()).toEqual([{ speed_ratio: 0.8 }]));
+    expect(await queuedIds()).toHaveLength(1);
+
+    await signedOutByTheServer(queryClient);
+    page.unmount();
+    // Its next try, a second later, goes out with no session and is refused.
+    queryResult.mockResolvedValue(asNobody);
+    await waitFor(() => expect(loopUpdates()).toHaveLength(2), { timeout: 3000 });
+    await settle();
+    expect(await queuedIds()).toHaveLength(1);
+
+    answerWith(loopRow('a', { speed_ratio: 1 }));
+    renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(testQueryClient()) });
+    await waitFor(() => expect(loopUpdates()).toHaveLength(3));
+    expect(loopUpdates()[2]).toEqual({ speed_ratio: 0.8 });
+    await waitFor(async () => expect(await queuedIds()).toEqual([]));
   });
 });

@@ -10,8 +10,16 @@
  *
  * Best effort like the rest of the database: if it can't be written, the
  * mutation still sends; only the copy that would survive a reload is missing.
+ *
+ * Entries outlive a sign-out (offlineData.ts keeps this table): one the server
+ * forces must not take practice that never reached it. They are read by user
+ * id only, so they wait for their own user's next sign-in and are never sent
+ * from another account. A hold taken before a sign-out is void after it: the
+ * send it belongs to is answered as nobody's, which says nothing about the
+ * write, so its row stays and the replay may take it.
  */
 import { liveQuery } from 'dexie';
+import { offlineGeneration, stillCurrent } from './offlineData';
 import { offlineDb, type OutboxEntry } from './offlineDb';
 
 /**
@@ -39,17 +47,27 @@ export interface LeftoverEntry {
  * Ids this page is sending, which the replay leaves alone. `holds` counts the
  * sends that have no answer yet; `deleting` the row deletes on their way. An
  * id is forgotten only when both are zero and its last delete succeeded.
+ * `signedInAt` is the sign-in the claims were made under (offlineData.ts's
+ * generation): after a sign-out they claim nothing.
  */
 interface Claims {
   holds: number;
   deleting: number;
+  signedInAt: number;
 }
 const queuedHere = new Map<string, Claims>();
 
+/** The id's claims made since the last sign-out, if a send or a replay on this page has any. */
+function claimsHeldHere(id: string): Claims | undefined {
+  const claims = queuedHere.get(id);
+  return claims !== undefined && stillCurrent(claims.signedInAt) ? claims : undefined;
+}
+
 /** Claims the id for one send; what it returns lets that one claim go. */
 function hold(id: string): () => Promise<void> {
-  // The same object for as long as the id is in the map, so every hold of it counts together.
-  const claims = queuedHere.get(id) ?? { holds: 0, deleting: 0 };
+  // The same object for as long as the id is claimed, so every hold of it counts together.
+  // Claims from before a sign-out are left to the sends that made them.
+  const claims = claimsHeldHere(id) ?? { holds: 0, deleting: 0, signedInAt: offlineGeneration() };
   queuedHere.set(id, claims);
   claims.holds += 1;
   let released = false;
@@ -57,6 +75,9 @@ function hold(id: string): () => Promise<void> {
     if (released) return;
     released = true;
     claims.holds -= 1;
+    // Signed out since this send began: its answer was the server's to nobody, so the row
+    // stays for the user's next sign-in, and the id belongs to whoever claims it after.
+    if (!stillCurrent(claims.signedInAt)) return;
     // Another send of this id has no answer yet: the row and the claim are its to drop.
     if (claims.holds > 0) return;
     // The id is forgotten only once its row is gone: forgotten first, a replay whose read
@@ -72,9 +93,11 @@ function hold(id: string): () => Promise<void> {
       return;
     }
     claims.deleting -= 1;
-    // Queued again meanwhile (its put came after this delete), or a later delete still on
-    // its way: not this one's to forget.
-    if (claims.holds === 0 && claims.deleting === 0) queuedHere.delete(id);
+    // Queued again meanwhile (its put came after this delete), a later delete still on its
+    // way, or claimed afresh after a sign-out: not this one's to forget.
+    if (claims.holds === 0 && claims.deleting === 0 && queuedHere.get(id) === claims) {
+      queuedHere.delete(id);
+    }
   };
 }
 
@@ -82,8 +105,8 @@ function hold(id: string): () => Promise<void> {
  * Queues an entry and gives back the send's hold on it, at once: a page going
  * away can keep the hold without waiting for the write.
  *
- * No generation check (offlineData.ts): that guards work which awaits
- * something before it writes, and this writes at once.
+ * No generation check before the write (offlineData.ts): that guards work
+ * which awaits something before it writes, and this writes at once.
  */
 export function putOutboxEntry(entry: OutboxEntry): OutboxHold {
   const release = hold(entry.id);
@@ -103,7 +126,7 @@ export function putOutboxEntry(entry: OutboxEntry): OutboxHold {
  * releases each once its send has settled.
  */
 export async function takeLeftoverOutboxEntries(userId: string): Promise<LeftoverEntry[]> {
-  const leftover = (await outboxEntries(userId)).filter((entry) => !queuedHere.has(entry.id));
+  const leftover = (await outboxEntries(userId)).filter((entry) => !claimsHeldHere(entry.id));
   return leftover.map((entry) => ({ entry, release: hold(entry.id) }));
 }
 
@@ -137,6 +160,24 @@ export function watchOutboxEntries(
   const subscription = liveQuery(() => hasOutboxEntries(userId)).subscribe({
     next: onChange,
     error: () => onChange(false),
+  });
+  return () => subscription.unsubscribe();
+}
+
+/**
+ * Calls `onChange` with the user's entries, now and after every change, any
+ * tab's: for saying what is waiting ("Sign out anyway"). Null when the outbox
+ * can't be read, which is not the same as empty. Returns the unsubscribe.
+ */
+export function watchOutbox(
+  userId: string,
+  onChange: (entries: OutboxEntry[] | null) => void,
+): () => void {
+  const subscription = liveQuery(() =>
+    offlineDb.outbox.where('userId').equals(userId).toArray(),
+  ).subscribe({
+    next: onChange,
+    error: () => onChange(null),
   });
   return () => subscription.unsubscribe();
 }

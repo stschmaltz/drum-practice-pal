@@ -63,7 +63,7 @@ test('nav is bottom tabs on phone and a sidebar from 768 px', async ({ user, pag
 test('sign-out returns to login and guards the app again', async ({ user, page }) => {
   await signIn(page, user, '/settings');
   // Settings has a sign-out button at every size; the sidebar adds one from 768 px.
-  await page.getByRole('main').getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/login/);
   await page.goto('/settings');
   await expect(page).toHaveURL(/\/login\?next=%2Fsettings$/);
@@ -106,7 +106,7 @@ test('signing out on one device leaves the other signed in', async ({ user, brow
     await signIn(page, user, '/settings');
     await signIn(phone, user, '/settings');
 
-    await page.getByRole('main').getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page).toHaveURL(/\/login/);
 
     await phone.reload();
@@ -140,4 +140,79 @@ test('the email field takes focus on load on a laptop, and not on a phone or tab
   } else {
     await expect(email).not.toBeFocused();
   }
+});
+
+// Unit 20 batch 6 (13.01): a read refused for its access token. supabase-js refreshes
+// only a token whose stored expiry is near, so the app does it: once, then reads again.
+test.describe('a read the server refuses for its token', () => {
+  const TOKEN_REFUSED = {
+    status: 401,
+    contentType: 'application/json',
+    body: JSON.stringify({ code: 'PGRST303', message: 'JWT expired', details: null, hint: null }),
+  };
+
+  test('recovers by itself: one refresh, then the screen reads again', async ({ user, page }) => {
+    await signIn(page, user, '/');
+    await expect(page.getByText('No songs yet.', { exact: false })).toBeVisible();
+
+    let refusing = true;
+    let refreshes = 0;
+    let refused = 0;
+    await page.route('**/auth/v1/token?grant_type=refresh_token', async (route) => {
+      refreshes += 1;
+      // The server takes the refresh; from here on it takes the new token too.
+      refusing = false;
+      await route.continue();
+    });
+    await page.route('**/rest/v1/**', async (route) => {
+      if (!refusing || route.request().method() !== 'GET') return route.continue();
+      refused += 1;
+      await route.fulfill(TOKEN_REFUSED);
+    });
+
+    await page.reload();
+    await expect(page.getByText('No songs yet.', { exact: false })).toBeVisible();
+    // Not vacuous: reads were refused, and it took exactly one refresh to get past them.
+    expect(refused).toBeGreaterThan(0);
+    expect(refreshes).toBe(1);
+    // Still signed in, where it was (the magic link leaves a bare "#" on the address).
+    expect(new URL(page.url()).pathname).toBe('/');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('sends the user to sign in, and back, when the server will not refresh the session', async ({
+    user,
+    page,
+  }) => {
+    await signIn(page, user, '/stats');
+    await expect(page.getByRole('heading', { name: 'Stats' })).toBeVisible();
+
+    let refreshes = 0;
+    await page.route('**/auth/v1/token?grant_type=refresh_token', async (route) => {
+      refreshes += 1;
+      await route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 400,
+          error_code: 'refresh_token_not_found',
+          msg: 'Invalid Refresh Token: Refresh Token Not Found',
+        }),
+      });
+    });
+    await page.route('**/rest/v1/**', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      await route.fulfill(TOKEN_REFUSED);
+    });
+
+    await page.reload();
+    await expect(page).toHaveURL(/\/login\?next=%2Fstats$/);
+    expect(refreshes).toBe(1);
+    // Signed out of this device for real: a reload stays on the sign-in page.
+    await page.unrouteAll({ behavior: 'wait' });
+    await page.reload();
+    await expect(page).toHaveURL(/\/login\?next=%2Fstats$/);
+    await signIn(page, user, '/stats');
+    await expect(page.getByRole('heading', { name: 'Stats' })).toBeVisible();
+  });
 });

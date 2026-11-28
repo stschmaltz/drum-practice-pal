@@ -1,4 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
+import { discardUnsentWrites } from '@/features/offline/offlineData';
+import { readStoredSession } from '@/lib/storedSession';
 import { supabase } from '@/lib/supabase';
 import { throwIfError } from '@/lib/supabaseResult';
 
@@ -33,11 +35,30 @@ export function useVerifySignInCode() {
   });
 }
 
+export interface SignOutOptions {
+  /**
+   * "Sign out anyway": the user whose writes still unsent are deleted from this
+   * device once it is signed out. Only after they were told which (SignOutButton).
+   */
+  discardUnsentOf?: string;
+}
+
 export function useSignOut() {
-  return useMutation({
+  return useMutation<void, Error, SignOutOptions | void>({
     networkMode: 'always',
     // Local scope: signing out on the laptop shouldn't sign the phone out too.
-    // AuthProvider clears the query cache on the SIGNED_OUT event.
-    mutationFn: async () => throwIfError(await supabase.auth.signOut({ scope: 'local' })),
+    // AuthProvider clears the query cache on the SIGNED_OUT event, and main.tsx the
+    // device's files and persisted cache; writes still unsent are kept (offlineData.ts).
+    mutationFn: async (options) => {
+      const result = await supabase.auth.signOut({ scope: 'local' });
+      // auth-js removes the local session before it asks the server to revoke it, so the
+      // device can be signed out and `result` still an error (a connection that never
+      // answers). What was promised then holds: the unsent writes go. With the session
+      // still stored the user is still signed in, and nothing is deleted.
+      if (options?.discardUnsentOf !== undefined && readStoredSession() === null) {
+        await discardUnsentWrites(options.discardUnsentOf);
+      }
+      throwIfError(result);
+    },
   });
 }

@@ -84,6 +84,32 @@ const focusNothing = (page: Page) =>
 
 const shortcutDialog = (page: Page) => page.getByRole('dialog', { name: 'Keyboard shortcuts' });
 
+// Unit 20 batch 6: Sign out held up by a write that never answers, and its way round.
+test('settings with a save that never answers: the note, "Sign out anyway" and its question', async ({
+  user,
+  page,
+}) => {
+  await signIn(page, user, '/settings');
+  await page.route('**/rest/v1/user_settings*', async (route) => {
+    if (route.request().method() === 'GET') await route.continue();
+  });
+  await page.getByRole('radio', { name: '1 bar' }).check();
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  const account = page.getByRole('main');
+  const opener = account.getByRole('button', { name: 'Sign out anyway' });
+  await expect(opener).toBeVisible();
+  await expectWellDrawn(page, 'settings, sign-out held up');
+  await expectFocusRings(page, 'settings, sign-out held up');
+
+  await opener.click();
+  const question = page.getByRole('group', { name: 'Sign out anyway' });
+  await expect(question.getByRole('listitem')).toHaveCount(1);
+  await expectWellDrawn(page, 'settings, sign out anyway?');
+  await expectFocusRings(page, 'settings, sign out anyway?');
+  expect(await textSpillingOutOf(question), 'the question keeps its text inside').toEqual([]);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('the login page', async ({ page }) => {
   await page.goto('/login');
   await expect(page.getByRole('button', { name: 'Email me a sign-in link' })).toBeVisible();

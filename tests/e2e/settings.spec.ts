@@ -50,9 +50,47 @@ test('saved settings come back after signing out and in again', async ({ user, p
   await page.getByRole('button', { name: 'Save settings' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 
-  await page.getByRole('main').getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/login/);
   await signIn(page, user, '/settings');
   await expect(page.getByRole('radio', { name: '1 bar' })).toBeChecked();
   await expect(page.getByLabel('Metronome on when playback starts')).not.toBeChecked();
+});
+
+// Unit 20 batch 6 (13.05b): behind a connection that reports online and never answers,
+// a write never lands and Sign out stays off. "Sign out anyway" says what is lost first.
+test('with a save that never answers, Sign out anyway asks first, then signs out', async ({
+  user,
+  page,
+}) => {
+  await signIn(page, user, '/settings');
+  // The save is carried off and never answered.
+  await page.route('**/rest/v1/user_settings*', async (route) => {
+    if (route.request().method() === 'GET') await route.continue();
+  });
+  await page.getByRole('radio', { name: '1 bar' }).check();
+  await page.getByRole('button', { name: 'Save settings' }).click();
+
+  const account = page.getByRole('main');
+  await expect(account.getByRole('button', { name: 'Sign out', exact: true })).toBeDisabled();
+  await expect(account.getByText('still on their way')).toBeVisible();
+  await account.getByRole('button', { name: 'Sign out anyway' }).click();
+
+  const question = page.getByRole('group', { name: 'Sign out anyway' });
+  await expect(question).toBeFocused();
+  await expect(question).toContainText("These haven't reached the server yet.");
+  await expect(question.getByRole('listitem')).toHaveText(['A save that is still in progress']);
+  // Asking signs nobody out (the magic link leaves a bare "#" on the address).
+  expect(new URL(page.url()).pathname).toBe('/settings');
+
+  await question.getByRole('button', { name: 'Keep waiting' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(account.getByRole('button', { name: 'Sign out anyway' })).toBeFocused();
+
+  await account.getByRole('button', { name: 'Sign out anyway' }).click();
+  await question.getByRole('button', { name: 'Sign out and lose them' }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.reload();
+  await expect(page).toHaveURL(/\/login/);
 });

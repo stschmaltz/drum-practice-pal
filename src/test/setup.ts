@@ -4,6 +4,7 @@ import 'fake-indexeddb/auto';
 import { onlineManager } from '@tanstack/react-query';
 import { resetUpdateWaiting } from '@/features/offline/appUpdate';
 import { clearOfflineData } from '@/features/offline/offlineData';
+import { offlineDb } from '@/features/offline/offlineDb';
 import { clearVisitSittings } from '@/features/practice/visitSittings';
 
 // Each test starts online, with nothing stored on the "device" by the one before.
@@ -13,6 +14,8 @@ afterEach(async () => {
   // The visit's sittings are module state: no test starts with another's practice.
   clearVisitSittings();
   await clearOfflineData();
+  // A sign-out keeps the writes still unsent (13.05a); the next test's device has none.
+  await offlineDb.outbox.clear();
 });
 
 // jsdom's Blob has no arrayBuffer(), which the upload flow reads files with.
