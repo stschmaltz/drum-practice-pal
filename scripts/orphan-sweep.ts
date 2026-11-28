@@ -20,8 +20,11 @@ export interface SweepRun {
   now: Date;
   /** Smaller in tests, to prove every page is read. */
   pageSize?: number;
-  /** Called once the orphans are known, before anything is removed. */
-  onListed?: (orphans: readonly OrphanFile[], objectCount: number) => void;
+  /**
+   * Called once the orphans are known, before anything is removed, and waited for:
+   * tests change the bucket or `songs` here, between the listing and the delete.
+   */
+  onListed?: (orphans: readonly OrphanFile[], objectCount: number) => void | Promise<void>;
   /** Called with each batch as soon as it is gone, so a later failure can't hide it. */
   onRemoved?: (paths: readonly string[]) => void;
 }
@@ -130,7 +133,7 @@ export async function runSweep(admin: DbClient, run: SweepRun): Promise<SweepRes
     olderThanMs: run.olderThanMs,
   });
   const result: SweepResult = { objectCount: objects.length, orphans, removed: [], claimed: [] };
-  run.onListed?.(orphans, objects.length);
+  await run.onListed?.(orphans, objects.length);
   if (!run.delete) return result;
 
   const bucket = admin.storage.from(GP_FILES_BUCKET);

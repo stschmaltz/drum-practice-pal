@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GP_FILES_BUCKET, songFilePath } from '../../src/lib/schema.ts';
 import { localSupabaseEnv } from '../../scripts/local-supabase.ts';
 import { runSweep } from '../../scripts/orphan-sweep.ts';
+import { removeUserFiles } from '../../scripts/supabase-admin.ts';
 import { admin, createTestUser, deleteTestUser, insertSong, type TestUser } from './helpers';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -44,6 +45,11 @@ function sweepCli(args: string[], extraEnv: Record<string, string> = {}): CliRes
     },
   });
   if (result.error) throw result.error;
+  // Whatever a run prints, on either stream, it prints no key nor anything shaped like one.
+  const output = result.stdout + result.stderr;
+  expect(output).not.toContain(stack.secretKey);
+  expect(output).not.toContain(stack.publishableKey);
+  expect(output).not.toMatch(/sb_secret_|sb_publishable_|eyJ[A-Za-z0-9_-]{10,}/);
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -277,5 +283,164 @@ describe('the sweep pointed away from the local stack', () => {
     expect(status).toBe(1);
     expect(stderr).toContain('SWEEP_SUPABASE_SECRET_KEY');
     expect(stdout).not.toContain('Target:');
+  });
+});
+
+// From here on: the Test stage, on users of its own so the cases above keep their counts.
+describe('the sweep at its edges, on the real Storage and database', () => {
+  let c: TestUser | undefined;
+  let d: TestUser | undefined;
+  /** Everything put where `deleteTestUser` can't reach: a level down, or at the bucket's root. */
+  const outOfReach: string[] = [];
+
+  beforeAll(async () => {
+    c = await createTestUser('sweep-c');
+    d = await createTestUser('sweep-d');
+  });
+
+  afterAll(async () => {
+    try {
+      if (outOfReach.length > 0) {
+        const { error } = await admin.storage.from(GP_FILES_BUCKET).remove(outOfReach);
+        if (error) throw error;
+      }
+    } finally {
+      try {
+        await deleteTestUser(c);
+      } finally {
+        await deleteTestUser(d);
+      }
+    }
+  });
+
+  const scoped = (user: TestUser, overrides: Partial<Parameters<typeof runSweep>[1]> = {}) =>
+    runSweep(admin, {
+      users: [user.id],
+      delete: false,
+      olderThanMs: DAY_MS,
+      now: tomorrow(),
+      ...overrides,
+    });
+
+  it('keeps a file whose songs row is inserted between the listing and the delete', async () => {
+    // An upload whose insert lands late: the file is there, a day old, with no row yet.
+    const songId = crypto.randomUUID();
+    const lateRow = songFilePath(c!.id, songId);
+    await upload(lateRow);
+    const orphan = await newOrphan(c!);
+
+    const result = await scoped(c!, {
+      delete: true,
+      onListed: async (orphans) => {
+        expect(orphans.map((o) => o.path).sort()).toEqual([lateRow, orphan].sort());
+        await insertSong(c!, { id: songId });
+      },
+    });
+
+    expect(result.claimed).toEqual([lateRow]);
+    expect(result.removed).toEqual([orphan]);
+    expect(await exists(lateRow)).toBe(true);
+    expect(await exists(orphan)).toBe(false);
+    // And from then on it is a song's file like any other.
+    expect((await scoped(c!)).orphans).toEqual([]);
+  });
+
+  it('calls a .gp named for another user’s song an orphan, and leaves that user’s own file', async () => {
+    const songId = await insertSong(d!);
+    const theirs = songFilePath(d!.id, songId);
+    await upload(theirs);
+    // The right shape in the wrong folder: the row's file_path is d's folder, never c's.
+    const impostor = songFilePath(c!.id, songId);
+    await upload(impostor);
+
+    const listed = await scoped(c!);
+    expect(listed.orphans.map((o) => [o.path, o.reason])).toEqual([[impostor, 'no-song-row']]);
+    expect((await scoped(d!)).orphans).toEqual([]);
+
+    const result = await scoped(c!, { delete: true });
+    expect(result.removed).toEqual([impostor]);
+    expect(await exists(theirs)).toBe(true);
+  });
+
+  it('lists and removes files with names PostgREST’s filters have to quote', async () => {
+    // The re-check before a batch sends these paths in an `in.(…)` filter, which quotes a
+    // value with a comma or a bracket. Storage itself takes no double quote and nothing
+    // outside ASCII in a name ("Invalid key"), so a quote inside a quoted value can't arise.
+    const names = ['a,b.gp', '(copy).gp', "it's (1), final.gp", 'sp ace.gp', 'a&b=c.gp'];
+    const odd = names.map((name) => `${c!.id}/${name}`);
+    for (const path of odd) await upload(path);
+    for (const refused of ['q"uote.gp', 'über.gp']) {
+      const { error } = await admin.storage
+        .from(GP_FILES_BUCKET)
+        .upload(`${c!.id}/${refused}`, new Uint8Array([1]));
+      expect(error?.message).toMatch(/Invalid key/);
+    }
+    const shaped = await newOrphan(c!);
+    // A song's file in the same batch must still be found by the re-check.
+    const liveId = await insertSong(c!);
+    const liveNow = songFilePath(c!.id, liveId);
+    await upload(liveNow);
+
+    const listed = await scoped(c!);
+    expect(listed.orphans.map((o) => o.path).sort()).toEqual([...odd, shaped].sort());
+    for (const path of odd) {
+      expect(listed.orphans.find((o) => o.path === path)?.reason).toBe('not-a-song-path');
+    }
+
+    const result = await scoped(c!, { delete: true });
+    expect([...result.removed].sort()).toEqual([...odd, shaped].sort());
+    for (const path of odd) expect(await exists(path)).toBe(false);
+    expect(await exists(liveNow)).toBe(true);
+  });
+
+  it('removeUserFiles refuses a folder with a subfolder; a scoped sweep clears it, and then it is done', async () => {
+    const nested = `${d!.id}/old/deeper/notes.txt`;
+    await upload(nested);
+    outOfReach.push(nested);
+
+    await expect(removeUserFiles(admin, d!.id)).rejects.toThrow(/subfolder.*db:sweep/);
+    // It removed nothing on its way to refusing.
+    expect(await exists(nested)).toBe(true);
+
+    const { status, stdout } = sweepCli(['--delete', '--older-than', '0', '--user', d!.id]);
+    expect(status).toBe(0);
+    expect(stdout).toContain(`removed ${nested}`);
+    expect(await exists(nested)).toBe(false);
+    outOfReach.splice(outOfReach.indexOf(nested), 1);
+
+    // d's own song file (from the case above) has its row, so the sweep left it; this takes it.
+    await removeUserFiles(admin, d!.id);
+    expect((await scoped(d!)).objectCount).toBe(0);
+  });
+
+  it('finds a file at the bucket’s root only when unscoped, a page of two at a time (read only)', async () => {
+    // At the root no user's teardown reaches it: the afterAll above removes it, by its
+    // exact path (never an unscoped --delete on a shared stack), whatever fails here.
+    const atRoot = `sweep-test-${crypto.randomUUID()}.gp`;
+    outOfReach.push(atRoot);
+    await upload(atRoot);
+    const mine = await newOrphan(c!);
+
+    // Two entries a page: the root's folders and this file are only all seen by paging.
+    const paged = await runSweep(admin, {
+      users: null,
+      delete: false,
+      olderThanMs: DAY_MS,
+      now: new Date(),
+      pageSize: 2,
+    });
+    expect(paged.orphans.find((o) => o.path === atRoot)).toMatchObject({
+      reason: 'not-a-song-path',
+      oldEnough: false,
+    });
+    expect(paged.orphans.map((o) => o.path)).toContain(mine);
+    expect(paged.removed).toEqual([]);
+
+    // No user's scope reaches the root.
+    expect((await scoped(c!)).orphans.map((o) => o.path)).not.toContain(atRoot);
+    const { stdout } = sweepCli(['--user', `${c!.id},${d!.id}`]);
+    expect(stdout).not.toContain(atRoot);
+    expect(stdout).toContain(mine);
+    expect(await exists(mine)).toBe(true);
   });
 });

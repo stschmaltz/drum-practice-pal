@@ -16,7 +16,7 @@ import { isLocalSupabaseUrl } from '../src/lib/supabaseConfig.ts';
 import { localSupabaseEnv } from './local-supabase.ts';
 import { GP_FILES_BUCKET, songFilePath } from '../src/lib/schema.ts';
 import { drumTrackIndex, loadScoreFile, tempoAtBar } from '../tests/unit/score-helpers.ts';
-import { seedUsers, type SeedLink, type SeedLoop } from './seed-data.ts';
+import { seedLinkRows, seedUsers, type SeedLink, type SeedLoop } from './seed-data.ts';
 import {
   createAdminClient,
   findUserIdsByEmail,
@@ -111,14 +111,7 @@ async function seedLoop(admin: DbClient, userId: string, songId: string, loop: S
 /** The song's recordings in one insert; bar one (Unit 19) keeps its default, unset. */
 async function seedLinks(admin: DbClient, userId: string, songId: string, links: SeedLink[]) {
   if (links.length === 0) return;
-  const rows = links.map((link): TablesInsert<'song_links'> => ({
-    user_id: userId,
-    song_id: songId,
-    kind: link.kind,
-    provider: link.provider,
-    url: link.url,
-  }));
-  const { error } = await admin.from('song_links').insert(rows);
+  const { error } = await admin.from('song_links').insert(seedLinkRows(userId, songId, links));
   if (error) throw error;
 }
 

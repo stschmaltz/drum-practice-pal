@@ -3,7 +3,7 @@
  * recordings, loops and practice sessions. Data only, with no client, so a unit test
  * can check it without the local stack (src/features/recordings/seedData.test.ts).
  */
-import type { Database } from '../src/lib/database.types.ts';
+import type { Database, TablesInsert } from '../src/lib/database.types.ts';
 
 export interface SeedSession {
   daysAgo: number;
@@ -26,6 +26,25 @@ export interface SeedLink {
   kind: Database['public']['Enums']['song_link_kind'];
   provider: Database['public']['Enums']['song_link_provider'];
   url: string;
+}
+
+/**
+ * The `song_links` rows the seed inserts for a song. Here, not in seed.ts (which runs
+ * on import), so tests/db can insert the same rows without running the seed. Where bar 1
+ * falls (Unit 19) is not sent: it keeps its default, unset.
+ */
+export function seedLinkRows(
+  userId: string,
+  songId: string,
+  links: readonly SeedLink[],
+): TablesInsert<'song_links'>[] {
+  return links.map((link) => ({
+    user_id: userId,
+    song_id: songId,
+    kind: link.kind,
+    provider: link.provider,
+    url: link.url,
+  }));
 }
 
 export interface SeedSong {

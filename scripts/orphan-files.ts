@@ -56,6 +56,9 @@ export function isSongFilePath(path: string): boolean {
   return isUuid(userId) && isUuid(songId) && songFilePath(userId, songId) === path;
 }
 
+/** Ends in "Z" or an offset (+00, +00:00, -0700), as Storage's timestamps do. */
+const SAYS_ITS_ZONE = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
+
 /**
  * When the object was last written, in ms. Null unless every timestamp it carries can
  * be read: a file whose age is in doubt is never old enough to remove.
@@ -63,6 +66,8 @@ export function isSongFilePath(path: string): boolean {
 function lastWrittenMs(object: StoredObject): number | null {
   const stamps = [object.createdAt, object.updatedAt].filter((stamp) => stamp !== null);
   if (stamps.length === 0) return null;
+  // A time with no zone is read in this machine's own, so it could be hours out.
+  if (stamps.some((stamp) => !SAYS_ITS_ZONE.test(stamp.trim()))) return null;
   const times = stamps.map((stamp) => Date.parse(stamp));
   if (times.some((time) => Number.isNaN(time))) return null;
   return Math.max(...times);
