@@ -954,3 +954,53 @@ test('the connection going and coming back leaves the score where it is, at the 
     'banner read, then online',
   ).toBeLessThanOrEqual(1);
 });
+
+// Unit 20 batch 3, Test: the box the banner keeps on a screen with a score (so its going
+// moves nothing) is given back on a screen without one, and at a new window width.
+test('the room the offline banner keeps is given back on a screen without a score, and at a new width', async ({
+  user,
+  page,
+  context,
+}) => {
+  const box = page.getByTestId('app-banner');
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await closeLoopPanel(page);
+  await expect(box).toHaveCount(0);
+
+  /** Offline and back: the banner's words go and its box stays. Gives the box's height. */
+  async function bannerComesAndGoes(): Promise<number> {
+    await context.setOffline(true);
+    await expect(offlineBanner(page)).toBeVisible();
+    const shown = (await boxOf(box, 'banner')).height;
+    await context.setOffline(false);
+    await expect(offlineBanner(page)).toHaveCount(0);
+    const kept = (await boxOf(box, 'kept box')).height;
+    expect(Math.abs(kept - shown), 'the box kept is as tall as the banner was').toBeLessThanOrEqual(
+      1,
+    );
+    await expect(box).toBeEmpty();
+    return kept;
+  }
+
+  expect(await bannerComesAndGoes()).toBeGreaterThan(40);
+
+  // A screen without a score: nothing is left at its top, and none comes back with the song.
+  await navLink(page, 'Songs').click();
+  await expect(page.getByLabel('Upload a Guitar Pro file')).toBeAttached();
+  await expect(box).toHaveCount(0);
+  await page.goBack();
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await expect(box).toHaveCount(0);
+
+  // A new width: the words would wrap to another height, so the room kept is dropped.
+  await bannerComesAndGoes();
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width - 30, height: size.height });
+  await expect(box).toHaveCount(0);
+  // A change of height alone keeps it.
+  await bannerComesAndGoes();
+  await page.setViewportSize({ width: size.width - 30, height: size.height - 60 });
+  await page.waitForTimeout(300);
+  await expect(box).toHaveCount(1);
+  await expect(box).toBeEmpty();
+});

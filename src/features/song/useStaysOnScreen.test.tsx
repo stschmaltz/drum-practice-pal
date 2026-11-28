@@ -27,7 +27,10 @@ import { useStaysOnScreen } from './useStaysOnScreen';
  * banner above the header (offline, a new version), and `page.sheet` the room
  * the open loop sheet adds at the page's end; both are in the hook's `layout`,
  * as on the song page. The page's last element holds the hook's room at the
- * end as its bottom margin (`endRoom`).
+ * end as its bottom margin (`endRoom`). With `practice` the page is the
+ * practice screen's: nothing folds and no room is held above the score
+ * (`roomRef` null), and `page.notice` (its line about a session, its error
+ * line) is in the hook's `layout` beside the banner.
  *
  * `page` is what the next render draws; the fold and the notice reach the
  * laid-out page (`drawn`) only as React commits, before the hook's layout
@@ -39,7 +42,15 @@ function layOut({
   full = 300,
   strip = 60,
   anchoring = false,
-}: { scrollY?: number; below?: number; full?: number; strip?: number; anchoring?: boolean } = {}) {
+  practice = false,
+}: {
+  scrollY?: number;
+  below?: number;
+  full?: number;
+  strip?: number;
+  anchoring?: boolean;
+  practice?: boolean;
+} = {}) {
   const page = {
     banner: 0,
     header: 100,
@@ -154,9 +165,9 @@ function layOut({
     const roomRef = useRef<HTMLDivElement>(null);
     const endRef = useRef<HTMLDivElement>(null);
     // Read as the page is rendered, like the state the song page draws them from.
-    useStaysOnScreen(scoreRef, roomRef, folded, {
+    useStaysOnScreen(scoreRef, practice ? null : roomRef, folded, {
       endRef,
-      layout: `${page.banner}|${page.sheet}`,
+      layout: practice ? `${page.banner}|${page.notice}` : `${page.banner}|${page.sheet}`,
     });
     return (
       <>
@@ -266,6 +277,16 @@ function layOut({
     layOutAt,
     /** The `resize` event for the size the page is now laid out at. */
     resized: () => fireEvent(window, new Event('resize')),
+    /**
+     * The window's height alone changed (a phone browser's toolbar showing or
+     * hiding where it resizes the layout viewport, the keyboard): the page is
+     * laid out for it, then the `resize` event comes.
+     */
+    resizeHeight(viewport: number) {
+      page.viewport = viewport;
+      vi.stubGlobal('innerHeight', viewport);
+      fireEvent(window, new Event('resize'));
+    },
     userScrolls(by: number) {
       stored = clamp(stored + by);
       fireEvent.scroll(window);
@@ -1367,5 +1388,329 @@ describe('useStaysOnScreen, the app’s banner above the song (20.7a)', () => {
       unfold();
       expect([layout.scoreTop(), layout.room()], JSON.stringify(start)).toEqual([where, 0]);
     }
+  });
+});
+
+// Unit 20 batch 3, Test: what Build's notes left unproven. Each case runs StrictMode or not
+// where a second run of an effect could change the count.
+describe('useStaysOnScreen, the frame after a Pause and the user’s own scroll', () => {
+  it('a scroll by the user in the one frame after a Pause is put back, once; from the next frame on the window is theirs', () => {
+    for (const strict of [false, true]) {
+      const layout = layOut({ below: 3000, scrollY: 400 });
+      const { fold, unfold } = layout.mount({ strict });
+      fold();
+      unfold();
+      const place = layout.scrollY();
+      const where = layout.scoreTop();
+      expect(layout.framesAwaited(), `strict ${strict}: one frame asked for`).toBe(1);
+      // A wheel notch or a drag that lands before the next frame is drawn.
+      layout.userScrolls(120);
+      layout.frame();
+      expect([layout.scrollY(), layout.scoreTop()], `strict ${strict}: put back`).toEqual([
+        place,
+        where,
+      ]);
+      expect(layout.framesAwaited(), `strict ${strict}: nothing more asked for`).toBe(0);
+      layout.userScrolls(120);
+      layout.frame();
+      layout.frame();
+      expect(layout.scrollY(), `strict ${strict}: the next scroll is the user’s`).toBe(place + 120);
+    }
+  });
+
+  it('a scroll by the user in the frame after Play, or after the banner or the sheet changed, is never put back', () => {
+    const layout = layOut({ below: 3000, scrollY: 400 });
+    const { fold, redraw } = layout.mount();
+    fold();
+    layout.userScrolls(50);
+    layout.frame();
+    const afterPlay = layout.scrollY();
+    layout.page.banner = 64;
+    redraw();
+    layout.userScrolls(50);
+    layout.frame();
+    expect(layout.scrollY()).toBe(afterPlay + 64 + 50);
+    layout.page.sheet = 300;
+    redraw();
+    layout.userScrolls(50);
+    layout.frame();
+    expect(layout.scrollY()).toBe(afterPlay + 64 + 100);
+    expect(layout.scrollTo).toHaveBeenCalledTimes(1); // the fold's own, to where the window was
+  });
+});
+
+describe('useStaysOnScreen, the window’s height alone changing while room is held at the page’s end', () => {
+  const BANNER = 64;
+  const SHEET_ROOM = 300;
+
+  /** The banner came at the top of a page that can't scroll: the window is held 64 px down by room at the end. */
+  function bannerOnShortPage(strict: boolean) {
+    const layout = layOut();
+    const view = layout.mount({ strict });
+    layout.page.banner = BANNER;
+    view.redraw();
+    expect(layout.endRoom()).toBeGreaterThan(0);
+    return { layout, ...view };
+  }
+
+  /** Playing, the sheet closed under a window at the page's end: the score in the window, room held at the end. */
+  function playingOverClosedSheet(strict: boolean) {
+    const layout = layOut({ below: 400 });
+    layout.page.sheet = SHEET_ROOM;
+    const view = layout.mount({ strict });
+    view.redraw();
+    layout.userScrolls(10_000);
+    layout.page.sheet = 0;
+    view.fold();
+    expect(layout.endRoom()).toBeGreaterThan(0);
+    return { layout, ...view };
+  }
+
+  const inWindow = (layout: ReturnType<typeof layOut>) =>
+    layout.scoreTop() >= 0 && layout.scoreTop() < layout.page.viewport;
+
+  it('a shorter window (a toolbar showing, the keyboard) moves nothing, and the next Play and Pause are still', () => {
+    for (const strict of [false, true]) {
+      for (const start of [bannerOnShortPage, playingOverClosedSheet]) {
+        const { layout, fold, unfold } = start(strict);
+        const where = layout.scoreTop();
+        const scrolls = layout.scrollBy.mock.calls.length;
+        layout.resizeHeight(500);
+        const name = `${start.name}, strict ${strict}`;
+        expect(layout.scoreTop(), `${name}: at the resize`).toBe(where);
+        expect(layout.scrollBy.mock.calls, `${name}: nothing scrolled`).toHaveLength(scrolls);
+        expect(inWindow(layout), `${name}: score in the window`).toBe(true);
+        unfold();
+        fold();
+        expect(layout.scoreTop(), `${name}: Play`).toBe(where);
+        unfold();
+        expect(layout.scoreTop(), `${name}: Pause`).toBe(where);
+      }
+    }
+  });
+
+  it('a taller window (a toolbar sliding away) pulls the window back by no more than it grew: the score moves down, stays in the window, and nothing pushes it further', () => {
+    for (const strict of [false, true]) {
+      for (const start of [bannerOnShortPage, playingOverClosedSheet]) {
+        const { layout, fold, unfold } = start(strict);
+        const where = layout.scoreTop();
+        const grew = 30;
+        layout.resizeHeight(layout.page.viewport + grew);
+        const name = `${start.name}, strict ${strict}`;
+        const moved = layout.scoreTop() - where;
+        expect(moved, `${name}: down, by at most what the window grew`).toBeGreaterThanOrEqual(0);
+        expect(moved, `${name}: down, by at most what the window grew`).toBeLessThanOrEqual(grew);
+        expect(inWindow(layout), `${name}: score in the window`).toBe(true);
+        // The room kept is the old height's; the next change works it out afresh.
+        const there = layout.scoreTop();
+        unfold();
+        expect(layout.scoreTop(), `${name}: Pause`).toBe(there);
+        fold();
+        expect(layout.scoreTop(), `${name}: Play`).toBe(there);
+        unfold();
+        expect([layout.scoreTop(), layout.room()], `${name}: Pause again`).toEqual([there, 0]);
+      }
+    }
+  });
+
+  it('the height going back and forth (a toolbar, several times) never adds room or walks the score away', () => {
+    const { layout } = playingOverClosedSheet(false);
+    const held = layout.endRoom();
+    const tops = new Set<number>();
+    for (let times = 0; times < 4; times += 1) {
+      layout.resizeHeight(860);
+      layout.resizeHeight(800);
+      tops.add(layout.scoreTop());
+      expect(layout.endRoom()).toBe(held);
+    }
+    expect(tops.size).toBe(1);
+  });
+});
+
+describe('useStaysOnScreen, the fold, the banner and the sheet at once', () => {
+  const SHEET_ROOM = 475;
+  const BANNER = 64;
+
+  function sheetOpenAtPageEnd(strict: boolean) {
+    const layout = layOut({ below: 400 });
+    layout.page.sheet = SHEET_ROOM;
+    const view = layout.mount({ strict });
+    view.redraw();
+    layout.userScrolls(10_000);
+    return { layout, ...view };
+  }
+
+  it('one render folds the controls, closes the sheet and brings the banner: one correction, and the Pause that takes the banner away is still too', () => {
+    for (const strict of [false, true]) {
+      const { layout, fold, unfold } = sheetOpenAtPageEnd(strict);
+      const where = layout.scoreTop();
+      const scrolls = layout.scrollBy.mock.calls.length;
+      layout.page.sheet = 0;
+      layout.page.banner = BANNER;
+      fold();
+      expect(layout.scoreTop(), `strict ${strict}: all three`).toBe(where);
+      expect(layout.scrollBy.mock.calls, `strict ${strict}: scrolled once`).toHaveLength(
+        scrolls + 1,
+      );
+      layout.frame();
+      expect(layout.scoreTop(), `strict ${strict}: the frame after`).toBe(where);
+      layout.page.banner = 0;
+      unfold();
+      layout.frame();
+      expect([layout.scoreTop(), layout.room()], `strict ${strict}: Pause`).toEqual([where, 0]);
+    }
+  });
+
+  it('three renders inside one frame, in every order: the score is where it was after each', () => {
+    type View = ReturnType<typeof sheetOpenAtPageEnd>;
+    const steps = {
+      fold: (view: View) => view.fold(),
+      sheet: (view: View) => {
+        view.layout.page.sheet = 0;
+        view.redraw();
+      },
+      banner: (view: View) => {
+        view.layout.page.banner = BANNER;
+        view.redraw();
+      },
+    };
+    type Step = keyof typeof steps;
+    const orders: Step[][] = [
+      ['fold', 'sheet', 'banner'],
+      ['fold', 'banner', 'sheet'],
+      ['sheet', 'fold', 'banner'],
+      ['sheet', 'banner', 'fold'],
+      ['banner', 'fold', 'sheet'],
+      ['banner', 'sheet', 'fold'],
+    ];
+    for (const strict of [false, true]) {
+      for (const order of orders) {
+        const view = sheetOpenAtPageEnd(strict);
+        const where = view.layout.scoreTop();
+        for (const step of order) {
+          steps[step](view);
+          expect(view.layout.scoreTop(), `strict ${strict}, ${order.join(' > ')}: ${step}`).toBe(
+            where,
+          );
+        }
+        view.layout.frame();
+        view.unfold();
+        view.layout.frame();
+        expect(
+          [view.layout.scoreTop(), view.layout.room()],
+          `strict ${strict}, ${order.join(' > ')}: Pause`,
+        ).toEqual([where, 0]);
+        view.unmount();
+      }
+    }
+  });
+});
+
+// Two narrow windows Build's list names without a test. Each is pinned as it is today; see
+// docs/units/20-loose-ends.md, Batch 3, Test, Bugs found.
+describe('useStaysOnScreen, the banner changing while a smooth scroll’s step is on its way', () => {
+  it('in the frame after a Pause that cut Play’s scroll short: the Pause’s place is not set again, and the step lands, once', () => {
+    const layout = layOut({ below: 3000, scrollY: 200 });
+    const { fold, unfold, redraw } = layout.mount();
+    fold();
+    layout.smoothScrollsTo(layout.scrollY() + 300);
+    layout.frame();
+    layout.frame();
+    unfold();
+    const where = layout.scoreTop();
+    layout.page.banner = 64;
+    redraw();
+    expect(layout.scoreTop()).toBe(where);
+    expect(layout.framesAwaited()).toBe(0);
+    layout.frame();
+    // One frame's step of the scroll that was cut short (the model's is 40 px), never more.
+    expect(layout.scoreTop()).toBe(where - 40);
+    layout.frame();
+    layout.frame();
+    expect(layout.scoreTop()).toBe(where - 40);
+  });
+
+  it('while Play’s scroll is still bringing the score on screen: the scroll ends there, a step past where it had got to', () => {
+    const layout = layOut({ below: 3000, scrollY: 200 });
+    const { fold, redraw } = layout.mount();
+    fold();
+    const target = layout.scrollY() + 300;
+    layout.smoothScrollsTo(target);
+    layout.frame();
+    layout.frame();
+    const where = layout.scoreTop();
+    layout.page.banner = 64;
+    redraw();
+    expect(layout.scoreTop()).toBe(where);
+    expect(layout.frame(), 'the smooth scroll is over').toBe(false);
+    expect(layout.scoreTop()).toBe(where - 40);
+    // Not where Play was taking it: what is left of the scroll is never made.
+    expect(layout.scrollY()).toBeLessThan(target + 64);
+    layout.frame();
+    expect(layout.scoreTop()).toBe(where - 40);
+  });
+});
+
+// The practice screen mounts the hook with nothing that folds and no room above the score
+// (`LoopPracticePage.tsx`): its `layout` is the app's banner, its line about a session that
+// couldn't be sent or is waiting, and the player's error line.
+describe('useStaysOnScreen on the practice screen (no fold, no room above)', () => {
+  const BANNER = 64;
+  const LINE = 48;
+  const starts = [{}, { below: 3000, scrollY: 400 }];
+
+  it('its session line or error line coming and going moves nothing, at the top of a page that can’t scroll or scrolled', () => {
+    for (const strict of [false, true]) {
+      for (const start of starts) {
+        const layout = layOut({ ...start, practice: true });
+        const { redraw } = layout.mount({ strict });
+        const where = layout.scoreTop();
+        const name = `strict ${strict}, ${JSON.stringify(start)}`;
+        layout.page.notice = LINE;
+        redraw();
+        expect(layout.scoreTop(), `${name}: the line came`).toBe(where);
+        layout.page.notice = 2 * LINE; // one line gives way to a taller one
+        redraw();
+        expect(layout.scoreTop(), `${name}: a taller line`).toBe(where);
+        layout.page.notice = 0;
+        redraw();
+        expect(layout.scoreTop(), `${name}: the line went`).toBe(where);
+        expect(layout.endRoom(), `${name}: no room left at the end`).toBe(0);
+        expect(layout.room(), `${name}: none above, ever`).toBe(0);
+        expect(layout.framesAwaited(), `${name}: no frame asked for`).toBe(0);
+      }
+    }
+  });
+
+  it('the connection going with a session waiting (the banner and the line in one render), then back: nothing moves', () => {
+    for (const strict of [false, true]) {
+      for (const start of starts) {
+        const layout = layOut({ ...start, practice: true });
+        const { redraw } = layout.mount({ strict });
+        const where = layout.scoreTop();
+        const name = `strict ${strict}, ${JSON.stringify(start)}`;
+        layout.page.banner = BANNER;
+        layout.page.notice = LINE;
+        redraw();
+        expect(layout.scoreTop(), `${name}: offline`).toBe(where);
+        // Back online: the line goes, the banner keeps its box (as the app's does there).
+        layout.page.notice = 0;
+        redraw();
+        expect(layout.scoreTop(), `${name}: online`).toBe(where);
+      }
+    }
+  });
+
+  it('re-renders with the same lines scroll nothing, wherever the user has scrolled to since', () => {
+    const layout = layOut({ below: 3000, scrollY: 400, practice: true });
+    const { redraw } = layout.mount();
+    layout.page.notice = LINE;
+    redraw();
+    const scrolls = layout.scrollBy.mock.calls.length;
+    layout.userScrolls(-150);
+    redraw();
+    redraw();
+    expect(layout.scrollBy.mock.calls).toHaveLength(scrolls);
+    expect(layout.scrollTo).not.toHaveBeenCalled();
   });
 });

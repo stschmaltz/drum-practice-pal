@@ -79,6 +79,57 @@ describe('OfflineBanner on a screen with a score (20.7a)', () => {
     expect(screen.getByRole('button', { name: 'Reload to update' })).toBeInTheDocument();
   });
 
+  // 20 batch 3 Test: effects run twice under StrictMode; the room is measured and kept once.
+  it('under StrictMode it keeps the same room, and one resize listener while it is up', () => {
+    drawnAt(64);
+    const live = new Set<unknown>();
+    vi.spyOn(window, 'addEventListener').mockImplementation((type, fn) => {
+      if (type === 'resize') live.add(fn);
+    });
+    vi.spyOn(window, 'removeEventListener').mockImplementation((type, fn) => {
+      if (type === 'resize') live.delete(fn);
+    });
+    const view = render(<OfflineBanner keepsRoom />, { reactStrictMode: true });
+    expect(live.size).toBe(1);
+    act(() => onlineManager.setOnline(false));
+    act(() => onlineManager.setOnline(true));
+    const box = screen.getByTestId('app-banner');
+    expect(box).toHaveStyle({ minHeight: '64px' });
+    expect(box).toBeEmptyDOMElement();
+    expect(live.size).toBe(1);
+    view.unmount();
+    expect(live.size).toBe(0);
+  });
+
+  // The song is opened from the library while offline: the banner is already up when the
+  // screen with a score mounts, and must keep its room from there on.
+  it('already on show when a screen with a score is opened, it keeps its room from then', () => {
+    drawnAt(64);
+    const view = render(<OfflineBanner />);
+    act(() => onlineManager.setOnline(false));
+    expect(screen.getByTestId('app-banner').style.minHeight).toBe('');
+    view.rerender(<OfflineBanner keepsRoom />);
+    act(() => onlineManager.setOnline(true));
+    const box = screen.getByTestId('app-banner');
+    expect(box).toHaveStyle({ minHeight: '64px' });
+    expect(box).toBeEmptyDOMElement();
+  });
+
+  // What is left is a box and nothing else: no words for a screen reader, nothing to Tab to.
+  it('the room it keeps says nothing and takes no focus', () => {
+    drawnAt(64);
+    render(<OfflineBanner keepsRoom />);
+    act(() => onlineManager.setOnline(false));
+    act(() => onlineManager.setOnline(true));
+    const box = screen.getByTestId('app-banner');
+    expect(box).toBeEmptyDOMElement();
+    expect(box).not.toHaveAttribute('role');
+    expect(box).not.toHaveAttribute('aria-live');
+    expect(box).not.toHaveAttribute('tabindex');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('gives the room back on leaving the score’s screens', () => {
     drawnAt(64);
     const view = render(<OfflineBanner keepsRoom />);

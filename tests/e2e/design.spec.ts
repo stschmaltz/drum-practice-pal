@@ -20,8 +20,10 @@ import {
   saveNewLoop,
 } from './loopsPage';
 import {
+  boxOf,
   controls,
   chooseCountIn,
+  offlineBanner,
   openFixture,
   openSongOverview,
   playButton,
@@ -38,6 +40,7 @@ import {
   overviewItem,
   playFor,
   practiceSpeed,
+  sessionLogged,
   visitSummary,
   shortSessions,
 } from './practicePage';
@@ -983,4 +986,100 @@ test('a refused Mark finished from the practice screen’s prompt: the prompt is
   await expect(overviewItem(page, 'on the go', 'Verse')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Dismiss/ })).toHaveCount(0);
   await expect(page.getByText(/Couldn't (mark the loop finished|reopen the loop)/)).toHaveCount(0);
+});
+
+/** What is drawn over the middle of `locator`, as words for the failure; null when nothing is. */
+const coveredBy = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const onTop = document.elementFromPoint(left + width / 2, top + height / 2);
+    if (!onTop) return 'outside the window';
+    if (onTop === element || element.contains(onTop)) return null;
+    return `${onTop.tagName.toLowerCase()} ${onTop.getAttribute('data-testid') ?? onTop.textContent?.trim().slice(0, 40)}`;
+  });
+
+// Unit 20 batch 3, Test: the states that batch moved or made. "Practice logged" now sits
+// under the score on the Tab page; the offline banner comes above a play screen, and once it
+// has gone its box stays there, empty; the practice screen says a session is kept for the
+// connection above its band.
+test('the Tab page with “Practice logged” under the score, the offline banner and the room it keeps, and the practice screen offline with a session kept', async ({
+  user,
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await shortSessions(page, 2);
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await chooseCountIn(page, 0);
+  await saveNewLoop(page, { name: 'Verse', firstBar: 1, lastBar: 2 });
+  await closeLoopPanel(page);
+  await playButton(page).click();
+  await playFor(page, 3_000);
+
+  // The notice: under the score box, and readable, not behind the loop sheet's header.
+  const notice = sessionLogged(page);
+  await expect(notice).toContainText('of Verse');
+  const score = await boxOf(viewport(page), 'score box');
+  const noticeBox = await boxOf(notice, 'session notice');
+  expect(noticeBox.y, 'the notice is under the score').toBeGreaterThanOrEqual(
+    score.y + score.height,
+  );
+  await notice.scrollIntoViewIfNeeded();
+  expect(await coveredBy(notice), 'what lies over “Practice logged”').toBeNull();
+  expect(await textSpillingOutOf(page.getByTestId('song-player'))).toEqual([]);
+  await expectWellDrawn(page, 'song, practice logged');
+  await expectFocusRings(page, 'song, practice logged');
+
+  // Offline: the banner above the song.
+  const banner = page.getByTestId('app-banner');
+  await context.setOffline(true);
+  await expect(offlineBanner(page)).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(offlineBanner(page)).toBeInViewport();
+  expect(await textSpillingOutOf(banner)).toEqual([]);
+  await expectWellDrawn(page, 'song, offline banner');
+  const shown = await boxOf(banner, 'banner');
+
+  // Online again: its box stays, with nothing in it and nothing drawn (no edge, no fill).
+  await context.setOffline(false);
+  await expect(offlineBanner(page)).toHaveCount(0);
+  await expect(banner).toBeEmpty();
+  const kept = await boxOf(banner, 'kept box');
+  expect(Math.abs(kept.height - shown.height), 'as tall as the banner was').toBeLessThanOrEqual(1);
+  const drawn = await banner.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      background: style.backgroundColor,
+      border: style.borderTopWidth,
+      shadow: style.boxShadow,
+      focusable: element.tabIndex >= 0,
+      role: element.getAttribute('role'),
+    };
+  });
+  expect(drawn).toEqual({
+    background: 'rgba(0, 0, 0, 0)',
+    border: '0px',
+    shadow: 'none',
+    focusable: false,
+    role: null,
+  });
+  await expectWellDrawn(page, 'song, the banner’s room kept');
+  await expectFocusRings(page, 'song, the banner’s room kept');
+
+  // The practice screen, offline, with a session it couldn't send yet.
+  await backTo(page, 'Groove 120').click();
+  await openPractice(page, 'Verse');
+  await context.setOffline(true);
+  await expect(offlineBanner(page)).toBeVisible();
+  await playButton(page).click();
+  await playFor(page, 3_000);
+  const waiting = page.getByTestId('session-waiting');
+  await expect(waiting).toContainText('saved on this device');
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  expect(await coveredBy(waiting), 'what lies over the line about the session').toBeNull();
+  expect(await textSpillingOutOf(waiting)).toEqual([]);
+  await expectWellDrawn(page, 'practice, offline with a session kept');
+  await expectFocusRings(page, 'practice, offline with a session kept');
+  await context.setOffline(false);
+  await expect(waiting).toHaveCount(0);
 });

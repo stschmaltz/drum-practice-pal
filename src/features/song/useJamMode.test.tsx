@@ -10,7 +10,10 @@ import { useJamMode, type ScoreOnScreen } from './useJamMode';
  * `scrollIntoView`, so the box gets one that records how it was asked;
  * frames run when the test says so.
  */
-function setup(start: { scoreOnScreen: ScoreOnScreen; scoreCovered?: boolean }) {
+function setup(
+  start: { scoreOnScreen: ScoreOnScreen; scoreCovered?: boolean },
+  { strict = false }: { strict?: boolean } = {},
+) {
   const { player, engine } = loopPlayer();
   const brought: ScrollIntoViewOptions[] = [];
   let frames: { id: number; run: FrameRequestCallback }[] = [];
@@ -57,7 +60,7 @@ function setup(start: { scoreOnScreen: ScoreOnScreen; scoreCovered?: boolean }) 
   }
 
   let props = { scoreCovered: false, ...start };
-  const view = render(<Screen service={player} {...props} />);
+  const view = render(<Screen service={player} {...props} />, { reactStrictMode: strict });
   return {
     brought,
     /** How the box was asked on screen since the last look, oldest first. */
@@ -209,6 +212,85 @@ describe('useJamMode, a turn of the device while playing (13.29)', () => {
     expect(removed.mock.calls.filter(([type]) => type === 'resize').length).toBeGreaterThanOrEqual(
       2,
     );
+  });
+});
+
+// 20 batch 3 Test: the turn's listeners (a window `resize`, the player's `rendered`) under
+// StrictMode, where the effect that adds them runs, is cleaned up and runs again. A listener
+// left from the first run would bring the score twice.
+describe('useJamMode, a turn of the device under StrictMode', () => {
+  it('brings the score once in the frame of each turn and once at its drawing, and nothing after the screen has gone', () => {
+    const live = { added: 0, removed: 0 };
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    vi.spyOn(window, 'addEventListener').mockImplementation(((...args: Parameters<typeof add>) => {
+      if (args[0] === 'resize') live.added += 1;
+      add(...args);
+    }) as typeof window.addEventListener);
+    vi.spyOn(window, 'removeEventListener').mockImplementation(((
+      ...args: Parameters<typeof remove>
+    ) => {
+      if (args[0] === 'resize') live.removed += 1;
+      remove(...args);
+    }) as typeof window.removeEventListener);
+
+    const screen = setup({ scoreOnScreen: 'playing' }, { strict: true });
+    expect(live.added - live.removed, 'one resize listener while playing').toBe(1);
+    screen.taken();
+    for (const width of [844, 390, 844]) {
+      screen.resize(width);
+      expect(screen.framesAwaited(), `to ${width}: one frame asked for`).toBe(1);
+      screen.frame();
+      expect(screen.taken(), `to ${width}: the frame of the turn`).toEqual(['nearest instant']);
+      screen.redrawn();
+      expect(screen.taken(), `to ${width}: its drawing`).toEqual(['nearest instant']);
+    }
+    // Paused between a turn and its drawing: the listeners go with the run, the player's too,
+    // so the drawing that comes after brings nothing.
+    screen.resize(390);
+    screen.set({ scoreOnScreen: null });
+    expect(live.added - live.removed, 'none once paused').toBe(0);
+    expect(screen.framesAwaited()).toBe(0);
+    screen.redrawn();
+    screen.resize(844);
+    screen.frame();
+    screen.redrawn();
+    expect(screen.taken()).toEqual([]);
+    screen.resize(390);
+
+    // Playing again, a turn, and the screen left before its frame or its drawing.
+    screen.set({ scoreOnScreen: 'playing' });
+    screen.taken();
+    expect(live.added - live.removed, 'one again').toBe(1);
+    screen.resize(844);
+    screen.unmount();
+    expect(live.added - live.removed, 'none once the screen has gone').toBe(0);
+    expect(screen.framesAwaited()).toBe(0);
+    screen.redrawn();
+    expect(screen.taken()).toEqual([]);
+  });
+
+  it('the fold, a turn and the sheet closing before one frame: the score is brought once in that frame for each cause, never twice for one', () => {
+    for (const strict of [false, true]) {
+      const screen = setup({ scoreOnScreen: null, scoreCovered: true }, { strict });
+      screen.set({ scoreOnScreen: 'playing' });
+      expect(screen.taken(), `strict ${strict}: Play`).toEqual(['nearest smooth']);
+      screen.resize(844);
+      screen.set({ scoreCovered: false });
+      expect(screen.taken(), `strict ${strict}: nothing before the frame`).toEqual([]);
+      expect(screen.framesAwaited(), `strict ${strict}: the turn's frame and the sheet's`).toBe(2);
+      screen.frame();
+      expect(screen.taken(), `strict ${strict}: the frame`).toEqual([
+        'nearest instant',
+        'nearest instant',
+      ]);
+      screen.redrawn();
+      expect(screen.taken(), `strict ${strict}: the turn's drawing`).toEqual(['nearest instant']);
+      screen.frame();
+      screen.redrawn();
+      expect(screen.taken(), `strict ${strict}: nothing more`).toEqual([]);
+      screen.unmount();
+    }
   });
 });
 

@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import type { Page } from '@playwright/test';
 import { expect, signIn, test } from './auth';
 import { textSpillingOutOf } from './designPage';
 import {
@@ -16,13 +17,16 @@ import {
   chooseCountIn,
   chooseCountInMode,
   expectScoreStillAcrossConnection,
+  offlineBanner,
   openFixture,
   playButton,
   recordedStatuses,
   recordStatuses,
   scoreBox,
   scoreSettled,
+  settledScoreTop,
   status,
+  untilStill,
   viewport,
   windowScrollSettled,
 } from './playerPage';
@@ -720,4 +724,122 @@ test('on the practice screen the connection going and coming back leaves the sco
   await scoreSettled(page);
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await expectScoreStillAcrossConnection(page, context, 'at the top');
+});
+
+/**
+ * Presses Pause in the page and reads the score box's top at every frame from the press until
+ * `[data-testid="<line>"]` has been on the page for 20 frames (or five seconds). Null when
+ * there was no Pause to press; `seen` false when the line never came.
+ */
+function scoreTopsFromPauseUntil(page: Page, line: string) {
+  return page.evaluate(async (testId) => {
+    const box = document.querySelector('[data-testid="score-viewport"]')!;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const pause = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Pause',
+    );
+    if (!pause) return null;
+    const tops = [box.getBoundingClientRect().top];
+    pause.click();
+    let sinceLine = 0;
+    for (let i = 0; i < 300 && sinceLine < 20; i++) {
+      await frame();
+      tops.push(box.getBoundingClientRect().top);
+      if (document.querySelector(`[data-testid="${testId}"]`)) sinceLine += 1;
+    }
+    return { tops, seen: sinceLine > 0 };
+  }, line);
+}
+
+// Unit 20 batch 3, Test: the practice screen's own lines above the score. "Practice saved on
+// this device" comes above the sticky band a moment after a Pause made offline, and goes when
+// the connection is back and the session has been sent. Chrome's scroll anchoring used to
+// keep the score still for these; the screen turns it off now (it mounts `useStaysOnScreen`)
+// and makes up for them itself.
+test('on the practice screen, a session kept for the connection appearing after a Pause, and going once it is sent, do not move the score', async ({
+  page,
+  user,
+  context,
+}) => {
+  await shortSessions(page, 2);
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await saveNewLoop(page, { name: 'Still', firstBar: 1, lastBar: 2 });
+  await backTo(page, 'Groove 120').click();
+  await openPractice(page, 'Still');
+  await scoreSettled(page);
+
+  await context.setOffline(true);
+  await expect(offlineBanner(page)).toBeVisible();
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect(status(page)).not.toContainText('Counting in');
+  await page.waitForTimeout(3_000);
+  await windowScrollSettled(page);
+
+  const waiting = page.getByTestId('session-waiting');
+  await expect(waiting).toHaveCount(0);
+  const read = await scoreTopsFromPauseUntil(page, 'session-waiting');
+  expect(read, 'Pause was pressed').not.toBeNull();
+  expect(read!.seen, 'the line about the session came').toBe(true);
+  await expect(waiting).toContainText('saved on this device');
+  const moved = Math.max(...read!.tops) - Math.min(...read!.tops);
+  expect(moved, `score tops from the Pause on: ${read!.tops.join(', ')}`).toBeLessThanOrEqual(1);
+
+  // Back online: the session is sent and its line goes, with the banner's words.
+  const kept = await settledScoreTop(page);
+  await context.setOffline(false);
+  await expect(waiting).toHaveCount(0);
+  await expect(offlineBanner(page)).toHaveCount(0);
+  await sessionCount(user).toBe(1);
+  expect(Math.abs((await settledScoreTop(page)) - kept), 'online again').toBeLessThanOrEqual(1);
+  // And scrolled to the top of the page, where the line was: nothing is left to jump there.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  const atTop = await settledScoreTop(page);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  const afterRun = await settledScoreTop(page);
+  // Play may bring a score that isn't all on show into the window; Pause moves nothing more.
+  expect(afterRun, 'a run after it all').toBeLessThanOrEqual(atTop + 1);
+});
+
+// The player's error line sits between the band and the score. The sounds fail after the
+// score is drawn (the score loads first), so the line arrives over a score being read.
+test('on the practice screen, the player’s error line arriving does not move the score', async ({
+  page,
+  user,
+}) => {
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await saveNewLoop(page, { name: 'Still', firstBar: 1, lastBar: 2 });
+  await backTo(page, 'Groove 120').click();
+
+  // Hold the sounds back until the score is on screen, then refuse them.
+  let refuse = () => {};
+  const held = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route(/\/(soundfont|drumkit)\//, async (route) => {
+    await held;
+    await route.abort();
+  });
+  await page.getByRole('link', { name: 'Practise Still' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Still' })).toBeVisible();
+  await expect(page.locator('.at-cursor-bar')).toBeAttached({ timeout: 20_000 });
+  await expect(playButton(page)).toBeDisabled();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  const before = await untilStill(() => settledScoreTop(page));
+
+  const error = page.getByRole('main').getByRole('alert');
+  await expect(error).toHaveCount(0);
+  refuse();
+  await expect(error).toBeVisible({ timeout: 20_000 });
+  // The line is above the score, so without the hook the score would be lower by its height.
+  const line = await boxOf(error, 'error line');
+  expect(line.y + line.height, 'the error line is above the score').toBeLessThanOrEqual(
+    (await scoreBox(page)).y + 1,
+  );
+  expect(Math.abs((await settledScoreTop(page)) - before), 'error line shown').toBeLessThanOrEqual(
+    1,
+  );
 });
