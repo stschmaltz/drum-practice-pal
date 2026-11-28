@@ -324,6 +324,8 @@ Acceptance: `npm run db:seed` gives the demo user a song with both recordings; t
 
 ### Batch 11. Docs only (S)
 
+Closed on 2026-11-28: with batches 1 to 10 merged, every Carried forward list in `docs/plan.md` was read again and says "None left" or "None yet". The one list with lines is "After 20: song volume", a change made after this unit.
+
 Done with the triage: the plan's lists cut down to the lines a batch closes (each FIX line, and each DECIDE line whose default builds something, with its id and batch), the human checks rewritten, and every ACCEPT row written into the one **Accepted** section of `docs/plan.md` with its reason and what would change it. No ACCEPT line and no decision with nothing to build is left in a Carried forward list. Each batch deletes its own lines as it lands. At the end of Unit 20 this batch only confirms that every Carried forward list is empty, and that the Accepted section has no item a batch fixed.
 
 ## Every item
