@@ -133,7 +133,14 @@ test('Sign out anyway names every kind of write waiting, deletes nothing until i
     await sidebarLink.click();
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe('/settings');
-    await expect(opener).toBeVisible();
+    // QA fix round 1 (issue 5): it lands on the button it names, at the foot of the page,
+    // focused and all on screen; and again when pressed on Settings itself.
+    await expect(opener).toBeFocused();
+    await expect(opener).toBeInViewport({ ratio: 1 });
+    await page.getByRole('heading', { name: 'Settings' }).scrollIntoViewIfNeeded();
+    await sidebarLink.click();
+    await expect(opener).toBeFocused();
+    await expect(opener).toBeInViewport({ ratio: 1 });
     // Going there asked nothing and signed nobody out.
     await expect(page.getByRole('group', { name: 'Sign out anyway' })).toHaveCount(0);
   } else {
@@ -145,6 +152,18 @@ test('Sign out anyway names every kind of write waiting, deletes nothing until i
   await expect(question).toBeFocused();
   await expect(question.getByRole('listitem')).toHaveText(EVERY_KIND_LINES);
   expect(await outboxRows(page)).toHaveLength(entries.length);
+  // QA fix round 1 (issue 6): the whole question is on screen as it opens, both buttons
+  // included, and on a phone above the tab bar, which lies over the window's foot.
+  await expect(async () => {
+    const box = (await question.boundingBox())!;
+    const tabs = await page.locator('[data-bottom-tabs]').boundingBox();
+    const foot = tabs && tabs.height > 0 ? tabs.y : (viewport?.height ?? 0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(foot);
+  }).toPass({ timeout: 5_000 });
+  // QA issue 7: the warning and the list are what the focused group is described by.
+  await expect(question).toHaveAccessibleDescription(/haven't reached the server yet/);
+  await expect(question).toHaveAccessibleDescription(new RegExp(EVERY_KIND_LINES[0]!));
 
   // "Keep waiting" changes nothing and gives focus back.
   await question.getByRole('button', { name: 'Keep waiting' }).click();

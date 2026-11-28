@@ -6,6 +6,7 @@ import { offlineDb, type OutboxEntry } from './offlineDb';
 import { clearOfflineData, discardUnsentWrites } from './offlineData';
 import {
   hasOutboxEntries,
+  keepOutboxEntry,
   outboxEntries,
   putOutboxEntry,
   takeLeftoverOutboxEntries,
@@ -137,6 +138,25 @@ describe('outbox', () => {
       takeLeftoverOutboxEntries('u1'),
     ]);
     expect(idsOf([...first, ...second]).sort()).toEqual(['a', 'b']);
+  });
+
+  // 20 batch 6, QA fix round 1: holds made after a sign-out are good ones, and a send under
+  // them fails as nobody's and deletes its row. So nothing is taken across a sign-out.
+  it('gives the replay nothing when the device is signed out while it reads, and all of it at the next sign-in', async () => {
+    await leftBehind(session('a'), session('b'));
+    const reading = takeLeftoverOutboxEntries('u1');
+    void clearOfflineData();
+    expect(await reading).toEqual([]);
+    expect(idsOf(await takeLeftoverOutboxEntries('u1')).sort()).toEqual(['a', 'b']);
+  });
+
+  it('an entry kept for the next sign-in is written, claimed by nobody, and the replay takes it', async () => {
+    await keepOutboxEntry(session('kept'));
+    expect(await outboxEntries('u1')).toHaveLength(1);
+    const taken = await takeLeftoverOutboxEntries('u1');
+    expect(idsOf(taken)).toEqual(['kept']);
+    await taken[0]!.release();
+    expect(await outboxEntries('u1')).toEqual([]);
   });
 
   it("holds what the replay took until the replay lets go, whatever the entry's own send does", async () => {

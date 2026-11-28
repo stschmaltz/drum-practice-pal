@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthContext, LOADING_AUTH, authStateFromSession, type AuthState } from './auth';
 import { isOnline } from './network';
+import { clearSignedOutReason } from './signedOutReason';
 import { readStoredSession } from './storedSession';
 import { supabase } from './supabase';
 import { rereadRefusedQueries } from './tokenRecovery';
@@ -42,6 +43,8 @@ export function AuthProvider({
         queryClient.clear();
         signedOut.current?.();
       }
+      // The sign-in page's "You were signed out" was for the sign-out before this.
+      if (event === 'SIGNED_IN') clearSignedOutReason();
       // Whoever refreshed it (supabase-js's timer, a queued write, another tab): a screen
       // whose read was refused for the old token, or sent with none, reads again.
       if (event === 'TOKEN_REFRESHED') rereadRefusedQueries(queryClient);

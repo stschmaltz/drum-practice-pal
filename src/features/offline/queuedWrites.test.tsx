@@ -23,6 +23,7 @@ import {
 import { LOOP_SONG_ID, loopRow } from '@/test/loopTable';
 import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import { failureKind } from '@/lib/errorCopy';
+import { TokenRefusedError } from '@/lib/tokenRefresh';
 import { clearOfflineData, discardUnsentWrites } from './offlineData';
 import { offlineDb, type OutboxEntry } from './offlineDb';
 import { outboxEntries } from './outbox';
@@ -593,7 +594,7 @@ describe('queued writes while supabase-js has no session, window by window', () 
     await waitFor(async () => expect(await queuedIds()).toEqual([]));
   });
 
-  it('a sign-out the server forces while the write is asking for its session: sent, refused, rolled back, not held for ever', async () => {
+  it('a sign-out the server forces while the write is asking for its session: never sent as nobody, rolled back, and kept for the next sign-in', async () => {
     queryResult.mockResolvedValue(permissionDenied);
     storeSession();
     let answer!: (result: typeof noSession) => void;
@@ -607,16 +608,21 @@ describe('queued writes while supabase-js has no session, window by window', () 
     expect(loopWrites()).toEqual([]);
     expect(cached()?.speed_ratio).toBe(0.5);
 
-    // The refresh was refused: supabase-js empties its storage, then answers "no session".
+    // The refresh was refused: supabase-js empties its storage and says SIGNED_OUT (main.tsx
+    // then moves the device's generation on), then answers "no session".
     localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    void clearOfflineData();
     await act(async () =>
       answer({ data: { session: null }, error: new AuthRetryableFetchError('refused', 400) }),
     );
 
+    // QA fix round 1: it used to go out as nobody for the server's 42501.
     await waitFor(() => expect(result.current.edit.isError).toBe(true));
-    expect(loopWrites()).toEqual([{ speed_ratio: 0.5 }]);
+    expect(result.current.edit.error).toBeInstanceOf(TokenRefusedError);
+    expect(loopWrites()).toEqual([]);
     expect(cached()?.speed_ratio).toBe(1);
-    await waitFor(async () => expect(await queuedIds()).toEqual([]));
+    await settle();
+    expect(await queuedIds()).toHaveLength(1);
   });
 
   describe('replayed from an earlier page', () => {
@@ -1053,10 +1059,12 @@ describe('writes still unsent at a sign-out the server forces', () => {
       });
       act(() => page.result.current.mutate({ loopId: 'a', changes: { speed_ratio: 0.9 } }));
       act(() => page.result.current.mutate({ loopId: 'a', changes: { speed_ratio: 0.8 } }));
-      // The second waits its turn behind the first (one scope), and goes out as nobody's.
-      await waitFor(() => expect(loopUpdates()).toHaveLength(2));
+      // The second waits its turn behind the first (one scope). By then the device is signed
+      // out, so it is sent by nobody (QA fix round 1) and fails as the first did.
+      await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
       await settle();
       await settle();
+      expect(loopUpdates()).toHaveLength(1);
       expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1);
       expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
       expect(await queuedIds()).toHaveLength(2);

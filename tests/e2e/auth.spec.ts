@@ -11,7 +11,14 @@ import {
 } from './auth';
 import { commit, loopPercentField, openLoopPanel, playLoopButton, saveNewLoop } from './loopsPage';
 import { openFixture } from './playerPage';
-import { loopsOf, navLink, playFor } from './practicePage';
+import {
+  loopsOf,
+  navLink,
+  openLoopHistory,
+  playFor,
+  sessionsOf,
+  shortSessions,
+} from './practicePage';
 import {
   dropLoopWrites,
   outboxRows,
@@ -457,5 +464,68 @@ test.describe('a sign-out the server forces with a loop speed still unsent', () 
     await signIn(page, user, '/stats');
     await expect.poll(() => speedOnServer(user)).toBe(0.8);
     await expect.poll(async () => (await outboxRows(page)).length).toBe(0);
+  });
+
+  // 20 batch 6, QA issue 1: the practice being played when the sign-out is forced. The loop's
+  // own speed save meets the dead session, the play screen unmounts after the sign-out, and
+  // the session still in the tracker used to go out as nobody and be dropped as refused.
+  test('keeps the practice being played, sends it as nobody never, and logs it once when the same user signs in again', async ({
+    user,
+    page,
+    context,
+  }) => {
+    await shortSessions(page, 2);
+    await openFixture(page, user, 'groove-120', 'Groove 120');
+    await saveNewLoop(page, { name: 'Verse', firstBar: 5, lastBar: 6 });
+    await openLoopPanel(page);
+    await playLoopButton(page, 'Verse').click();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await page.waitForTimeout(4_000);
+    await openLoopPanel(page);
+
+    // Every session log the browser is asked to send from here on, with whose token.
+    const sessionLogs: string[] = [];
+    context.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/rest/v1/practice_sessions')) {
+        sessionLogs.push(request.headers().authorization ?? 'none');
+      }
+    });
+    const server = await serverEndsTheSession(context, { writesToo: true });
+    // Without pausing: the loop is still sounding when its speed save is refused.
+    await commit(loopPercentField(page), '80');
+    await expect(page).toHaveURL(/\/login\?next=%2Fsongs%2F/, { timeout: 30_000 });
+    // The sign-in page says why it is on show, and nothing of an error.
+    await expect(
+      page.getByText(
+        'You were signed out. Anything not yet saved is kept on this device and is sent when you sign in again.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    // Both are on the device under their user: the speed, and the session that was playing.
+    await expect
+      .poll(async () => (await outboxRows(page)).map((row) => `${row.kind} ${row.userId}`).sort())
+      .toEqual([`loopEdit ${user.id}`, `session ${user.id}`]);
+    await page.waitForTimeout(1_000);
+    expect(sessionLogs).toEqual([]);
+    expect(await sessionsOf(user)).toEqual([]);
+
+    await server.serverIsBack();
+    const back = new URL(page.url()).searchParams.get('next')!;
+    await signIn(page, user, back);
+    await expect.poll(async () => (await sessionsOf(user)).length).toBe(1);
+    await expect.poll(() => speedOnServer(user)).toBe(0.8);
+    await expect.poll(async () => (await outboxRows(page)).length).toBe(0);
+    const [session] = await sessionsOf(user);
+    expect(session?.duration_seconds).toBeGreaterThanOrEqual(3);
+    // Sent once, by the replay, under the user's own token.
+    await page.waitForTimeout(1_500);
+    expect(await sessionsOf(user)).toHaveLength(1);
+    expect(sessionLogs).toHaveLength(1);
+    expect(sessionLogs[0]).toMatch(/^Bearer ey/);
+
+    const history = await openLoopHistory(page, 'Verse');
+    await expect(history.getByRole('listitem')).toHaveCount(1);
+    await expect(history.getByRole('listitem')).toContainText('Today');
   });
 });

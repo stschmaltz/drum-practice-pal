@@ -123,10 +123,10 @@ export function everyKindOfEntry(userId: string): object[] {
 
 export const EVERY_KIND_LINES = [
   '2 practice sessions',
-  'The speeds of 2 loops',
-  '1 loop marked finished or reopened',
+  'The new speeds of 2 loops',
+  '1 loop marked finished',
   '1 other change to a loop',
-  'When you last played 1 song',
+  'The last-played time of 1 song',
 ];
 
 /**

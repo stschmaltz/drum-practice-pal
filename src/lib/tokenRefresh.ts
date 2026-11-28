@@ -14,6 +14,9 @@
  *   the publishable key, so the write would go out as `anon` and come back
  *   42501, which is also what a missing grant says. So the write asks for the
  *   session before it sends, and waits for its retries when there is none.
+ *
+ * And with no session in memory and none stored the device is signed out: a
+ * write still in memory then is sent by nobody, and fails for good.
  */
 import { SessionNotLoadedError, isTokenRefusal } from './network';
 import { refreshSessionOrSignOut } from './sessionRefresh';
@@ -53,8 +56,10 @@ async function hasSessionInMemory(): Promise<boolean> {
  * Runs `send`, but only with a session to sign it: with none in memory while
  * one is still stored it sends nothing and throws `SessionNotLoadedError`, a
  * network failure, so the write's retries (`retryNetworkFailures`) wait for
- * the connection. With none stored either the user is signed out, and the
- * write goes to the server for its refusal as before.
+ * the connection. With none stored either the device is signed out: nothing
+ * is sent (it could only go out as nobody) and the write fails for good with
+ * `TokenRefusedError`, as the write that met the forced sign-out does. A hold
+ * from before the sign-out is void, so its outbox row waits for the user.
  *
  * On a token refusal it refreshes the session (sessionRefresh.ts) and sends
  * once more at once. What the refresh says decides the rest:
@@ -74,8 +79,9 @@ async function hasSessionInMemory(): Promise<boolean> {
 export async function sendRefreshingToken<T>(send: () => Promise<T>): Promise<T> {
   // Storage is read after the answer, not before: a refresh the server refused
   // removes the stored session while `getSession` is still answering.
-  if (!(await hasSessionInMemory()) && readStoredSession() !== null) {
-    throw new SessionNotLoadedError();
+  if (!(await hasSessionInMemory())) {
+    if (readStoredSession() !== null) throw new SessionNotLoadedError();
+    throw new TokenRefusedError();
   }
   try {
     return await send();

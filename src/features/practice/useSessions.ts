@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
-import { putOutboxEntry, type OutboxHold } from '@/features/offline/outbox';
+import type { OutboxEntry } from '@/features/offline/offlineDb';
+import { keepOutboxEntry, putOutboxEntry, type OutboxHold } from '@/features/offline/outbox';
 import { useSignedInUser } from '@/lib/auth';
 import { queuedWriteRetry } from '@/lib/network';
 import { sendRefreshingToken } from '@/lib/tokenRefresh';
@@ -86,7 +87,21 @@ function refetchLoopsWhenIdle(queryClient: QueryClient, userId: string) {
  * the caller releases the hold it gets once that send has its answer.
  */
 export function queueSession(userId: string, record: SessionRecord): OutboxHold {
-  return putOutboxEntry({ kind: 'session', id: record.id, userId, queuedAt: Date.now(), record });
+  return putOutboxEntry(sessionEntry(userId, record));
+}
+
+/**
+ * Keeps a session on this device without sending it: for one that ended after
+ * `userId` was signed out of the device (the server ended the session
+ * mid-loop). It waits in the outbox under that user and is logged by the
+ * replay when they sign in here again; sent now it could only go as nobody.
+ */
+export function keepSessionForNextSignIn(userId: string, record: SessionRecord): Promise<void> {
+  return keepOutboxEntry(sessionEntry(userId, record));
+}
+
+function sessionEntry(userId: string, record: SessionRecord): OutboxEntry {
+  return { kind: 'session', id: record.id, userId, queuedAt: Date.now(), record };
 }
 
 /**

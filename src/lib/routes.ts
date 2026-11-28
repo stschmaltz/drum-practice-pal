@@ -9,6 +9,22 @@ export const SONGS_PATH = '/';
 export const STATS_PATH = '/stats';
 export const SETTINGS_PATH = '/settings';
 
+/**
+ * Router state on the sidebar's "Sign out anyway, in Settings": the link's
+ * target is the Settings page's own "Sign out anyway", at the foot of the
+ * page, which takes focus and comes on screen for it (SignOutButton). State,
+ * not a fragment: nothing of it is in the address, or in a `?next=` made of it.
+ */
+export const SIGN_OUT_ANYWAY_STATE = { show: 'signOutAnyway' } as const;
+
+export function asksForSignOutAnyway(state: unknown): boolean {
+  return (
+    typeof state === 'object' &&
+    state !== null &&
+    (state as { show?: unknown }).show === SIGN_OUT_ANYWAY_STATE.show
+  );
+}
+
 /** A song's overview: its loops and how far each has come. Loads no player. */
 export const songPath = (songId: string) => `/songs/${songId}`;
 

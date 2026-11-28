@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/auth';
 import { signInFailureCopy } from '@/lib/errorCopy';
 import { isOnline, useOnline } from '@/lib/network';
 import { pointerIsFine } from '@/lib/pointer';
+import { useSignedOutReason, type SignedOutReason } from '@/lib/signedOutReason';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { FullPageMessage } from '@/components/FullPageMessage';
 import { OfflineNote } from '@/components/OfflineNote';
@@ -27,9 +28,21 @@ import {
   SIGN_IN_CODE_PATTERN,
 } from './signInInput';
 
+/**
+ * Said when the page is on show because the device was signed out under the
+ * user's hands (signedOutReason.ts): fixed copy per known code, so a loop that
+ * stopped mid-bar doesn't read as a crash, and the practice not yet sent isn't
+ * taken for lost (it waits in the outbox for this user's next sign-in).
+ */
+const SIGNED_OUT_COPY: Record<SignedOutReason, string> = {
+  session_ended:
+    'You were signed out. Anything not yet saved is kept on this device and is sent when you sign in again.',
+};
+
 /** Step one asks for an email; once it's sent, step two takes the code from it. */
 export function LoginPage() {
   const auth = useAuth();
+  const signedOutReason = useSignedOutReason();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const next = safeNextPath(searchParams.get('next'));
@@ -65,6 +78,12 @@ export function LoginPage() {
         <p className="text-ink-muted">Sign in with a link sent to your email.</p>
       </header>
       <div className={`${cardClass} flex flex-col gap-5 p-5 sm:p-6`}>
+        {signedOutReason && (
+          <p className="rounded-control border border-line bg-raised p-3 text-sm text-ink">
+            {SIGNED_OUT_COPY[signedOutReason]}
+          </p>
+        )}
+
         {linkError && !sentTo && (
           <p role="alert" className={`${dangerPanelClass} text-sm text-danger`}>
             {linkError} Send yourself a new one.

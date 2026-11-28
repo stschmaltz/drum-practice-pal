@@ -18,6 +18,7 @@ import { offlineDb, type OutboxEntry } from '@/features/offline/offlineDb';
 import { settingsKeys } from '@/features/settings/useSettings';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import { useLogSession } from '@/features/practice/useSessions';
+import { buttonClass, cardClass, dangerButtonClass, dangerPanelClass } from '@/components/styles';
 import { expectLocked, expectUnlocked } from '@/test/locked';
 import { renderRoutes, settle, signedInAs, testQueryClient } from '@/test/render';
 import { SignOutButton } from './SignOutButton';
@@ -360,7 +361,7 @@ describe('Sign out anyway', () => {
     await waitFor(() =>
       expect(lines.map((line) => line.textContent)).toEqual([
         '2 practice sessions',
-        'The speed of 1 loop',
+        'The new speed of 1 loop',
       ]),
     );
     expect(screen.queryByRole('button', { name: 'Sign out anyway' })).not.toBeInTheDocument();
@@ -480,7 +481,7 @@ describe('Sign out anyway', () => {
     await waitFor(() =>
       expect(within(question()).queryByText('1 practice session')).not.toBeInTheDocument(),
     );
-    expect(within(question()).getByText('The speed of 1 loop')).toBeInTheDocument();
+    expect(within(question()).getByText('The new speed of 1 loop')).toBeInTheDocument();
 
     await act(() => offlineDb.outbox.delete('speed-1'));
     await waitFor(() =>
@@ -602,10 +603,10 @@ describe('Sign out anyway', () => {
     await waitFor(() =>
       expect(lines()).toEqual([
         '2 practice sessions',
-        'The speeds of 2 loops',
-        '1 loop marked finished or reopened',
+        'The new speeds of 2 loops',
+        '1 loop marked finished',
         '1 other change to a loop',
-        'When you last played 2 songs',
+        'The last-played time of 2 songs',
         'A save that is still in progress',
       ]),
     );
@@ -648,10 +649,12 @@ describe('Sign out anyway', () => {
   it('adds to its list a write another tab queues while it is asking', async () => {
     const { opener } = await renderWithUnsent(speed);
     await userEvent.click(opener);
-    await waitFor(() => expect(lines()).toEqual(['The speed of 1 loop']));
+    await waitFor(() => expect(lines()).toEqual(['The new speed of 1 loop']));
     // Another tab's write: straight into the database the tabs share.
     await act(() => offlineDb.outbox.bulkPut([practice('tab-1'), practice('tab-2')]));
-    await waitFor(() => expect(lines()).toEqual(['2 practice sessions', 'The speed of 1 loop']));
+    await waitFor(() =>
+      expect(lines()).toEqual(['2 practice sessions', 'The new speed of 1 loop']),
+    );
     await settle();
     expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
   });
@@ -723,7 +726,7 @@ describe('Sign out anyway', () => {
     const { opener } = await renderWithUnsent(speed);
     await userEvent.click(opener);
     const confirm = confirmButton();
-    await waitFor(() => expect(lines()).toEqual(['The speed of 1 loop']));
+    await waitFor(() => expect(lines()).toEqual(['The new speed of 1 loop']));
     await offlineDb.outbox.put(practice('late'));
     fireEvent.click(confirm);
     await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
@@ -745,7 +748,7 @@ describe('Sign out anyway', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
     expect(screen.getAllByRole('group', { name: 'Sign out anyway' })).toHaveLength(1);
     await waitFor(() => expect(question()).toHaveFocus());
-    await waitFor(() => expect(lines()).toEqual(['1 practice session', 'The speed of 1 loop']));
+    await waitFor(() => expect(lines()).toEqual(['1 practice session', 'The new speed of 1 loop']));
     await userEvent.click(within(question()).getByRole('button', { name: 'Keep waiting' }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Sign out anyway' })).toHaveFocus(),
@@ -775,5 +778,210 @@ describe('Sign out anyway', () => {
     await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
     await settle();
     expect(await queuedIds()).toEqual(['s1', 'speed-1']);
+  });
+});
+
+// 20 batch 6, QA fix round 1 (QA issues 5 to 8): where the question is, what is read out with
+// it, and how it is drawn once nothing would be lost.
+describe('Sign out anyway, where it is and what is said', () => {
+  const speed: OutboxEntry = {
+    kind: 'loopEdit',
+    id: 'speed-1',
+    userId: 'user-1',
+    queuedAt: 1,
+    songId: 'song-1',
+    loopId: 'loop-1',
+    changes: { speed_ratio: 0.8 },
+  };
+  const question = () => screen.getByRole('group', { name: 'Sign out anyway' });
+  const ARRIVED = 'Everything has arrived now, so signing out loses nothing.';
+  // jsdom has no scrollIntoView.
+  const scrolledIntoView = vi.fn<(this: Element, options?: ScrollIntoViewOptions) => void>();
+  const scrolled = () => scrolledIntoView.mock.contexts;
+
+  beforeEach(() => {
+    scrolledIntoView.mockReset();
+    Element.prototype.scrollIntoView = scrolledIntoView;
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
+  async function openQuestion() {
+    await offlineDb.outbox.put(speed);
+    renderRoutes(<Route path="/" element={<SignOutButton />} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+    await within(question()).findByText('The new speed of 1 loop');
+  }
+
+  it('brings the whole question on screen when it opens, at once and no further than needed (issue 6)', async () => {
+    await openQuestion();
+    expect(question()).toHaveFocus();
+    // Once as it opens, and once more when the list read from the outbox made it taller.
+    expect(scrolled().length).toBeGreaterThan(0);
+    expect(new Set(scrolled())).toEqual(new Set([question()]));
+    expect(scrolledIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  });
+
+  it('comes on screen again when a line is added while focus is in it, and is left alone once focus has gone elsewhere (issue 6)', async () => {
+    await openQuestion();
+    scrolledIntoView.mockClear();
+    await act(() =>
+      offlineDb.outbox.put({ ...speed, id: 'done', changes: { status: 'finished' } }),
+    );
+    await within(question()).findByText('1 loop marked finished');
+    expect(scrolled()).toEqual([question()]);
+
+    scrolledIntoView.mockClear();
+    (document.activeElement as HTMLElement).blur();
+    await act(() => offlineDb.outbox.delete('done'));
+    await waitFor(() =>
+      expect(within(question()).queryByText('1 loop marked finished')).not.toBeInTheDocument(),
+    );
+    expect(scrolled()).toEqual([]);
+  });
+
+  it('is described by its warning and its list, so both are read when it takes focus (issue 7)', async () => {
+    await openQuestion();
+    const description = question().getAttribute('aria-describedby')!.split(' ');
+    const said = description.map((id) => document.getElementById(id)?.textContent).join(' ');
+    expect(said).toContain("These haven't reached the server yet.");
+    expect(said).toContain('The new speed of 1 loop');
+  });
+
+  it('says "Everything has arrived now" in a polite live region that was there, empty, from the start (issue 7)', async () => {
+    await openQuestion();
+    const status = within(question()).getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+
+    await act(() => offlineDb.outbox.delete('speed-1'));
+    await waitFor(() => expect(status).toHaveTextContent(ARRIVED));
+    // The same element, so it is a change to a region already listened to.
+    expect(within(question()).getByRole('status')).toBe(status);
+    // And it is what the group is now described by.
+    expect(question()).toHaveAccessibleDescription(ARRIVED);
+
+    // Something is queued again, then arrives again: said again.
+    await act(() => offlineDb.outbox.put(speed));
+    await waitFor(() => expect(status).toBeEmptyDOMElement());
+    await act(() => offlineDb.outbox.delete('speed-1'));
+    await waitFor(() => expect(status).toHaveTextContent(ARRIVED));
+  });
+
+  it('is a destructive confirm only while something would be lost: once all has arrived it is a plain card with a plain button, the same button (issue 8)', async () => {
+    await openQuestion();
+    const confirm = within(question()).getByRole('button', { name: 'Sign out and lose them' });
+    confirm.focus();
+    expect(confirm.className).toBe(dangerButtonClass);
+    expect(question().className).toContain(dangerPanelClass);
+
+    await act(() => offlineDb.outbox.delete('speed-1'));
+    await waitFor(() => expect(confirm).toHaveTextContent(/^Sign out$/));
+    expect(confirm).toHaveFocus();
+    expect(confirm.className).toBe(buttonClass);
+    expect(question().className).not.toContain(dangerPanelClass);
+    expect(question().className).toContain(cardClass);
+  });
+
+  describe('"Sign out anyway, in Settings" (issue 5)', () => {
+    const sidebar = <SignOutButton anyway="inSettings" />;
+    const link = () => screen.findByRole('link', { name: 'Sign out anyway, in Settings' });
+    const button = () => screen.findByRole('button', { name: 'Sign out anyway' });
+
+    async function renderShell(path: string) {
+      await offlineDb.outbox.put(speed);
+      renderRoutes(
+        <>
+          <Route path="/" element={sidebar} />
+          <Route
+            path="/settings"
+            element={
+              <>
+                {sidebar}
+                <main>
+                  <SignOutButton />
+                </main>
+              </>
+            }
+          />
+        </>,
+        { path },
+      );
+    }
+
+    it('lands on the Settings page’s own button: focused and scrolled into view', async () => {
+      await renderShell('/');
+      await userEvent.click(await link());
+      const target = await button();
+      await waitFor(() => expect(target).toHaveFocus());
+      expect(scrolled()).toHaveLength(1);
+      expect(scrolled()[0]).toContainElement(target);
+      expect(scrolledIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+      await settle();
+      expect(scrolled()).toHaveLength(1);
+    });
+
+    it('does the same when pressed on Settings itself, every time', async () => {
+      await renderShell('/settings');
+      const target = await button();
+      await settle();
+      // Opening Settings from its tab asks for nothing.
+      expect(target).not.toHaveFocus();
+      expect(scrolled()).toEqual([]);
+
+      await userEvent.click(await link());
+      await waitFor(() => expect(target).toHaveFocus());
+      expect(scrolled()).toHaveLength(1);
+      await userEvent.click(await link());
+      await waitFor(() => expect(target).toHaveFocus());
+      expect(scrolled()).toHaveLength(2);
+    });
+
+    it('lands on the question when it is already open', async () => {
+      await renderShell('/settings');
+      await userEvent.click(await button());
+      await within(question()).findByText('The new speed of 1 loop');
+      scrolledIntoView.mockClear();
+      await userEvent.click(await link());
+      await waitFor(() => expect(question()).toHaveFocus());
+      expect(scrolled()).toHaveLength(1);
+    });
+
+    it('takes no focus from a user who has moved on before the button shows', async () => {
+      await offlineDb.outbox.put(speed);
+      renderRoutes(
+        <>
+          <Route path="/" element={sidebar} />
+          <Route
+            path="/settings"
+            element={
+              <>
+                {sidebar}
+                <input aria-label="Elsewhere" />
+                <SignOutButton />
+              </>
+            }
+          />
+        </>,
+        { path: '/' },
+      );
+      // The writes arrive as the link is pressed: nothing to sign out anyway of, nothing to land on.
+      const pressed = await link();
+      await act(async () => {
+        fireEvent.click(pressed);
+        await offlineDb.outbox.delete('speed-1');
+      });
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('link', { name: 'Sign out anyway, in Settings' }),
+        ).not.toBeInTheDocument(),
+      );
+      const elsewhere = await screen.findByLabelText('Elsewhere');
+      elsewhere.focus();
+      await act(() => offlineDb.outbox.put(speed));
+      await button();
+      await settle();
+      expect(elsewhere).toHaveFocus();
+    });
   });
 });

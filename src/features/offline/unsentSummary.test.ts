@@ -47,7 +47,8 @@ describe('countUnsent', () => {
     expect(countUnsent([])).toEqual({
       sessions: 0,
       loopSpeeds: 0,
-      loopStatuses: 0,
+      loopsFinished: 0,
+      loopsReopened: 0,
       otherLoopChanges: 0,
       songsPlayed: 0,
     });
@@ -64,22 +65,44 @@ describe('countUnsent', () => {
       loopEdit('e3', 'chorus', { speed_ratio: 0.9 }),
     ]);
     expect(counts.loopSpeeds).toBe(2);
-    expect(counts.loopStatuses).toBe(0);
+    expect(counts).toMatchObject({ loopsFinished: 0, loopsReopened: 0 });
   });
 
   it('counts finished and reopened marks by loop, apart from speeds', () => {
     const counts = countUnsent([
       loopEdit('e1', 'verse', { status: 'finished' }),
-      loopEdit('e2', 'verse', { status: 'active' }),
-      loopEdit('e3', 'verse', { speed_ratio: 1 }),
+      loopEdit('e2', 'chorus', { status: 'active' }),
+      loopEdit('e3', 'fill', { status: 'finished' }),
+      loopEdit('e4', 'verse', { speed_ratio: 1 }),
     ]);
-    expect(counts.loopStatuses).toBe(1);
-    expect(counts.loopSpeeds).toBe(1);
+    expect(counts).toMatchObject({ loopsFinished: 2, loopsReopened: 1, loopSpeeds: 1 });
+  });
+
+  // QA fix round 1: the line says which it was, so a loop marked twice is the later mark.
+  it('counts a loop finished and then reopened once, as what it was last, in whatever order the outbox is read', () => {
+    const finished = { ...loopEdit('e1', 'verse', { status: 'finished' }), queuedAt: 10 };
+    const reopened = { ...loopEdit('e2', 'verse', { status: 'active' }), queuedAt: 20 };
+    for (const entries of [
+      [finished, reopened],
+      [reopened, finished],
+    ]) {
+      expect(countUnsent(entries)).toMatchObject({ loopsFinished: 0, loopsReopened: 1 });
+    }
+    const again = { ...loopEdit('e3', 'verse', { status: 'finished' }), queuedAt: 30 };
+    expect(countUnsent([again, reopened, finished])).toMatchObject({
+      loopsFinished: 1,
+      loopsReopened: 0,
+    });
   });
 
   it('counts an edit of one entry that set both under both', () => {
     const counts = countUnsent([loopEdit('e1', 'verse', { speed_ratio: 1, status: 'finished' })]);
-    expect(counts).toMatchObject({ loopSpeeds: 1, loopStatuses: 1, otherLoopChanges: 0 });
+    expect(counts).toMatchObject({
+      loopSpeeds: 1,
+      loopsFinished: 1,
+      loopsReopened: 0,
+      otherLoopChanges: 0,
+    });
   });
 
   it('counts any other loop change by loop', () => {
@@ -87,7 +110,12 @@ describe('countUnsent', () => {
       loopEdit('e1', 'verse', { name: 'Verse 2' }),
       loopEdit('e2', 'verse', { start_bar: 3 }),
     ]);
-    expect(counts).toMatchObject({ loopSpeeds: 0, loopStatuses: 0, otherLoopChanges: 1 });
+    expect(counts).toMatchObject({
+      loopSpeeds: 0,
+      loopsFinished: 0,
+      loopsReopened: 0,
+      otherLoopChanges: 1,
+    });
   });
 
   it('counts a song once however often its recording was opened', () => {
@@ -108,15 +136,17 @@ describe('unsentLines', () => {
       session('a'),
       loopEdit('e1', 'verse', { speed_ratio: 0.7 }),
       loopEdit('e2', 'chorus', { status: 'finished' }),
+      loopEdit('e4', 'bridge', { status: 'active' }),
       loopEdit('e3', 'fill', { name: 'Fill' }),
       played('p1', 'song-1'),
     ]);
     expect(unsentLines(counts, true)).toEqual([
       '1 practice session',
-      'The speed of 1 loop',
-      '1 loop marked finished or reopened',
+      'The new speed of 1 loop',
+      '1 loop marked finished',
+      '1 loop reopened',
       '1 other change to a loop',
-      'When you last played 1 song',
+      'The last-played time of 1 song',
       'A save that is still in progress',
     ]);
   });
@@ -125,16 +155,18 @@ describe('unsentLines', () => {
     const counts = {
       sessions: 3,
       loopSpeeds: 2,
-      loopStatuses: 4,
+      loopsFinished: 4,
+      loopsReopened: 7,
       otherLoopChanges: 5,
       songsPlayed: 6,
     };
     expect(unsentLines(counts, false)).toEqual([
       '3 practice sessions',
-      'The speeds of 2 loops',
-      '4 loops marked finished or reopened',
+      'The new speeds of 2 loops',
+      '4 loops marked finished',
+      '7 loops reopened',
       '5 other changes to loops',
-      'When you last played 6 songs',
+      'The last-played time of 6 songs',
     ]);
   });
 

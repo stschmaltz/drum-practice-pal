@@ -119,14 +119,38 @@ export function putOutboxEntry(entry: OutboxEntry): OutboxHold {
 }
 
 /**
+ * Writes an entry that nobody on this page claims and nothing here sends: for
+ * a write that ends after its user has been signed out of this device (the
+ * practice still in the tracker as a forced sign-out unmounts the song page).
+ * A hold would be of no use to it: a send now could only go out as nobody, and
+ * a claim would keep the replay off the row when the user signs in again on
+ * this page. The entry carries its user's id, so only that user's replay
+ * reads it. Best effort, never rejects.
+ */
+export function keepOutboxEntry(entry: OutboxEntry): Promise<void> {
+  return offlineDb.outbox.put(entry).then(
+    () => {},
+    // See the module comment.
+    () => {},
+  );
+}
+
+/**
  * The user's entries left by earlier pages (or other tabs), oldest first, for
  * the replay to send. None that this page is sending already: what this
  * returns is held for the caller in the same step, so a second replay
  * started meanwhile (StrictMode, a remount) gets none of them. The caller
  * releases each once its send has settled.
+ *
+ * None at all if the device was signed out while the outbox was being read:
+ * holds made now would be good ones, and a send under them could only fail as
+ * nobody's and take its row with it. The entries wait for the next sign-in.
  */
 export async function takeLeftoverOutboxEntries(userId: string): Promise<LeftoverEntry[]> {
-  const leftover = (await outboxEntries(userId)).filter((entry) => !claimsHeldHere(entry.id));
+  const signedInAt = offlineGeneration();
+  const entries = await outboxEntries(userId);
+  if (!stillCurrent(signedInAt)) return [];
+  const leftover = entries.filter((entry) => !claimsHeldHere(entry.id));
   return leftover.map((entry) => ({ entry, release: hold(entry.id) }));
 }
 

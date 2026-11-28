@@ -283,17 +283,21 @@ describe('sendRefreshingToken with no session in memory (13.23: a write never go
     expect(retryNetworkFailures(1, failure)).toBe(true);
   });
 
-  it('no session stored either (signed out): the write goes to the server, whose refusal is final', async () => {
+  // 20 batch 6, QA fix round 1: signed out, a write is sent by nobody. It used to go to the
+  // server for its refusal, as `anon`.
+  it('no session stored either (signed out): nothing is sent, and the failure is final', async () => {
     fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
     const send = sendFailing(refused);
     const failure = await sendRefreshingToken(send).catch((error: unknown) => error);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(failure).toBe(refused);
+    expect(send).not.toHaveBeenCalled();
+    expect(failure).toBeInstanceOf(TokenRefusedError);
     expect(retryNetworkFailures(1, failure)).toBe(false);
+    expect(fakeSupabase.auth.refreshSession).not.toHaveBeenCalled();
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
   });
 
   // Unit 20 Test: the window while getSession() is still answering.
-  it('a sign-out the server forced while the session was being asked for: the write is sent for its refusal, not held for ever', async () => {
+  it('a sign-out the server forced while the session was being asked for: the write fails for good unsent, not held for ever', async () => {
     storeSession();
     let answer!: (result: typeof noSession) => void;
     fakeSupabase.auth.getSession.mockReturnValueOnce(
@@ -309,17 +313,17 @@ describe('sendRefreshingToken with no session in memory (13.23: a write never go
     answer({ data: { session: null }, error: new AuthApiError('Invalid Refresh Token', 400, 'x') });
 
     const failure = await sending;
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(failure).toBe(refused);
+    expect(send).not.toHaveBeenCalled();
+    expect(failure).toBeInstanceOf(TokenRefusedError);
     expect(retryNetworkFailures(1, failure)).toBe(false);
   });
 
-  it('a session stored in a shape that is not one (cleared, or junk) holds nothing back', async () => {
+  it('a session stored in a shape that is not one (cleared, or junk) is no session: final, and unsent', async () => {
     localStorage.setItem(FAKE_AUTH_STORAGE_KEY, '{"access_token":"only"}');
     fakeSupabase.auth.getSession.mockResolvedValue(noSession);
     const send = sendFailing(refused);
-    await expect(sendRefreshingToken(send)).rejects.toBe(refused);
-    expect(send).toHaveBeenCalledTimes(1);
+    await expect(sendRefreshingToken(send)).rejects.toBeInstanceOf(TokenRefusedError);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('a write held back after its token was refused and the refresh found no connection', async () => {

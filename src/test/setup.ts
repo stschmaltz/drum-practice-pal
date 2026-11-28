@@ -6,6 +6,8 @@ import { resetUpdateWaiting } from '@/features/offline/appUpdate';
 import { clearOfflineData } from '@/features/offline/offlineData';
 import { offlineDb } from '@/features/offline/offlineDb';
 import { clearVisitSittings } from '@/features/practice/visitSittings';
+import { clearSignedOutReason } from '@/lib/signedOutReason';
+import { resetTokenRecoverySignal } from '@/lib/tokenRecoverySignal';
 
 // Each test starts online, with nothing stored on the "device" by the one before.
 afterEach(async () => {
@@ -13,6 +15,10 @@ afterEach(async () => {
   resetUpdateWaiting();
   // The visit's sittings are module state: no test starts with another's practice.
   clearVisitSittings();
+  // Likewise "a refresh for a refused read is out": a test may leave one unanswered.
+  resetTokenRecoverySignal();
+  // And why the last test's page was signed out.
+  clearSignedOutReason();
   await clearOfflineData();
   // A sign-out keeps the writes still unsent (13.05a); the next test's device has none.
   await offlineDb.outbox.clear();

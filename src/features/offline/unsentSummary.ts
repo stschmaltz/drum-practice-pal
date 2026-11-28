@@ -6,7 +6,8 @@
  *
  * A loop's speed nudged five times is five entries and one thing lost (only
  * the last would have stayed), so loops and songs are counted, not entries.
- * Practice sessions are each their own.
+ * Practice sessions are each their own. A loop finished and reopened is
+ * counted once, as the later of the two: that is the mark that would be lost.
  */
 import type { OutboxEntry } from './offlineDb';
 
@@ -14,8 +15,10 @@ export interface UnsentCounts {
   sessions: number;
   /** Loops with a speed waiting. */
   loopSpeeds: number;
-  /** Loops marked finished or reopened. */
-  loopStatuses: number;
+  /** Loops whose latest mark waiting is "finished". */
+  loopsFinished: number;
+  /** Loops whose latest mark waiting is a reopening. */
+  loopsReopened: number;
   /** Loops with any other change waiting (a replayed edit of a name or bars). */
   otherLoopChanges: number;
   /** Songs whose "last played" is waiting. */
@@ -25,7 +28,8 @@ export interface UnsentCounts {
 export function countUnsent(entries: readonly OutboxEntry[]): UnsentCounts {
   let sessions = 0;
   const speeds = new Set<string>();
-  const statuses = new Set<string>();
+  // Each loop's latest mark waiting, by when it was queued (the outbox is read in no order).
+  const statuses = new Map<string, { status: string; queuedAt: number }>();
   const others = new Set<string>();
   const songs = new Set<string>();
   for (const entry of entries) {
@@ -36,16 +40,21 @@ export function countUnsent(entries: readonly OutboxEntry[]): UnsentCounts {
     } else {
       const fields = Object.keys(entry.changes);
       if (fields.includes('speed_ratio')) speeds.add(entry.loopId);
-      if (fields.includes('status')) statuses.add(entry.loopId);
+      const latest = statuses.get(entry.loopId);
+      if (entry.changes.status !== undefined && (!latest || entry.queuedAt >= latest.queuedAt)) {
+        statuses.set(entry.loopId, { status: entry.changes.status, queuedAt: entry.queuedAt });
+      }
       if (fields.some((field) => field !== 'speed_ratio' && field !== 'status')) {
         others.add(entry.loopId);
       }
     }
   }
+  const marks = [...statuses.values()].map((mark) => mark.status);
   return {
     sessions,
     loopSpeeds: speeds.size,
-    loopStatuses: statuses.size,
+    loopsFinished: marks.filter((status) => status === 'finished').length,
+    loopsReopened: marks.filter((status) => status !== 'finished').length,
     otherLoopChanges: others.size,
     songsPlayed: songs.size,
   };
@@ -75,15 +84,20 @@ export function unsentLines(counts: UnsentCounts | null, savesInProgress: boolea
     if (counts.loopSpeeds > 0) {
       lines.push(
         counts.loopSpeeds === 1
-          ? 'The speed of 1 loop'
-          : `The speeds of ${counts.loopSpeeds} loops`,
+          ? 'The new speed of 1 loop'
+          : `The new speeds of ${counts.loopSpeeds} loops`,
       );
     }
-    if (counts.loopStatuses > 0) {
+    if (counts.loopsFinished > 0) {
       lines.push(
-        counts.loopStatuses === 1
-          ? '1 loop marked finished or reopened'
-          : `${counts.loopStatuses} loops marked finished or reopened`,
+        counts.loopsFinished === 1
+          ? '1 loop marked finished'
+          : `${counts.loopsFinished} loops marked finished`,
+      );
+    }
+    if (counts.loopsReopened > 0) {
+      lines.push(
+        counts.loopsReopened === 1 ? '1 loop reopened' : `${counts.loopsReopened} loops reopened`,
       );
     }
     if (counts.otherLoopChanges > 0) {
@@ -96,8 +110,8 @@ export function unsentLines(counts: UnsentCounts | null, savesInProgress: boolea
     if (counts.songsPlayed > 0) {
       lines.push(
         counts.songsPlayed === 1
-          ? 'When you last played 1 song'
-          : `When you last played ${counts.songsPlayed} songs`,
+          ? 'The last-played time of 1 song'
+          : `The last-played time of ${counts.songsPlayed} songs`,
       );
     }
   }

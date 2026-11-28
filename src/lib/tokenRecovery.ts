@@ -13,6 +13,8 @@
  *   that auth-js threw away because the session changed under it, does not.
  *   Which is which, and the sign-out, are sessionRefresh.ts's, shared with
  *   queued writes.
+ * - While that refresh is out, a failed first load is drawn as still loading
+ *   (tokenRecoverySignal.ts, read by `LoadErrorAlert`), not as an error.
  * - No loops: after a refresh, a query refused again within `FRESH_TOKEN_MS`
  *   gets one more read (it may have been sent with the old token) and then
  *   keeps its error until something else reads it.
@@ -26,6 +28,7 @@
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { isTokenRefusal } from './network';
 import { refreshSessionOrSignOut } from './sessionRefresh';
+import { tokenRecoveryStarted } from './tokenRecoverySignal';
 
 /**
  * How long after a refresh a refused token counts as "the new one, or one sent
@@ -146,8 +149,11 @@ export function recoverRefusedTokens(
     }
 
     recovery.refreshing = true;
+    // Screens draw a failed first load as still loading until this has its answer.
+    const answered = tokenRecoveryStarted();
     void refreshOnce(client, recovery).finally(() => {
       recovery.refreshing = false;
+      answered();
     });
   };
 }

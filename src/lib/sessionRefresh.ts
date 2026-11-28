@@ -16,6 +16,7 @@ import {
   isAuthRetryableFetchError,
   isAuthSessionMissingError,
 } from '@supabase/supabase-js';
+import { noteSignedOut } from './signedOutReason';
 import { readStoredSession } from './storedSession';
 import { supabase } from './supabase';
 
@@ -56,6 +57,8 @@ let signingOut: Promise<void> | null = null;
 /** Signs this device out, once however many ask at the same time; AuthProvider hears SIGNED_OUT. */
 function signOutOfThisDevice(): Promise<void> {
   signingOut ??= (async () => {
+    // Before the sign-out, which is what puts the sign-in page on show: it says why.
+    noteSignedOut('session_ended');
     try {
       // Local scope removes the session before it asks the server to revoke it (auth-js
       // 2.119), so the answer changes nothing here: the token it would revoke with is the
