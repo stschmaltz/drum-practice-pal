@@ -47,16 +47,18 @@ export interface SweepResult {
 }
 
 /**
- * Every object under a folder of the bucket, subfolders included. `storage.list`
- * returns one page of one level, so this reads each level to its last page.
+ * Adds every object under a folder of the bucket to `into`, subfolders included.
+ * `storage.list` returns one page of one level, so this reads each level to its last
+ * page. One list is filled in place: a folder's listing spread into `push(...)` is an
+ * argument an object, and a large bucket is more arguments than a call takes.
  */
 async function listFolder(
   admin: DbClient,
   folder: string,
   pageSize: number,
-): Promise<StoredObject[]> {
+  into: StoredObject[],
+): Promise<void> {
   const bucket = admin.storage.from(GP_FILES_BUCKET);
-  const objects: StoredObject[] = [];
   const subfolders: string[] = [];
 
   for (let offset = 0; ; offset += pageSize) {
@@ -72,7 +74,7 @@ async function listFolder(
       // A folder is listed as a name with no id; it is not an object itself.
       if (entry.id === null) subfolders.push(path);
       else {
-        objects.push({
+        into.push({
           path,
           createdAt: entry.created_at ?? null,
           updatedAt: entry.updated_at ?? null,
@@ -82,10 +84,7 @@ async function listFolder(
     if (data.length < pageSize) break;
   }
 
-  for (const subfolder of subfolders) {
-    objects.push(...(await listFolder(admin, subfolder, pageSize)));
-  }
-  return objects;
+  for (const subfolder of subfolders) await listFolder(admin, subfolder, pageSize, into);
 }
 
 export async function listStoredObjects(
@@ -94,7 +93,7 @@ export async function listStoredObjects(
   pageSize = DEFAULT_PAGE_SIZE,
 ): Promise<StoredObject[]> {
   const listed: StoredObject[] = [];
-  for (const folder of users ?? ['']) listed.push(...(await listFolder(admin, folder, pageSize)));
+  for (const folder of users ?? ['']) await listFolder(admin, folder, pageSize, listed);
   // Pages are read by offset, so an upload that sorts earlier, landing between two of
   // them, moves the next page back by one and an entry comes twice. One object, once:
   // listed twice it would be asked of Storage twice, and the second time not be there.

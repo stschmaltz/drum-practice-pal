@@ -2499,3 +2499,38 @@ Read every line of `git diff origin/main...HEAD` (`origin/main` at adbd42a was a
 **Open issues**
 
 None beyond 20.10a. The seed's own run is still proved only by CI's `db` job.
+
+### Copilot review (PR #44)
+
+Three comments, all confirmed, each with a test that was red first. No app code, no migration.
+
+**Comment A (`scripts/orphan-files.ts`, `--user`): an upper-case uuid reads nothing. Confirmed.**
+
+- `isUuid` takes either case, the scope kept the case typed, and `listStoredObjects` sends it to Storage as a folder prefix. The folders are named as Postgres writes a uuid, in lower case, and prefixes are case-sensitive, so the run said "0 file(s) read, 0 orphan(s)" and exited 0.
+- Tests first: `orphan-files.test.ts`, "takes a user id in upper case as the lower-case folder Storage has, once" (upper equals lower; upper and lower of one id are one user); `sweep-cli.test.ts`, "reads a --user typed in upper case from that user's folder, which is lower case" (the real command on the fake server: 2 files read, 1 orphan, and every list call and songs read asked by the lower-case id). The second failed with "Scope: AAAAAAAA-…, 0 file(s) read".
+- Fix: `parseSweepArgs` lower-cases the ids before it deduplicates and stores them. The `Scope:` line prints the folder really read.
+
+**Comment B (`scripts/orphan-sweep.ts`, the two merges): a large listing overflows the call. Confirmed.**
+
+- `objects.push(...(await listFolder(…)))` and `listed.push(...(await listFolder(…)))` pass an argument an object. Node 22 here throws "RangeError: Maximum call stack size exceeded" at 200,000.
+- Tests first (`orphan-sweep.test.ts`, "of a bucket with more files than a function takes arguments"): 200,000 files at the root (the top-level merge), and in a folder, unscoped and scoped (the recursive merge). The fake answers the one big page from `intercept`, so both cases take under a second together. Both threw at the lines named.
+- Fix: `listFolder` takes the array to fill (`into`) and returns nothing, so there is no merge at either place. The spreads left in the file are of one remove batch (at most `REMOVE_BATCH_SIZE`, 50).
+
+**Comment C (`tests/db/orphan-sweep.test.ts`, `sweepCli`): the shell's sweep target outranks the test's. Confirmed.**
+
+- The child's environment was `process.env` plus the stack's three shared variables. `sweepTargetFrom` prefers `SWEEP_SUPABASE_URL` / `SWEEP_SUPABASE_SECRET_KEY`, so a pair left exported aimed every CLI run in the file, the `--delete` ones too, at that project. (Away from the local stack `--delete` without `--yes-delete-on` is refused, and a loopback target is "local", so the runs that would have deleted are those with the pair naming another local stack; the reads went anywhere.)
+- Test first: "the command reads the local stack whatever sweep target this shell has exported" sets the pair in `process.env` to a `.invalid` host (restored in a `finally`) and asserts the child's first line. Red: "Target: left-in-the-shell.invalid (NOT LOCAL)".
+- Fix: `envWithoutSupabase()` in `tests/unit/fakeSupabaseServer.ts` (the cleaning `runSweepCli` already did, now exported and used by both), and the db test's child starts from it.
+- Every other place that starts the sweep or builds its environment: `runSweepCli` (already clean), `package.json`'s `db:sweep` (the user's own shell, which is the point of the variables), no workflow, no other `spawn` in `tests/` or `scripts/`. The in-process `runSweep(admin, …)` calls take the client from `tests/db/helpers.ts` and never read the sweep's variables.
+
+**Files:** `scripts/orphan-files.ts`, `scripts/orphan-sweep.ts`, `tests/unit/fakeSupabaseServer.ts`, `tests/unit/orphan-files.test.ts`, `tests/unit/orphan-sweep.test.ts`, `tests/unit/sweep-cli.test.ts`, `tests/db/orphan-sweep.test.ts`, `docs/review-checklist.md` (section 7, three rows: a test that inherits the shell's environment for the thing it guards; a valid value in a spelling the store doesn't use; a collection spread into a call), `AGENTS.md` (the sweep's and the fake server's bullets).
+
+**Async windows and inputs:** none added.
+
+**Known gaps**
+
+- `runSweep` called from code with an upper-case id in `users` still reads nothing: the normalising is in the command line's parser, the only place a person types one. Its callers are the command and tests.
+- `findUserIdsByEmail` in `supabase-admin.ts` spreads one page of `listUsers` into `push`; a page is bounded by the API, so it is left.
+- The "GitGuardian Security Checks" failure on the PR is the made-up keys and passwords in these tests; fixtures not changed.
+
+**Verify:** `npm run check` green (166 files passed and 1 skipped, 7,047 tests passed, 2 skipped as before). `npx vitest run --config vitest.db.config.ts tests/db/orphan-sweep.test.ts`: 17 of 17 on the worktree's stack (API 54421), every deleting run scoped to the file's own users. Afterwards `npm run db:sweep --` (unscoped, a dry run): "4 file(s) read, 0 orphan(s)", as before the batch's Review. Not run: `db:reset`, `db:seed`, `tests/db/seed.test.ts`, the whole `test:db`, e2e, an unscoped `--delete`, anything on 54321 or a hosted project.

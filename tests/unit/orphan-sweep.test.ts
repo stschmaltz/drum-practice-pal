@@ -120,6 +120,45 @@ describe('runSweep reads every page', () => {
     expect(result.orphans.map((o) => o.path)).not.toContain(live);
   });
 
+  describe('of a bucket with more files than a function takes arguments', () => {
+    // Copilot review: a listing spread into `push(...)` is one argument an object, and
+    // Node gives up ("Maximum call stack size exceeded") somewhere past 100,000.
+    const MANY = 200_000;
+    const name = (n: number) => `f${String(n).padStart(6, '0')}.txt`;
+
+    /** Storage with one folder of MANY files, answered in one page without building a bucket. */
+    function serveManyFilesIn(folder: string) {
+      const page = Array.from({ length: MANY }, (_, n) => ({ name: name(n), id: `id-${n}` }));
+      fake.intercept = (request) => {
+        if (request.method !== 'POST' || !request.path.includes('/object/list/')) return undefined;
+        const { prefix, offset } = request.body as { prefix: string; offset: number };
+        if (prefix === folder) return { status: 200, body: offset === 0 ? page : [] };
+        // The one folder above it, when it is not the root itself.
+        if (prefix === '' && offset === 0) {
+          return { status: 200, body: [{ name: folder, id: null }] };
+        }
+        return { status: 200, body: [] };
+      };
+    }
+
+    it('at the root', async () => {
+      serveManyFilesIn('');
+      const result = await sweep({ pageSize: MANY });
+      expect(result.objectCount).toBe(MANY);
+      expect(result.orphans).toHaveLength(MANY);
+      expect(result.orphans.at(-1)?.path).toBe(name(MANY - 1));
+    });
+
+    it('in a folder, scoped to it or not', async () => {
+      serveManyFilesIn(user(1));
+      for (const users of [null, [user(1)]]) {
+        const result = await sweep({ users, pageSize: MANY });
+        expect(result.objectCount).toBe(MANY);
+        expect(result.orphans.at(-1)?.path).toBe(`${user(1)}/${name(MANY - 1)}`);
+      }
+    });
+  });
+
   it('finds nothing in an empty bucket, and asks Storage to remove nothing', async () => {
     const result = await sweep({ delete: true });
     expect(result).toEqual({ objectCount: 0, orphans: [], removed: [], claimed: [] });

@@ -11,6 +11,7 @@ import { GP_FILES_BUCKET, songFilePath } from '../../src/lib/schema.ts';
 import { localSupabaseEnv } from '../../scripts/local-supabase.ts';
 import { runSweep } from '../../scripts/orphan-sweep.ts';
 import { removeUserFiles } from '../../scripts/supabase-admin.ts';
+import { envWithoutSupabase } from '../unit/fakeSupabaseServer.ts';
 import { admin, createTestUser, deleteTestUser, insertSong, type TestUser } from './helpers';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -37,7 +38,9 @@ function sweepCli(args: string[], extraEnv: Record<string, string> = {}): CliRes
     cwd: root,
     encoding: 'utf8',
     env: {
-      ...process.env,
+      // Not this shell's own Supabase variables: a sweep target left exported there
+      // would outrank the stack's settings below and aim the run at that project.
+      ...envWithoutSupabase(),
       VITE_SUPABASE_URL: stack.url,
       VITE_SUPABASE_PUBLISHABLE_KEY: stack.publishableKey,
       SUPABASE_SECRET_KEY: stack.secretKey,
@@ -158,6 +161,30 @@ describe('the sweep, scoped to one user', () => {
     expect(stdout + stderr).not.toContain(stack.publishableKey);
     expect(await exists(orphan)).toBe(true);
     expect(await exists(live)).toBe(true);
+  });
+
+  it('the command reads the local stack whatever sweep target this shell has exported', () => {
+    // Copilot review: the sweep prefers its own two variables, so a pair inherited from
+    // the shell outranked the stack's settings this file hands over, and every run here
+    // read (and its --delete runs would have deleted from) the project they named.
+    const names = ['SWEEP_SUPABASE_URL', 'SWEEP_SUPABASE_SECRET_KEY'] as const;
+    const before = names.map((name) => process.env[name]);
+    // A host that can't resolve: a run that did follow it reaches nothing.
+    process.env.SWEEP_SUPABASE_URL = 'https://left-in-the-shell.invalid';
+    process.env.SWEEP_SUPABASE_SECRET_KEY = 'left-in-the-shell';
+    try {
+      const { status, stdout } = sweepCli(['--user', a!.id]);
+      expect(stdout.split('\n')[0]).toBe(
+        `Target: ${new URL(stack.url).host} (local stack) ${new URL(stack.url).origin}`,
+      );
+      expect(status).toBe(0);
+      expect(stdout).toContain(orphan);
+    } finally {
+      names.forEach((name, index) => {
+        if (before[index] === undefined) delete process.env[name];
+        else process.env[name] = before[index];
+      });
+    }
   });
 
   it('--delete leaves an orphan under a day old: its insert may still be on its way', async () => {

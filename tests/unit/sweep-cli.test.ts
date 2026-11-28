@@ -148,6 +148,26 @@ describe('the sweep command on the local stack', () => {
     expect(fake.listCalls().every((call) => call.prefix === USER)).toBe(true);
   });
 
+  it('reads a --user typed in upper case from that user’s folder, which is lower case', async () => {
+    const fake = await startFake();
+    const live = putLive(fake, USER, song(1));
+    const orphan = put(fake, songFilePath(USER, song(2)));
+    put(fake, songFilePath(OTHER_USER, song(3)));
+
+    const result = await sweepOn(fake, ['--user', USER.toUpperCase()]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(`Scope: ${USER}`);
+    expect(result.stdout).toContain('2 file(s) read, 1 orphan(s):');
+    expect(result.stdout).toContain(orphan);
+    expect(result.stdout).not.toContain(live);
+    // The folder and the rows were both asked for by the id as the database writes it.
+    expect(fake.listCalls().length).toBeGreaterThan(0);
+    expect(fake.listCalls().every((call) => call.prefix === USER)).toBe(true);
+    expect(fake.songReads().length).toBeGreaterThan(0);
+    for (const read of fake.songReads()) expect(read.query.get('user_id')).toBe(`in.(${USER})`);
+  });
+
   it('keeps a file whose songs row lands between the listing and the delete, and says so', async () => {
     const fake = await startFake();
     const claimed = put(fake, songFilePath(USER, song(1)));

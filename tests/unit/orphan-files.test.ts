@@ -189,6 +189,22 @@ describe('parseSweepArgs', () => {
     expect(parsed(`--user=${USER_A}`).users).toEqual([USER_A]);
   });
 
+  it('takes a user id in upper case as the lower-case folder Storage has, once', () => {
+    // Postgres writes a uuid in lower case and Storage's prefixes are case-sensitive: an
+    // upper-case scope kept as typed reads no folder and reports a clean, empty sweep.
+    const lower = 'abcdef12-3456-4abc-8def-abcdef123456';
+    const other = 'fedcba98-7654-4fed-8cba-fedcba987654';
+    const upper = lower.toUpperCase();
+    expect(upper).not.toBe(lower);
+    expect(parsed('--user', upper)).toEqual(parsed('--user', lower));
+    expect(parsed(`--user=${upper}`).users).toEqual([lower]);
+    expect(parsed('--user', `${upper},${lower}`).users).toEqual([lower]);
+    expect(parsed('--user', lower, '--user', upper, '--user', other.toUpperCase()).users).toEqual([
+      lower,
+      other,
+    ]);
+  });
+
   it('refuses a user that is not a uuid, or none after the flag', () => {
     expect(refused('--user', 'demo@drumpal.test')).toMatch(/--user/);
     expect(refused('--user', `${USER_A},`)).toMatch(/--user/);

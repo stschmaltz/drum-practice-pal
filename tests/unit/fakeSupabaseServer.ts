@@ -229,13 +229,24 @@ const SUPABASE_ENV_NAMES = [
 ];
 
 /**
+ * This process's environment without any of those. Every test that starts the sweep (or
+ * any Supabase script) as a child builds its environment from this and then adds the
+ * variables it means: the sweep prefers its own pair over the shared ones, so a pair
+ * left exported in the shell would aim the child at that project instead.
+ */
+export function envWithoutSupabase(): NodeJS.ProcessEnv {
+  const cleaned = { ...process.env };
+  for (const name of SUPABASE_ENV_NAMES) delete cleaned[name];
+  return cleaned;
+}
+
+/**
  * Runs the real command (`npm run db:sweep`) in a child process with exactly the
  * Supabase variables given: whatever this shell has set is taken out first. Not
  * `spawnSync`, which would stop this process's fake from answering.
  */
 export function runSweepCli(args: string[], env: Record<string, string>): Promise<CliResult> {
-  const cleaned = { ...process.env };
-  for (const name of SUPABASE_ENV_NAMES) delete cleaned[name];
+  const cleaned = envWithoutSupabase();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [tsxCli, 'scripts/sweep-orphan-files.ts', ...args], {
       cwd: root,

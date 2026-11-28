@@ -176,7 +176,11 @@ export function parseSweepArgs(argv: readonly string[]): SweepArgs {
         if (ids.length === 0 || !ids.every(isUuid)) {
           return refuse('--user takes a user id (a uuid), or several separated by commas.');
         }
-        options.users = [...new Set([...(options.users ?? []), ...ids])];
+        // A uuid is valid in either case, but a user's folder is named as Postgres
+        // writes the id, in lower case, and Storage's prefixes are case-sensitive: kept
+        // as typed, an upper-case id would read no files and call that a clean sweep.
+        const folders = ids.map((id) => id.toLowerCase());
+        options.users = [...new Set([...(options.users ?? []), ...folders])];
         break;
       }
       case '--older-than': {
