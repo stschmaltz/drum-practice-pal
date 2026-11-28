@@ -1,4 +1,12 @@
 import { expect, signIn, test } from './auth';
+import { navLink, sessionsOf } from './practicePage';
+import {
+  everyKindOfEntry,
+  EVERY_KIND_LINES,
+  leaveInOutbox,
+  outboxRows,
+  writesNeverAnswer,
+} from './unsentPage';
 
 // Unit 03 acceptance: change a setting on one device, see it on another after refresh.
 
@@ -93,4 +101,116 @@ test('with a save that never answers, Sign out anyway asks first, then signs out
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.reload();
   await expect(page).toHaveURL(/\/login/);
+});
+
+// Unit 20 batch 6 (13.05b), with queued writes of every kind left by an earlier page: the
+// list says each in its own words, nothing goes before the confirm, and the confirm takes
+// only this device's copy of them.
+test('Sign out anyway names every kind of write waiting, deletes nothing until it is confirmed, and is locked offline', async ({
+  user,
+  page,
+  context,
+  viewport,
+}) => {
+  await signIn(page, user, '/settings');
+  await writesNeverAnswer(context);
+  const entries = everyKindOfEntry(user.id);
+  await leaveInOutbox(page, entries);
+  // The next page finds them at its start, as after a closed tab, and can't get them through.
+  await page.reload();
+
+  const account = page.getByRole('main');
+  const signOut = account.getByRole('button', { name: 'Sign out', exact: true });
+  const opener = account.getByRole('button', { name: 'Sign out anyway' });
+  await expect(opener).toBeVisible();
+  await expect(signOut).toBeDisabled();
+
+  // The sidebar (from 768 px) has no room to ask: it points here.
+  const sidebarLink = page.getByRole('link', { name: 'Sign out anyway, in Settings' });
+  if ((viewport?.width ?? 0) >= 768) {
+    await navLink(page, 'Stats').click();
+    await expect(page.getByRole('heading', { name: 'Stats' })).toBeVisible();
+    await sidebarLink.click();
+    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe('/settings');
+    await expect(opener).toBeVisible();
+    // Going there asked nothing and signed nobody out.
+    await expect(page.getByRole('group', { name: 'Sign out anyway' })).toHaveCount(0);
+  } else {
+    await expect(sidebarLink).toHaveCount(0);
+  }
+
+  await opener.click();
+  const question = page.getByRole('group', { name: 'Sign out anyway' });
+  await expect(question).toBeFocused();
+  await expect(question.getByRole('listitem')).toHaveText(EVERY_KIND_LINES);
+  expect(await outboxRows(page)).toHaveLength(entries.length);
+
+  // "Keep waiting" changes nothing and gives focus back.
+  await question.getByRole('button', { name: 'Keep waiting' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(await outboxRows(page)).toHaveLength(entries.length);
+  expect(new URL(page.url()).pathname).toBe('/settings');
+
+  // Offline with the question open: the confirm is locked where it stands, and a press does nothing.
+  await opener.click();
+  const confirm = question.getByRole('button', { name: 'Sign out and lose them' });
+  await confirm.focus();
+  await context.setOffline(true);
+  await expect(confirm).toHaveAttribute('aria-disabled', 'true');
+  await expect(confirm).toBeFocused();
+  await confirm.click({ force: true });
+  await page.waitForTimeout(500);
+  expect(new URL(page.url()).pathname).toBe('/settings');
+  expect(await outboxRows(page)).toHaveLength(entries.length);
+  // And closed again offline, the opener is locked too.
+  await question.getByRole('button', { name: 'Keep waiting' }).click();
+  await expect(opener).toHaveAttribute('aria-disabled', 'true');
+  await opener.click({ force: true });
+  await expect(question).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(opener).not.toHaveAttribute('aria-disabled', 'true');
+
+  // The confirm: signed out, and only then is the device's copy gone.
+  await opener.click();
+  await expect(question.getByRole('listitem')).toHaveText(EVERY_KIND_LINES);
+  await confirm.click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect.poll(async () => (await outboxRows(page)).length).toBe(0);
+
+  // Lost as said: signing in again sends none of it.
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
+  await signIn(page, user, '/settings');
+  await expect(signOut).toBeEnabled();
+  await page.waitForTimeout(1_500);
+  expect(await sessionsOf(user)).toEqual([]);
+  expect(await outboxRows(page)).toEqual([]);
+});
+
+test("Sign out anyway leaves another user's writes on the device where they are", async ({
+  user,
+  page,
+  context,
+}) => {
+  await signIn(page, user, '/settings');
+  await writesNeverAnswer(context);
+  const mine = everyKindOfEntry(user.id);
+  // Someone who used this device before: no account of theirs is needed for rows to be here.
+  const theirId = crypto.randomUUID();
+  const theirs = everyKindOfEntry(theirId).slice(0, 2);
+  await leaveInOutbox(page, [...mine, ...theirs]);
+  await page.reload();
+
+  const account = page.getByRole('main');
+  await account.getByRole('button', { name: 'Sign out anyway' }).click();
+  const question = page.getByRole('group', { name: 'Sign out anyway' });
+  // Only this user's are counted.
+  await expect(question.getByRole('listitem')).toHaveText(EVERY_KIND_LINES);
+  await question.getByRole('button', { name: 'Sign out and lose them' }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect
+    .poll(async () => (await outboxRows(page)).map((row) => row.userId))
+    .toEqual([theirId, theirId]);
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
 });

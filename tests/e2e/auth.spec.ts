@@ -1,4 +1,24 @@
-import { appUrl, expect, signIn, signInEmailFor, test } from './auth';
+import type { BrowserContext, Page } from '@playwright/test';
+import {
+  appUrl,
+  createE2eUser,
+  deleteE2eUser,
+  expect,
+  signIn,
+  signInEmailFor,
+  test,
+  type E2eUser,
+} from './auth';
+import { commit, loopPercentField, openLoopPanel, playLoopButton, saveNewLoop } from './loopsPage';
+import { openFixture } from './playerPage';
+import { loopsOf, navLink, playFor } from './practicePage';
+import {
+  dropLoopWrites,
+  outboxRows,
+  recordAnsweredLoopWrites,
+  serverEndsTheSession,
+  songFileCount,
+} from './unsentPage';
 
 // Unit 03: auth guard, magic-link and code sign-in, sign-out, responsive nav.
 
@@ -173,7 +193,11 @@ test.describe('a read the server refuses for its token', () => {
     await page.reload();
     await expect(page.getByText('No songs yet.', { exact: false })).toBeVisible();
     // Not vacuous: reads were refused, and it took exactly one refresh to get past them.
-    expect(refused).toBeGreaterThan(0);
+    // Polled (20 batch 6 Test): the list can show from the cache kept for offline before the
+    // refused read and its refresh have happened, and this used to read 0 one run in twenty.
+    await expect.poll(() => refused).toBeGreaterThan(0);
+    await expect.poll(() => refreshes).toBe(1);
+    await page.waitForTimeout(1_000);
     expect(refreshes).toBe(1);
     // Still signed in, where it was (the magic link leaves a bare "#" on the address).
     expect(new URL(page.url()).pathname).toBe('/');
@@ -214,5 +238,221 @@ test.describe('a read the server refuses for its token', () => {
     await expect(page).toHaveURL(/\/login\?next=%2Fstats$/);
     await signIn(page, user, '/stats');
     await expect(page.getByRole('heading', { name: 'Stats' })).toBeVisible();
+  });
+});
+
+// Unit 20 batch 6 (13.05a): a sign-out the server forces used to empty the device, the
+// writes that had never reached it included. They stay now, for their own user only.
+test.describe('a sign-out the server forces with a loop speed still unsent', () => {
+  // The song, the loop and the count-in each take a few seconds before the test proper.
+  test.setTimeout(150_000);
+
+  const speedOnServer = async (user: E2eUser) => (await loopsOf(user))[0]?.speed_ratio;
+
+  /**
+   * A loop played at 100%, then set to 80% while the connection drops every loop write:
+   * the speed is on the device, in the outbox, and being tried again in the page's memory.
+   * Returns what lets loop writes through again.
+   */
+  async function queueSpeedTheConnectionDrops(page: Page, context: BrowserContext, user: E2eUser) {
+    await openFixture(page, user, 'groove-120', 'Groove 120');
+    await saveNewLoop(page, { name: 'Verse', firstBar: 5, lastBar: 6 });
+    await openLoopPanel(page);
+    await playLoopButton(page, 'Verse').click();
+    await playFor(page, 500);
+    await openLoopPanel(page);
+    await expect(loopPercentField(page)).toHaveValue('100');
+
+    const letLoopWritesThrough = await dropLoopWrites(context);
+    await commit(loopPercentField(page), '80');
+    await expect.poll(async () => (await outboxRows(page)).length).toBe(1);
+    expect(await speedOnServer(user)).toBe(1);
+    return letLoopWritesThrough;
+  }
+
+  /** The next read is refused, the refresh too: the app signs the device out. */
+  async function forceSignOut(page: Page, context: BrowserContext) {
+    const server = await serverEndsTheSession(context);
+    // Still on the same page: a nav link, not a load.
+    await navLink(page, 'Stats').click();
+    await expect(page.getByRole('heading', { name: 'Stats' })).toBeVisible();
+    // What Stats shows was read less than half a minute ago, so nothing is asked of the
+    // server yet. The next read comes as for a user coming back to the tab, once it is stale.
+    await expect(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+      expect(page.url()).toMatch(/\/login\?next=%2Fstats$/);
+    }).toPass({ timeout: 60_000, intervals: [1_000] });
+    expect(server.refreshes()).toBeGreaterThan(0);
+    await server.serverIsBack();
+  }
+
+  /** Signs in on the login page that is showing, with the emailed code: no page load. */
+  async function signInWithCodeHere(page: Page, who: E2eUser) {
+    await page.getByLabel('Email').fill(who.email);
+    await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+    await expect(page.getByRole('status')).toContainText(who.email);
+    const { code } = await signInEmailFor(who.email, page.url());
+    await page.getByLabel('Code').fill(code);
+    await page.getByRole('button', { name: 'Sign in with code' }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith('/login'));
+  }
+
+  /** Marks the document, so a later check can say no page load happened in between. */
+  const markPage = (page: Page) =>
+    page.evaluate(() => {
+      (window as unknown as { __sameDocument?: boolean }).__sameDocument = true;
+    });
+  const isMarkedPage = (page: Page) =>
+    page.evaluate(
+      () => (window as unknown as { __sameDocument?: boolean }).__sameDocument === true,
+    );
+
+  test('stays on the device, and is saved once when the same user signs in again after a page load', async ({
+    user,
+    page,
+    context,
+  }) => {
+    const answered = recordAnsweredLoopWrites(context);
+    const letLoopWritesThrough = await queueSpeedTheConnectionDrops(page, context, user);
+    await forceSignOut(page, context);
+
+    // The device is emptied of the user's files, not of what never reached the server.
+    await expect.poll(() => songFileCount(page)).toBe(0);
+    expect(await outboxRows(page)).toEqual([
+      expect.objectContaining({ kind: 'loopEdit', userId: user.id }),
+    ]);
+    expect(await speedOnServer(user)).toBe(1);
+    expect(answered).toEqual([]);
+
+    await letLoopWritesThrough();
+    // The magic link is a page load: the old page, and the send it still had in memory, are gone.
+    await signIn(page, user, '/stats');
+    await expect.poll(() => speedOnServer(user)).toBe(0.8);
+    await expect.poll(async () => (await outboxRows(page)).length).toBe(0);
+    await page.waitForTimeout(2_000);
+    // Once, as this user.
+    expect(answered.map(({ sentAs, body, status }) => ({ sentAs, body, status }))).toEqual([
+      { sentAs: user.id, body: { speed_ratio: 0.8 }, status: 200 },
+    ]);
+  });
+
+  test('is saved when the same user signs in again on the same page, by the replay and at most once more by the send still in memory', async ({
+    user,
+    page,
+    context,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop', 'nothing here depends on the size');
+    const answered = recordAnsweredLoopWrites(context);
+    const letLoopWritesThrough = await queueSpeedTheConnectionDrops(page, context, user);
+    await markPage(page);
+    await forceSignOut(page, context);
+    expect(await outboxRows(page)).toHaveLength(1);
+
+    await signInWithCodeHere(page, user);
+    expect(await isMarkedPage(page)).toBe(true);
+    await letLoopWritesThrough();
+    await expect.poll(() => speedOnServer(user), { timeout: 45_000 }).toBe(0.8);
+    await expect.poll(async () => (await outboxRows(page)).length, { timeout: 45_000 }).toBe(0);
+    // The old send's next try comes within its back-off, 30 s at most (known gap: it may go too).
+    await page.waitForTimeout(32_000);
+    expect(answered.length).toBeGreaterThanOrEqual(1);
+    expect(answered.length).toBeLessThanOrEqual(2);
+    for (const write of answered) {
+      expect(write).toMatchObject({ sentAs: user.id, body: { speed_ratio: 0.8 }, status: 200 });
+    }
+    expect(await speedOnServer(user)).toBe(0.8);
+    expect(await outboxRows(page)).toEqual([]);
+  });
+
+  test('is never saved from another account: someone else signing in on the same page changes nothing, is not held up by it, and it is still there for its own user', async ({
+    user,
+    page,
+    context,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop', 'nothing here depends on the size');
+    test.setTimeout(240_000);
+    const other = await createE2eUser('auth-other');
+    try {
+      const answered = recordAnsweredLoopWrites(context);
+      const letLoopWritesThrough = await queueSpeedTheConnectionDrops(page, context, user);
+      await markPage(page);
+      await forceSignOut(page, context);
+      const kept = await outboxRows(page);
+      expect(kept).toEqual([expect.objectContaining({ kind: 'loopEdit', userId: user.id })]);
+
+      // Someone else signs in on this page, where the first user's write is still being
+      // tried again in memory; from here the server is reachable for every request.
+      await signInWithCodeHere(page, other);
+      expect(await isMarkedPage(page)).toBe(true);
+      await letLoopWritesThrough();
+
+      // That write's next try goes out under the session the page has now. It names its
+      // own user's row, so the server changes nothing.
+      await expect
+        .poll(() => answered.filter((write) => write.sentAs === other.id).length, {
+          timeout: 60_000,
+        })
+        .toBeGreaterThan(0);
+      await page.waitForTimeout(2_000);
+      for (const write of answered) {
+        expect(write.url).toContain(`user_id=eq.${user.id}`);
+        expect(write.url).not.toContain(`user_id=eq.${other.id}`);
+        expect(write.status).toBeGreaterThanOrEqual(400);
+      }
+      expect(await speedOnServer(user)).toBe(1);
+      expect(await loopsOf(other)).toEqual([]);
+      // Kept for its own user, the same row.
+      expect(await outboxRows(page)).toEqual(kept);
+
+      // It doesn't hold up the other user's Sign out, and they aren't asked about it.
+      await navLink(page, 'Settings').click();
+      const account = page.getByRole('main');
+      const signOut = account.getByRole('button', { name: 'Sign out', exact: true });
+      await expect(signOut).toBeEnabled();
+      await expect(page.getByText('still on their way')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Sign out anyway' })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: /Sign out anyway/ })).toHaveCount(0);
+      await signOut.click();
+      await expect(page).toHaveURL(/\/login/);
+      expect(await outboxRows(page)).toEqual(kept);
+      expect(await speedOnServer(user)).toBe(1);
+
+      // The first user is back: now it is saved, as theirs.
+      const before = answered.length;
+      await signIn(page, user, '/stats');
+      await expect.poll(() => speedOnServer(user)).toBe(0.8);
+      await expect.poll(async () => (await outboxRows(page)).length).toBe(0);
+      expect(answered.slice(before).map(({ sentAs, status }) => ({ sentAs, status }))).toEqual([
+        { sentAs: user.id, status: 200 },
+      ]);
+    } finally {
+      await deleteE2eUser(other);
+    }
+  });
+
+  // BUG (20 batch 6 Test, bug 1): when the server refuses the token to writes as well, as a
+  // real one does, the queued write meets the dead session itself, fails for good before
+  // anything has signed the device out, and its row is deleted. Take `fixme` off with the fix.
+  test.fixme('is kept when the write itself is the first thing refused for the token', async ({
+    user,
+    page,
+    context,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop', 'nothing here depends on the size');
+    await openFixture(page, user, 'groove-120', 'Groove 120');
+    await saveNewLoop(page, { name: 'Verse', firstBar: 5, lastBar: 6 });
+    await openLoopPanel(page);
+    await playLoopButton(page, 'Verse').click();
+    await playFor(page, 500);
+    await openLoopPanel(page);
+
+    const server = await serverEndsTheSession(context, { writesToo: true });
+    await commit(loopPercentField(page), '80');
+    await expect(page).toHaveURL(/\/login\?next=%2F/, { timeout: 30_000 });
+    expect(await outboxRows(page)).toHaveLength(1);
+
+    await server.serverIsBack();
+    await signIn(page, user, '/stats');
+    await expect.poll(() => speedOnServer(user)).toBe(0.8);
   });
 });

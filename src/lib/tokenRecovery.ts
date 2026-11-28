@@ -22,9 +22,10 @@
  * by AuthProvider on TOKEN_REFRESHED).
  */
 import {
-  isAuthError,
+  isAuthApiError,
   isAuthRefreshDiscardedError,
   isAuthRetryableFetchError,
+  isAuthSessionMissingError,
 } from '@supabase/supabase-js';
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { isTokenRefusal } from './network';
@@ -118,6 +119,21 @@ async function signOutOfThisDevice(): Promise<void> {
   }
 }
 
+/** The auth server's "too many requests": an answer about the asking, not about the session. */
+const RATE_LIMITED = 429;
+
+/**
+ * Whether a failed refresh says the session is over: the auth server's own
+ * refusal of it, or no session left to refresh. Not a rate limit (20 batch 6
+ * Test: a 429 signed the user out of a session the server would still have
+ * refreshed a minute later), and not an answer that isn't the auth server's
+ * (a gateway's or a captive portal's page, which auth-js reports as unknown).
+ */
+function sessionIsOver(error: unknown): boolean {
+  if (isAuthSessionMissingError(error)) return true;
+  return isAuthApiError(error) && error.status !== RATE_LIMITED;
+}
+
 async function refreshOnce(client: QueryClient, recovery: Recovery): Promise<void> {
   const startedAt = Date.now();
   let error: unknown;
@@ -136,8 +152,9 @@ async function refreshOnce(client: QueryClient, recovery: Recovery): Promise<voi
       rereadRefusedQueries(client);
       return;
     }
-    // Only the server's (or auth-js's) "no" is a sign-out; anything else is left alone.
-    if (isAuthError(error)) await signOutOfThisDevice();
+    // Only the server's "no" to the session is a sign-out; anything else is left alone,
+    // and the next refusal asks again.
+    if (sessionIsOver(error)) await signOutOfThisDevice();
     return;
   }
   // AuthProvider has done it already if TOKEN_REFRESHED arrived first.

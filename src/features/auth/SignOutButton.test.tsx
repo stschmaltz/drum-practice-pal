@@ -1,4 +1,5 @@
 import { AuthRetryableFetchError } from '@supabase/supabase-js';
+import { StrictMode } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
@@ -18,7 +19,7 @@ import { settingsKeys } from '@/features/settings/useSettings';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import { useLogSession } from '@/features/practice/useSessions';
 import { expectLocked, expectUnlocked } from '@/test/locked';
-import { renderRoutes, settle, testQueryClient } from '@/test/render';
+import { renderRoutes, settle, signedInAs, testQueryClient } from '@/test/render';
 import { SignOutButton } from './SignOutButton';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
@@ -547,5 +548,232 @@ describe('Sign out anyway', () => {
     expect(screen.queryByRole('button', { name: 'Sign out anyway' })).not.toBeInTheDocument();
     await userEvent.click(link);
     expect(await screen.findByText('Settings page')).toBeInTheDocument();
+  });
+
+  // 20 batch 6 Test: the rest of the question's windows.
+  const lines = () =>
+    within(question())
+      .getAllByRole('listitem')
+      .map((line) => line.textContent);
+  const loopEdit = (id: string, loopId: string, changes: object): OutboxEntry => ({
+    kind: 'loopEdit',
+    id,
+    userId: 'user-1',
+    queuedAt: 3,
+    songId: 'song-1',
+    loopId,
+    changes,
+  });
+  const played = (id: string, songId: string): OutboxEntry => ({
+    kind: 'songPlayed',
+    id,
+    userId: 'user-1',
+    queuedAt: 4,
+    songId,
+    playedAt: '2026-11-23T18:00:00.000Z',
+  });
+  /** A write this page is sending, under `mutationKey`, that never answers. */
+  function pendingWrite(queryClient: QueryClient, mutationKey: readonly unknown[]) {
+    void queryClient
+      .getMutationCache()
+      .build(queryClient, { mutationKey, mutationFn: () => new Promise(() => {}) })
+      .execute(undefined);
+  }
+
+  it('lists every kind that is waiting in its own words, loops and songs counted once each, in one fixed order', async () => {
+    const queryClient = testQueryClient();
+    pendingWrite(queryClient, songKeys.writes('user-1'));
+    await offlineDb.outbox.bulkPut([
+      played('p1', 'song-1'),
+      played('p2', 'song-1'),
+      played('p3', 'song-2'),
+      loopEdit('name', 'loop-3', { name: 'Fill' }),
+      loopEdit('done', 'loop-1', { status: 'finished' }),
+      speed,
+      loopEdit('speed-again', 'loop-1', { speed_ratio: 0.85 }),
+      loopEdit('speed-2', 'loop-2', { speed_ratio: 0.5 }),
+      practice('s1'),
+      practice('s2'),
+      // Someone else's, on the same device: never counted here.
+      practice('theirs', 'u2'),
+    ]);
+    renderRoutes(<Route path="/" element={<SignOutButton />} />, { queryClient });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+    await waitFor(() =>
+      expect(lines()).toEqual([
+        '2 practice sessions',
+        'The speeds of 2 loops',
+        '1 loop marked finished or reopened',
+        '1 other change to a loop',
+        'When you last played 2 songs',
+        'A save that is still in progress',
+      ]),
+    );
+  });
+
+  it('says what it can without a count when the outbox cannot be read, and still signs out on the confirm', async () => {
+    const queryClient = testQueryClient();
+    pendingWrite(queryClient, sessionKeys.logs('user-1'));
+    pendingWrite(queryClient, settingsKeys.writes('user-1'));
+    // A database that won't open: every read of the table is refused.
+    const blocked = () => Promise.reject(new Error('blocked'));
+    const where = vi.spyOn(offlineDb.outbox, 'where').mockImplementation((() => ({
+      equals: () => ({ toArray: blocked, count: blocked, sortBy: blocked, delete: blocked }),
+    })) as never);
+    try {
+      renderRoutes(<Route path="/" element={<SignOutButton />} />, { queryClient });
+      await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+      // Not the same as an outbox read and found empty, which would name the save alone.
+      await waitFor(() =>
+        expect(lines()).toEqual([
+          'Your latest practice or changes',
+          'A save that is still in progress',
+        ]),
+      );
+      await userEvent.click(confirmButton());
+      await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+    } finally {
+      where.mockRestore();
+    }
+  });
+
+  it('names a queued write that has no row to count (its entry could not be written)', async () => {
+    const queryClient = testQueryClient();
+    pendingWrite(queryClient, loopKeys.writes('user-1'));
+    renderRoutes(<Route path="/" element={<SignOutButton />} />, { queryClient });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+    await waitFor(() => expect(lines()).toEqual(['Your latest practice or changes']));
+  });
+
+  it('adds to its list a write another tab queues while it is asking', async () => {
+    const { opener } = await renderWithUnsent(speed);
+    await userEvent.click(opener);
+    await waitFor(() => expect(lines()).toEqual(['The speed of 1 loop']));
+    // Another tab's write: straight into the database the tabs share.
+    await act(() => offlineDb.outbox.bulkPut([practice('tab-1'), practice('tab-2')]));
+    await waitFor(() => expect(lines()).toEqual(['2 practice sessions', 'The speed of 1 loop']));
+    await settle();
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it('deletes nothing until the device is signed out: the rows are all there while the sign-out is under way', async () => {
+    localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession()));
+    let finish!: (result: { error: null }) => void;
+    fakeSupabase.auth.signOut.mockReturnValue(
+      new Promise<{ error: null }>((resolve) => (finish = resolve)),
+    );
+    const { opener } = await renderWithUnsent(speed, practice('s1'), practice('theirs', 'u2'));
+    await userEvent.click(opener);
+    await userEvent.click(confirmButton());
+    await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(await queuedIds()).toEqual(['s1', 'speed-1', 'theirs']);
+
+    // auth-js removes the session, then answers.
+    localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    await act(async () => finish({ error: null }));
+    await waitFor(async () => expect(await queuedIds()).toEqual(['theirs']));
+  });
+
+  it('deletes nothing when the sign-out throws, and says it failed', async () => {
+    fakeSupabase.auth.signOut.mockRejectedValue(new Error('lock timed out'));
+    const { opener } = await renderWithUnsent(speed);
+    await userEvent.click(opener);
+    await userEvent.click(confirmButton());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't sign out.");
+    // Fixed copy, never the error's own words.
+    expect(alert).not.toHaveTextContent('lock timed out');
+    expect(await queuedIds()).toEqual(['speed-1']);
+  });
+
+  it('"Stay signed in", once everything has arrived, puts the question away and hands focus to Sign out, now on', async () => {
+    const { opener } = await renderWithUnsent(speed);
+    await userEvent.click(opener);
+    await act(() => offlineDb.outbox.delete('speed-1'));
+    await userEvent.click(
+      await within(question()).findByRole('button', { name: 'Stay signed in' }),
+    );
+
+    expect(screen.queryByRole('group', { name: 'Sign out anyway' })).not.toBeInTheDocument();
+    const signOut = screen.getByRole('button', { name: 'Sign out' });
+    await waitFor(() => expect(signOut).toHaveFocus());
+    expect(signOut).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Sign out anyway' })).not.toBeInTheDocument();
+    await settle();
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it('"Keep waiting" still answers with the connection gone, and focus goes back to the opener, locked', async () => {
+    const { opener } = await renderWithUnsent(speed);
+    await userEvent.click(opener);
+    act(() => onlineManager.setOnline(false));
+    await userEvent.click(within(question()).getByRole('button', { name: 'Keep waiting' }));
+
+    expect(screen.queryByRole('group', { name: 'Sign out anyway' })).not.toBeInTheDocument();
+    const back = screen.getByRole('button', { name: 'Sign out anyway' });
+    await waitFor(() => expect(back).toHaveFocus());
+    expectLocked(back);
+    expect(await queuedIds()).toEqual(['speed-1']);
+  });
+
+  // Known gap (20 batch 6 Build), pinned: a write queued in the instant before the confirm,
+  // while others are listed, goes with them though the list had not caught up with it.
+  it('known gap: a write queued in the instant before the confirm is deleted with the listed ones, unnamed', async () => {
+    const { opener } = await renderWithUnsent(speed);
+    await userEvent.click(opener);
+    const confirm = confirmButton();
+    await waitFor(() => expect(lines()).toEqual(['The speed of 1 loop']));
+    await offlineDb.outbox.put(practice('late'));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+    await waitFor(async () => expect(await queuedIds()).toEqual([]));
+  });
+
+  it('under StrictMode asks once, signs out once and deletes once; "Keep waiting" first changes nothing', async () => {
+    await offlineDb.outbox.bulkPut([speed, practice('s1'), practice('theirs', 'u2')]);
+    renderRoutes(
+      <Route
+        path="/"
+        element={
+          <StrictMode>
+            <SignOutButton />
+          </StrictMode>
+        }
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+    expect(screen.getAllByRole('group', { name: 'Sign out anyway' })).toHaveLength(1);
+    await waitFor(() => expect(question()).toHaveFocus());
+    await waitFor(() => expect(lines()).toEqual(['1 practice session', 'The speed of 1 loop']));
+    await userEvent.click(within(question()).getByRole('button', { name: 'Keep waiting' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Sign out anyway' })).toHaveFocus(),
+    );
+    await settle();
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    expect(await queuedIds()).toEqual(['s1', 'speed-1', 'theirs']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out anyway' }));
+    await userEvent.click(confirmButton());
+    await waitFor(async () => expect(await queuedIds()).toEqual(['theirs']));
+    await settle();
+    expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
+  });
+
+  // 13.05a: what the first user left on the device is not the next user's to wait for,
+  // to be asked about, or to lose.
+  it('another user signed in on the device is offered no "Sign out anyway" for the first user\'s kept writes, and their sign-out leaves them', async () => {
+    await offlineDb.outbox.bulkPut([speed, practice('s1')]);
+    renderRoutes(<Route path="/" element={<SignOutButton />} />, { auth: signedInAs('u2') });
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Sign out anyway' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('offline-note')).not.toBeInTheDocument();
+    const signOut = screen.getByRole('button', { name: 'Sign out' });
+    expect(signOut).toBeEnabled();
+    await userEvent.click(signOut);
+    await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(await queuedIds()).toEqual(['s1', 'speed-1']);
   });
 });

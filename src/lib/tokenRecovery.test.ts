@@ -2,10 +2,13 @@ import {
   AuthApiError,
   AuthRefreshDiscardedError,
   AuthRetryableFetchError,
+  AuthSessionMissingError,
+  AuthUnknownError,
 } from '@supabase/supabase-js';
-import { QueryCache, QueryClient, QueryObserver } from '@tanstack/react-query';
+import { onlineManager, QueryCache, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { fakeSupabase, resetFakeSupabase } from '@/test/fakeSupabase';
 import { settle } from '@/test/render';
+import { queryClient as appQueryClient } from './queryClient';
 import {
   FRESH_TOKEN_MS,
   recoverRefusedTokens,
@@ -204,6 +207,191 @@ describe('a read refused for its access token', () => {
     await settle();
   });
 
+  // 20 batch 6 Test, "what counts as a refusal": only the auth server's "no" to the session
+  // ends it. A rate limit is about the asking, and a page that isn't the auth server's (a
+  // gateway, a captive portal) says nothing about the session at all.
+  it.each([
+    [
+      'the auth server is rate limiting (429)',
+      new AuthApiError('Request rate limit reached', 429, 'over_request_rate_limit'),
+    ],
+    [
+      "the answer isn't the auth server's (a gateway's or a portal's page)",
+      new AuthUnknownError('Unexpected token < in JSON', new Error('not JSON')),
+    ],
+  ])(
+    'is not a sign-out when %s: the error stays, and the next refusal asks again',
+    async (_case, error) => {
+      fakeSupabase.auth.refreshSession.mockResolvedValueOnce({
+        data: { session: null, user: null },
+        error,
+      });
+      const client = clientRecoveringTokens();
+      const songs = shownQuery(client, 'songs', [tokenRefused, tokenRefused, ['a song']]);
+      await vi.waitFor(() => expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1));
+      await settle();
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+      expect(songs.reads()).toBe(1);
+      expect(songs.state().isError).toBe(true);
+
+      fakeSupabase.auth.refreshSession.mockResolvedValue(refreshed);
+      void client.refetchQueries({ queryKey: ['songs'] });
+      await vi.waitFor(() => expect(songs.state().data).toEqual(['a song']));
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(2);
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    },
+  );
+
+  it('signs out when there is no session left to refresh, so the guard takes over', async () => {
+    fakeSupabase.auth.refreshSession.mockResolvedValue({
+      data: { session: null, user: null },
+      error: new AuthSessionMissingError(),
+    });
+    const client = clientRecoveringTokens();
+    shownQuery(client, 'songs', [tokenRefused]);
+    await vi.waitFor(() =>
+      expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' }),
+    );
+  });
+
+  it('signs out once for a burst the server will not refresh, and a read refused while that sign-out is under way asks for nothing more', async () => {
+    let answer!: (value: typeof refreshRefused) => void;
+    fakeSupabase.auth.refreshSession.mockReturnValue(
+      new Promise<typeof refreshRefused>((resolve) => (answer = resolve)),
+    );
+    let signedOut!: (value: { error: null }) => void;
+    fakeSupabase.auth.signOut.mockReturnValue(
+      new Promise<{ error: null }>((resolve) => (signedOut = resolve)),
+    );
+    const client = clientRecoveringTokens();
+    const queries = ['songs', 'loops', 'settings'].map((name) =>
+      shownQuery(client, name, [tokenRefused]),
+    );
+    await vi.waitFor(() => expect(queries.every((q) => q.state().isError)).toBe(true));
+    answer(refreshRefused);
+    await vi.waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+
+    void client.refetchQueries({ queryKey: ['songs'] });
+    await vi.waitFor(() => expect(queries[0]!.reads()).toBe(2));
+    await settle();
+    expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+    expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1);
+    signedOut({ error: null });
+    await settle();
+    expect(queries.map((q) => q.reads())).toEqual([2, 1, 1]);
+  });
+
+  describe('with another tab, or supabase-js itself, refreshing at the same time', () => {
+    type RefreshAnswer = { data: unknown; error: Error | null };
+
+    /** A refresh this page asked for, answered when the test says. */
+    function heldRefresh() {
+      let answer!: (value: RefreshAnswer) => void;
+      fakeSupabase.auth.refreshSession.mockReturnValue(
+        new Promise<RefreshAnswer>((resolve) => (answer = resolve)),
+      );
+      return (value: RefreshAnswer) => answer(value);
+    }
+
+    it("reads again at the other tab's TOKEN_REFRESHED; this tab's refresh, discarded by auth-js, signs nobody out and reads nothing twice", async () => {
+      const answer = heldRefresh();
+      const client = clientRecoveringTokens();
+      const songs = shownQuery(client, 'songs', [tokenRefused, ['a song']]);
+      await vi.waitFor(() => expect(songs.state().isError).toBe(true));
+
+      // AuthProvider, hearing the other tab's refresh while this tab's is still out.
+      rereadRefusedQueries(client);
+      await vi.waitFor(() => expect(songs.state().data).toEqual(['a song']));
+
+      answer({ data: { session: null, user: null }, error: new AuthRefreshDiscardedError() });
+      await settle();
+      expect(songs.reads()).toBe(2);
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads once per refresh, not twice, when TOKEN_REFRESHED is heard before the refresh answers (auth-js tells its subscribers first)', async () => {
+      const answer = heldRefresh();
+      const client = clientRecoveringTokens();
+      // The new token is refused too: the read after the refresh is the last one.
+      const songs = shownQuery(client, 'songs', [tokenRefused]);
+      await vi.waitFor(() => expect(songs.state().isError).toBe(true));
+
+      rereadRefusedQueries(client);
+      await vi.waitFor(() => expect(songs.reads()).toBe(2));
+      await vi.waitFor(() => expect(songs.state().isError).toBe(true));
+      answer(refreshed);
+      await settle();
+      await settle();
+      expect(songs.reads()).toBe(2);
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it('"Try again" pressed while the refresh is out asks for no second refresh; its read, refused with the old token, is read once more', async () => {
+      const answer = heldRefresh();
+      const client = clientRecoveringTokens();
+      let refuseSecond!: (reason: unknown) => void;
+      const second = new Promise((_resolve, reject) => (refuseSecond = reject));
+      const songs = shownQuery(client, 'songs', [tokenRefused, second, ['a song']]);
+      await vi.waitFor(() => expect(songs.state().isError).toBe(true));
+
+      // The user's own "Try again": sent with the token that was just refused.
+      void client.refetchQueries({ queryKey: ['songs'] });
+      await vi.waitFor(() => expect(songs.reads()).toBe(2));
+      // The refresh lands while that read is still out, so it isn't started again...
+      answer(refreshed);
+      await settle();
+      expect(songs.reads()).toBe(2);
+      // ...and when its refusal comes it is read once more, with the new token.
+      refuseSecond(tokenRefused);
+      await vi.waitFor(() => expect(songs.state().data).toEqual(['a song']));
+      expect(songs.reads()).toBe(3);
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Known gap (20 batch 6 Build): after a refresh that found no connection nothing reads the
+  // refused queries again by itself. Coming back online is one of the things that does.
+  it('a refusal with the connection dropping in the same second keeps its error, signs nobody out, and recovers when the connection is back', async () => {
+    fakeSupabase.auth.refreshSession.mockResolvedValueOnce({
+      data: { session: null, user: null },
+      error: new AuthRetryableFetchError('Failed to fetch', 0),
+    });
+    const client = clientRecoveringTokens();
+    client.mount();
+    try {
+      const songs = shownQuery(client, 'songs', [tokenRefused, tokenRefused, ['a song']]);
+      await vi.waitFor(() => expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1));
+      onlineManager.setOnline(false);
+      await settle();
+      // Nothing more happens while the connection is gone: the error is what shows.
+      expect(songs.reads()).toBe(1);
+      expect(songs.state().isError).toBe(true);
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+
+      fakeSupabase.auth.refreshSession.mockResolvedValue(refreshed);
+      onlineManager.setOnline(true);
+      await vi.waitFor(() => expect(songs.state().data).toEqual(['a song']));
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(2);
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    } finally {
+      client.unmount();
+    }
+  });
+
+  it("with the app's retries: dropped by the connection, then refused for its token on the retry, it asks for one refresh and recovers", async () => {
+    fakeSupabase.auth.refreshSession.mockResolvedValue(refreshed);
+    const client: QueryClient = new QueryClient({
+      queryCache: new QueryCache({ onError: recoverRefusedTokens(() => client) }),
+      defaultOptions: { queries: { retry: retryUnlessTokenRefused, retryDelay: 0 } },
+    });
+    const songs = shownQuery(client, 'songs', [dropped, tokenRefused, ['a song']]);
+    await vi.waitFor(() => expect(songs.state().data).toEqual(['a song']));
+    expect(songs.reads()).toBe(3);
+    expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves a query no screen is showing to be read when one does', async () => {
     fakeSupabase.auth.refreshSession.mockResolvedValue(refreshed);
     const client = clientRecoveringTokens();
@@ -273,6 +461,51 @@ describe('rereadRefusedQueries (the token was refreshed, by anyone)', () => {
     expect(songs.reads()).toBe(2);
     answer('back');
     await vi.waitFor(() => expect(songs.state().data).toBe('back'));
+  });
+});
+
+// Known gap (20 batch 6 Build): Storage's refusal of a token carries no PGRST code, so a
+// song file's download refused for its token is not this module's. Pinned so a change is seen.
+describe('a Storage download refused for its token (known gap)', () => {
+  const storageRefusal = Object.assign(new Error('jwt expired'), {
+    name: 'StorageApiError',
+    status: 400,
+    statusCode: '403',
+  });
+
+  it('asks for no refresh, and is not read again when the token is refreshed', async () => {
+    fakeSupabase.auth.refreshSession.mockResolvedValue(refreshed);
+    const client = clientRecoveringTokens();
+    let reads = 0;
+    const observer = new QueryObserver(client, {
+      queryKey: ['song-file'],
+      queryFn: async () => {
+        reads += 1;
+        throw storageRefusal;
+      },
+    });
+    observer.subscribe(() => {});
+    await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(true));
+    await settle();
+    expect(fakeSupabase.auth.refreshSession).not.toHaveBeenCalled();
+
+    rereadRefusedQueries(client);
+    await settle();
+    expect(reads).toBe(1);
+    // And it is retried like any other failure, with the same token.
+    expect(retryUnlessTokenRefused(0, storageRefusal)).toBe(true);
+  });
+});
+
+describe("the app's own query client (queryClient.ts)", () => {
+  afterEach(() => appQueryClient.clear());
+
+  it('is the one wired to recover: a refused read on it refreshes the session and is read again, with no retry of the refused token', async () => {
+    fakeSupabase.auth.refreshSession.mockResolvedValue(refreshed);
+    const songs = shownQuery(appQueryClient, 'wired', [tokenRefused, ['a song']]);
+    await vi.waitFor(() => expect(songs.state().data).toEqual(['a song']));
+    expect(songs.reads()).toBe(2);
+    expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
   });
 });
 
