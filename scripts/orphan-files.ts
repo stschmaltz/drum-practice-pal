@@ -118,7 +118,8 @@ export type SweepArgs = { ok: true; options: SweepOptions } | { ok: false; error
 export const SWEEP_USAGE = `Usage: npm run db:sweep -- [options]
 
 Lists the files in the gp-files bucket that no songs row points at. Changes nothing
-unless --delete is given.
+unless --delete is given. The "--" after db:sweep is needed: without it npm keeps the
+options for itself and the script sees none, which is a dry run.
 
   --user <uuid>[,<uuid>]   Only these users' folders (repeatable). Default: every folder.
   --delete                 Remove the orphans this run listed that are old enough.
@@ -230,6 +231,28 @@ function targetRef(url: URL): string {
 }
 
 /**
+ * fetch refuses a URL with a username or password and repeats the whole URL in its
+ * error, so such a target could never be read and would print what it carries. Refused
+ * here, by the variable's name only.
+ */
+function refuseUserinfo(url: URL, name: string): void {
+  if (url.username !== '' || url.password !== '') {
+    throw new Error(
+      `${name} has a username or password in it. The key goes in its own variable, never in the URL.`,
+    );
+  }
+}
+
+/**
+ * The first line the command prints: where it points. Only the URL's origin is shown,
+ * so nothing a URL can carry besides (a username, a password, a query) reaches the screen.
+ */
+export function sweepTargetLine(target: SweepTarget): string {
+  const place = target.local ? 'local stack' : 'NOT LOCAL';
+  return `Target: ${target.ref} (${place}) ${new URL(target.url.trim()).origin}`;
+}
+
+/**
  * Which project the sweep reads (and, with `--delete`, removes from). The local stack
  * unless the sweep's own two variables name another: the variables the other scripts
  * share (`VITE_SUPABASE_URL`, `SUPABASE_SECRET_KEY`) can't point it at a hosted project,
@@ -249,7 +272,9 @@ export function sweepTargetFrom(
         'The local stack’s settings point at a project that is not local. To sweep a hosted project, set SWEEP_SUPABASE_URL and SWEEP_SUPABASE_SECRET_KEY.',
       );
     }
-    return { ...local, local: true, ref: targetRef(new URL(local.url)) };
+    const url = new URL(local.url.trim());
+    refuseUserinfo(url, 'The local stack’s URL');
+    return { ...local, local: true, ref: targetRef(url) };
   }
   if (explicitUrl === undefined) {
     throw new Error('SWEEP_SUPABASE_SECRET_KEY is set without SWEEP_SUPABASE_URL.');
@@ -264,6 +289,7 @@ export function sweepTargetFrom(
   } catch {
     throw new Error('SWEEP_SUPABASE_URL is not a URL.');
   }
+  refuseUserinfo(url, 'SWEEP_SUPABASE_URL');
   return {
     url: explicitUrl,
     secretKey: explicitKey,

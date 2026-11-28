@@ -6,6 +6,7 @@ import {
   parseSweepArgs,
   sweepRefusal,
   sweepTargetFrom,
+  sweepTargetLine,
   type StoredObject,
   type SweepEnv,
   type SweepOptions,
@@ -598,7 +599,6 @@ describe('sweepTargetFrom, a URL spelled other ways', () => {
     ['https://localhost:8443/', 'localhost:8443'],
     ['http://[::1]:54321', '[::1]:54321'],
     ['http://[0:0:0:0:0:0:0:1]:54321', '[::1]:54321'],
-    ['http://user:pass@127.0.0.1:54321', '127.0.0.1:54321'],
   ])('%s is the local stack, named %s', (url, ref) => {
     expect(target(url)).toMatchObject({ local: true, ref });
   });
@@ -615,8 +615,6 @@ describe('sweepTargetFrom, a URL spelled other ways', () => {
     ['http://localhost.evil.test:54321', 'localhost.evil.test:54321'],
     ['http://127.0.0.1.evil.test', '127.0.0.1.evil.test'],
     ['http://localhost.:54321', 'localhost.:54321'],
-    ['https://localhost@abcdefghijklmnopqrst.supabase.co', 'abcdefghijklmnopqrst'],
-    ['https://127.0.0.1:54321@abcdefghijklmnopqrst.supabase.co', 'abcdefghijklmnopqrst'],
     ['https://abcdefghijklmnopqrst.supabase.co/?host=localhost', 'abcdefghijklmnopqrst'],
     ['https://abcdefghijklmnopqrst.supabase.co/#localhost', 'abcdefghijklmnopqrst'],
     // The hosted project, spelled other ways.
@@ -890,5 +888,73 @@ describe('the whole gate: command line and target together', () => {
     [[], 'dry run'],
   ] as [string[], Outcome][])('on the hosted project, %j is: %s', (argv, expected) => {
     expect(outcome(argv, 'hosted').outcome).toBe(expected);
+  });
+});
+
+// From Review: a URL can carry a username and password, and neither may reach the screen.
+describe('a target URL with a username or password in it', () => {
+  const never = () => {
+    throw new Error('the local stack was asked for');
+  };
+  const PASSWORD = 'hunter2-not-for-the-screen';
+
+  it.each([
+    `http://user:${PASSWORD}@127.0.0.1:54321`,
+    `https://user:${PASSWORD}@abcdefghijklmnopqrst.supabase.co`,
+    `https://${PASSWORD}@abcdefghijklmnopqrst.supabase.co`,
+    `https://:${PASSWORD}@abcdefghijklmnopqrst.supabase.co`,
+    // A loopback name where the username goes: the hosted project, made to look local.
+    'https://localhost@abcdefghijklmnopqrst.supabase.co',
+    'https://127.0.0.1:54321@abcdefghijklmnopqrst.supabase.co',
+  ])('is refused as the sweep’s own URL, without being repeated: %s', (url) => {
+    // fetch refuses such a URL and says the whole of it in its error, so it never works
+    // and would print the password when the first request failed.
+    let message = '';
+    try {
+      sweepTargetFrom({ SWEEP_SUPABASE_URL: url, SWEEP_SUPABASE_SECRET_KEY: 'k' }, never);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/SWEEP_SUPABASE_URL.*username or password/);
+    expect(message).not.toContain(PASSWORD);
+  });
+
+  it('is refused from the shared variables too', () => {
+    const local = () => ({ url: `http://user:${PASSWORD}@127.0.0.1:54321`, secretKey: 'k' });
+    let message = '';
+    try {
+      sweepTargetFrom({}, local);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/username or password/);
+    expect(message).not.toContain(PASSWORD);
+  });
+
+  it.each([
+    [
+      'http://127.0.0.1:54321',
+      true,
+      'Target: 127.0.0.1:54321 (local stack) http://127.0.0.1:54321',
+    ],
+    [
+      'https://abcdefghijklmnopqrst.supabase.co/',
+      false,
+      'Target: abcdefghijklmnopqrst (NOT LOCAL) https://abcdefghijklmnopqrst.supabase.co',
+    ],
+    // Whatever a target is built from, its line shows the origin and nothing more.
+    [
+      `https://user:${PASSWORD}@abcdefghijklmnopqrst.supabase.co/x?apikey=${PASSWORD}#${PASSWORD}`,
+      false,
+      'Target: abcdefghijklmnopqrst (NOT LOCAL) https://abcdefghijklmnopqrst.supabase.co',
+    ],
+  ])('the first line of output shows only the origin of %s', (url, local, line) => {
+    const target: SweepTarget = {
+      url,
+      secretKey: 'k',
+      local,
+      ref: local ? '127.0.0.1:54321' : 'abcdefghijklmnopqrst',
+    };
+    expect(sweepTargetLine(target)).toBe(line);
   });
 });

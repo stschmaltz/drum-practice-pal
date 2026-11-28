@@ -141,7 +141,9 @@ describe('the sweep, scoped to one user', () => {
     const { status, stdout, stderr } = sweepCli(['--user', a!.id]);
     expect(status).toBe(0);
     const lines = stdout.split('\n');
-    expect(lines[0]).toBe(`Target: ${new URL(stack.url).host} (local stack) ${stack.url}`);
+    expect(lines[0]).toBe(
+      `Target: ${new URL(stack.url).host} (local stack) ${new URL(stack.url).origin}`,
+    );
     expect(lines[1]).toBe(`Scope: ${a!.id}`);
     expect(lines[2]).toBe('Mode: dry run (nothing is removed)');
     expect(stdout).toContain(orphan);
@@ -149,7 +151,9 @@ describe('the sweep, scoped to one user', () => {
     expect(stdout).not.toContain(live);
     expect(stdout).not.toContain(othersOrphan);
     // Uploaded seconds ago: listed, but not something --delete would take.
-    expect(stdout).toContain('Dry run: nothing removed. --delete would remove 0 file(s).');
+    expect(stdout).toContain(
+      'Dry run: nothing was removed; pass --delete to remove 0 file(s). Options go after "--": npm run db:sweep -- [options]',
+    );
     expect(stdout + stderr).not.toContain(stack.secretKey);
     expect(stdout + stderr).not.toContain(stack.publishableKey);
     expect(await exists(orphan)).toBe(true);
@@ -391,6 +395,32 @@ describe('the sweep at its edges, on the real Storage and database', () => {
     expect([...result.removed].sort()).toEqual([...odd, shaped].sort());
     for (const path of odd) expect(await exists(path)).toBe(false);
     expect(await exists(liveNow)).toBe(true);
+  });
+
+  it('removes a whole batch of strays with long names, and still keeps a song file in it whose row lands late', async () => {
+    // Test's bug 1: the re-check put every path of a batch in one URL, and 50 names of
+    // about 240 characters got "URI too long" from the gateway, on every run. Now only
+    // paths that could be a row's are asked about.
+    const strays = Array.from(
+      { length: 49 },
+      (_, n) => `${c!.id}/${String(n).padStart(2, '0')}-${'x'.repeat(200)}.gp`,
+    );
+    await Promise.all(strays.map((path) => upload(path)));
+    const songId = crypto.randomUUID();
+    const lateRow = songFilePath(c!.id, songId);
+    await upload(lateRow);
+
+    const result = await scoped(c!, {
+      delete: true,
+      onListed: async () => {
+        await insertSong(c!, { id: songId });
+      },
+    });
+
+    expect([...result.removed].sort()).toEqual([...strays].sort());
+    expect(result.claimed).toEqual([lateRow]);
+    expect(await exists(lateRow)).toBe(true);
+    expect((await scoped(c!)).orphans).toEqual([]);
   });
 
   it('removeUserFiles refuses a folder with a subfolder; a scoped sweep clears it, and then it is done', async () => {

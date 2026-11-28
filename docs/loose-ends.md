@@ -285,6 +285,10 @@ Acceptance: with the browser set to German, every sentence on the Stats page is 
 
 ### Batch 10. Scripts and seed (S)
 
+**Done** (branch `le-10-scripts-seed`; `docs/units/20-loose-ends.md`, Batch 10). What it chose to live with is in the plan's Accepted section as 20.10a.
+
+As built, where it differs from the lines below: the sweep is three files (`scripts/orphan-files.ts`, the rules; `orphan-sweep.ts`, the reading and removing; `sweep-orphan-files.ts`, the command), it also lists anything whose path isn't `{user_id}/{song_id}.gp`, and it has rails the line didn't ask for (`--user`, a target of its own two variables, `--yes-delete-on <project ref>` and a 24-hour floor away from the local stack, a re-check of `songs` before each batch). The seed's data moved to `scripts/seed-data.ts`; `tests/db/seed-links.test.ts` inserts the seed's own rows for a throwaway user, since `seed.test.ts` can't run on a shared stack. It is section 7 of `docs/release.md`, not a release step.
+
 - **13.10** Files in Storage with no songs row are possible (failed rollbacks, deleted users, uploads whose insert answer was lost). Fix: `scripts/sweep-orphan-files.ts` (`npm run db:sweep`): page through `gp-files`, list objects older than a day with no row at `songFilePath()`, print them; delete only with `--delete`. Test: `tests/db/` case with one orphan and one live file.
 - **14.5** The seed has no song links. Fix: an Original and a Drumless on one demo song in `scripts/seed.ts`. Test: `tests/db/seed.test.ts`.
 

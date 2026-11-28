@@ -366,27 +366,63 @@ describe('runSweep when a step fails', () => {
     expect(fake.files.size).toBe(120);
   });
 
-  // A known bug (docs/units/20-loose-ends.md, Batch 10, Test, bug 1): the re-check puts a
-  // batch's 50 paths in one URL, so 50 long names make a request the gateway refuses, and
-  // the run stops there every time. `fails` turns red when it is fixed: drop it then.
-  it.fails(
-    'removes a batch of files with long names (the re-check’s URL is too long)',
-    async () => {
-      const strays = Array.from({ length: 50 }, (_, n) =>
-        put(`${user(1)}/${String(n).padStart(2, '0')}-${'x'.repeat(200)}.gp`),
-      );
-      const result = await sweep({ users: [user(1)], delete: true });
-      expect(sorted(result.removed)).toEqual(sorted(strays));
-    },
-  );
+  // Test's bug 1: the re-check put a batch's 50 paths in one URL, so 50 long names made a
+  // request the gateway refuses (414) and the run stopped at that batch every time. Only a
+  // path of songFilePath()'s shape can be a row's file_path (songs_file_path_matches_owner),
+  // so only those are asked about, and 50 of them always fit.
+  it('removes a batch of files with long names: the re-check asks only about song file paths', async () => {
+    const strays = Array.from({ length: 49 }, (_, n) =>
+      put(`${user(1)}/${String(n).padStart(2, '0')}-${'x'.repeat(200)}.gp`),
+    );
+    // A song's file in the same batch whose row lands late is still found and kept.
+    const claimed = put(songFilePath(user(1), song(1)));
+    const result = await sweep({
+      users: [user(1)],
+      delete: true,
+      onListed: () => {
+        fake.songs.push({ id: song(1), user_id: user(1), file_path: claimed });
+      },
+    });
+    expect(sorted(result.removed)).toEqual(sorted(strays));
+    expect(result.claimed).toEqual([claimed]);
+    expect(fake.files.has(claimed)).toBe(true);
+    const reChecks = fake
+      .songReads()
+      .filter((read) => read.query.has('file_path', `in.(${claimed})`));
+    expect(reChecks).toHaveLength(1);
+  });
 
-  it('stops, having removed nothing, when the re-check’s URL is too long for the server', async () => {
-    for (let n = 0; n < 50; n++) {
-      put(`${user(1)}/${String(n).padStart(2, '0')}-${'x'.repeat(200)}.gp`);
-    }
-    await expect(sweep({ users: [user(1)], delete: true })).rejects.toThrow(/URI too long/);
-    expect(fake.removeCalls()).toEqual([]);
-    expect(fake.files.size).toBe(50);
+  it('asks songs nothing before a batch that has no song file path in it', async () => {
+    const strays = [put('notes.txt'), put(`${user(1)}/old/tab.gp`)];
+    const result = await sweep({ delete: true });
+    expect(sorted(result.removed)).toEqual(sorted(strays));
+    // The one read of songs is the listing's; no re-check went out.
+    expect(
+      fake.songReads().filter((read) => read.query.get('file_path')?.startsWith('in.(')),
+    ).toEqual([]);
+  });
+
+  it('counts an entry the listing repeated once: a page moved along by an upload meanwhile', async () => {
+    const paths = [1, 2, 3, 4].map((n) => put(songFilePath(user(1), song(n))));
+    const entry = (path: string) => ({
+      name: path.slice(path.indexOf('/') + 1),
+      id: `id-of-${path}`,
+      created_at: hoursAgo(48),
+      updated_at: hoursAgo(48),
+      metadata: { size: 3 },
+    });
+    // The second page starts one entry back, as it does when a file that sorts earlier
+    // was uploaded between the two requests.
+    fake.intercept = (request) => {
+      const body = request.body as { offset?: number } | null;
+      return request.method === 'POST' && body?.offset === 2
+        ? { status: 200, body: [entry(paths[1]!), entry(paths[2]!)] }
+        : undefined;
+    };
+    const result = await sweep({ users: [user(1)], delete: true, pageSize: 2 });
+    expect(result.objectCount).toBe(3);
+    expect(result.orphans.map((o) => o.path)).toEqual(paths.slice(0, 3));
+    expect(fake.removeCalls()).toEqual([paths.slice(0, 3)]);
   });
 
   it('sends the key to the server and nowhere into what it throws', async () => {

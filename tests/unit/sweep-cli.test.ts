@@ -108,7 +108,9 @@ describe('the sweep command on the local stack', () => {
       `  ${stray}  not a song file path  age unknown  (kept: not older than 24 h)`,
     );
     expect(result.stdout).not.toContain(live);
-    expect(result.stdout).toContain('Dry run: nothing removed. --delete would remove 1 file(s).');
+    expect(result.stdout).toContain(
+      'Dry run: nothing was removed; pass --delete to remove 1 file(s). Options go after "--": npm run db:sweep -- [options]',
+    );
     expect(result.stderr).toBe('');
 
     expect(fake.removeCalls()).toEqual([]);
@@ -304,9 +306,39 @@ describe('the sweep command on the local stack', () => {
     put(fake, songFilePath(USER, song(1)));
     const result = await sweepOn(fake, ['--delete', '--older-than', '0', '--help']);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Usage: npm run db:sweep');
+    // With the "--": `npm run db:sweep --delete` hands the script no flag at all.
+    expect(result.stdout).toContain('Usage: npm run db:sweep -- [options]');
+    expect(result.stdout).toMatch(/"--" after db:sweep is needed/);
     expect(result.stdout).not.toContain('Mode:');
     expect(fake.requests).toEqual([]);
+  });
+
+  it('refuses a URL with a username or password before asking anything, and prints neither', async () => {
+    // fetch would refuse it at the first request and say the whole URL in its error.
+    const fake = await startFake();
+    put(fake, songFilePath(USER, song(1)));
+    const password = 'hunter2-not-for-the-screen';
+    const withPassword = fake.url.replace('http://', `http://sweeper:${password}@`);
+
+    const environments: Record<string, string>[] = [
+      { SWEEP_SUPABASE_URL: withPassword, SWEEP_SUPABASE_SECRET_KEY: KEY },
+      {
+        VITE_SUPABASE_URL: withPassword,
+        VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_for_the_sweep_tests',
+        SUPABASE_SECRET_KEY: KEY,
+      },
+    ];
+    for (const env of environments) {
+      const result = await runSweepCli(['--delete', '--older-than', '0'], env);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/^Sweep stopped: .*username or password/);
+      expect(result.stdout).toBe('');
+      expect(result.stdout + result.stderr).not.toContain(password);
+      expect(result.stdout + result.stderr).not.toContain('sweeper');
+      expectNoKey(result, KEY);
+    }
+    expect(fake.requests).toEqual([]);
+    expect(fake.files.size).toBe(1);
   });
 });
 

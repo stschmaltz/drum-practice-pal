@@ -16,6 +16,7 @@ import {
   parseSweepArgs,
   sweepRefusal,
   sweepTargetFrom,
+  sweepTargetLine,
   SWEEP_USAGE,
   type OrphanFile,
 } from './orphan-files.ts';
@@ -55,9 +56,7 @@ async function main(): Promise<number> {
   }
 
   const target = sweepTargetFrom(process.env, localSupabaseEnv);
-  console.log(
-    `Target: ${target.ref} (${target.local ? 'local stack' : 'NOT LOCAL'}) ${target.url}`,
-  );
+  console.log(sweepTargetLine(target));
   console.log(`Scope: ${options.users === null ? 'every folder' : options.users.join(', ')}`);
   console.log(
     options.delete
@@ -92,7 +91,11 @@ async function main(): Promise<number> {
     console.log(`Removed ${result.removed.length} file(s).`);
   } else {
     const removable = result.orphans.filter((orphan) => orphan.oldEnough).length;
-    console.log(`Dry run: nothing removed. --delete would remove ${removable} file(s).`);
+    // Said in full: `npm run db:sweep --delete` (no "--") gets here too, because npm
+    // keeps the flag, and it must not read as a delete that found nothing.
+    console.log(
+      `Dry run: nothing was removed; pass --delete to remove ${removable} file(s). Options go after "--": npm run db:sweep -- [options]`,
+    );
   }
   return 0;
 }

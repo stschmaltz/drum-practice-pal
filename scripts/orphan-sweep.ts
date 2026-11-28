@@ -4,12 +4,20 @@
  * is `sweep-orphan-files.ts`. Tests call `runSweep` with their own clock.
  */
 import { GP_FILES_BUCKET } from '../src/lib/schema.ts';
-import { findOrphanFiles, type OrphanFile, type StoredObject } from './orphan-files.ts';
+import {
+  findOrphanFiles,
+  isSongFilePath,
+  type OrphanFile,
+  type StoredObject,
+} from './orphan-files.ts';
 import type { DbClient } from './supabase-admin.ts';
 
 /** At or under PostgREST's max_rows (1000), or a full page would look like the last. */
 const DEFAULT_PAGE_SIZE = 500;
-/** How many objects one remove call takes; their paths also go in the re-check's URL, so few. */
+/**
+ * How many objects one remove call takes. Those of them that could be a song's file go
+ * in the re-check's URL (76 characters each), so few enough to fit in one.
+ */
 const REMOVE_BATCH_SIZE = 50;
 
 export interface SweepRun {
@@ -85,10 +93,13 @@ export async function listStoredObjects(
   users: readonly string[] | null,
   pageSize = DEFAULT_PAGE_SIZE,
 ): Promise<StoredObject[]> {
-  if (users === null) return listFolder(admin, '', pageSize);
-  const objects: StoredObject[] = [];
-  for (const userId of users) objects.push(...(await listFolder(admin, userId, pageSize)));
-  return objects;
+  const listed: StoredObject[] = [];
+  for (const folder of users ?? ['']) listed.push(...(await listFolder(admin, folder, pageSize)));
+  // Pages are read by offset, so an upload that sorts earlier, landing between two of
+  // them, moves the next page back by one and an entry comes twice. One object, once:
+  // listed twice it would be asked of Storage twice, and the second time not be there.
+  const byPath = new Map(listed.map((object) => [object.path, object]));
+  return [...byPath.values()];
 }
 
 /** Every `songs.file_path` of the users in scope (of everyone, for null), page by page. */
@@ -108,12 +119,19 @@ export async function readSongFilePaths(
   }
 }
 
-/** Which of these paths a songs row points at right now. */
+/**
+ * Which of these paths a songs row points at right now. Only a path of `songFilePath()`'s
+ * shape is asked about: no row's `file_path` can be any other (the table's
+ * `songs_file_path_matches_owner` check), and a stray's name can be long enough that a
+ * batch of them wouldn't fit in the request's URL, which would stop every run there.
+ */
 async function pathsWithSongRow(admin: DbClient, paths: readonly string[]): Promise<Set<string>> {
+  const couldHaveRow = paths.filter(isSongFilePath);
+  if (couldHaveRow.length === 0) return new Set();
   const { data, error } = await admin
     .from('songs')
     .select('file_path')
-    .in('file_path', [...paths]);
+    .in('file_path', couldHaveRow);
   if (error) throw error;
   return new Set(data.flatMap((row) => (row.file_path === null ? [] : [row.file_path])));
 }

@@ -1716,3 +1716,61 @@ Not bugs, for Review to weigh:
 - Bug 1, and whether the batch or the re-check should be split.
 - The two "not bugs" about what is printed.
 - `it.fails` in `orphan-sweep.test.ts` goes when bug 1 is fixed.
+
+### Review
+
+Read every line of `git diff origin/main...HEAD` (`origin/main` at adbd42a was already in the branch: nothing to merge). Nothing found lets the sweep remove a file that has its row, on any target. Four things fixed, each with a test that was red first.
+
+**Inventory**
+
+- `scripts/orphan-files.ts` (pure): `isSongFilePath`, `findOrphanFiles` and its age rule, `parseSweepArgs`, `sweepTargetFrom`, `sweepRefusal`, and now `sweepTargetLine`.
+- `scripts/orphan-sweep.ts`: `listStoredObjects` (every page of every level), `readSongFilePaths`, the re-check before each batch (`pathsWithSongRow`), `runSweep`.
+- `scripts/sweep-orphan-files.ts`: the command (exit codes, what is printed, in what order).
+- `scripts/supabase-admin.ts`: `removeUserFiles`' subfolder throw, and its callers (`deleteTestUser`, `deleteE2eUser`, the seed's `deleteUserByEmail`).
+- `scripts/seed-data.ts`, `scripts/seed.ts`: `seedLinkRows`, `seedLinks`.
+- Tests: `tests/unit/fakeSupabaseServer.ts` (a stub of two services), the three unit files, `seedData.test.ts`, `tests/db/orphan-sweep.test.ts`, `seed-links.test.ts`, `seed.test.ts`.
+- No migration, no app code, no hook or component.
+
+**Can it delete a file it should not? (validated paths, walked by hand)**
+
+- A file with its row, in scope: its path is in `songFilePaths`, or, when the offset read of `songs` skipped the row (one deleted meanwhile moves the pages along), the re-check before the batch finds it and keeps it. Tested by the row-appears-late cases, which are the same thing to the code.
+- A file whose path is not `{uuid}/{uuid}.gp` is always an orphan. Checked that no row can point at one: `songs_file_path_matches_owner` is `file_path = user_id::text || '/' || id::text || '.gp'`, Postgres writes a uuid in lower case hex, and `isUuid` takes any version, so every `file_path` a row can have passes `isSongFilePath`.
+- A file under a day old, of unknown age or from the future: never `oldEnough`, at any `--older-than` away from the local stack (floor 24).
+- Another target: the local branch throws unless the shared URL is loopback; the explicit branch needs both variables, and `--delete` there needs the ref typed out. The name is derived from the URL the client is given, so the two can't disagree.
+- Outside `--user`: the list calls take only those folders and the removals only what was listed.
+- Storage refuses a double quote in a name ("Invalid key", Test's case), so the `in.(…)` quoting postgrest-js does (it doesn't escape an inner quote) can't be broken out of.
+
+**Findings**
+
+1. **Fixed. A URL with a username or password prints it, twice over** (trust boundaries; `scripts/sweep-orphan-files.ts:59` as it was, `sweepTargetFrom` in `orphan-files.ts`). The first line printed the URL as given. Printing the origin alone would not have closed it: Node's `fetch` refuses such a URL and repeats all of it in its error, so the run ended "Sweep stopped: Request cannot be constructed from a URL that includes credentials: http://user:password@…" (checked against supabase-js: PostgREST and Storage both hand that message back). So such a URL could never be read either. Now `sweepTargetFrom` refuses it by the variable's name, from either set of variables, before anything is printed or asked, and `sweepTargetLine` prints only the origin. Tests: `orphan-files.test.ts` "a target URL with a username or password in it" (6 refused spellings, the shared variables, the line for three URLs), `sweep-cli.test.ts` "refuses a URL with a username or password before asking anything" (exit 1, zero requests, the password on neither stream). Test's two "made to look local" rows (`https://localhost@<project>…`) moved from "NOT local" to refused, which is stricter, and its "local, with userinfo" row went.
+2. **Fixed, not accepted: Test's bug 1** (partial failure; `pathsWithSongRow` in `orphan-sweep.ts`). The orchestrator's call was to accept it as 20.10a and pin it. Overruled, for this reason: the fix is two lines and asks the database less than what it replaces. The re-check now asks only about paths of `songFilePath()`'s shape, which are the only ones a row can have (above) and are 76 characters each, so a batch always fits; a batch with none asks nothing. The `it.fails` is an ordinary passing test (49 long names and one song file whose row lands late: the 49 go, the one is kept, and the re-check's filter holds that one path). On the real stack too: `tests/db/orphan-sweep.test.ts` "removes a whole batch of strays with long names…", which got "URI too long" from the gateway with the filter taken out. `npm run check` has no expected failure.
+3. **Fixed. An entry the listing repeats** (pagination, "pages read by offset while rows are being added"; `listStoredObjects` in `orphan-sweep.ts`). A file uploaded between two pages that sorts earlier moves the next page back by one. The repeat was counted twice, printed twice and, when its two copies fell in different batches, asked of Storage twice, which stops the run with "Storage did not remove 1 file(s)" for a file it had just removed. Safe, but a false alarm on a script whose alarms should mean something. Objects are now joined by path. Test: `orphan-sweep.test.ts` "counts an entry the listing repeated once". The entry such a change makes the pages skip is 20.10a.
+4. **Fixed. `npm run db:sweep --delete` reads as a delete that found nothing** (the orchestrator's item). npm keeps the flag; the run is a dry run. The last line now says "Dry run: nothing was removed; pass --delete to remove N file(s). Options go after "--": npm run db:sweep -- [options]", `--help` says why the `--` is needed, and `docs/release.md` section 7 writes the deleting command out in full with it (it said "the same command with `--delete …`", which invited exactly this). The hint doesn't print a ready-made command: one without the run's `--user` would widen its scope.
+
+**Looked at and left**
+
+- An error's `message` as the server sent it: the key is only ever two request headers (`createNodeClient`), and the CLI tests search both streams of every run for it. Left.
+- `removeUserFiles`' throw: "gp-files/<user id> has a subfolder; see npm run db:sweep". It names the user and the command, and is thrown before `deleteUser` in all three callers, so the user is left with the files, loudly. Not touched, so no e2e run was needed.
+- `127.0.0.2`, `localhost.` and `0.0.0.0` count as NOT LOCAL; `--older-than 0x18` is 24. The cautious side, or harmless.
+- `tests/db/seed.test.ts`, read against `seed.ts` and `seed-data.ts` as a fresh seed leaves them (not run): the embed from `songs` to `song_links` is the composite key `(song_id, user_id)`; `linksOf` sorts by kind descending, so Original then Drumless, as expected; both rows have `bar_one_seconds` null since `seedLinkRows` doesn't send it; Multi Track and Tempo Change have no `links`, so `[]`; the other user's one song has none. `song_links` in the leftovers check is read without its `error`, like the four tables before it: a failed read gives `null`, which is not `[]`, so it fails loudly. `toSorted` needs Node 20; `.nvmrc` is 22. CI's `db` job runs it.
+- The fake server against the real services (a stub that says more than the real thing): it lists a folder with a null id, removes by `prefixes` and leaves out what wasn't there, and answers 414 over 8,192 characters; each of those is also asserted on the real stack by a db case. It doesn't model Storage's "Invalid key".
+- Teardown in the db tests: nested `finally`, each step's error thrown, the out-of-reach files removed by exact path.
+
+**Plan upkeep**
+
+- `docs/plan.md`: the 13.10 and 14.5 Carried forward lines deleted (Unit 13's and Unit 14's lists still hold other batches' lines); batch 10 marked done; Accepted **20.10a** added. It is not bug 1, which is fixed: it is what the sweep lives with (an orphan a page skipped waits for the next run; the gap between a batch's re-check and its removal is covered by the day's age; a `--user` list too long for one URL; no look for a row whose file is gone; a custom domain's name; unscoped `--delete` never run). The standing-exceptions line says Shane said yes to the `--delete` flag on 2026-11-28, and that a run with it on the hosted project is still his alone.
+- `docs/loose-ends.md`: Batch 10 marked done, with what differs as built.
+- `docs/review-checklist.md`, section 7: two rows, "A value printed, or sent, as it was given" and "A request built from every stored name".
+- `AGENTS.md`: the sweep's bullet (origin only, userinfo refused, the re-check's filter, the `--`), and the fake server's bullet: a known bug left open is an ordinary test of today's behaviour by the end of Review, not `it.fails`.
+
+**What ran**
+
+- `npm run check`: green, 161 files passed and 1 skipped (real fixtures, as before), 6,844 tests passed, 2 skipped as before, no expected failure.
+- `npx vitest run --config vitest.db.config.ts tests/db/orphan-sweep.test.ts tests/db/seed-links.test.ts`: 19 of 19 on the worktree's stack (API 54421), every deleting run scoped to the files' own users.
+- Proved red first: the 11 new unit cases before the fixes; the real-stack long-names case with the filter taken out ("URI too long").
+- After the last run: `npm run db:sweep` unscoped (a dry run) says "4 file(s) read, 0 orphan(s)", and the stack's users are the three that were there before. `npm run db:sweep --delete`, without the `--`, was run once to see the mistake as a user would: "Mode: dry run", nothing removed (the bucket had no orphans either way).
+- Not run, by the batch's rule: `db:seed`, `db:reset`, `tests/db/seed.test.ts`, the whole `test:db`, e2e, anything on port 54321 or a hosted project.
+
+**Open issues**
+
+None beyond 20.10a. The seed's own run is still proved only by CI's `db` job.
