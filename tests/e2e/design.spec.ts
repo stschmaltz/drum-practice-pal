@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import type { Locator, Page } from '@playwright/test';
 import { expect, signIn, test } from './auth';
+import { everyKindOfEntry, EVERY_KIND_LINES, leaveInOutbox, writesNeverAnswer } from './unsentPage';
 import {
   auditScreen,
   controlsWithoutFocusRing,
@@ -83,6 +84,76 @@ const focusNothing = (page: Page) =>
   });
 
 const shortcutDialog = (page: Page) => page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+
+// Unit 20 batch 6: Sign out held up by a write that never answers, and its way round.
+test('settings with a save that never answers: the note, "Sign out anyway" and its question', async ({
+  user,
+  page,
+}) => {
+  await signIn(page, user, '/settings');
+  await page.route('**/rest/v1/user_settings*', async (route) => {
+    if (route.request().method() === 'GET') await route.continue();
+  });
+  await page.getByRole('radio', { name: '1 bar' }).check();
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  const account = page.getByRole('main');
+  const opener = account.getByRole('button', { name: 'Sign out anyway' });
+  await expect(opener).toBeVisible();
+  await expectWellDrawn(page, 'settings, sign-out held up');
+  await expectFocusRings(page, 'settings, sign-out held up');
+
+  await opener.click();
+  const question = page.getByRole('group', { name: 'Sign out anyway' });
+  await expect(question.getByRole('listitem')).toHaveCount(1);
+  await expectWellDrawn(page, 'settings, sign out anyway?');
+  await expectFocusRings(page, 'settings, sign out anyway?');
+  expect(await textSpillingOutOf(question), 'the question keeps its text inside').toEqual([]);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+// 20 batch 6 Test: the question at its longest (every kind of write listed), at the
+// project's size and on a 320 px phone, where its two buttons wrap.
+test('"Sign out anyway" with every kind of write listed, down to 320 px', async ({
+  user,
+  page,
+  context,
+  viewport,
+}) => {
+  await signIn(page, user, '/settings');
+  await writesNeverAnswer(context);
+  await leaveInOutbox(page, everyKindOfEntry(user.id));
+  await page.reload();
+  const widths = (viewport?.width ?? 0) < 768 ? [viewport?.width ?? 390, 320] : [1440];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: viewport?.height ?? 844 });
+    const opener = page.getByRole('main').getByRole('button', { name: 'Sign out anyway' });
+    await expect(opener).toBeVisible();
+    await expectWellDrawn(page, `settings at ${width} px, sign-out held up`);
+
+    await opener.click();
+    const question = page.getByRole('group', { name: 'Sign out anyway' });
+    await expect(question.getByRole('listitem')).toHaveText(EVERY_KIND_LINES);
+    await question.scrollIntoViewIfNeeded();
+    await expectWellDrawn(page, `settings at ${width} px, sign out anyway?`);
+    await expectFocusRings(page, `settings at ${width} px, sign out anyway?`);
+    expect(
+      await textSpillingOutOf(question),
+      `at ${width} px the question keeps its text inside`,
+    ).toEqual([]);
+    // The question is inside the page's column, both buttons on show and big enough to press.
+    const box = await question.boundingBox();
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+    for (const name of ['Sign out and lose them', 'Keep waiting']) {
+      const button = await question.getByRole('button', { name }).boundingBox();
+      expect(button?.height ?? 0, `${name} at ${width} px`).toBeGreaterThanOrEqual(44);
+      expect((button?.x ?? 0) + (button?.width ?? 0)).toBeLessThanOrEqual(width);
+    }
+    await question.getByRole('button', { name: 'Keep waiting' }).click();
+    await expect(question).toHaveCount(0);
+  }
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
+});
 
 test('the login page', async ({ page }) => {
   await page.goto('/login');

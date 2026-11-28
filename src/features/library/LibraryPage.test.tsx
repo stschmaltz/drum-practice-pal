@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import { restoredCacheIsStale } from '@/features/offline/queryPersister';
+import { offlineGeneration } from '@/features/offline/offlineData';
 import { Route } from 'react-router';
 import {
   opArgs,
@@ -126,10 +127,15 @@ describe('LibraryPage', () => {
     expect(shownTitles()).toEqual(['Halo', 'Waltz 3-4', 'Chorus Fill']);
 
     act(() =>
-      markSongPlayedUnobserved(queryClient, 'user-1', {
-        songId: 'fill',
-        playedAt: '2026-11-27T18:30:00.000Z',
-      }),
+      markSongPlayedUnobserved(
+        queryClient,
+        'user-1',
+        {
+          songId: 'fill',
+          playedAt: '2026-11-27T18:30:00.000Z',
+        },
+        offlineGeneration(),
+      ),
     );
     await waitFor(() => expect(shownTitles()).toEqual(['Chorus Fill', 'Halo', 'Waltz 3-4']));
     // Still so once the write has been answered and the list read again.
@@ -140,10 +146,15 @@ describe('LibraryPage', () => {
     await user.selectOptions(screen.getByLabelText('Sort by'), 'added');
     expect(shownTitles()).toEqual(['Chorus Fill', 'Waltz 3-4', 'Halo']);
     act(() =>
-      markSongPlayedUnobserved(queryClient, 'user-1', {
-        songId: 'halo',
-        playedAt: '2026-11-27T18:31:00.000Z',
-      }),
+      markSongPlayedUnobserved(
+        queryClient,
+        'user-1',
+        {
+          songId: 'halo',
+          playedAt: '2026-11-27T18:31:00.000Z',
+        },
+        offlineGeneration(),
+      ),
     );
     await waitFor(() => expect(queryClient.isMutating()).toBe(0));
     expect(shownTitles()).toEqual(['Chorus Fill', 'Waltz 3-4', 'Halo']);

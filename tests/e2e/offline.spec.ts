@@ -108,7 +108,7 @@ function recordLoopWritesWhileOffline(context: BrowserContext) {
 
 /** The Sign out button in the page's main content (the sidebar has its own). */
 const settingsSignOut = (page: Page) =>
-  page.getByRole('main').getByRole('button', { name: 'Sign out' });
+  page.getByRole('main').getByRole('button', { name: 'Sign out', exact: true });
 
 test('offline, a song opened before plays its loops, and the practice syncs once with no duplicates', async ({
   page,
@@ -226,7 +226,8 @@ test('a start without a connection keeps the user signed in when the access toke
   await expect(page).not.toHaveURL(/\/login/);
 });
 
-test('signing out empties the device: song files, queued writes and the cache kept for offline', async ({
+// What a forced sign-out keeps (writes still unsent, for the next sign-in) is auth.spec.ts's.
+test("the user's own sign-out, with nothing left unsent, leaves nothing of theirs on the device: no song files, no cache kept for offline, an empty outbox", async ({
   page,
   context,
   user,
@@ -375,6 +376,10 @@ test('offline, a loop opens from the home page and every control that needs the 
   await expect(
     page.getByRole('main').getByText("You can sign out once you're back online."),
   ).toBeVisible();
+  // The finish is queued, so the way round is offered, and offline it is locked too.
+  await expect(
+    page.getByRole('main').getByRole('button', { name: 'Sign out anyway' }),
+  ).toHaveAttribute('aria-disabled', 'true');
 
   // The songs list: no edits or deletes.
   await navLink(page, 'Songs').click();

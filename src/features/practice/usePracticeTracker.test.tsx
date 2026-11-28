@@ -1,6 +1,7 @@
 import { AuthRetryableFetchError } from '@supabase/supabase-js';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { onlineManager } from '@tanstack/react-query';
+import { clearOfflineData } from '@/features/offline/offlineData';
 import { offlineDb } from '@/features/offline/offlineDb';
 import { outboxEntries } from '@/features/offline/outbox';
 import { useOutboxReplay } from '@/features/offline/useOutboxReplay';
@@ -1418,4 +1419,119 @@ describe('two sends of one session at once (Unit 20, Copilot review)', () => {
       expect(logged().map((row) => row.id)).toEqual([id, id, id]);
     },
   );
+});
+
+// Unit 20 batch 6, QA issue 1: the server ends the session while a loop plays (a speed nudge
+// or a read meets the dead token first). The screen unmounts after the sign-out, and the
+// practice still in the tracker must wait on the device for its user, not go out as nobody.
+describe('a sign-out the server forces while a loop plays (Unit 20 batch 6, QA issue 1)', () => {
+  const asNobody: FakeResult = {
+    data: null,
+    error: { message: 'permission denied for table practice_sessions', code: '42501' },
+  };
+
+  /** As auth-js and AuthProvider do it: the session leaves storage and memory, then the caches go. */
+  function serverSignsOut(queryClient: ReturnType<typeof testQueryClient>) {
+    localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+    queryClient.clear();
+    void clearOfflineData();
+  }
+
+  function signedIn() {
+    localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession(USER)));
+    fakeSupabase.auth.getSession.mockResolvedValue({
+      data: { session: fakeSession(USER) },
+      error: null,
+    });
+  }
+
+  it('keeps the session being played in the outbox under its user, sends nothing, and it is logged once when that user signs in again', async () => {
+    signedIn();
+    // Anything sent while signed out is the server's answer to nobody.
+    queryResult.mockImplementation(async () =>
+      localStorage.getItem(FAKE_AUTH_STORAGE_KEY) === null ? asNobody : ok,
+    );
+    const view = renderTracker();
+    view.loopBars5To8();
+    view.playOn(45);
+
+    serverSignsOut(view.queryClient);
+    view.hook.unmount();
+    await settle();
+    await settle();
+
+    expect(logged()).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const kept = await offlineDb.outbox.toArray();
+    expect(kept).toEqual([
+      expect.objectContaining({
+        kind: 'session',
+        userId: USER,
+        record: expect.objectContaining({ loopId: 'loop-a', durationSeconds: 45 }) as unknown,
+      }),
+    ]);
+
+    // The same user signs in again on this page: the signed-in layout's replay sends it.
+    signedIn();
+    const queryClient = testQueryClient();
+    renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(queryClient, signedInAs(USER)) });
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ id: kept[0]!.id, user_id: USER, duration_seconds: 45 });
+    await waitFor(async () => expect(await offlineDb.outbox.count()).toBe(0));
+    await settle();
+    expect(logged()).toHaveLength(1);
+  });
+
+  it('is never read for another user who signs in on the page', async () => {
+    signedIn();
+    const view = renderTracker();
+    view.playOn(45);
+    serverSignsOut(view.queryClient);
+    view.hook.unmount();
+    await settle();
+
+    fakeSupabase.auth.getSession.mockResolvedValue({
+      data: { session: fakeSession('user-2') },
+      error: null,
+    });
+    renderHook(() => useOutboxReplay(), {
+      wrapper: wrapperFor(testQueryClient(), signedInAs('user-2')),
+    });
+    await settle();
+    await settle();
+    expect(logged()).toEqual([]);
+    expect((await offlineDb.outbox.toArray()).map((entry) => entry.userId)).toEqual([USER]);
+  });
+
+  it('a stretch too short to be a session is still dropped, not queued', async () => {
+    signedIn();
+    const view = renderTracker();
+    view.playOn(10);
+    serverSignsOut(view.queryClient);
+    view.hook.unmount();
+    await settle();
+    expect(logged()).toEqual([]);
+    expect(await offlineDb.outbox.count()).toBe(0);
+  });
+
+  it('a keepalive refused before the sign-out, answered after the screen has gone: its fallback sends nothing and the row stays', async () => {
+    signedIn();
+    let answer!: (response: Response) => void;
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => (answer = resolve)));
+    const view = renderTracker();
+    view.playOn(45);
+    setVisibility('hidden');
+    expect(keptAlive()).toHaveLength(1);
+    setVisibility('visible');
+
+    serverSignsOut(view.queryClient);
+    view.hook.unmount();
+    await act(async () => answer(new Response('{}', { status: 401 })));
+    await settle();
+    await settle();
+
+    expect(logged()).toEqual([]);
+    expect((await offlineDb.outbox.toArray()).map((entry) => entry.userId)).toEqual([USER]);
+  });
 });

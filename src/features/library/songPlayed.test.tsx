@@ -2,6 +2,7 @@ import { AuthRetryableFetchError } from '@supabase/supabase-js';
 import { StrictMode, type ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import { offlineGeneration } from '@/features/offline/offlineData';
 import { offlineDb, type OutboxEntry } from '@/features/offline/offlineDb';
 import { outboxEntries } from '@/features/offline/outbox';
 import { hasUnsentWrites, useHasUnsentWrites } from '@/features/offline/unsentWrites';
@@ -115,10 +116,15 @@ describe('marking a song played', () => {
       librarySong('a', { last_played_at: '2026-11-27T18:00:00.000Z' }),
     ]);
     act(() =>
-      markSongPlayedUnobserved(queryClient, USER, {
-        songId: 'a',
-        playedAt: '2026-11-01T09:00:00.000Z',
-      }),
+      markSongPlayedUnobserved(
+        queryClient,
+        USER,
+        {
+          songId: 'a',
+          playedAt: '2026-11-01T09:00:00.000Z',
+        },
+        offlineGeneration(),
+      ),
     );
     expect(cachedPlayedAt('a')).toBe('2026-11-27T18:00:00.000Z');
     await waitFor(() => expect(sentTimes()).toEqual(['2026-11-01T09:00:00.000Z']));
@@ -390,7 +396,14 @@ describe('replaying a played time an earlier page left unsent', () => {
     const queryClient = testQueryClient();
     queryClient.setQueryData(songKeys.forUser(USER), [librarySong('a')]);
     // The user opens a recording before the outbox has been read.
-    act(() => markSongPlayedUnobserved(queryClient, USER, { songId: 'a', playedAt: NOW }));
+    act(() =>
+      markSongPlayedUnobserved(
+        queryClient,
+        USER,
+        { songId: 'a', playedAt: NOW },
+        offlineGeneration(),
+      ),
+    );
     renderReplay(queryClient);
 
     await waitFor(() => expect(sentTimes()).toContain('2026-11-26T09:00:00.000Z'));

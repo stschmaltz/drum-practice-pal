@@ -1,5 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { songKeys } from '@/features/library/useSongs';
+import { offlineGeneration } from '@/features/offline/offlineData';
 import { loopKeys } from '@/features/loops/loopKeys';
 import { queryResult, resetFakeSupabase, type FakeResult } from '@/test/fakeSupabase';
 import { signedInAs, testQueryClient, wrapperFor } from '@/test/render';
@@ -236,7 +237,9 @@ describe('logSessionUnobserved', () => {
     queryResult.mockResolvedValue(ok(null));
     const queryClient = cachedClient();
 
-    await expect(logSessionUnobserved(queryClient, USER, record)).resolves.toBe(true);
+    await expect(
+      logSessionUnobserved(queryClient, USER, record, offlineGeneration()),
+    ).resolves.toBe(true);
 
     expect(queryClient.getQueryData<PracticeSession[]>(historyKey)?.[0]?.id).toBe('session-new');
     expect(isInvalidated(queryClient, practiceKey)).toBe(true);
@@ -246,7 +249,9 @@ describe('logSessionUnobserved', () => {
     queryResult.mockResolvedValue(fail('offline'));
     const queryClient = cachedClient();
 
-    await expect(logSessionUnobserved(queryClient, USER, record)).resolves.toBe(false);
+    await expect(
+      logSessionUnobserved(queryClient, USER, record, offlineGeneration()),
+    ).resolves.toBe(false);
 
     expect(queryClient.getQueryData<PracticeSession[]>(historyKey)).toEqual([earlier]);
   });

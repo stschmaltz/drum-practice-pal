@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { offlineGeneration, stillCurrent } from '@/features/offline/offlineData';
 import type { OutboxHold } from '@/features/offline/outbox';
 import type { PlayerService, PlayerSnapshot } from '@/features/player/PlayerService';
 import { useAuth, useSignedInUser } from '@/lib/auth';
@@ -17,6 +18,7 @@ import {
 } from './sessionTracker';
 import { sittingProgress, tallySitting, type SittingProgress, type SittingTally } from './sittings';
 import {
+  keepSessionForNextSignIn,
   logSessionUnobserved,
   queueSession,
   sessionLogged,
@@ -56,6 +58,10 @@ const STAYING: Departure = { leaving: false, via: 'mutation' };
  *   connection (`waiting`) rather than failing, and a keepalive isn't tried.
  * - A send the server refused is kept (`unsaved`) for `retryUnsaved`. Sending
  *   a session again is safe: its id is the row's.
+ * - A session that ends after the user has been signed out of the device (the
+ *   server ended the session mid-loop, and the screen unmounts for it) is put
+ *   in the outbox under the user it was practised by and not sent: the replay
+ *   logs it when that user signs in here again (`signedOutSince`).
  *
  * It also keeps the sitting on the loop that is open (sittings.ts): every
  * session since the loop was opened, added up. `sitting()` reads it; nothing
@@ -90,6 +96,12 @@ export function usePracticeTracker(
   }, [auth.session]);
   // A keepalive's answer can arrive after the screen has gone (hidden, back, then another route).
   const screenGone = useRef(false);
+  // The sign-in this screen opened under (offlineData.ts moves the generation on at every
+  // sign-out, before the guard unmounts anything). `userId` above is that sign-in's user:
+  // a closure's, so still theirs when the cleanup runs with nobody signed in.
+  const signedInAt = useRef(offlineGeneration());
+  /** Whether this device has been signed out since the screen opened: nothing may be sent then. */
+  const signedOutSince = useCallback(() => !stillCurrent(signedInAt.current), []);
 
   /**
    * Through the mutation, for a page that is staying. `queued` is the hold of a caller
@@ -127,10 +139,18 @@ export function usePracticeTracker(
         try {
           // Only reached when the page lived on: a hidden tab that came back.
           if (result === 'failed') {
+            // Signed out meanwhile: a fallback could only go out as nobody. The hold is
+            // from before the sign-out, so letting go of it leaves the row for the replay.
+            if (signedOutSince()) {
+              void queued.release();
+              return;
+            }
             // The hook's own mutation observer went with the screen; see `unobserved`.
             // Either way the fallback takes over this send's hold on the outbox entry.
             if (screenGone.current) {
-              void logSessionUnobserved(queryClient, userId, record).then(queued.release);
+              void logSessionUnobserved(queryClient, userId, record, signedInAt.current).then(
+                queued.release,
+              );
             } else {
               sendNow(record, queued);
             }
@@ -150,18 +170,26 @@ export function usePracticeTracker(
         }
       });
     },
-    [queryClient, sendNow, userId],
+    [queryClient, sendNow, signedOutSince, userId],
   );
 
   const send = useCallback(
     (record: SessionRecord, via: SendVia) => {
+      // The user was signed out before this session ended (the screen is unmounting for
+      // it): kept under their id for their next sign-in, and sent by nobody until then.
+      if (signedOutSince()) {
+        void keepSessionForNextSignIn(userId, record);
+        return;
+      }
       // Kept on the device first, started here in the same task: a page going away may
       // run nothing after this handler, and the next start sends what it finds.
       // Whichever way it goes, that send lets this hold go once it has its answer.
-      const queued = queueSession(userId, record);
+      const queued = queueSession(userId, record, signedInAt.current);
       const token = accessToken.current;
       if (via === 'unobserved') {
-        void logSessionUnobserved(queryClient, userId, record).then(queued.release);
+        void logSessionUnobserved(queryClient, userId, record, signedInAt.current).then(
+          queued.release,
+        );
       } else if (via === 'keepalive' && token !== null && isOnline()) {
         sendOnExit(record, token, queued);
       } else {
@@ -170,7 +198,7 @@ export function usePracticeTracker(
         sendNow(record, queued);
       }
     },
-    [queryClient, sendNow, sendOnExit, userId],
+    [queryClient, sendNow, sendOnExit, signedOutSince, userId],
   );
 
   /** Shows the tracker where things stand now, and sends the session that ended, if one did. */

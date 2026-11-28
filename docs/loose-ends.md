@@ -78,6 +78,11 @@ Today a sign-out the server forces (a refresh it refuses) empties the device, ou
 
 Recommendation: **B**. Job 3 and job 6 both rest on the record of practice being kept; losing a session silently is the one failure a drummer can't see or redo. What is kept on the device is small rows (loop ids, speeds, times), not content. Build: batch 6, M. Keeping the outbox is built as the default; "Sign out anyway" discards unsent practice, so Shane is asked before that half is built.
 
+**Built: B** (2026-11-28, `docs/units/20-loose-ends.md`, Batch 6). The outbox is kept across every sign-out and sent when the same user signs in on the device again; "Sign out anyway" was built after Shane's yes on 2026-11-28, and deletes the unsent writes it lists, the signed-in user's only. Two choices made on the way that he can overrule:
+
+- **Another user's entries are left unread, not dropped.** B as written above says "drop them when another does". That would delete someone's practice with nobody told, and the batch's rule is that only "Sign out and lose them" deletes. They are never sent under another account, never counted and never shown, and are sent if their owner comes back to the device (plan, Accepted 20.6e). To overrule: drop them at the next user's sign-in, or after an age.
+- **"Sign out anyway" stays off while offline**, with Sign out, under the same "once you're back online" note: a user signed out with no connection can't sign in again until it is back (plan, Accepted 20.6h). To overrule: it is one line, since a local sign-out needs no connection.
+
 ### D3. Is time with the page hidden practice time on a laptop? (13.18a)
 
 Hiding the page (another tab, minimising) ends the session there and a new one starts on return. Right for a phone in a pocket.
@@ -239,6 +244,8 @@ Files: `src/lib/queryClient.ts`, `src/lib/AuthProvider.tsx`, `src/main.tsx`, `sr
 Risk: 13.01 makes forced sign-outs more likely to be reached, so do D2's "keep the outbox" in the same batch or not at all. Do not touch `outbox.ts` or `tokenRefresh.ts` (batch 2).
 
 Acceptance: a query refused for its token either recovers by itself or lands the user on `/login?next=…`; practice queued before a forced sign-out reaches the server after the same user signs in again and never reaches another user's account; and, once Shane has said yes to "Sign out anyway", behind a connection that never answers the user can still sign out, after being told what won't be saved.
+
+**Done** (branch `le-6-sign-in-out`; `docs/units/20-loose-ends.md`, Batch 6). It did touch `outbox.ts` and `tokenRefresh.ts`, which the Risk line above says to leave to batch 2: keeping the table was not enough while a send answered after the sign-out still deleted its row, and a queued write is what meets a dead session first. What it chose to live with is in the plan's Accepted section as 20.6a to 20.6n; D2 above has what was built and the two choices Shane can overrule.
 
 ### Batch 7. Recordings (S)
 
