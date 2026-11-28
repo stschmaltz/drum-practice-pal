@@ -103,6 +103,7 @@ Workers Builds runs `npm run build`, then `npx wrangler deploy` on `main` (`wran
 - [x] Previews use the same project (they sign in against production data); the redirect list allows `https://*-drum-practice-pal.stschmaltz.workers.dev/**`.
 - [ ] Node version for the build is 22 (`.nvmrc`).
 - [ ] The `practicepal.app` zone is active on the Cloudflare account before a `main` with its `routes` entry is deployed (a deploy to a zone the account lacks fails).
+- [ ] The Worker works on `https://drum-practice-pal.stschmaltz.workers.dev`, and the zone has no A, AAAA or CNAME record left for `practicepal.app` itself (the old Firebase ones, imported with the zone): a custom domain can't attach over an existing record. Leave other records (mail, verification TXT) alone.
 - [ ] After the deploy: `https://practicepal.app` opens, `/library` deep-links (SPA fallback from `not_found_handling`), and `/sw.js` and `/manifest.webmanifest` are served.
 
 ## 5. Verify the release
