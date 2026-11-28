@@ -98,6 +98,13 @@ export interface PlayerEngine {
    * and applied again whenever the synth takes a new MIDI or soundfont.
    */
   setTrackVolume(trackIndex: number, volume: number): void;
+  /**
+   * The gain on everything the song plays (every track, the cymbals with the
+   * drums) over the tracks' own levels: 1 is the song as it plays, 0 silent. The
+   * metronome is not part of it. Kept and applied again whenever the synth
+   * takes a new MIDI or soundfont; never stops, starts or reloads.
+   */
+  setSongVolume(volume: number): void;
   setPlaybackRange(range: TickRange | null): void;
   setLooping(looping: boolean): void;
   /**

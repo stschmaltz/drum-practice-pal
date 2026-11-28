@@ -29,6 +29,7 @@ import {
 } from './controlGates';
 import { MetronomeVoiceFields } from './MetronomeVoiceFields';
 import { metronomeVoiceSummary } from './metronomeSounds';
+import { SONG_VOLUME_MAX, SONG_VOLUME_MIN } from './playerOptions';
 import { isRunning, type PlayerService, type PlayerSnapshot } from './PlayerService';
 import { percentToRatio, ratioToPercent, SPEED_STEP_PERCENT } from './speed';
 
@@ -234,9 +235,26 @@ export function PlayerControls({
         )}
         {!folded && (
           <VolumeSlider
+            label="Metronome volume"
+            icon="volume"
             volume={snapshot.metronomeVolume}
+            min={METRONOME_VOLUME_MIN}
+            max={METRONOME_VOLUME_MAX}
             disabled={optionsDisabled}
             onChange={(volume) => player?.setMetronomeVolume(volume)}
+          />
+        )}
+        {/* Everything the tab plays but the metronome, to sit under a video playing beside it.
+            Folded away with the metronome's volume: set once, not rode while playing. */}
+        {!folded && (
+          <VolumeSlider
+            label="Song volume"
+            icon="music"
+            volume={snapshot.songVolume}
+            min={SONG_VOLUME_MIN}
+            max={SONG_VOLUME_MAX}
+            disabled={optionsDisabled}
+            onChange={(volume) => player?.setSongVolume(volume)}
           />
         )}
       </div>
@@ -386,26 +404,35 @@ function SpeedSlider({
   );
 }
 
+/** The metronome's volume and the song's: the same slider, told apart on a phone by its icon. */
 function VolumeSlider({
+  label,
+  icon,
   volume,
+  min,
+  max,
   disabled,
   onChange,
 }: {
+  label: string;
+  icon: IconName;
   volume: number;
+  min: number;
+  max: number;
   disabled: boolean;
   onChange: (volume: number) => void;
 }) {
   return (
     <PercentSlider
-      label="Metronome volume"
-      icon="volume"
-      // The row has no room for the words or the readout on a phone; the speaker stands for them.
+      label={label}
+      icon={icon}
+      // The row has no room for the words or the readout on a phone; the icon stands for them.
       compact
       className="flex-[1_1_5rem]"
       sliderClassName="min-w-12"
       value={ratioToPercent(volume)}
-      min={ratioToPercent(METRONOME_VOLUME_MIN)}
-      max={ratioToPercent(METRONOME_VOLUME_MAX)}
+      min={ratioToPercent(min)}
+      max={ratioToPercent(max)}
       step={VOLUME_STEP_PERCENT}
       disabled={disabled}
       onChange={(percent) => onChange(percent / 100)}
