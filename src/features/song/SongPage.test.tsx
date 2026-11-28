@@ -5082,6 +5082,333 @@ describe('SongPage recordings (Unit 14)', () => {
         expect(frame()).toBe(third);
       });
 
+      // 20 batch 7 Test: the orders and the neighbours the Build's tests left.
+      describe('what else can happen around it (20 batch 7 Test)', () => {
+        const OTHER_EMBED = EMBED_URL.replace(/embed\/[^?]+/, 'embed/bbbbbbbbbbb');
+        const OTHER_URL = 'https://www.youtube.com/watch?v=bbbbbbbbbbb';
+        const goOffline = () => act(() => onlineManager.setOnline(false));
+        const goOnline = () => act(() => onlineManager.setOnline(true));
+        const keptNoteShown = () =>
+          expect(within(lineUp()).getByTestId('offline-note')).toHaveTextContent(KEPT_NOTE);
+
+        it('whose player gave up before its frame loaded is not kept either', async () => {
+          const { video } = await openVideo();
+          // The other order: the script fails first, the frame's document (an error page) after.
+          act(() => video.set({ status: 'unavailable' }));
+          frameLoads();
+          goOffline();
+          expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+          noFrame();
+          expect(screen.queryByText(KEPT_NOTE)).not.toBeInTheDocument();
+        });
+
+        it('kept, whose player then gives up, is taken away, and back online a new frame asks again', async () => {
+          const { engine, video } = await openVideo();
+          const first = frame();
+          frameLoads();
+          act(() => video.playAt(6.5));
+          goOffline();
+          await screen.findByText(KEPT_NOTE);
+          expect(frame()).toBe(first);
+
+          act(() => video.set({ status: 'unavailable' }));
+          expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+          noFrame();
+          expect(screen.queryByText(KEPT_NOTE)).not.toBeInTheDocument();
+          expect(video.dispose).toHaveBeenCalled();
+          await waitFor(() => expect(marked(engine)).toBeNull());
+
+          goOnline();
+          const second = await frameShown();
+          expect(second).not.toBe(first);
+          expect(currentRecordingPlayer()).not.toBe(video);
+          // The new frame has said nothing yet: the old one's "loaded" is not its own.
+          goOffline();
+          expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+          noFrame();
+        });
+
+        it('gives way to the video another device put in its place once the connection is back, and that one has to load for itself', async () => {
+          const client = testQueryClient();
+          const { engine, video } = await openVideo({ queryClient: client });
+          const first = frame();
+          frameLoads();
+          act(() => video.playAt(6.5));
+          goOffline();
+          await screen.findByText(KEPT_NOTE);
+
+          // Another device points the Original at another video; offline nothing here hears of it.
+          links.setRows([{ ...lined, url: OTHER_URL }]);
+          await settle();
+          expect(frame()).toBe(first);
+          expect(frame()).toHaveAttribute('src', EMBED_URL);
+
+          goOnline();
+          await act(() => client.invalidateQueries({ queryKey: linksKey }));
+          await waitFor(() => expect(frame()).toHaveAttribute('src', OTHER_EMBED));
+          expect(frame()).not.toBe(first);
+          expect(video.dispose).toHaveBeenCalled();
+          const second = currentRecordingPlayer();
+          expect(second).not.toBe(video);
+          expect(marked(engine)).toBeNull();
+          // The first video's clock, late, marks nothing on the second's tab.
+          act(() => video.tick(12.5));
+          expect(marked(engine)).toBeNull();
+
+          // "Loaded" was said of the first video's frame: the second's has not said it.
+          goOffline();
+          expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+          noFrame();
+          expect(second.dispose).toHaveBeenCalled();
+        });
+
+        it('draws nothing for a video that takes its place while offline', async () => {
+          const client = testQueryClient();
+          const { video } = await openVideo({ queryClient: client });
+          frameLoads();
+          act(() => video.playAt(6.5));
+          goOffline();
+          await screen.findByText(KEPT_NOTE);
+          const made = recordingPlayers().length;
+
+          // A read of the links sent before the connection went, answered after.
+          act(() => {
+            client.setQueryData<SongLinkRow[]>(linksKey, [{ ...lined, url: OTHER_URL }]);
+          });
+          expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+          noFrame();
+          expect(document.querySelector('iframe')).toBeNull();
+          expect(screen.queryByText(KEPT_NOTE)).not.toBeInTheDocument();
+          expect(video.dispose).toHaveBeenCalled();
+          expect(recordingPlayers()).toHaveLength(made);
+
+          goOnline();
+          expect(await frameShown()).toHaveAttribute('src', OTHER_EMBED);
+        });
+
+        it('Tab and back around an offline spell: each new frame has to load before it is kept', async () => {
+          const { user, video } = await openVideo();
+          frameLoads();
+          act(() => video.playAt(6.5));
+          await choose(user, 'Tab');
+          await waitFor(() => noFrame());
+
+          // Offline on the tab, then the recording: its frame went with the switch, "loaded" with it.
+          goOffline();
+          await choose(user, 'Original');
+          expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+          noFrame();
+          await choose(user, 'Tab');
+          await waitFor(() => expect(screen.queryByText(NO_VIDEO_NOTE)).not.toBeInTheDocument());
+
+          goOnline();
+          await choose(user, 'Original');
+          const second = await frameShown();
+          // Not loaded when the connection goes.
+          goOffline();
+          expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+          noFrame();
+
+          goOnline();
+          const third = await frameShown();
+          expect(third).not.toBe(second);
+          frameLoads();
+          goOffline();
+          expect(await screen.findByText(KEPT_NOTE)).toBeVisible();
+          expect(frame()).toBe(third);
+          // Kept, left for the tab and chosen again, all offline: a new frame, which isn't made.
+          await choose(user, 'Tab');
+          await waitFor(() => noFrame());
+          await choose(user, 'Original');
+          expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+          noFrame();
+          await settle();
+          expect(playedWrites()).toHaveLength(2);
+        });
+
+        it('is not carried to the next song’s video when the screen goes straight from one song to another', async () => {
+          const originalOfB = videoLink('link-original-b', { song_id: SONG_B, url: OTHER_URL });
+          const pathOf = (songId: string) => `/songs/${songId}/play?source=original`;
+          const client = testQueryClient();
+          client.setQueryData(songKeys.detail(USER, SONG_A), songRow(SONG_A));
+          client.setQueryData(songKeys.detail(USER, SONG_B), songRow(SONG_B));
+          client.setQueryData(songLinkKeys.forSong(USER, SONG_B), [originalOfB]);
+          serve({ loops: [verse], links: [lined, originalOfB] });
+          renderRoutes(<Route path="/songs/:id/play" element={<SongPage />} />, {
+            path: pathOf(SONG_A),
+            before: [pathOf(SONG_B)],
+            queryClient: client,
+          });
+          const first = await frameShown();
+          expect(first).toHaveAttribute('src', EMBED_URL);
+          frameLoads();
+          goOffline();
+          await screen.findByText(KEPT_NOTE);
+          expect(frame()).toBe(first);
+
+          historyBack();
+          expect(
+            await screen.findByRole('heading', { level: 1, name: 'Tempo Change' }),
+          ).toBeVisible();
+          // Song B's video never loaded here: song A's "loaded" is not said of it.
+          expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+          noFrame();
+          expect(document.querySelector('iframe')).toBeNull();
+          expect(screen.queryByText(KEPT_NOTE)).not.toBeInTheDocument();
+
+          goOnline();
+          const second = await frameShown();
+          expect(second).toHaveAttribute('src', OTHER_EMBED);
+          expect(second).not.toBe(first);
+          goOffline();
+          expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+          noFrame();
+        });
+
+        describe('with the line-up in each of its states', () => {
+          it('not lined up: the prompt gives way to the note, nothing can be lined up, and back online the same video is', async () => {
+            const { video } = await openVideo({ links: [original] });
+            const first = frame();
+            frameLoads();
+            act(() => video.playAt(5));
+            expectUnlocked(lineUpButton('Bar 1 starts now'));
+
+            goOffline();
+            keptNoteShown();
+            expect(message()).not.toHaveTextContent('Line the tab up');
+            expectLocked(lineUpButton('Bar 1 starts now'));
+            expectLocked(lineUpButton('Type a time'));
+            fireEvent.click(lineUpButton('Bar 1 starts now'));
+            fireEvent.click(lineUpButton('Type a time'));
+            expect(within(lineUp()).queryByRole('textbox')).not.toBeInTheDocument();
+            await settle();
+            expect(links.sent('update')).toEqual([]);
+            expect(frame()).toBe(first);
+
+            goOnline();
+            await waitFor(() => expect(message()).toHaveTextContent('Line the tab up'));
+            // The video played on meanwhile: lined up on the clock of the player that stayed.
+            act(() => video.tick(8));
+            await userEvent.setup().click(lineUpButton('Bar 1 starts now'));
+            await waitFor(() => expect(barOneSent()).toEqual([8]));
+            expect(currentRecordingPlayer()).toBe(video);
+          });
+
+          it('lined up and following: the nudges and "Line up again" are off and save nothing, Follow is still a switch', async () => {
+            const { user, engine, video } = await openVideo();
+            frameLoads();
+            act(() => video.playAt(6.5));
+            await waitFor(() => expect(playedWrites()).toHaveLength(1));
+
+            goOffline();
+            keptNoteShown();
+            expect(message()).not.toHaveTextContent('Bar 1 at');
+            for (const name of ['Line up again', 'Tab earlier', 'Tab later']) {
+              expectLocked(lineUpButton(name));
+              fireEvent.click(lineUpButton(name));
+            }
+            await settle();
+            expect(links.sent('update')).toEqual([]);
+            // "Line up again" opened nothing.
+            noLineUpButton('Bar 1 starts now');
+            // Follow is this page's own, not a save: it works offline.
+            expectUnlocked(lineUpButton('Follow'));
+            expect(lineUpButton('Follow')).toHaveAttribute('aria-pressed', 'true');
+            await user.click(lineUpButton('Follow'));
+            expect(lineUpButton('Follow')).toHaveAttribute('aria-pressed', 'false');
+            await user.click(lineUpButton('Follow'));
+            expect(lineUpButton('Follow')).toHaveAttribute('aria-pressed', 'true');
+            act(() => video.tick(12.5));
+            expect(marked(engine)).toEqual([5, 5]);
+
+            // A second spell: still one opening, and the nudge is back with the connection.
+            goOnline();
+            await waitFor(() => expect(message()).toHaveTextContent('Bar 1 at 0:04.00'));
+            goOffline();
+            keptNoteShown();
+            goOnline();
+            await waitFor(() => expect(message()).toHaveTextContent('Bar 1 at 0:04.00'));
+            await user.click(lineUpButton('Tab later'));
+            await waitFor(() => expect(barOneSent()).toEqual([4.25]));
+            await settle();
+            expect(playedWrites()).toHaveLength(1);
+            expect(recordingPlayers()).toHaveLength(1);
+          });
+
+          it('with the typed-time form open: the video stays, Save sends nothing, and nothing says the video may run out until the form is left (known gap, pinned)', async () => {
+            const { user } = await openVideo({ links: [original] });
+            const first = frame();
+            frameLoads();
+            await user.click(lineUpButton('Type a time'));
+            await user.type(within(lineUp()).getByRole('textbox'), '0:07');
+
+            goOffline();
+            await waitFor(() => expectLocked(lineUpButton('Save')));
+            expect(frame()).toBe(first);
+            // The form stands where the message's cell is (20 batch 7 Build, known gaps).
+            expect(screen.queryByText(KEPT_NOTE)).not.toBeInTheDocument();
+            expect(screen.queryByText(NO_VIDEO_NOTE)).not.toBeInTheDocument();
+            fireEvent.submit(lineUp());
+            await settle();
+            expect(links.sent('update')).toEqual([]);
+            // What was typed is kept for when the connection is back.
+            expect(within(lineUp()).getByRole('textbox')).toHaveValue('0:07');
+
+            await user.click(lineUpButton('Cancel'));
+            keptNoteShown();
+            expect(frame()).toBe(first);
+          });
+
+          it('with the typed-time form open through a short drop: what was typed is saved once the connection is back', async () => {
+            const { user, video } = await openVideo({ links: [original] });
+            frameLoads();
+            await user.click(lineUpButton('Type a time'));
+            await user.type(within(lineUp()).getByRole('textbox'), '0:07');
+            goOffline();
+            await waitFor(() => expectLocked(lineUpButton('Save')));
+            goOnline();
+            await waitFor(() => expectUnlocked(lineUpButton('Save')));
+            await user.click(lineUpButton('Save'));
+            await waitFor(() => expect(barOneSent()).toEqual([7]));
+            expect(currentRecordingPlayer()).toBe(video);
+          });
+        });
+
+        describe('under StrictMode', () => {
+          beforeEach(() => configure({ reactStrictMode: true }));
+          afterEach(() => configure({ reactStrictMode: false }));
+
+          it('a load heard as the connection goes is still not proof, and a new frame’s load is its own', async () => {
+            serve({ loops: [verse], links: [original] });
+            const client = testQueryClient();
+            client.setQueryData(songKeys.detail(USER, SONG_A), songRow(SONG_A));
+            client.setQueryData(linksKey, [original]);
+            renderRoutes(<Route path="/songs/:id/play" element={<SongPage />} />, {
+              path: `/songs/${SONG_A}/play?source=original`,
+              queryClient: client,
+            });
+            const first = await frameShown();
+            act(() => {
+              onlineManager.setOnline(false);
+              frameLoads();
+            });
+            expect(await screen.findByText(NO_VIDEO_NOTE)).toBeVisible();
+            noFrame();
+
+            goOnline();
+            const second = await frameShown();
+            expect(second).not.toBe(first);
+            frameLoads();
+            goOffline();
+            expect(await screen.findByText(KEPT_NOTE)).toBeVisible();
+            expect(frame()).toBe(second);
+            const live = recordingPlayers().filter((player) => !player.disposed);
+            expect(live).toHaveLength(1);
+            expect(live[0]).toBe(currentRecordingPlayer());
+          });
+        });
+      });
+
       describe('under StrictMode', () => {
         beforeEach(() => configure({ reactStrictMode: true }));
         afterEach(() => configure({ reactStrictMode: false }));

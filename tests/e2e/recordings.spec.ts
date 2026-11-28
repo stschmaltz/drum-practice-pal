@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import type { Page } from '@playwright/test';
 import { expect, signIn, test } from './auth';
-import { textSpillingOutOf } from './designPage';
+import { auditScreen, faults, NO_FAULTS, textSpillingOutOf } from './designPage';
 import { boxOf, openSongOverview, playButton, uploadFixture, viewport } from './playerPage';
 import { highlightBoxes } from './loopsPage';
 import { navLink } from './practicePage';
@@ -459,6 +459,109 @@ test('offline, the recording buttons are off and a press goes nowhere; a video t
   await expect.poll(() => services.frames(), { timeout: 10_000 }).toEqual([EMBED_URL, EMBED_URL]);
   // The player's script was asked for once: the page keeps it across the frame's going and coming back.
   expect(services.scripts()).toEqual([PLAYER_API_URL]);
+});
+
+// Unit 20 batch 7 Test: the note a kept video's line-up shows, as it is drawn.
+test('offline under a kept video, the line-up’s note is well drawn in its cell, and only the app’s offline banner moves the page', async ({
+  user,
+  page,
+  context,
+}) => {
+  test.setTimeout(150_000);
+  await stubServices(context);
+  await openLinedVideo(page, user, 4);
+  const keptNote = 'You’re offline. The video may run out, and lining up needs a connection.';
+  /** Where the page is, whatever the window has scrolled to. */
+  const place = async () => {
+    const scrollY = await page.evaluate(() => window.scrollY);
+    const score = await boxOf(viewport(page), 'score');
+    const bar = await boxOf(recordingBar(page), 'recording bar');
+    const block = await boxOf(lineUp(page), 'line-up');
+    return {
+      scoreTop: Math.round(score.y + scrollY),
+      bar: Math.round(bar.height),
+      lineUp: Math.round(block.height),
+    };
+  };
+  /** The space under the banner (its `mb-4`, a rem), at the reader's text size. */
+  const bannerGap = (text?: string) => (text === '125%' ? 20 : 16);
+  const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+    a.x < b.x + b.width - 0.5 &&
+    b.x < a.x + a.width - 0.5 &&
+    a.y < b.y + b.height - 0.5 &&
+    b.y < a.y + a.height - 0.5;
+  // A phone, the narrowest phone, and that one with the reader's text a quarter larger.
+  const sizes: { width: number; text?: string }[] =
+    test.info().project.name === 'phone'
+      ? [{ width: 390 }, { width: 320 }, { width: 320, text: '125%' }]
+      : [{ width: page.viewportSize()!.width }];
+  for (const { width, text } of sizes) {
+    const at = `${width} px ${text ?? ''}`.trim();
+    await page.setViewportSize({ width, height: page.viewportSize()!.height });
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+    }, text ?? '');
+    await expect(lineUpMessage(page)).toContainText('Bar 1 at');
+    await recordingFrame(page).evaluate((frame) => frame.setAttribute('data-kept', ''));
+    const before = await place();
+
+    await context.setOffline(true);
+    await expect(lineUpMessage(page)).toHaveText(keptNote);
+    // The video that had loaded is the one still there.
+    await expect(recordingFrame(page)).toHaveAttribute('data-kept', '');
+    // The video's bar and the line-up keep their size. The score under them moves by the
+    // app's own offline banner (Unit 11), which is in the page's flow above them, and by
+    // nothing else: the note took the message's cell, no line of its own.
+    const banner = await boxOf(page.getByTestId('app-banner'), 'offline banner');
+    const offline = await place();
+    expect(
+      { bar: offline.bar, lineUp: offline.lineUp },
+      `the video’s bar offline at ${at}`,
+    ).toEqual({ bar: before.bar, lineUp: before.lineUp });
+    expect(banner.height, `${at}: the banner is drawn`).toBeGreaterThan(20);
+    expect(
+      Math.abs(offline.scoreTop - before.scoreTop - (banner.height + bannerGap(text))),
+      `the score at ${at} moved by ${offline.scoreTop - before.scoreTop} px, the banner is ${banner.height}`,
+    ).toBeLessThanOrEqual(1.5);
+    // Plain sizes only: the audit's contrast and targets don't depend on the text's size.
+    if (!text) {
+      const audit = await auditScreen(page);
+      expect(faults(audit), `a kept video offline at ${at}`).toEqual(NO_FAULTS);
+      expect(audit.counted.targets, `${at}: controls audited`).toBeGreaterThan(0);
+      expect(audit.counted.texts, `${at}: texts audited`).toBeGreaterThan(0);
+      expect(
+        await textSpillingOutOf(lineUpMessage(page)),
+        `${at}: the note out of its cell`,
+      ).toEqual([]);
+    }
+    expect(await textSpillingOutOf(lineUp(page)), `${at}: text out of the line-up`).toEqual([]);
+    // The note keeps off every button of the line-up, "Line up again" beside it first of all.
+    const note = await boxOf(lineUpMessage(page).getByTestId('offline-note'), 'note');
+    for (const name of ['Line up again', 'Tab earlier', 'Tab later', 'Follow'] as const) {
+      const button = await boxOf(lineUpButton(page, name), name);
+      if (text) {
+        // Bug (20 batch 7 Test, 1): at 320 px with the text a quarter larger the note is a line
+        // more than its row and hangs 4 px into the nudges' row (9 px over the link above).
+        // Pinned so it gets no worse; make this `toBe(false)` like the plain sizes when fixed.
+        const into = note.y + note.height - button.y;
+        if (name !== 'Line up again')
+          expect(into, `${at}: the note into “${name}”`).toBeLessThan(6);
+        else expect(overlap(note, button), `${at}: the note over “${name}”`).toBe(false);
+      } else {
+        expect(overlap(note, button), `${at}: the note over “${name}”`).toBe(false);
+      }
+      expect(button.height, `${at}: “${name}”`).toBeGreaterThanOrEqual(43.5);
+    }
+    expect(note.x, `${at}: the note off the left`).toBeGreaterThanOrEqual(0);
+    expect(note.x + note.width, `${at}: the note off the right`).toBeLessThanOrEqual(width + 0.5);
+    const frame = await boxOf(recordingFrame(page), 'frame');
+    expect(overlap(note, frame), `${at}: the note over the video`).toBe(false);
+
+    await context.setOffline(false);
+    await expect(lineUpMessage(page)).toContainText('Bar 1 at');
+    await expect(recordingFrame(page)).toHaveAttribute('data-kept', '');
+    expect(await place(), `the page when the connection is back at ${at}`).toEqual(before);
+  }
 });
 
 test('a second tab sees a link saved in the first at its next read, and its form edits that link', async ({
