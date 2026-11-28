@@ -896,6 +896,11 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 
 ## Post-MVP backlog
 
+**From Shane at the kit (Nov 28, 2026), to be designed with `/design` before either becomes a unit:**
+
+- Organising a song's loops. A song with seven loops (Cowboys From Hell: "Pre-chorus" inside "prechorus with verse lead up", "Guitar Solo first 4", "second 4" and "Full") is already a long flat list in practice order, and "gets out of control sort of quick". Undesigned; first thoughts were song order by bar, loops that sit inside another loop shown under it, and loops at 100% folded away
+- A volume for the whole app (tab playback and metronome together), so it can be set against a YouTube video playing beside it. Shane wants it louder, so check whether the control has to go above alphaTab's full volume. Not the per-track mixer below
+
 - Auto speed trainer
 - Practice routines (sequence of loops)
 - ~~Stats: speed over time, weekly practice time, streaks~~ (shipped in Units 16 and 17)
