@@ -1,8 +1,10 @@
 import {
+  clampSongVolume,
   clampVolume,
   DEFAULT_PLAYER_OPTIONS,
   effectiveMetronomeVolume,
   playerOptionsFromSettings,
+  songVolumeGain,
 } from './playerOptions';
 
 describe('playerOptionsFromSettings', () => {
@@ -114,5 +116,29 @@ describe('effectiveMetronomeVolume', () => {
   it('is silent while off and the set volume while on', () => {
     expect(effectiveMetronomeVolume({ metronomeOn: false, metronomeVolume: 0.7 })).toBe(0);
     expect(effectiveMetronomeVolume({ metronomeOn: true, metronomeVolume: 0.7 })).toBe(0.7);
+  });
+});
+
+describe('song volume', () => {
+  it.each([
+    [-1, 0],
+    [0, 0],
+    [0.5, 0.5],
+    [1, 1],
+    [2, 1],
+    [Number.NaN, 1],
+  ])('clamps %f to %f', (input, expected) => {
+    expect(clampSongVolume(input)).toBe(expected);
+  });
+
+  it.each([
+    [0, 0],
+    [0.5, 0.25],
+    [1, 1],
+    // Never a boost: past the top is the top.
+    [2, 1],
+    [-1, 0],
+  ])('the gain for %f is %f', (volume, gain) => {
+    expect(songVolumeGain(volume)).toBe(gain);
   });
 });

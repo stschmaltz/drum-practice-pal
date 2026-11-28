@@ -46,12 +46,13 @@ import {
   type PlayerSnapshot,
 } from '@/features/player/PlayerService';
 import { usePlayer } from '@/features/player/usePlayer';
+import { useAppBannerLayout } from '@/features/offline/useAppBannerLayout';
 import { repeatsLabel } from '@/features/practice/sessions';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useSittingRecorder } from '@/features/practice/useVisitSittings';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { clockLabel } from '@/features/stats/statLabels';
-import { waitsForNetwork } from '@/lib/network';
+import { useOnline, waitsForNetwork } from '@/lib/network';
 import { loopPracticePath, songPath } from '@/lib/routes';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import { announcementText } from '@/lib/announcement';
@@ -69,6 +70,8 @@ import { barsAroundLoop } from './practiceView';
 import { SongFileGate } from './SongFileGate';
 import { BackLink, OfflineMessage, SongGate } from './SongGate';
 import { useJamMode } from './useJamMode';
+import { sessionNoticeKind } from './sessionNotice';
+import { useStaysOnScreen } from './useStaysOnScreen';
 import { useRequestedLoop } from './useRequestedLoop';
 import { useSongShortcuts } from './useSongShortcuts';
 
@@ -251,7 +254,10 @@ function PracticePlayer({
     ),
   });
   const stickyBarRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const stickyBarHeight = useHeightOf(stickyBarRef);
+  const banner = useAppBannerLayout();
+  const online = useOnline();
   // A drag picks bars only in the whole song, where the form is already open.
   // There a whole range picked is what plays, so a new loop is heard before it is saved.
   const practice = useLoopPractice(player, snapshot, loops.data, {
@@ -322,9 +328,20 @@ function PracticePlayer({
     loopIds: askToFinish && practice.activeLoop ? [practice.activeLoop.id] : [],
   });
   const nothingToShow = snapshot.error === 'score' || snapshot.error === 'engine';
+  // Nothing folds here. What comes and goes above the score must not move it (20.7a): the
+  // app's banner (offline, a new version), the line about a session that couldn't be sent
+  // or is waiting for the connection, and the player's error.
+  const notice = sessionNoticeKind(tracker, { online, showLogged: false, loops: loops.data });
+  useStaysOnScreen(scrollRef, null, false, {
+    endRef: pageRef,
+    layout: `${banner}|${notice ?? ''}|${snapshot.status === 'error' ? 'error' : ''}`,
+  });
 
   return (
     <div
+      ref={pageRef}
+      // useStaysOnScreen writes the room it holds at the page's end as this element's bottom
+      // margin, so the style below must never set one.
       className="flex flex-col gap-3 pb-12"
       style={{ '--jam-bar-height': `${stickyBarHeight}px` } as CSSProperties}
     >

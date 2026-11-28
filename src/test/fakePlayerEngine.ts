@@ -71,6 +71,7 @@ export class FakePlayerEngine implements PlayerEngine {
   setMetronomeVoice = vi.fn();
   setTrackMuted = vi.fn();
   setTrackVolume = vi.fn();
+  setSongVolume = vi.fn<PlayerEngine['setSongVolume']>();
   setPlaybackRange = vi.fn();
   setLooping = vi.fn();
   setHighlight = vi.fn();

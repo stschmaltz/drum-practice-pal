@@ -2,7 +2,15 @@
 import type { Page } from '@playwright/test';
 import { expect, signIn, test } from './auth';
 import { auditScreen, faults, NO_FAULTS, textSpillingOutOf } from './designPage';
-import { boxOf, openSongOverview, playButton, uploadFixture, viewport } from './playerPage';
+import {
+  boxOf,
+  offlineBanner,
+  openSongOverview,
+  playButton,
+  settledScoreTop,
+  uploadFixture,
+  viewport,
+} from './playerPage';
 import { highlightBoxes } from './loopsPage';
 import { navLink } from './practicePage';
 import {
@@ -462,7 +470,7 @@ test('offline, the recording buttons are off and a press goes nowhere; a video t
 });
 
 // Unit 20 batch 7 Test: the note a kept video's line-up shows, as it is drawn.
-test('offline under a kept video, the line-up’s note is well drawn in its cell, and only the app’s offline banner moves the page', async ({
+test('offline under a kept video, the line-up’s note is well drawn in its cell, and nothing moves the score', async ({
   user,
   page,
   context,
@@ -471,20 +479,13 @@ test('offline under a kept video, the line-up’s note is well drawn in its cell
   await stubServices(context);
   await openLinedVideo(page, user, 4);
   const keptNote = 'You’re offline. The video may run out.';
-  /** Where the page is, whatever the window has scrolled to. */
+  /** Where the score is in the window, as the reader sees it, and the sizes above it. */
   const place = async () => {
-    const scrollY = await page.evaluate(() => window.scrollY);
-    const score = await boxOf(viewport(page), 'score');
+    const scoreTop = await settledScoreTop(page);
     const bar = await boxOf(recordingBar(page), 'recording bar');
     const block = await boxOf(lineUp(page), 'line-up');
-    return {
-      scoreTop: Math.round(score.y + scrollY),
-      bar: Math.round(bar.height),
-      lineUp: Math.round(block.height),
-    };
+    return { scoreTop, bar: Math.round(bar.height), lineUp: Math.round(block.height) };
   };
-  /** The space under the banner (its `mb-4`, a rem), at the reader's text size. */
-  const bannerGap = (text?: string) => (text === '125%' ? 20 : 16);
   const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
     a.x < b.x + b.width - 0.5 &&
     b.x < a.x + a.width - 0.5 &&
@@ -509,20 +510,22 @@ test('offline under a kept video, the line-up’s note is well drawn in its cell
     await expect(lineUpMessage(page)).toHaveText(keptNote);
     // The video that had loaded is the one still there.
     await expect(recordingFrame(page)).toHaveAttribute('data-kept', '');
-    // The video's bar and the line-up keep their size. The score under them moves by the
-    // app's own offline banner (Unit 11), which is in the page's flow above them, and by
-    // nothing else: the note took the message's cell, no line of its own.
+    // The video's bar and the line-up keep their size (the note took the message's cell, no
+    // line of its own), and the score under them stays where it is in the window: the app's
+    // own offline banner, in the page's flow above them, is made up for (20 batch 3, 20.7a).
+    // The banner is waited for, so a still score can't be the banner never having come.
+    await expect(offlineBanner(page)).toBeVisible();
     const banner = await boxOf(page.getByTestId('app-banner'), 'offline banner');
+    expect(banner.height, `${at}: the banner is drawn`).toBeGreaterThan(20);
     const offline = await place();
     expect(
       { bar: offline.bar, lineUp: offline.lineUp },
       `the video’s bar offline at ${at}`,
     ).toEqual({ bar: before.bar, lineUp: before.lineUp });
-    expect(banner.height, `${at}: the banner is drawn`).toBeGreaterThan(20);
     expect(
-      Math.abs(offline.scoreTop - before.scoreTop - (banner.height + bannerGap(text))),
-      `the score at ${at} moved by ${offline.scoreTop - before.scoreTop} px, the banner is ${banner.height}`,
-    ).toBeLessThanOrEqual(1.5);
+      Math.abs(offline.scoreTop - before.scoreTop),
+      `the score at ${at} moved by ${offline.scoreTop - before.scoreTop} px under a ${banner.height} px banner`,
+    ).toBeLessThanOrEqual(1);
     // Plain sizes only: the audit's contrast and targets don't depend on the text's size.
     if (!text) {
       const audit = await auditScreen(page);
@@ -554,7 +557,16 @@ test('offline under a kept video, the line-up’s note is well drawn in its cell
     await context.setOffline(false);
     await expect(lineUpMessage(page)).toContainText('Bar 1 at');
     await expect(recordingFrame(page)).toHaveAttribute('data-kept', '');
-    expect(await place(), `the page when the connection is back at ${at}`).toEqual(before);
+    await expect(offlineBanner(page)).toHaveCount(0);
+    const back = await place();
+    expect(
+      { bar: back.bar, lineUp: back.lineUp },
+      `the video’s bar when the connection is back at ${at}`,
+    ).toEqual({ bar: before.bar, lineUp: before.lineUp });
+    expect(
+      Math.abs(back.scoreTop - before.scoreTop),
+      `the score when the connection is back at ${at} moved by ${back.scoreTop - before.scoreTop} px`,
+    ).toBeLessThanOrEqual(1);
   }
 });
 
@@ -1663,4 +1675,38 @@ test.describe('the tab follows the video (Unit 19)', () => {
     expect(services.frames()).toEqual([EMBED_URL]);
     await expect(lineUp(page)).toBeVisible();
   });
+});
+
+// Unit 20 batch 3 (20.7a): under a recording the score is read while the connection comes
+// and goes. The app's offline banner, above the song, must not move it. (What the video's own
+// box does offline is batch 7's; here the box keeps its size either way.)
+test('under a recording the connection going and coming back leaves the score where it is', async ({
+  user,
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await stubServices(context);
+  await openVideo(page, user);
+  await scoreLaidOut(page);
+  for (const where of ['at the top', 'scrolled'] as const) {
+    await page.evaluate(
+      (to) => window.scrollTo({ top: to === 'at the top' ? 0 : 300, behavior: 'instant' }),
+      where,
+    );
+    const before = await settledScoreTop(page);
+    await context.setOffline(true);
+    await expect(offlineBanner(page)).toBeVisible();
+    expect(
+      Math.abs((await settledScoreTop(page)) - before),
+      `${where}: offline`,
+    ).toBeLessThanOrEqual(1);
+    await context.setOffline(false);
+    await expect(offlineBanner(page)).toHaveCount(0);
+    await expect(recordingFrame(page)).toHaveAttribute('src', EMBED_URL);
+    expect(
+      Math.abs((await settledScoreTop(page)) - before),
+      `${where}: back online`,
+    ).toBeLessThanOrEqual(1);
+  }
 });

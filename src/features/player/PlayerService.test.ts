@@ -309,6 +309,95 @@ describe('PlayerService live changes', () => {
     expect(service.getSnapshot().metronomeVolume).toBe(0);
   });
 
+  describe('song volume', () => {
+    it('opens at 100% and sends the engine nothing until it is moved', () => {
+      const { engine, service } = playing();
+      expect(service.getSnapshot().songVolume).toBe(1);
+      expect(engine.setSongVolume).not.toHaveBeenCalled();
+    });
+
+    it('changes while playing without restarting, and leaves the metronome alone', () => {
+      const { engine, service } = playing();
+      engine.setMetronomeVolume.mockClear();
+
+      service.setSongVolume(0.5);
+
+      expect(service.getSnapshot()).toMatchObject({ status: 'playing', songVolume: 0.5 });
+      // The squared taper: half way on the slider is a quarter of the amplitude.
+      expect(engine.setSongVolume).toHaveBeenLastCalledWith(0.25);
+      expect(engine.setMetronomeVolume).not.toHaveBeenCalled();
+      expect(service.getSnapshot().metronomeVolume).toBe(0.8);
+      expect(engine.restartCalls()).toBe(0);
+
+      service.setSongVolume(1);
+      expect(engine.setSongVolume).toHaveBeenLastCalledWith(1);
+      expect(engine.restartCalls()).toBe(0);
+    });
+
+    it.each([
+      [-1, 0, 0],
+      [0, 0, 0],
+      [3, 1, 1],
+      [Number.NaN, 1, 1],
+    ])('clamps %s to %s', (asked, kept, sent) => {
+      const { engine, service } = playing();
+      service.setSongVolume(asked);
+      expect(service.getSnapshot().songVolume).toBe(kept);
+      expect(engine.setSongVolume).toHaveBeenLastCalledWith(sent);
+    });
+
+    it('works before the song has loaded and is kept through the load', () => {
+      const { engine, service } = setup();
+      service.setSongVolume(0.4);
+      service.load(bytes);
+      engine.finishLoading();
+      expect(service.getSnapshot().songVolume).toBe(0.4);
+      expect(engine.setSongVolume).toHaveBeenLastCalledWith(0.4 * 0.4);
+    });
+
+    it('sends no mute and changes none: a muted track stays muted at any volume', () => {
+      const { engine, service } = playing();
+      service.setDrumsMuted(true);
+      service.setTrackMuted(0, true);
+      const mutesSent = engine.setTrackMuted.mock.calls.length;
+      engine.setTrackVolume.mockClear();
+
+      service.setSongVolume(0.3);
+      service.setSongVolume(1);
+
+      expect(engine.setTrackMuted).toHaveBeenCalledTimes(mutesSent);
+      expect(engine.setTrackVolume).not.toHaveBeenCalled();
+      expect(engine.soundingTracks()).toEqual([1]);
+      service.setDrumsMuted(false);
+      expect(engine.soundingTracks()).toEqual([1, 2]);
+      expect(service.getSnapshot().songVolume).toBe(1);
+    });
+
+    it('is untouched by Drums only, Mute all and a metronome voice change', () => {
+      const { engine, service } = playing();
+      service.setSongVolume(0.6);
+      engine.setSongVolume.mockClear();
+
+      service.setDrumsOnly(true);
+      service.setDrumsOnly(false);
+      service.setAllMuted(true);
+      service.setAllMuted(false);
+      service.setMetronomeVoice({ ...service.getSnapshot().metronomeVoice, subdivision: 2 });
+
+      // The engine holds the level across the new MIDI itself; the service has nothing to resend.
+      expect(service.getSnapshot().songVolume).toBe(0.6);
+      expect(engine.setSongVolume).not.toHaveBeenCalled();
+      expect(engine.soundingTracks()).toEqual([0, 1, 2]);
+    });
+
+    it('does nothing once disposed', () => {
+      const { engine, service } = playing();
+      service.dispose();
+      service.setSongVolume(0.2);
+      expect(engine.setSongVolume).not.toHaveBeenCalled();
+    });
+  });
+
   it('keeps the volume while the metronome is off', () => {
     const { engine, service } = playing();
     service.setMetronomeOn(false);

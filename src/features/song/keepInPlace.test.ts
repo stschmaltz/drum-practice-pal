@@ -1,4 +1,4 @@
-import { keepInPlace, roomAfterResize } from './keepInPlace';
+import { endRoomFor, keepInPlace, roomAfterResize } from './keepInPlace';
 
 describe('keepInPlace', () => {
   it('does nothing when nothing moved and no room is held', () => {
@@ -221,5 +221,35 @@ describe('keepInPlace, every case', () => {
         }
       }
     }
+  });
+});
+
+describe('endRoomFor', () => {
+  it('holds nothing while the page reaches the window’s place by itself', () => {
+    expect(endRoomFor({ scrollY: 0, contentHeight: 500, viewportHeight: 800 })).toBe(0);
+    expect(endRoomFor({ scrollY: 200, contentHeight: 1000, viewportHeight: 800 })).toBe(0);
+    expect(endRoomFor({ scrollY: 199.5, contentHeight: 1000, viewportHeight: 800 })).toBe(0);
+  });
+
+  it('holds what the page lacks: afterwards it ends where the window does, to the pixel', () => {
+    for (const [scrollY, contentHeight, viewportHeight] of [
+      [475, 844, 844],
+      [263, 632, 844],
+      [140, 400, 800],
+      [1, 1000, 1000],
+      [300.4, 900, 844],
+    ] as const) {
+      const room = endRoomFor({ scrollY, contentHeight, viewportHeight });
+      const reach = contentHeight + room - viewportHeight;
+      expect(reach, `${scrollY} of ${contentHeight}`).toBeGreaterThanOrEqual(scrollY);
+      // Whole pixels, and never a pixel more than rounding needs.
+      expect(Number.isInteger(room)).toBe(true);
+      expect(reach - scrollY).toBeLessThan(1);
+    }
+  });
+
+  it('a page shorter than the window is made up to it first', () => {
+    // 400 px of page in an 800 px window, to be scrolled to 140: 540 of room.
+    expect(endRoomFor({ scrollY: 140, contentHeight: 400, viewportHeight: 800 })).toBe(540);
   });
 });

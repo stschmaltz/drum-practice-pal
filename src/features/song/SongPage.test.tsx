@@ -1761,6 +1761,40 @@ describe('SongPage practice sessions', () => {
     ]);
   });
 
+  // Unit 20 batch 3 (13.30): the notice comes a moment after the Pause, and above the score
+  // it pushed the bar under the finger down a line. The score's place on screen is e2e's.
+  it('says what became of a session under the score, never above it', async () => {
+    const under = (notice: HTMLElement) =>
+      screen.getByTestId('score-viewport').compareDocumentPosition(notice) &
+      Node.DOCUMENT_POSITION_FOLLOWING;
+    await playVerseFor(60);
+    const notice = await screen.findByTestId('session-logged');
+    expect(under(notice)).toBeTruthy();
+    // In the box that keeps it above the loop sheet's header (20 batch 3 QA, issue 1; where
+    // that puts it on screen is e2e's, design.spec.ts).
+    expect(screen.getByTestId('session-notice-under-score')).toContainElement(notice);
+  });
+
+  it('with nothing to say about a session, nothing of the notice is on the page', async () => {
+    serve({ loops: [verse] });
+    await startVerse();
+    await settle();
+    expect(screen.queryByTestId('session-notice-under-score')).not.toBeInTheDocument();
+  });
+
+  it('says a session could not be saved under the score too', async () => {
+    serve({ loops: [verse] });
+    failSessionLogs();
+    const { pause } = await startVerse();
+    later(45);
+    await pause();
+    const alert = await screen.findByText("Couldn't save your last practice session.");
+    expect(
+      screen.getByTestId('score-viewport').compareDocumentPosition(alert) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('a pedal switching loops while playing logs the loop it left, at that loop’s speed', async () => {
     serve({ loops: [verse, chorus] });
     const { user, engine } = await startVerse();

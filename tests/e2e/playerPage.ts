@@ -5,7 +5,7 @@
  * loop-scroll.spec.ts.
  */
 import { join } from 'node:path';
-import type { Locator, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, signIn, type E2eUser } from './auth';
 
 /** Mirrors layout.ts: page layout from this width (48rem at the default 16 px font size), horizontal below. */
@@ -115,7 +115,8 @@ export async function tapAndWaitForBar(page: Page, point: Point, from: number): 
 /**
  * A point just inside the bar after the cursor's: to its right, or at the
  * start of the next line when the cursor's bar ends one (bar 1 is wide, with
- * the clef, and fills a line on a tablet).
+ * the clef, and fills a line on a tablet). In horizontal layout the score box
+ * is first scrolled along when that bar isn't in it.
  */
 export async function nextBarPoint(page: Page): Promise<Point> {
   await scoreSettled(page);
@@ -123,16 +124,27 @@ export async function nextBarPoint(page: Page): Promise<Point> {
   const frame = await scoreBox(page);
   const right = { x: box.x + box.width + 20, y: box.y + box.height / 2 };
   if (right.x < frame.x + frame.width - 20) return right;
+  if (expectedLayout(page) === 'horizontal') {
+    // One line, and the next bar is off to its right: a phone opens with bar 1 and what
+    // leads in to it (the track's name, the clef) filling the box (20 batch 3, 13.26). The
+    // cursor's bar goes to the box's left, where it sits once it plays, and the point is
+    // measured there. A point the caller measured before this is stale.
+    await scrollScoreToCursor(page);
+    await scoreSettled(page);
+    const moved = await barCursorBox(page);
+    return { x: moved.x + moved.width + 20, y: moved.y + moved.height / 2 };
+  }
   return { x: frame.x + 40, y: box.y + box.height * 1.5 };
 }
 
 /**
  * Waits until the window, the score box and the bar cursor have stopped
  * moving, so a point measured next is still on the same bar when it is
- * tapped. alphaTab scrolls the box to its cursor once the player is ready
- * (on a phone the box ends 40 to 47 px along, 06 QA), at about the moment
- * Play is enabled; under a full parallel run that can land after a spec has
- * measured a bar and before it taps, and the tap then hits the bar before.
+ * tapped. alphaTab scrolls the box to its cursor once the player is ready,
+ * at about the moment Play is enabled (to the box's start for bar 1, since
+ * 20 batch 3; 40 to 47 px along on a phone before that, 06 QA); under a full
+ * parallel run that can land after a spec has measured a bar and before it
+ * taps, and the tap then hits the bar before.
  */
 export async function scoreSettled(page: Page): Promise<void> {
   await untilStill(() =>
@@ -319,4 +331,38 @@ export async function beatCursorOnScreen(page: Page): Promise<boolean> {
     },
     await visibleBottom(page),
   );
+}
+
+/** How far down the window the score box is, once the window has stopped moving. */
+export async function settledScoreTop(page: Page): Promise<number> {
+  await windowScrollSettled(page);
+  return Math.round((await scoreBox(page)).y);
+}
+
+/** The app-wide banner's line about the connection (`OfflineBanner`). */
+export const offlineBanner = (page: Page) =>
+  page.getByTestId('app-banner').getByText("You're offline.", { exact: false });
+
+/**
+ * Unit 20 batch 3 (20.7a): takes the connection away and gives it back, and
+ * expects the score box exactly where it was each time. The banner is waited
+ * for, so a pass can't be the banner never having come.
+ */
+export async function expectScoreStillAcrossConnection(
+  page: Page,
+  context: BrowserContext,
+  where: string,
+): Promise<void> {
+  const before = await settledScoreTop(page);
+  await context.setOffline(true);
+  await expect(offlineBanner(page)).toBeVisible();
+  expect(Math.abs((await settledScoreTop(page)) - before), `${where}: offline`).toBeLessThanOrEqual(
+    1,
+  );
+  await context.setOffline(false);
+  await expect(offlineBanner(page)).toHaveCount(0);
+  expect(
+    Math.abs((await settledScoreTop(page)) - before),
+    `${where}: back online`,
+  ).toBeLessThanOrEqual(1);
 }

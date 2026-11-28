@@ -37,6 +37,7 @@ import {
   recordedStatuses,
   recordStatuses,
   scoreBox,
+  settledScoreTop,
   scrollScoreToStart,
   status,
   uploadFixture,
@@ -1203,18 +1204,15 @@ test('on a loop’s practice screen, bars typed into Save as loop bring their fi
   expect(await page.evaluate(() => window.scrollY)).toBe(windowBefore);
 });
 
-/** How far down the window the score box is, once the window has stopped moving. */
-async function settledScoreTop(page: Page): Promise<number> {
-  await windowScrollSettled(page);
-  return Math.round((await scoreBox(page)).y);
-}
-
 // 20 batch 4 Build, Known gaps: closing the sheet takes away the room it adds at the page's
 // end, in the moment the controls fold for playback. "Play loop" has always done that; Play
-// in the bar with the sheet open now does it too. This pins that the new way moves the score
-// exactly as the old one does, and writes down how far (docs/units/20-loose-ends.md, Batch 4
-// Test, bug 1).
-test('the score when playback closes the open sheet: Play in the bar moves it as far as Play loop does, no further', async ({
+// in the bar with the sheet open does it too (batch 4). Batch 4 measured how far the score
+// moved (docs/units/20-loose-ends.md, Batch 4 Test, bug 1): on a phone with the page at its
+// end, the score brought above the sheet by hand, 184 px down at the count-in and another
+// 212 at the Pause. Batch 3 (20.4a): the window stays where it is, in room held at the
+// page's end. So the only move left is Play's own, bringing a score that isn't all on show
+// into the window, and no Pause moves it at all.
+test('the score when playback closes the open sheet: it moves only as far as Play brings it on screen, the same for Play in the bar and Play loop, and Pause moves nothing (20.4a)', async ({
   user,
   page,
 }, testInfo) => {
@@ -1255,6 +1253,10 @@ test('the score when playback closes the open sheet: Play in the bar moves it as
     return { before, atCountIn: counting - before, afterPause: paused - before };
   }
 
+  /** Where the score box's top is when it has been brought just clear of the bars that stick. */
+  const clearOfStickyBars = () =>
+    viewport(page).evaluate((box) => Number.parseFloat(getComputedStyle(box).scrollMarginTop));
+
   for (const where of ['top', 'end'] as const) {
     const byPlayLoop = await scoreMove(where, () => playLoopButton(page, 'Verse').click());
     const byPlay = await scoreMove(where, () => playButton(page).click());
@@ -1268,7 +1270,101 @@ test('the score when playback closes the open sheet: Play in the bar moves it as
     expect(byPlay.before, `page at its ${where}: both start from the same place`).toBe(
       byPlayLoop.before,
     );
+    const clear = await clearOfStickyBars();
+    for (const [press, moved] of [
+      ['Play loop', byPlayLoop],
+      ['Play in the bar', byPlay],
+    ] as const) {
+      const at = `[${testInfo.project.name}] page at its ${where}, ${press}`;
+      // Pause, and the controls coming back above the score, move nothing.
+      expect(Math.abs(moved.afterPause - moved.atCountIn), `${at}: at Pause`).toBeLessThanOrEqual(
+        2,
+      );
+      if (moved.before >= clear - 1 && where === 'end') {
+        // All on show above the sheet already (a phone, the score scrolled up to it by hand):
+        // it stays there, give or take the few pixels to its place under the bars.
+        expect(Math.abs(moved.atCountIn), `${at}: at the count-in`).toBeLessThanOrEqual(6);
+      } else {
+        // Not all on show (under the sheet, or its top under the bars): Play brings it on,
+        // to just under the bars or up from below, and no further than on screen.
+        const top = moved.before + moved.atCountIn;
+        expect(top, `${at}: the score's top once playing`).toBeGreaterThanOrEqual(clear - 2);
+        expect(moved.atCountIn, `${at}: Play moved it`).not.toBe(0);
+      }
+    }
     expect(Math.abs(byPlay.atCountIn - byPlayLoop.atCountIn)).toBeLessThanOrEqual(2);
     expect(Math.abs(byPlay.afterPause - byPlayLoop.afterPause)).toBeLessThanOrEqual(2);
+  }
+});
+
+// Unit 20 batch 3, Test: 13.31b, measured. 12 QA after fix round 3, issue 1: with the sheet
+// open and the page at its top, Play folds the controls and the window can't make up for it,
+// so room is held above the score; the sheet closed while it plays takes the room it added at
+// the page's end, and the Pause then had no page left to scroll back into, so the score moved
+// down by up to 32 px (25 on a phone). Room is now held at the page's end for it (20.4a). The
+// two paths QA gave: the sheet closed once, and closed, opened and closed again.
+test('the sheet closed while the song plays, then Pause: the score stays where it is, from the page’s top, a little down it and its end (13.31b)', async ({
+  user,
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  // No count-in: Play in the bar leaves the open sheet open (13.32 closes it for a count-in).
+  await chooseCountIn(page, 0);
+  await saveNewLoop(page, { name: 'Verse', firstBar: 1, lastBar: 2 });
+  await saveNewLoop(page, { name: 'Chorus', firstBar: 5, lastBar: 6 });
+
+  // "a little down" is QA's phone path: the window part of the way into what the fold takes
+  // away, so Play scrolls it to the top and holds the rest as room, and the Pause has to
+  // scroll it back down a page the closed sheet has made too short.
+  const paths = [
+    { where: 'top', toggles: 1 },
+    { where: 'a little down', toggles: 1 },
+    { where: 'a little down', toggles: 3 },
+    { where: 'end', toggles: 1 },
+    { where: 'end', toggles: 3 },
+  ] as const;
+  for (const { where, toggles } of paths) {
+    const at = `[${testInfo.project.name}] page at its ${where}, the sheet toggled ${toggles} time(s)`;
+    await openLoopPanel(page);
+    await windowScrollSettled(page);
+    await page.evaluate(
+      (to) =>
+        window.scrollTo({
+          top: to === 'top' ? 0 : to === 'end' ? document.documentElement.scrollHeight : 100,
+          behavior: 'instant',
+        }),
+      where,
+    );
+    await windowScrollSettled(page);
+    await playButton(page).click();
+    await expect(playButton(page)).toHaveText('Pause');
+    await expect(loopPanelToggle(page), `${at}: the sheet is still open`).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    const playing = await settledScoreTop(page);
+
+    for (let toggle = 0; toggle < toggles; toggle += 1) {
+      await loopPanelToggle(page).click();
+    }
+    await expect(loopPanelToggle(page)).toHaveAttribute('aria-expanded', 'false');
+    const closed = await settledScoreTop(page);
+    // Still playing when it was measured, and the controls still folded.
+    await expect(playButton(page)).toHaveText('Pause');
+
+    await playButton(page).click();
+    await expect(playButton(page)).toHaveText('Play');
+    const paused = await settledScoreTop(page);
+    const pageNow = await page.evaluate(() => ({
+      scrollY: Math.round(window.scrollY),
+      canScroll: document.documentElement.scrollHeight - window.innerHeight,
+    }));
+    console.log(`${at}: ${JSON.stringify({ playing, closed, paused, ...pageNow })}`);
+    // The item itself: the Pause after the sheet was closed.
+    expect(Math.abs(paused - closed), `${at}: at Pause`).toBeLessThanOrEqual(1);
+    // And the close before it, which takes the sheet's room from under the window (20.4a,
+    // by hand this time): Play had the score all on show, so nothing is left to bring on.
+    expect(Math.abs(closed - playing), `${at}: at the close`).toBeLessThanOrEqual(1);
   }
 });

@@ -2,7 +2,14 @@
 import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { expect, signIn, test } from './auth';
-import { closeLoopPanel, loopSpeed, openLoopPanel, playLoopButton, saveNewLoop } from './loopsPage';
+import {
+  closeLoopPanel,
+  loopSpeed,
+  openLoopPanel,
+  playLoopButton,
+  saveNewLoop,
+  setSpeed,
+} from './loopsPage';
 import {
   barNumber,
   beatCursorOnScreen,
@@ -11,14 +18,17 @@ import {
   controls,
   drumsOnlyButton,
   expectedLayout,
+  expectScoreStillAcrossConnection,
   fixture,
   layoutForWidth,
   muteDrumsButton,
+  offlineBanner,
   openFixture,
   openSongPlayer,
   playButton,
   recordedStatuses,
   recordStatuses,
+  settledScoreTop,
   showControls,
   status,
   viewport,
@@ -80,7 +90,7 @@ test('opens a song in the player with notation in the layout for the width', asy
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
   // The inputs themselves, not just their row, must be 44 px tall to be easy to grab.
-  for (const name of ['Speed', 'Metronome volume']) {
+  for (const name of ['Speed', 'Metronome volume', 'Song volume']) {
     const box = await controls(page).getByRole('slider', { name }).boundingBox();
     expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(44);
   }
@@ -120,6 +130,109 @@ test('speed, metronome and drum mute change live without restarting playback', a
   await expect(playButton(page)).toHaveText('Play');
   await controls(page).getByRole('button', { name: 'Back to start' }).click();
   await expect(status(page)).toHaveText('Bar 1 of 16');
+});
+
+type VolumeWindow = Window & { __channelVolumes: { channel: number; volume: number }[] };
+
+/**
+ * Records every channel volume alphaTab posts to its synth worker, in order.
+ * Call before the page loads. `alphaSynth.setChannelVolume` and its
+ * `{ cmd, channel, volume }` are alphaTab internals (1.9.0), as in
+ * drums-only.spec.ts: a test that reads the log first asserts something it
+ * must hold, so a renamed message fails it instead of passing on nothing.
+ */
+async function recordChannelVolumes(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const log: VolumeWindow['__channelVolumes'] = [];
+    (window as unknown as VolumeWindow).__channelVolumes = log;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const message = args[0] as { cmd?: unknown; channel?: unknown; volume?: unknown } | null;
+      if (
+        message?.cmd === 'alphaSynth.setChannelVolume' &&
+        typeof message.channel === 'number' &&
+        typeof message.volume === 'number'
+      ) {
+        log.push({ channel: message.channel, volume: message.volume });
+      }
+      return (post as (...postArgs: unknown[]) => void).apply(this, args);
+    } as typeof Worker.prototype.postMessage;
+  });
+}
+
+/** The channel volumes sent since the log held `from` entries. */
+const channelVolumesSince = (page: Page, from: number) =>
+  page.evaluate((start) => (window as unknown as VolumeWindow).__channelVolumes.slice(start), from);
+
+/** Where each channel was left: the last volume sent to it. */
+const lastVolumePerChannel = (messages: VolumeWindow['__channelVolumes']) =>
+  new Map(messages.map((m) => [m.channel, m.volume]));
+
+const channelVolumeCount = (page: Page) =>
+  page.evaluate(() => (window as unknown as VolumeWindow).__channelVolumes.length);
+
+test('the song volume opens at 100% and turns the song down mid-play, not the metronome', async ({
+  user,
+  page,
+}) => {
+  await recordChannelVolumes(page);
+  await openFixture(page, user, 'multi-track', 'Multi Track');
+  const songVolume = controls(page).getByRole('slider', { name: 'Song volume', exact: true });
+  await expect(songVolume).toHaveValue('100');
+  await expect(songVolume).toBeEnabled();
+
+  // Which channel is the metronome's: the one its own slider moves, and the only one.
+  let mark = await channelVolumeCount(page);
+  await controls(page).getByRole('slider', { name: 'Metronome volume' }).fill('30');
+  await expect.poll(async () => (await channelVolumesSince(page, mark)).length).toBeGreaterThan(0);
+  const metronomeChannels = new Set((await channelVolumesSince(page, mark)).map((m) => m.channel));
+  expect(metronomeChannels.size).toBe(1);
+  const [metronomeChannel] = metronomeChannels;
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect.poll(() => barNumber(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  const before = await barNumber(page);
+  // The volume folds away while playing; "Show controls" brings it.
+  await showControls(page);
+  await recordStatuses(page);
+  mark = await channelVolumeCount(page);
+
+  await songVolume.fill('50');
+  await expect(songVolume).toHaveValue('50');
+
+  // Every track's channels went down (the drums' among them), the metronome's was left alone.
+  await expect.poll(async () => (await channelVolumesSince(page, mark)).length).toBeGreaterThan(0);
+  const sent = await channelVolumesSince(page, mark);
+  const channels = new Set(sent.map((m) => m.channel));
+  expect(channels.has(9)).toBe(true);
+  expect(channels.size).toBeGreaterThanOrEqual(5);
+  expect(channels.has(metronomeChannel ?? -1)).toBe(false);
+  // No channel is sent a silence; how far down they went is compared with 100% below.
+  expect(Math.min(...sent.map((m) => m.volume))).toBeGreaterThan(0);
+  await expect(controls(page).getByRole('slider', { name: 'Metronome volume' })).toHaveValue('30');
+
+  // Still playing and still moving forward: nothing stopped, counted in or reloaded.
+  await expect.poll(() => barNumber(page), { timeout: 10_000 }).toBeGreaterThan(before);
+  expect(await recordedStatuses(page)).toEqual(['playing']);
+  await expect(playButton(page)).toHaveText('Pause');
+
+  // Back at 100% the same channels go up again.
+  mark = await channelVolumeCount(page);
+  await songVolume.fill('100');
+  await expect.poll(async () => (await channelVolumesSince(page, mark)).length).toBeGreaterThan(0);
+  const restored = await channelVolumesSince(page, mark);
+  expect(restored.map((m) => m.channel)).not.toContain(metronomeChannel);
+  expect(Math.min(...restored.map((m) => m.volume))).toBeGreaterThanOrEqual(1);
+  // The same channels, each at 50% a quarter of its level at 100% (the squared taper):
+  // equal levels at both settings would mean the song was never turned down (Copilot, PR 48).
+  const atHalf = lastVolumePerChannel(sent);
+  const atFull = lastVolumePerChannel(restored);
+  expect([...atHalf.keys()].sort()).toEqual([...atFull.keys()].sort());
+  for (const [channel, full] of atFull) {
+    expect(atHalf.get(channel), `channel ${channel}`).toBeCloseTo(full / 4, 6);
+  }
+  expect(await recordedStatuses(page)).toEqual(['playing']);
 });
 
 test('starts with the metronome and drum mute from settings', async ({ user, page }) => {
@@ -758,13 +871,16 @@ for (const size of foldSizes) {
   });
 }
 
-// 12 Test after QA fix round 3: Play brings a score that isn't all on show into the window with
-// a smooth scroll; a Pause pressed while it runs must leave the score where it then is. It
-// doesn't: the unfold's instant scroll doesn't end Chromium's smooth scroll, which finishes its
-// remaining distance in the next frame (the score moves up 64 px on a laptop, 66 on a tablet, 3
-// on a phone), before this fix as after it. docs/units/12-visual-design.md, Test (after QA fix
-// round 3), Bugs found; Unit 13's Carried forward. Remove the fixme once that is fixed.
-test.fixme('a Pause while Play is still bringing the score on screen leaves the score where it is', async ({
+// 12 Test after QA fix round 3, fixed in Unit 20 batch 3 (13.31a): Play brings a score that
+// isn't all on show into the window with a smooth scroll; a Pause pressed while it runs leaves
+// the score where it then is. The unfold's instant scroll did end the smooth one, but the
+// browser added the step that scroll was already making on top, a frame later (53 px on a
+// laptop, 55 on a tablet, 3 on a phone). Positions are read after each frame's own callbacks
+// have run, which is what the frame draws: the page puts that step right inside the frame.
+// The Pause is handled a moment after the press (the player answers from its worker), and
+// until it is the smooth scroll is still Play's to run: what must not move is the score from
+// the last frame before the controls came back.
+test('a Pause while Play is still bringing the score on screen leaves the score where it is', async ({
   user,
   page,
 }) => {
@@ -789,25 +905,248 @@ test.fixme('a Pause while Play is still bringing the score on screen leaves the 
   const after = await page.evaluate(async () => {
     const box = document.querySelector('[data-testid="score-viewport"]')!;
     const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    // The end of a frame: after every callback the page asked that frame for.
+    const frameDrawn = () =>
+      new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
     const start = window.scrollY;
     for (let i = 0; i < 120 && window.scrollY - start < 20; i++) await frame();
     const button = Array.from(document.querySelectorAll('button')).find(
       (b) => b.textContent?.trim() === 'Pause',
     );
     const scrolledAtPause = window.scrollY - start;
-    // Where the score is as Pause is pressed, then on every frame after it.
-    const tops = [box.getBoundingClientRect().top];
+    // Where the score is as each frame is drawn, and whether the controls are back by then.
+    const frames: { top: number; unfolded: boolean }[] = [];
+    const read = () =>
+      frames.push({
+        top: Math.round(box.getBoundingClientRect().top),
+        unfolded: !document.querySelector('[data-fold-toggle]'),
+      });
+    read();
     button?.click();
     for (let i = 0; i < 60; i++) {
-      tops.push(box.getBoundingClientRect().top);
-      await frame();
+      await frameDrawn();
+      read();
     }
-    return { scrolledAtPause, paused: !!button, tops };
+    return { scrolledAtPause, paused: !!button, frames };
   });
   expect(after.paused, 'Pause was pressed').toBe(true);
   expect(after.scrolledAtPause, 'the smooth scroll was under way at the Pause').toBeGreaterThan(0);
   await expect(playButton(page)).toHaveText('Play');
-  const moved = Math.max(...after.tops) - Math.min(...after.tops);
-  expect(moved, `score tops after the Pause: ${after.tops.join(', ')}`).toBeLessThanOrEqual(1);
+  const tops = after.frames.map((frame) => frame.top);
+  const unfoldedAt = after.frames.findIndex((frame) => frame.unfolded);
+  expect(unfoldedAt, 'the controls came back within a few frames of the press').toBeGreaterThan(0);
+  expect(unfoldedAt).toBeLessThanOrEqual(10);
+  // From the frame before the controls came back: nothing moves, then or after.
+  const sinceUnfold = tops.slice(unfoldedAt - 1);
+  const moved = Math.max(...sinceUnfold) - Math.min(...sinceUnfold);
+  expect(
+    moved,
+    `score tops, the controls back at frame ${unfoldedAt}: ${tops.join(', ')}`,
+  ).toBeLessThanOrEqual(1);
   await expect(page.getByTestId('controls-slot')).toHaveCSS('margin-bottom', '0px');
+});
+
+// Unit 20 batch 3 (13.29): the score is brought on screen when playback starts. A phone turned
+// on its side after that lays the whole page out again, and the score box, with the count-in
+// number over it, used to be left below the window.
+test('a phone turned on its side during a count-in keeps the count-in number in the window', async ({
+  user,
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'a phone turned on its side');
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await closeLoopPanel(page);
+  // Two bars at 60 BPM: eight seconds of count-in to turn the phone in.
+  await setSpeed(page, 50);
+  await chooseCountIn(page, 2);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await windowScrollSettled(page);
+
+  await playButton(page).click();
+  await expect(status(page)).toContainText('Counting in');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(() => layoutShown(page)).toBe('page');
+
+  // Read in one go, in the page: still counting in, and the number between the sticky bars
+  // and the window's end.
+  const numberInWindow = () =>
+    page.evaluate(() => {
+      const number = document.querySelector('[data-testid="count-in-beat"]');
+      const strip = document.querySelector('[data-testid="controls-slot"]');
+      if (!number || !strip) return 'no count-in';
+      const { top, bottom } = number.getBoundingClientRect();
+      const middle = (top + bottom) / 2;
+      return middle > strip.getBoundingClientRect().bottom && middle < window.innerHeight
+        ? 'in the window'
+        : `number at ${Math.round(top)} to ${Math.round(bottom)} of ${window.innerHeight}`;
+    });
+  await expect.poll(numberInWindow, { timeout: 4_000 }).toBe('in the window');
+  await windowScrollSettled(page);
+  expect(await numberInWindow()).toBe('in the window');
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+});
+
+// 13.29's second case: a 320 px phone on its side is 640 px wide, still below the 768 px
+// where the layout changes, so nothing but the window's own width says it was turned.
+test('a small phone turned on its side, back, and on its side again while playing keeps the beat cursor in the window', async ({
+  user,
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'a phone turned on its side');
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await closeLoopPanel(page);
+  await setSpeed(page, 50);
+  await chooseCountIn(page, 0);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await windowScrollSettled(page);
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await windowScrollSettled(page);
+  const turns = [
+    { width: 640, height: 320 },
+    { width: 320, height: 640 },
+    { width: 640, height: 320 },
+  ];
+  for (const [turn, size] of turns.entries()) {
+    await page.setViewportSize(size);
+    await expect
+      .poll(() => beatCursorOnScreen(page), {
+        message: `turn ${turn + 1}, to ${size.width} x ${size.height}: beat cursor`,
+        timeout: 4_000,
+      })
+      .toBe(true);
+    await windowScrollSettled(page);
+    expect(await beatCursorOnScreen(page), `turn ${turn + 1}, once still`).toBe(true);
+    await expect(playButton(page)).toHaveText('Pause');
+  }
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+});
+
+// Copilot review on #49: "Show controls" unfolds the bar while the song plays on. The page
+// then asks for no scroll at a start, and with that the turn's listeners went too: a phone
+// turned after it left the bar being played below the window.
+test('a phone turned on its side while playing with the controls shown keeps the beat cursor in the window', async ({
+  user,
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'a phone turned on its side');
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await closeLoopPanel(page);
+  await setSpeed(page, 50);
+  await chooseCountIn(page, 0);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await windowScrollSettled(page);
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await showControls(page);
+  await expect(controls(page).getByRole('button', { name: 'Hide controls' })).toBeVisible();
+  await windowScrollSettled(page);
+
+  for (const size of [
+    { width: 844, height: 390 },
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect
+      .poll(() => beatCursorOnScreen(page), {
+        message: `turned to ${size.width} x ${size.height}: beat cursor`,
+        timeout: 4_000,
+      })
+      .toBe(true);
+    await windowScrollSettled(page);
+    expect(await beatCursorOnScreen(page), `${size.width} x ${size.height}, once still`).toBe(true);
+    // Still playing, and the controls still shown: the turn folded nothing.
+    await expect(playButton(page)).toHaveText('Pause');
+    await expect(controls(page).getByRole('button', { name: 'Hide controls' })).toBeVisible();
+  }
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+});
+
+// Unit 20 batch 3 (20.7a): the app's offline banner comes and goes above the song. The score
+// must not move with it, or the bars being read jump whenever the connection does.
+test('the connection going and coming back leaves the score where it is, at the top of the page and scrolled', async ({
+  user,
+  page,
+  context,
+}) => {
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await closeLoopPanel(page);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expectScoreStillAcrossConnection(page, context, 'at the top');
+
+  // Scrolled to the score, as it is read.
+  await viewport(page).evaluate((box) => box.scrollIntoView({ block: 'start' }));
+  await expectScoreStillAcrossConnection(page, context, 'scrolled');
+
+  // Offline, scrolled up to read the banner: its going must not pull the score up either.
+  await context.setOffline(true);
+  await expect(offlineBanner(page)).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  const reading = await settledScoreTop(page);
+  await expect(offlineBanner(page)).toBeInViewport();
+  await context.setOffline(false);
+  await expect(offlineBanner(page)).toHaveCount(0);
+  expect(
+    Math.abs((await settledScoreTop(page)) - reading),
+    'banner read, then online',
+  ).toBeLessThanOrEqual(1);
+});
+
+// Unit 20 batch 3, Test: the box the banner keeps on a screen with a score (so its going
+// moves nothing) is given back on a screen without one, and at a new window width.
+test('the room the offline banner keeps is given back on a screen without a score, and at a new width', async ({
+  user,
+  page,
+  context,
+}) => {
+  const box = page.getByTestId('app-banner');
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await closeLoopPanel(page);
+  await expect(box).toHaveCount(0);
+
+  /** Offline and back: the banner's words go and its box stays. Gives the box's height. */
+  async function bannerComesAndGoes(): Promise<number> {
+    await context.setOffline(true);
+    await expect(offlineBanner(page)).toBeVisible();
+    const shown = (await boxOf(box, 'banner')).height;
+    await context.setOffline(false);
+    await expect(offlineBanner(page)).toHaveCount(0);
+    const kept = (await boxOf(box, 'kept box')).height;
+    expect(Math.abs(kept - shown), 'the box kept is as tall as the banner was').toBeLessThanOrEqual(
+      1,
+    );
+    await expect(box).toBeEmpty();
+    return kept;
+  }
+
+  expect(await bannerComesAndGoes()).toBeGreaterThan(40);
+
+  // A screen without a score: nothing is left at its top, and none comes back with the song.
+  await navLink(page, 'Songs').click();
+  await expect(page.getByLabel('Upload a Guitar Pro file')).toBeAttached();
+  await expect(box).toHaveCount(0);
+  await page.goBack();
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await expect(box).toHaveCount(0);
+
+  // A new width: the words would wrap to another height, so the room kept is dropped.
+  await bannerComesAndGoes();
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width - 30, height: size.height });
+  await expect(box).toHaveCount(0);
+  // A change of height alone keeps it.
+  await bannerComesAndGoes();
+  await page.setViewportSize({ width: size.width - 30, height: size.height - 60 });
+  await page.waitForTimeout(300);
+  await expect(box).toHaveCount(1);
+  await expect(box).toBeEmpty();
 });

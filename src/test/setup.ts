@@ -44,3 +44,7 @@ if (typeof Blob !== 'undefined' && !('arrayBuffer' in Blob.prototype)) {
 afterEach(() => {
   if (typeof window !== 'undefined') window.localStorage.clear();
 });
+
+// jsdom's window.scrollTo only reports that it isn't implemented. The song page ends a smooth
+// scroll with it at every fold (useStaysOnScreen); a test that cares spies on it.
+if (typeof window !== 'undefined') window.scrollTo = () => {};
