@@ -4953,7 +4953,7 @@ describe('SongPage recordings (Unit 14)', () => {
 
     // Unit 20 batch 7 (D8): a video that has loaded is left alone when the connection drops.
     describe('a loaded video when the connection goes (20 batch 7)', () => {
-      const KEPT_NOTE = 'You’re offline. The video may run out, and lining up needs a connection.';
+      const KEPT_NOTE = 'You’re offline. The video may run out.';
       const NO_VIDEO_NOTE = "You're offline. The video needs a connection.";
       /** The frame's document has arrived, as the browser says it. */
       const frameLoads = () => fireEvent.load(frame());

@@ -202,9 +202,7 @@ describe('typing where bar 1 starts', () => {
     await user.click(button('Type a time'));
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     // With a player on the page offline, its video is one that had loaded and stayed (20 batch 7).
-    expect(message()).toHaveTextContent(
-      'You’re offline. The video may run out, and lining up needs a connection.',
-    );
+    expect(message()).toHaveTextContent('You’re offline. The video may run out.');
   });
 });
 

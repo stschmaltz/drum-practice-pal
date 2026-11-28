@@ -1831,6 +1831,56 @@ Both confirmed with failing tests first.
 
 **Not covered.** The same video saved on two songs (Build's table: the same frame element, still "loaded", going from one song to the other offline): no test. A real YouTube frame's `load` and how long it plays offline: Human check, as Build says. Build's known gap of an error page under a `loading` player.
 
+### Review
+
+Merged `origin/main` first (batches 6 and 10; no conflict), then read every line of `git diff origin/main...HEAD`, tests and the e2e included, with `youTubePlayer.ts`, `useRecordingPlayer.ts` and `useSongSources.ts` beside it, against `docs/review-checklist.md`.
+
+**Inventory** (the stateful pieces the batch adds or changes).
+
+- `showsVideoFrame({ online, loaded, status })` (`recordingGate.ts`): the one rule for a frame being on the page. Pure.
+- `RecordingBox`: the latch (`loadedUrl` state), its reset during render, the frame's `onLoad` handler, and a new subscription to the player's status (`useRecordingStatus(player)`).
+- The frame's ref callback in `useRecordingPlayer` (unchanged code): the player it makes now lives through an offline spell, since the frame does.
+- `RecordingBar`: hands the player to the box.
+- `LineUp` / `LineUpMessage`: `videoOnShow` (`player !== null`) picks the offline copy; `lineUpCopy.ts` has the words.
+- `useMarkedPlayed` (`useSongSources.ts`, unchanged code): what it counts as an opening now that offline doesn't mean "no video".
+- No mutation, migration, script, listener, timer or `{ data, error }` call is added.
+
+**Behaviour pass.**
+
+- _Interleavings._ Build's table of windows was walked against the code and each row has its test. `load` and `unavailable` in either order, `load` in the tick the connection goes, a kept frame whose player then gives up, a links read that changes the video during and after a kept spell, Tab and back, song to song, StrictMode: all tested, and Test's table shows each failing on the code broken. "A wait that comes back after the start" is the fix itself. "Late events after a halt": the kept player is never disposed and re-made, so there is no late event of an old player to guard; where the frame does go, `handle` drops events after `dispose` (19) and the test "its late clock marks nothing" covers it.
+- _Kept per value, on a screen that outlives its item._ The latch holds the address of the frame that loaded and is compared with `video.embedUrl` at every render; any render without a frame of that address clears it (another video, `video` null while links are read, the frame taken away offline). I looked for a way to get a new frame element while the latch stays set: the frame is one conditional element in one position, so a new element means `framed` was false or the key changed for a render, and both clear it. The one case left is the same address on two songs (the same element, really loaded): Accepted 20.7f.
+- _What counts as (a video having loaded)._ `load` heard while `isOnline()`, and the player not `unavailable`. The hole Build names (an error page whose `load` came while the device still said online, under a player still `loading`) is real and narrow: Accepted 20.7b. One thing Build did not name, found reading `youTubePlayer.ts`: every `onError` from YouTube, whatever its code, is `unavailable`, so if YouTube reports an error when a kept video's buffer runs out, the frame is taken away then. Not changed, for a reason: such a player stays `unavailable` for good (`handle` ignores what follows), so a kept frame would have a tab that never follows again until another source is chosen, while taking it away gives a new frame and player on reconnect; and it is no worse than before the batch, only later. Whether YouTube reports an error there can't be known from a stub: Accepted 20.7g, and asked in the Human check.
+- _Gates._ `showsVideoFrame` is the frame's only condition. "Open in YouTube" is `off={!online}` with `refuseUnlessCanOpen` at the press, as before. The line-up's buttons are locked on `online` and their handlers ask `isOnline()`; under a kept video a press saves nothing (tested per state). Space and a tap on a bar drive the kept player and are not gated, rightly: they open nothing.
+- _The player's lifetime._ One player per frame, disposed with it; a kept frame keeps its player, its clock poll and its listeners (the StrictMode test counts one live player). `useMarkedPlayed` writes nothing during or after a kept spell (tested: two spells, one write).
+- _Gestures, round trips, validated paths._ Nothing in the diff takes a gesture, shows a stored value for editing, or validates input.
+- _Hygiene._ No leak: no listener or timer added; the latch is component state. Bars: none touched. Trust boundaries: the note is fixed copy; nothing from the frame is read. AGENTS.md: the `RecordingBox` bullet describes what was built.
+
+**Findings.**
+
+1. _Fixed (Test bug 1; checklist 6, new row "Words in a box that can't grow")._ `src/features/recordings/lineUpCopy.ts:29`: the kept-video note was a line too long for the message's cell on a 320 px phone with text at 125% (73 px in 55). The copy is now **"You’re offline. The video may run out."**: the locked buttons beside it already say that lining up waits, and "You’re offline." says why. `tests/e2e/recordings.spec.ts`: the pinned overhang (under 6 px) is gone; at every size, the 125% one too, the note overlaps no button, spills out of neither its cell nor the line-up, and is no taller than its cell. Run against the old words first: fails at "320 px 125%: the note over “Tab earlier”". `LineUp.typed.test.tsx`, `SongPage.test.tsx` and the e2e's two constants say the new words.
+2. _Fixed, comments only._ `src/features/song/useSongSources.ts:108` said nothing is marked played offline "when no video shows", and `useRecordingSession.ts:7` that the player is null offline; both now say what is true of a kept video.
+3. _Not changed, accepted as 20.7g:_ `onError` of any code makes the player `unavailable`, and such a frame is not kept (above).
+4. _Not this batch's, handed on (Test bug 2):_ the app's offline banner moves the score by its height when the connection goes (64 px on a laptop, 227 px on a 320 px phone at 125%). `[FIX 20.7a, batch 3]` in Unit 13's Carried forward list and in Batch 3 of `docs/loose-ends.md`, with the fix and the test. The e2e here still pins the move as the banner's and nothing else's; batch 3 changes it to assert none.
+5. _Rejected:_ `setLoadedUrl(null)` during render. It is React's own pattern for state that follows a prop, it settles in one more render (the condition is false once the state is null), and under StrictMode the double render reads the same state. No change.
+6. _Rejected:_ `useMarkedPlayed` after Original, Drumless, Original all offline counts the second Original, once online, as the opening already recorded. Older than this batch (it never reset on an offline spell) and it costs one place in "recently practised".
+
+**Vacuous tests.** Test's table has each new test failing on the code broken; I repeated one of mine (finding 1, above). Nothing else was added.
+
+**Builder's known gaps, settled** (the orchestrator's calls; none overruled): each is in `docs/plan.md`, Accepted, with its reason and what brings it back. 20.7b an error page under a `loading` player; 20.7c the typed-time form says nothing of the video; 20.7d nothing is said when the buffer runs out; 20.7e a blocked API script (D8's one choice Shane can overrule); 20.7f the same video on two songs; 20.7g, mine, above.
+
+**Visual pass** (no separate QA stage: the change on screen is one line of copy). With the e2e stub, screenshots taken at each step of the kept-video test: phone 390 px, 320 px, 320 px at 125%, and desktop 1440 px, offline and back online. Offline: the same frame with its clock, "Open in YouTube" greyed, the note on one line in the message's cell beside the locked "Line up again" (390 and 1440 px), the nudges greyed under it, Follow still on; the app's banner above is what pushed the page down (finding 4). Back online: "Bar 1 at 0:04.00. Drifting? Nudge the tab." in the same cell, the buttons back, nothing else moved. At 320 px with text at 125% the line-up is below the fold of a phone-sized screenshot, so that size rests on the e2e's measurements. No real YouTube frame was tried: Human check.
+
+**Plan upkeep.**
+
+- `docs/plan.md`: Unit 14's Carried forward line for D8 (14.3) deleted, the list now "None left"; `[FIX 20.7a, batch 3]` added to Unit 13's list and to batch 3's line; batch 7 marked Done in Unit 20's list; D8 marked built with the choice Shane can overrule; Accepted gained 20.7b to 20.7g under Recordings. The "Recordings" row of Open human checks now has the Wi-Fi check written out (ten seconds off mid-video at the kit; then off until it runs out; a recording opened offline). 14.2 (`sandbox`) was already in that row as a concrete check ("plays, fullscreen, Watch on YouTube") and not a Carried forward line; left where it is, unbuilt.
+- **Accepted 20.6k deleted** (a stale line from batch 6): its Copilot round fixed it. Checked in the code: `sendRefreshingToken` and `refreshSessionOrSignOut` throw `SignedOutError` when no session is stored, and the queued mutations let their hold go with `settleHold(hold, error)` (`src/features/offline/outbox.ts:63`), which leaves the row for that failure; `queuedWrites.test.tsx`, "a write that finds nobody signed in before this page has heard of the sign-out (another tab did it) is kept, whoever else holds it", proves it. Nothing of 20.6k is still true.
+- `docs/loose-ends.md`: Batch 7 **Done**; D8 built; 20.7a in Batch 3 (items, files, acceptance) and in the batch table.
+- `docs/review-checklist.md`: one row, section 6, "Words in a box that can't grow". `AGENTS.md`: the `RecordingBox` bullet says the kept-video note is measured at 320 px with text at 125%.
+
+**Open issues.** None beyond the Accepted lines and 20.7a. The Human check stands: nothing here has met a real YouTube video.
+
+**Checks.** `npm run check` green (168 test files, 7,074 tests passed, 2 skipped). `E2E_PORT=4383 npx playwright test recordings.spec.ts --project=phone --project=desktop`: 48 passed, 4 skipped (phone-only tests on desktop). No screenshot under `docs/units/*-shots/` rewritten; the preview server stopped after.
+
 ## Batch 8: Focus and small jumps
 
 ### Build

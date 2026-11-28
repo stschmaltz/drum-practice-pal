@@ -414,7 +414,7 @@ test('offline, the recording buttons are off and a press goes nowhere; a video t
   await expect.poll(() => videoStub(page).playing()).toBe(true);
   await recordingFrame(page).evaluate((frame) => frame.setAttribute('data-first-frame', ''));
   await context.setOffline(true);
-  const keptNote = 'You’re offline. The video may run out, and lining up needs a connection.';
+  const keptNote = 'You’re offline. The video may run out.';
   await expect(lineUpMessage(page)).toHaveText(keptNote);
   await expect(recordingFrame(page)).toHaveAttribute('data-first-frame', '');
   await expect(page.getByText("You're offline. The video needs a connection.")).toHaveCount(0);
@@ -470,7 +470,7 @@ test('offline under a kept video, the line-up’s note is well drawn in its cell
   test.setTimeout(150_000);
   await stubServices(context);
   await openLinedVideo(page, user, 4);
-  const keptNote = 'You’re offline. The video may run out, and lining up needs a connection.';
+  const keptNote = 'You’re offline. The video may run out.';
   /** Where the page is, whatever the window has scrolled to. */
   const place = async () => {
     const scrollY = await page.evaluate(() => window.scrollY);
@@ -529,31 +529,25 @@ test('offline under a kept video, the line-up’s note is well drawn in its cell
       expect(faults(audit), `a kept video offline at ${at}`).toEqual(NO_FAULTS);
       expect(audit.counted.targets, `${at}: controls audited`).toBeGreaterThan(0);
       expect(audit.counted.texts, `${at}: texts audited`).toBeGreaterThan(0);
-      expect(
-        await textSpillingOutOf(lineUpMessage(page)),
-        `${at}: the note out of its cell`,
-      ).toEqual([]);
     }
+    expect(await textSpillingOutOf(lineUpMessage(page)), `${at}: the note out of its cell`).toEqual(
+      [],
+    );
+    const cell = await boxOf(lineUpMessage(page), 'message cell');
     expect(await textSpillingOutOf(lineUp(page)), `${at}: text out of the line-up`).toEqual([]);
     // The note keeps off every button of the line-up, "Line up again" beside it first of all.
     const note = await boxOf(lineUpMessage(page).getByTestId('offline-note'), 'note');
     for (const name of ['Line up again', 'Tab earlier', 'Tab later', 'Follow'] as const) {
       const button = await boxOf(lineUpButton(page, name), name);
-      if (text) {
-        // Bug (20 batch 7 Test, 1): at 320 px with the text a quarter larger the note is a line
-        // more than its row and hangs 4 px into the nudges' row (9 px over the link above).
-        // Pinned so it gets no worse; make this `toBe(false)` like the plain sizes when fixed.
-        const into = note.y + note.height - button.y;
-        if (name !== 'Line up again')
-          expect(into, `${at}: the note into “${name}”`).toBeLessThan(6);
-        else expect(overlap(note, button), `${at}: the note over “${name}”`).toBe(false);
-      } else {
-        expect(overlap(note, button), `${at}: the note over “${name}”`).toBe(false);
-      }
+      // At every size, the text a quarter larger too (20 batch 7 Test, bug 1: the first
+      // wording was a line too long there and hung into the nudges' row).
+      expect(overlap(note, button), `${at}: the note over “${name}”`).toBe(false);
       expect(button.height, `${at}: “${name}”`).toBeGreaterThanOrEqual(43.5);
     }
     expect(note.x, `${at}: the note off the left`).toBeGreaterThanOrEqual(0);
     expect(note.x + note.width, `${at}: the note off the right`).toBeLessThanOrEqual(width + 0.5);
+    // The note is no taller than the cell it stands in, so it hangs over nothing above or below.
+    expect(note.height, `${at}: the note in its cell`).toBeLessThanOrEqual(cell.height + 0.5);
     const frame = await boxOf(recordingFrame(page), 'frame');
     expect(overlap(note, frame), `${at}: the note over the video`).toBe(false);
 

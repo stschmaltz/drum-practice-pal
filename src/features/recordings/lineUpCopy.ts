@@ -24,9 +24,11 @@ export const LINE_UP_COPY = {
   offline: 'You’re offline. Lining the tab up needs a connection.',
   /**
    * Offline under a video that had loaded and so stays (RecordingBox): said before it
-   * happens, since YouTube's player shows only its own spinner when it runs out.
+   * happens, since YouTube's player shows only its own spinner when it runs out. Short on
+   * purpose: it has to fit the message's cell on a 320 px phone with text at 125%, and the
+   * locked buttons beside it already say that lining up waits for the connection.
    */
-  offlineVideoKept: 'You’re offline. The video may run out, and lining up needs a connection.',
+  offlineVideoKept: 'You’re offline. The video may run out.',
   playFirst: 'Press Play on the video first.',
   saveFailed: 'Couldn’t save the line-up.',
   changed: 'This recording was changed somewhere else.',
