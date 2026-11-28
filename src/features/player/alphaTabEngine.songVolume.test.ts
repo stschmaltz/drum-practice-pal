@@ -39,9 +39,23 @@ const stub = vi.hoisted(() => {
     index: 2,
     playbackInfo: { primaryChannel: drumChannel, secondaryChannel: drumChannel, volume: 16 },
   };
-  return { apis: [] as StubApi[], guitar, bass, drums };
+  // A second percussion track, as some files have: it shares the drum channel.
+  const percussion = {
+    index: 3,
+    playbackInfo: { primaryChannel: drumChannel, secondaryChannel: drumChannel, volume: 16 },
+  };
+  return {
+    apis: [] as StubApi[],
+    guitar,
+    bass,
+    drums,
+    percussion,
+    withPercussion: false,
+    // The track alphaTab draws: the drum track, or the first track of a song with none.
+    drawn: drums as typeof guitar,
+  };
 });
-const { guitar: GUITAR, drums: DRUMS } = stub;
+const { guitar: GUITAR, bass: BASS, drums: DRUMS } = stub;
 
 vi.mock('@coderline/alphatab', () => {
   class Event {
@@ -74,9 +88,16 @@ vi.mock('@coderline/alphatab', () => {
     playerReady = new Event();
     playerStateChanged = new Event();
     playerPositionChanged = new Event();
-    score = { tracks: [stub.guitar, stub.bass, stub.drums] };
-    // Only the drum track is drawn, as on the song page.
-    tracks = [stub.drums];
+    score = {
+      tracks: [
+        stub.guitar,
+        stub.bass,
+        stub.drums,
+        ...(stub.withPercussion ? [stub.percussion] : []),
+      ],
+    };
+    // Only one track is drawn, as on the song page: the drum track unless a test says otherwise.
+    tracks = [stub.drawn];
     channelVolumes = new Map<number, number>();
     mutedChannels = new Set<number>();
     player = {
@@ -168,8 +189,14 @@ function midiFile() {
 }
 
 /** An engine with a song loaded as the service leaves it: the drum boost and the metronome on. */
-async function setup() {
+async function setup({
+  songVolume,
+  withPercussion = false,
+  drawn = DRUMS,
+}: { songVolume?: number; withPercussion?: boolean; drawn?: typeof GUITAR } = {}) {
   stub.apis.length = 0;
+  stub.withPercussion = withPercussion;
+  stub.drawn = drawn;
   const scrollElement = document.createElement('div');
   const element = document.createElement('div');
   scrollElement.appendChild(element);
@@ -178,6 +205,8 @@ async function setup() {
   engine.setMetronomeVoice(DEFAULT_METRONOME_VOICE);
   engine.setTrackVolume(DRUMS.index, DRUM_GAIN);
   engine.setMetronomeVolume(METRONOME_VOLUME);
+  // Before the synth has any MIDI: nothing to send it to yet.
+  if (songVolume !== undefined) engine.setSongVolume(songVolume);
   const ready = async () => {
     api.becomeReady();
     // The engine has the last word a microtask after alphaTab's own reset.
@@ -193,7 +222,7 @@ async function setup() {
     return found[0]![0];
   };
   const metronomeChannel = channelAt(METRONOME_GAIN);
-  const cymbalChannel = channelAt(DRUM_GAIN * CYMBAL_GAIN);
+  const cymbalChannel = channelAt(DRUM_GAIN * CYMBAL_GAIN * (songVolume ?? 1));
   const volumeOf = (channel: number) => api.channelVolumes.get(channel) ?? 1;
   const restarts = () =>
     api.play.mock.calls.length +
@@ -231,6 +260,14 @@ describe('the song volume in the engine', () => {
     expect(restarts()).toBe(0);
   });
 
+  it('set before the song has loaded, is there from the first MIDI on', async () => {
+    const { metronomeChannel, cymbalChannel, volumeOf } = await setup({ songVolume: 0.5 });
+    for (const channel of BAND_CHANNELS) expect(volumeOf(channel)).toBe(0.5);
+    expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN * 0.5);
+    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN * 0.5);
+    expect(volumeOf(metronomeChannel)).toBe(METRONOME_GAIN);
+  });
+
   it('is silent at 0, and back at 1 is exactly where it started', async () => {
     const { engine, metronomeChannel, cymbalChannel, volumeOf } = await setup();
     engine.setSongVolume(0);
@@ -243,6 +280,39 @@ describe('the song volume in the engine', () => {
     for (const channel of BAND_CHANNELS) expect(volumeOf(channel)).toBe(1);
     expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN);
     expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
+  });
+
+  it('keeps the drum boost when another track shares the drum channel', async () => {
+    // Copilot, PR 47: a channel has one volume, so the second percussion track's own
+    // level (1, nothing asked of it) must not be written over the drum track's boost.
+    const { engine, cymbalChannel, volumeOf } = await setup({ withPercussion: true });
+    expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN);
+
+    engine.setSongVolume(0.5);
+    expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN * 0.5);
+    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN * 0.5);
+
+    engine.setSongVolume(1);
+    expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN);
+    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
+    for (const channel of BAND_CHANNELS) expect(volumeOf(channel)).toBe(1);
+  });
+
+  it('keeps the level the file gives a drawn track that has no boost', async () => {
+    // alphaTab sets a drawn track to the file's level on playerReady (the bass here, 12 of
+    // 16); the song volume is a gain over that, so 100% is the song as it played before.
+    const { engine, volumeOf } = await setup({ drawn: BASS });
+    const fileLevel = BASS.playbackInfo.volume / 16;
+    expect(volumeOf(BASS.playbackInfo.primaryChannel)).toBe(fileLevel);
+
+    engine.setSongVolume(0.5);
+    expect(volumeOf(BASS.playbackInfo.primaryChannel)).toBe(fileLevel * 0.5);
+    expect(volumeOf(BASS.playbackInfo.secondaryChannel)).toBe(fileLevel * 0.5);
+    expect(volumeOf(GUITAR.playbackInfo.primaryChannel)).toBe(0.5);
+
+    engine.setSongVolume(1);
+    expect(volumeOf(BASS.playbackInfo.primaryChannel)).toBe(fileLevel);
+    expect(volumeOf(GUITAR.playbackInfo.primaryChannel)).toBe(1);
   });
 
   it('is sent again after a new MIDI (a metronome voice change) and after playerReady', async () => {

@@ -15,7 +15,7 @@ A tab-first drum practice tool: upload a Songsterr Guitar Pro export once, then 
 - Speed shown as both % and BPM, editable either way
 - Session log per loop, so progress has a history
 - Loop states: active and finished, reopenable, history kept either way
-- Playback controls in both modes: metronome with volume, mute drums, drums only (mute every other track), count-in (off / 1 bar / 2 bars, at start only or before every repeat)
+- Playback controls in both modes: metronome with volume, song volume (everything the tab plays but the metronome), mute drums, drums only (mute every other track), count-in (off / 1 bar / 2 bars, at start only or before every repeat)
 - Keyboard shortcuts, which also gives Bluetooth page-turner pedal support
 - Installable PWA with offline playback of cached songs
 
@@ -740,6 +740,33 @@ Shane's standing exceptions for this unit (2026-11-28), where he is asked first 
 
 None yet.
 
+### After 20: song volume
+
+Shane, 2026-11-28, while practising: "I also want the ability to control the global volume. sometimes i like to practice with a youtube vid on the side", "just give me a slider like the metronome one but for the song/loop/band/drum", "and have it start at 100%". Branch `song-volume`; notes in `docs/units/song-volume.md`.
+
+**Goal:** the tab can be turned down under something else that is playing (a video in another window, a speaker), without touching the metronome.
+
+**Scope**
+
+- A **Song volume** slider in the shared controls bar (`PlayerControls`), drawn like the metronome's volume beside it: 0 to 100% in steps of 5. It sets the level of everything the tab plays except the metronome: every track, drums and band, in jam mode and in loops, on every screen that has the controls bar
+- It opens at 100% whenever a player opens, like speed. It is not a setting and is stored nowhere: no `user_settings` column, no migration, no localStorage. 100% is the song as it played before, so nothing changes for anyone who never touches it. No boost above 100%
+- The metronome's level never moves with it, and the count-in's clicks (their own audio output) don't either
+- A live change like the other options: it never stops, starts or reloads playback. It holds through a metronome sound change (a new MIDI) and a reload of the sounds, and it leaves the mutes alone: a muted track stays muted at any volume, and comes back at the slider's level
+- The same taper as the metronome's slider (the gain is the slider's value squared), so half way sounds about half as loud
+- In the bar folded while playing it is put away with the metronome's volume; "Show controls" brings it. On a phone the two volumes share a row under the speed, so the open bar is four rows of controls there, not three (three sliders don't fit one row at a width a thumb can use)
+- No shortcut key. Nothing drawn over a YouTube recording (the video has its own volume)
+
+**Acceptance:** the slider is on every screen with the controls bar and opens at 100%; moving it mid-play changes every track's level and never the metronome's, with playback never leaving "playing"; a metronome sound change, Mute drums, Drums only, Mute all and the track mixer each leave it as set.
+
+**Test focus:** which channels the engine writes (never the metronome's), after a new MIDI and after `playerReady` too; the service's clamp and "no restart"; the control. **Human check:** by ear, in Open human checks.
+
+**Carried forward**
+
+- The volume is per player: set on the Tab page, it is back at 100% on a loop's practice screen and on the next song. Shane asked for 100% at the start; decide after using it whether it should hold for the sitting (kept in memory for the page's lifetime, still never stored).
+- A boost above 100% was asked about and not built. alphaTab takes a channel volume above 1 (the drum boost is 2.5), so it is a higher top on the slider; whether the whole band boosted clips needs a listen.
+- A file with two percussion tracks has both on the drum channel (alphaTab puts every percussion track on channel 9), and alphaTab's track mute is a channel mute. So muting the second one, in the track mixer or by Drums only, mutes the drum track with it, and the last mute sent decides. Older than the slider (Unit 07, the mixer); the slider's own level on a shared channel is right since PR 47's review. No fixture has two percussion tracks: add one, then keep one mute per channel as `applyTrackVolumes` keeps one level. The cymbals' channel follows the first track on the drum channel, which is the song's drum track unless a track before it is on channel 9 without a percussion staff. (song volume Review)
+- The slider's sounds are proven as messages to the synth (which channels, what level), never as audio; the tablet size was not run in e2e for it. (song volume Build, Review)
+
 ## Open human checks
 
 Rewritten in the Unit 20 triage (2026-11-28) for the screens as they are now: the Tab page is `/songs/:id/play`, the practice screen `/songs/:id/loops/:loopId`, the overview `/songs/:id`. `docs/loose-ends.md` says what became of each earlier row; ids in brackets are its items. None of these is recorded as done; delete a row once it is. Everything audible is still unverified.
@@ -767,6 +794,7 @@ Rewritten in the Unit 20 triage (2026-11-28) for the screens as they are now: th
 | 20           | **History by day.** After a real sitting that ends with a try at full speed, read the overview: the summary ("80% → 100%"), the loop's line (100%) and History's row for today (80%, with the line under the total saying a day counts at the speed most of it was played at). Does the 80% read as right, or as the 100% gone missing (D10)? Then with a week of rows on the phone, in the Tab page's loop sheet: can the speeds be read down the list at arm's length, though they don't line up and some rows wrap (20.5a)?                                                                                                                                                                                                                                                                                                                                                              |
 | 20           | **Sign out anyway.** Phone at the kit on a slow or captive connection: change a loop's speed, open Settings, press "Sign out anyway" and read the question cold: is it clear what goes ("The new speed of 1 loop")? With VoiceOver on the iPhone: open the question and listen for the warning and the list before the buttons; let the writes arrive and listen for "Everything has arrived now…"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 20           | **A stale token, and a forced sign-out.** On the live app, the first load after a token has gone stale: "Loading…" and then the list, with no red alert between (after 10 seconds the alert with "Try again" is right). After a sign-out nobody pressed, read the sign-in page's line cold: is "Anything not yet saved is kept on this device and is sent when you sign in again." enough to say the practice is safe?                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| —            | Song volume, by ear at the kit with a YouTube video playing beside the app: at 50% the tab sits under the video and at 100% it is as loud as before; the metronome is exactly as loud at both, and the count-in's clicks too; moving the slider mid-play makes no click, gap or restart; a muted track stays silent as the slider moves. Phone: the two small sliders (speaker for the metronome, note for the song) can be told apart and grabbed                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Accepted
 

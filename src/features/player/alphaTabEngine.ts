@@ -125,13 +125,31 @@ export function createAlphaTabEngine({
   let songVolumeUsed = false;
   const applyTrackVolumes = () => {
     if (!api.player) return;
-    for (const track of api.score?.tracks ?? []) {
+    // A volume belongs to a channel, and tracks can share one (two percussion
+    // tracks on the drum channel): one level per channel is worked out first,
+    // a level asked for a track winning over another track's default, or the
+    // default would be written over the drum boost (Copilot, PR 47).
+    const channelLevels = new Map<number, number>();
+    const tracks = api.score?.tracks ?? [];
+    const channelsOf = (track: alphaTab.model.Track) => [
+      track.playbackInfo.primaryChannel,
+      track.playbackInfo.secondaryChannel,
+    ];
+    if (songVolumeUsed) {
+      for (const track of tracks) {
+        // alphaTab's own level for a track: the file's for one it draws (set on
+        // playerReady), 1 for the rest (the file's volume is already in their MIDI).
+        const level = api.tracks.includes(track) ? track.playbackInfo.volume / 16 : 1;
+        for (const channel of channelsOf(track)) channelLevels.set(channel, level);
+      }
+    }
+    for (const track of tracks) {
       const own = trackVolumes.get(track.index);
-      if (own === undefined && !songVolumeUsed) continue;
-      // alphaTab's own level for a track: the file's for one it draws (set on
-      // playerReady), 1 for the rest (the file's volume is already in their MIDI).
-      const base = own ?? (api.tracks.includes(track) ? track.playbackInfo.volume / 16 : 1);
-      api.changeTrackVolume([track], base * songVolume);
+      if (own === undefined) continue;
+      for (const channel of channelsOf(track)) channelLevels.set(channel, own);
+    }
+    for (const [channel, level] of channelLevels) {
+      api.player.setChannelVolume(channel, level * songVolume);
     }
     // The cymbals' channel belongs to no track, so alphaTab's track mute and
     // volume never reach it: it follows the drum track's from here.
