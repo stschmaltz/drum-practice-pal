@@ -13,7 +13,7 @@ import {
 } from '@/test/fakeSupabase';
 import { failureKind } from './errorCopy';
 import { retryNetworkFailures } from './network';
-import { sendRefreshingToken } from './tokenRefresh';
+import { TokenRefusedError, sendRefreshingToken } from './tokenRefresh';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
 
@@ -162,6 +162,34 @@ describe('sendRefreshingToken (Copilot review: a token getSession still thinks i
       expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
       expect(retryNetworkFailures(1, failure)).toBe(false);
     });
+  });
+
+  // Known gap, pinned: the refresh worked and the server refuses the new token as well (the
+  // API and the auth server disagreeing about a signing key or the time). Nothing says the
+  // session is over, so nobody is signed out, and the write is refused for good.
+  it('a new token refused too signs nobody out and is final, though a session is stored', async () => {
+    localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession()));
+    const send = sendFailing(expired, expired, expired);
+    const failure = await sendRefreshingToken(send).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(TokenRefusedError);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    expect(retryNetworkFailures(1, failure)).toBe(false);
+  });
+
+  // The case the stored session in the tests above would hide: none stored, and the auth
+  // server's own refusal (storage that can't be read, with the session in auth-js's memory).
+  it('with no session stored, a refresh the server refuses fails the write for good and signs nobody out', async () => {
+    fakeSupabase.auth.refreshSession.mockResolvedValue({
+      data: { session: null, user: null },
+      error: new AuthApiError('Invalid Refresh Token', 400, 'refresh_token_not_found'),
+    });
+    const send = sendFailing(expired);
+    const failure = await sendRefreshingToken(send).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(TokenRefusedError);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
   });
 
   // Bug 2 of 20 batch 6 Test: none of these says the session is over, or that the write

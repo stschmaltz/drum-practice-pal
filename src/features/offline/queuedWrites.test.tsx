@@ -22,6 +22,7 @@ import {
 } from '@/test/fakeSupabase';
 import { LOOP_SONG_ID, loopRow } from '@/test/loopTable';
 import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
+import { failureKind } from '@/lib/errorCopy';
 import { clearOfflineData, discardUnsentWrites } from './offlineData';
 import { offlineDb, type OutboxEntry } from './offlineDb';
 import { outboxEntries } from './outbox';
@@ -1098,6 +1099,31 @@ describe('writes still unsent at a sign-out the server forces', () => {
         await waitFor(async () => expect(await queuedIds()).toEqual([]));
       },
     );
+
+    // Known gap (fixes after Test), pinned: the refresh works and the new token is refused
+    // as well. Nothing the app can see says the session is over, so nobody is signed out,
+    // the hold is still good, and the write fails for good and takes its row. It needs the
+    // API and the auth server to disagree (a signing key being rotated, clocks apart), which
+    // would pass: a kept row could have been sent later. The user is told, by the write's
+    // own failure. It is not a deleted user's token: the auth server refuses that refresh,
+    // which is the sign-out above.
+    it('a session refused with a new token too is lost: failed for good, its row deleted, nobody signed out', async () => {
+      storeSession();
+      queryResult.mockResolvedValue(tokenRefused);
+      const queryClient = testQueryClient();
+      const page = renderHook(() => useLogSession(), { wrapper: wrapperFor(queryClient) });
+      act(() => page.result.current.mutate(record('s1')));
+      await waitFor(() => expect(page.result.current.isError).toBe(true));
+      expect(failureKind(page.result.current.error)).toBe('signIn');
+      await waitFor(async () => expect(await queuedIds()).toEqual([]));
+      // Before the refresh and after it, and never again.
+      await settle();
+      expect(sessionInserts()).toEqual(['s1', 's1']);
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+      expect(localStorage.getItem(FAKE_AUTH_STORAGE_KEY)).not.toBeNull();
+      expect(hasUnsentWrites(queryClient, USER)).toBe(false);
+    });
 
     // The other side of the line: a refusal of the write itself, with a live session, is
     // still final and still takes its row (batch 2's rule), and signs nobody out.

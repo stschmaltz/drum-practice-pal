@@ -6,13 +6,16 @@
  * anyway" is asking (13.05b).
  */
 import { AuthApiError, AuthRetryableFetchError, type Session } from '@supabase/supabase-js';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router';
 import { App } from '@/App';
+import type { Loop } from '@/features/loops/loopForm';
+import { loopKeys } from '@/features/loops/loopKeys';
 import { clearOfflineData } from '@/features/offline/offlineData';
 import { offlineDb, type OutboxEntry } from '@/features/offline/offlineDb';
+import { hasUnsentWrites } from '@/features/offline/unsentWrites';
 import type { Settings } from '@/features/settings/settingsForm';
 import { AuthProvider } from '@/lib/AuthProvider';
 import { recoverRefusedTokens, retryUnlessTokenRefused } from '@/lib/tokenRecovery';
@@ -27,6 +30,7 @@ import {
   type FakeResult,
   type QueryCall,
 } from '@/test/fakeSupabase';
+import { loopRow } from '@/test/loopTable';
 import { settle } from '@/test/render';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
@@ -67,6 +71,90 @@ function serve(first: FakeResult | null) {
   return reads;
 }
 
+/**
+ * The server for the cases where a write is what meets the dead session: reads
+ * as `serve`, and every write answers `writes` ('saved' is what a save gives
+ * back) for as long as the device is signed in. Signed out, a write still on
+ * its way goes out as nobody's and is refused as that.
+ */
+function serveWrites(reads: FakeResult | null, writes: FakeResult | 'saved') {
+  const server = { reads, writes };
+  queryResult.mockImplementation(async (call: QueryCall) => {
+    if (isWrite(call)) {
+      if (localStorage.getItem(FAKE_AUTH_STORAGE_KEY) === null) return SENT_AS_NOBODY;
+      if (server.writes !== 'saved') return server.writes;
+      if (call.table === 'loops') {
+        return { data: loopRow('loop-1', { song_id: 'song-1', speed_ratio: 0.8 }), error: null };
+      }
+      return { data: null, error: null };
+    }
+    if (server.reads) return server.reads;
+    return { data: call.table === 'user_settings' ? SETTINGS : [], error: null };
+  });
+  return server;
+}
+
+/** What an earlier page left unsent: one of each kind of queued write, all user-1's. */
+const SPEED: OutboxEntry = {
+  kind: 'loopEdit',
+  id: 'speed-1',
+  userId: 'user-1',
+  queuedAt: 1,
+  songId: 'song-1',
+  loopId: 'loop-1',
+  changes: { speed_ratio: 0.8 },
+};
+const PRACTICE: OutboxEntry = {
+  kind: 'session',
+  id: 'session-1',
+  userId: 'user-1',
+  queuedAt: 2,
+  record: {
+    id: 'session-1',
+    loopId: 'loop-1',
+    startedAt: '2026-11-23T18:00:00.000Z',
+    durationSeconds: 45,
+    speedRatio: 0.8,
+    repeats: 3,
+  },
+};
+const PLAYED: OutboxEntry = {
+  kind: 'songPlayed',
+  id: 'played-1',
+  userId: 'user-1',
+  queuedAt: 3,
+  songId: 'song-1',
+  playedAt: '2026-11-23T18:05:00.000Z',
+};
+
+/** Every write the page has sent, as "table: what it carried", in the order sent. */
+const writesSent = () =>
+  queryResult.mock.calls
+    .map(([call]) => call)
+    .filter(isWrite)
+    .map((call) => {
+      const sent = (opArgs(call, 'update') ?? opArgs(call, 'upsert'))?.[0] as
+        Record<string, unknown> | undefined;
+      return `${call.table}: ${JSON.stringify(sent?.id ?? sent)}`;
+    });
+const SPEED_SENT = 'loops: {"speed_ratio":0.8}';
+const PRACTICE_SENT = 'practice_sessions: "session-1"';
+const PLAYED_SENT = 'songs: {"last_played_at":"2026-11-23T18:05:00.000Z"}';
+
+const outboxIds = async () => (await offlineDb.outbox.toArray()).map((entry) => entry.id).sort();
+const failedSaves = (client: QueryClient) =>
+  client
+    .getMutationCache()
+    .getAll()
+    .filter((mutation) => mutation.state.status === 'error');
+
+/** The same user signs in again on the page that is showing. */
+function signInAgain() {
+  localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession()));
+  fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: fakeSession() }, error: null });
+  act(() => emitAuthEvent('SIGNED_IN', fakeSession()));
+}
+
 const SETTINGS: Settings = {
   metronome_on: true,
   metronome_volume: 0.8,
@@ -92,7 +180,11 @@ function Where() {
 }
 
 /** The app at `path`, signed in, on a client wired as queryClient.ts wires the app's. */
-function openApp(path: string, session: Session = fakeSession()) {
+function openApp(
+  path: string,
+  session: Session = fakeSession(),
+  cached: (client: QueryClient) => void = () => {},
+) {
   const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({ onError: recoverRefusedTokens(() => client) }),
     defaultOptions: {
@@ -100,10 +192,12 @@ function openApp(path: string, session: Session = fakeSession()) {
       mutations: { retry: false },
     },
   });
+  cached(client);
   localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(session));
   // As auth-js does: the session leaves storage, then every subscriber hears SIGNED_OUT.
   fakeSupabase.auth.signOut.mockImplementation(async () => {
     localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
     act(() => emitAuthEvent('SIGNED_OUT', null));
     return { error: null };
   });
@@ -310,5 +404,172 @@ describe('a sign-out from elsewhere while "Sign out anyway" is asking', () => {
     // Nobody confirmed anything: this tab signed nobody out and threw nothing away.
     expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
     expect((await offlineDb.outbox.toArray()).map((entry) => entry.id)).toEqual(['speed-1']);
+  });
+});
+
+// 20 batch 6, Test bug 1, on real screens: while practising, the queued write is what meets
+// a dead session first (reads are cached). Here the writes are what an earlier page left,
+// sent by the signed-in layout's replay through the same mutations a live edit uses.
+describe('a queued write that is the first thing refused for its token', () => {
+  const RATE_LIMITED = {
+    data: { session: null, user: null },
+    error: new AuthApiError('Request rate limit reached', 429, 'over_request_rate_limit'),
+  };
+
+  it('with the refresh refused too: the sign-in page with the way back and no alert, both rows kept; signing in again sends each once', async () => {
+    await offlineDb.outbox.bulkPut([SPEED, PRACTICE]);
+    // Every read is answered: nothing but the writes meets the dead session.
+    const server = serveWrites(null, TOKEN_REFUSED);
+    fakeSupabase.auth.refreshSession.mockResolvedValue(REFRESH_REFUSED);
+    const client = openApp('/?q=fill');
+
+    expect(
+      await screen.findByRole('button', { name: 'Email me a sign-in link' }),
+    ).toBeInTheDocument();
+    expect(where()).toBe('/login?next=%2F%3Fq%3Dfill');
+    expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
+    await settle();
+    await settle();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Each was sent once, refused, and is still on the device (13.05a).
+    expect(writesSent().sort()).toEqual([SPEED_SENT, PRACTICE_SENT]);
+    expect(await outboxIds()).toEqual(['session-1', 'speed-1']);
+    expect(failedSaves(client)).toEqual([]);
+
+    server.writes = 'saved';
+    signInAgain();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Songs' })).toBeInTheDocument();
+    expect(where()).toBe('/?q=fill');
+    await waitFor(async () => expect(await outboxIds()).toEqual([]));
+    await settle();
+    // Once more each, and no more: the old sends were final, the replay is the only sender.
+    expect(writesSent().sort()).toEqual([SPEED_SENT, SPEED_SENT, PRACTICE_SENT, PRACTICE_SENT]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(failedSaves(client)).toEqual([]);
+    expect(hasUnsentWrites(client, 'user-1')).toBe(false);
+    expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  // Checklist, interleavings: one of each kind of queued write and the page's reads, all
+  // refused while one refresh is out.
+  it('three writes and the reads refused in one burst: one sign-out, every row kept, the optimistic speed gone with the cache, and no failed save after signing in again', async () => {
+    await offlineDb.outbox.bulkPut([SPEED, PRACTICE, PLAYED]);
+    const server = serveWrites(TOKEN_REFUSED, TOKEN_REFUSED);
+    let answerRefresh!: (value: typeof REFRESH_REFUSED) => void;
+    fakeSupabase.auth.refreshSession.mockReturnValue(
+      new Promise<typeof REFRESH_REFUSED>((resolve) => (answerRefresh = resolve)),
+    );
+    const loops = loopKeys.forSong('user-1', 'song-1');
+    const client = openApp('/', fakeSession(), (it) =>
+      it.setQueryData(loops, [loopRow('loop-1', { song_id: 'song-1', speed_ratio: 1 })]),
+    );
+
+    // All of it refused before the refresh answers: the reads (the alert) and the three writes.
+    await songsError();
+    await waitFor(() =>
+      expect(writesSent().sort()).toEqual([SPEED_SENT, PRACTICE_SENT, PLAYED_SENT]),
+    );
+    await settle();
+    expect(client.getQueryData<Loop[]>(loops)?.[0]?.speed_ratio).toBe(0.8);
+    // The reads ask for one refresh between them; each write asks for its own, which
+    // auth-js answers from the one request (its lock, and a failure kept for a minute).
+    expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(4);
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+
+    await act(async () => answerRefresh(REFRESH_REFUSED));
+    expect(
+      await screen.findByRole('button', { name: 'Email me a sign-in link' }),
+    ).toBeInTheDocument();
+    await settle();
+    await settle();
+    expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
+    expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(4);
+    expect(where()).toBe('/login');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(await outboxIds()).toEqual(['played-1', 'session-1', 'speed-1']);
+    // Nothing of the last sign-in is left in memory: no loops, no optimistic 80%, no failure.
+    expect(client.getQueryData(loops)).toBeUndefined();
+    expect(client.getQueryCache().findAll({ queryKey: loopKeys.forUser('user-1') })).toEqual([]);
+    expect(failedSaves(client)).toEqual([]);
+    expect(writesSent()).toHaveLength(3);
+
+    server.reads = null;
+    server.writes = 'saved';
+    signInAgain();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Songs' })).toBeInTheDocument();
+    await waitFor(async () => expect(await outboxIds()).toEqual([]));
+    await settle();
+    expect(writesSent().slice(3).sort()).toEqual([SPEED_SENT, PRACTICE_SENT, PLAYED_SENT]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(failedSaves(client)).toEqual([]);
+    expect(hasUnsentWrites(client, 'user-1')).toBe(false);
+    expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  // The refresh says nothing about the session (a rate limit that never lifts), so the write
+  // is retried without limit. The user must not be stuck signed in behind it.
+  it('with a refresh that never says either way: the write is retried, "Sign out anyway" lists it, and signing out that way works', async () => {
+    await offlineDb.outbox.put(SPEED);
+    serveWrites(null, TOKEN_REFUSED);
+    fakeSupabase.auth.refreshSession.mockResolvedValue(RATE_LIMITED);
+    openApp('/settings');
+
+    // Sent, refused, and sent again a second later: still pending, still signed in.
+    await waitFor(() => expect(writesSent()).toEqual([SPEED_SENT, SPEED_SENT]), { timeout: 3000 });
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    expect(where()).toBe('/settings');
+    expect(await outboxIds()).toEqual(['speed-1']);
+
+    const account = within(await screen.findByRole('main'));
+    await userEvent.click(await account.findByRole('button', { name: 'Sign out anyway' }));
+    const question = await screen.findByRole('group', { name: 'Sign out anyway' });
+    expect(await within(question).findByText('The speed of 1 loop')).toBeInTheDocument();
+    await userEvent.click(within(question).getByRole('button', { name: 'Sign out and lose them' }));
+
+    expect(
+      await screen.findByRole('button', { name: 'Email me a sign-in link' }),
+    ).toBeInTheDocument();
+    expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
+    await waitFor(async () => expect(await outboxIds()).toEqual([]));
+  });
+});
+
+// Known gap (20 batch 6, fixes after Test), pinned: where storage can't be read (site data
+// blocked), sessionRefresh.ts takes the device for signed out already and forces nothing.
+describe('a session the server ended, on a device whose storage cannot be read', () => {
+  it('leaves the user signed in under "Your sign-in has run out" with only "Try again"; their own Sign out is the way on', async () => {
+    serve(TOKEN_REFUSED);
+    fakeSupabase.auth.refreshSession.mockResolvedValue(REFRESH_REFUSED);
+    openApp('/');
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    });
+    try {
+      const alert = await songsError();
+      expect(alert).toHaveTextContent(SIGN_IN_RAN_OUT);
+      await settle();
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+      expect(where()).toBe('/');
+
+      // "Try again" asks the server again and gets the same two answers.
+      await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(2));
+      await settle();
+      expect(await songsError()).toHaveTextContent(SIGN_IN_RAN_OUT);
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+      expect(where()).toBe('/');
+      // The copy says to sign in again, and nothing in it does that.
+      expect(within(screen.getByRole('main')).queryByRole('link')).not.toBeInTheDocument();
+
+      // The way on: the nav's own Sign out, which is not behind the refused reads.
+      fireEvent.click(screen.getAllByRole('button', { name: 'Sign out' })[0]!);
+      expect(
+        await screen.findByRole('button', { name: 'Email me a sign-in link' }),
+      ).toBeInTheDocument();
+      expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
+    } finally {
+      getItem.mockRestore();
+    }
   });
 });

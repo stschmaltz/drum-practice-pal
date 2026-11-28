@@ -281,6 +281,29 @@ describe('a read refused for its access token', () => {
     expect(songs.reads()).toBe(1);
   });
 
+  // The beforeEach stores a session for every test; this is the case it would hide. No
+  // session stored, and the auth server's own refusal rather than auth-js's "no session":
+  // a device whose storage can't be read (auth-js then keeps the session in memory), or a
+  // refusal answered after a sign-out. Nobody is signed out, and nothing loops.
+  it('with no session stored at all, a refresh the server refuses signs nobody out: the read keeps its error, and "Try again" only asks again', async () => {
+    localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+    const client = clientRecoveringTokens();
+    const songs = shownQuery(client, 'songs', [tokenRefused]);
+    await vi.waitFor(() => expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    expect(songs.reads()).toBe(1);
+    expect(songs.state().error).toBe(tokenRefused);
+
+    void client.refetchQueries({ queryKey: ['songs'] });
+    await vi.waitFor(() => expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    expect(songs.reads()).toBe(2);
+    expect(songs.state().error).toBe(tokenRefused);
+  });
+
   it('signs out once for a burst the server will not refresh, and a read refused while that sign-out is under way asks for nothing more', async () => {
     let answer!: (value: typeof refreshRefused) => void;
     fakeSupabase.auth.refreshSession.mockReturnValue(

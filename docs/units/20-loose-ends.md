@@ -1272,6 +1272,48 @@ Items 13.01, 13.05a and 13.05b of `docs/loose-ends.md` (D2, option B; Shane said
 - `E2E_PORT=4383 npx playwright test tests/e2e/offline.spec.ts tests/e2e/settings.spec.ts --project=phone --project=desktop`: 25 passed, 1 skipped by its own condition.
 - The port was free before; the preview server stopped with the run. No screenshot rewritten. No `db:reset`, no `db:seed`, nothing on port 54321.
 
+### Test (after fixes)
+
+**Summary.** A re-check of the fixes for bugs 1 and 2 on the affected area only. Bug 1 is fixed on real screens. 8 Vitest tests are new, no app code changed, no test id added, no e2e case added or changed (so e2e was not run again). No blocker: nothing found sends one user's write under another account or deletes anything without the confirm. Two known gaps are pinned and rated, both low.
+
+**The seven points**
+
+1. **Bug 1 on real screens: fixed.** `forcedSignOut.test.tsx`, "a queued write that is the first thing refused for its token": the real `<App />`, every read answered, a loop speed and a practice session (left by an earlier page, sent by the layout's replay through the same mutations a live edit uses) refused for their token and the refresh refused. The page lands on `/login?next=%2F%3Fq%3Dfill`, one local sign-out, no alert, both rows kept, each sent once. The same user signs in on that page: back on the same search, each sent once more and no more, the outbox empty, no alert, no failed mutation, nothing counted as unsent. The live path (a hook's own `mutate`) is the builder's two tests in `queuedWrites.test.tsx`.
+2. **A refusal answered after the device is signed out: no second `signOut`, reads and writes.** The builder's two tests cover auth-js's own "no session" answer. The `beforeEach` in `tokenRecovery.test.ts` did hide one case: nothing stored and the auth server's own 400. New tests for a read (`tokenRecovery.test.ts`) and a write (`tokenRefresh.test.ts`): nobody is signed out; the read keeps its error and "Try again" asks for one more refresh each time, with no loop; the write fails for good. That is right after a sign-out (the guard has the page). The other way to get there is point 5. With the `beforeEach`'s stored session taken out, only the five tests that expect a sign-out fail, so it hides nothing else.
+3. **A new token refused too: still loses the write. Known gap, low.** Pinned in `queuedWrites.test.tsx` (a practice session: sent twice, one refresh, failed with the sign-in copy, its row deleted, nobody signed out, the session still stored) and in `tokenRefresh.test.ts`. It needs the API and the auth server to disagree about a token the auth server has just issued: a signing key part-way through a rotation, or the two servers' clocks apart. Both pass, so a kept row could have been sent later, and the loss is real. It is not a deleted user: the auth server refuses that user's refresh, which is the sign-out of point 1 (from how GoTrue treats a deleted user's sessions; not run here). The user is told (the write's own failure says to sign in again), reads show their error without looping, and a hosted project rotates keys only when its owner does it. Keeping the row means retrying a token refusal, with a refresh at every try; that is a decision, not a few lines.
+4. **An `unclear` refresh retried without limit: the user is never stuck.** `forcedSignOut.test.tsx`: a loop speed refused, the refresh rate-limited for ever. The write is sent again a second later, nobody is signed out, the row stays; Settings offers "Sign out anyway", the question lists "The speed of 1 loop", and "Sign out and lose them" lands on the sign-in page with one local sign-out and an empty outbox.
+5. **Storage that can't be read: the old dead end, with a way on. Known gap, low.** `forcedSignOut.test.tsx`, with `localStorage` throwing: a read refused, the refresh refused, and the page stays on "Couldn't load your songs. Your sign-in has run out. Sign in again to carry on." with only "Try again", which asks the server again and gets the same answers. No link in the message signs anyone in. The way on is the user's own Sign out in the nav, which works (auth-js removes the session, held in memory there, before it asks the server) and lands on the sign-in page. Low because it takes both a browser that refuses site storage (auth-js then keeps the session in memory, so every reload signs out anyway, and IndexedDB is refused with it, so there is no outbox to lose) and a session ended on the server while the device's clock calls the token good. A fix would ask auth-js (`getSession`) rather than storage whether there is a session to sign out of.
+6. **Three writes and the reads refused in one burst.** `forcedSignOut.test.tsx`: one of each kind of queued write (speed, session, song played) and the Songs page's reads, all refused while the refresh is held; the optimistic 80% is in the cache. When the refresh answers: one sign-out, all three rows kept, each write sent once, the loops cache and every loops query gone, no failed mutation, no alert on the sign-in page. Signing in again sends each once, empties the outbox, and nothing is listed as failed or unsent. **One thing differs from "one refresh":** the reads share one `refreshSession()` call, but each write makes its own (four calls here). auth-js answers them from one request (its lock, and a failed refresh kept for 60 s), so the server is asked once when the refresh fails. When it succeeds, each write refused in the same burst refreshes the new token again in turn. Harmless, not a bug; noted for Review.
+7. **Expected failures are ordinary tests.** No `it.fails`, `it.fails.each` or `test.fixme` is left in `src/` or `tests/`. `npm run check` reports no expected failure.
+
+**Checked by breaking the app (each restored)**
+
+- `sessionRefresh.ts` without the forced sign-out: 13 fail, the two new write-first screen tests among them.
+- A 429 taken as the session being over: 4 fail, the "Sign out anyway" screen test among them.
+- Signing out with nothing stored: 5 fail (both new no-session tests, the storage test, the builder's two).
+- A second token refusal retried instead of final: 3 fail (the two new pins and the builder's).
+- Sign-out emptying the outbox: 10 fail, both new write-first screen tests among them. (A first attempt at this break cleared the outbox outside the transaction's tables, which only aborted the clear: the new tests passed against it, rightly.)
+- `AuthProvider` not clearing the client on `SIGNED_OUT`: both new write-first screen tests fail.
+
+**Bugs found**
+
+None new. Two known gaps pinned, both low (points 3 and 5), and one note (point 6).
+
+**Files**
+
+- Tests added to: `src/features/auth/forcedSignOut.test.tsx` (4; `serveWrites`, `signInAgain`, `writesSent`, and `openApp` takes a cache to start from), `src/features/offline/queuedWrites.test.tsx` (1), `src/lib/tokenRecovery.test.ts` (1), `src/lib/tokenRefresh.test.ts` (2)
+
+**Not covered**
+
+- e2e was not run: no e2e case was added or changed. The builder's run of `auth.spec.ts` stands.
+- The burst is tested against the fake client, where the stored session is gone in the same tick as the sign-out starts. That auth-js serialises a refresh and a sign-out through its lock is read from `GoTrueClient.js` 2.119, not run.
+- A real browser with site storage blocked; a real key rotation.
+
+**Results**
+
+- `npm run check`: green. 6558 passed, 2 skipped, no expected failure.
+- `forcedSignOut.test.tsx` six more times: 10 of 10 each.
+
 ## Batch 8: Focus and small jumps
 
 ### Build
