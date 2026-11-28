@@ -87,6 +87,41 @@ export function scrollToShow(
   return { left, top };
 }
 
+/**
+ * Where a scroll of the score box should really go, given where it was asked
+ * to go: the same place, unless that is the first bar drawn's own left edge
+ * in a score laid out as one line (a phone). Both alphaTab and `scrollToShow`
+ * put a bar's own left edge at the box's left, and for the first bar that
+ * scrolls away what leads in to it and is drawn before that edge: the
+ * track's name and the bar number, 40 to 47 px. All of the bar is on show
+ * with the box at its start, so that is where such a scroll goes instead.
+ *
+ * Only while that is true. A first bar too wide to show whole beside its
+ * lead-in (`boxWidth`, the box's client width) goes where it was asked: at the
+ * box's start its last notes would be off the right edge while it plays, and
+ * the notes being played matter more than the clef. A box with no width yet
+ * (not laid out) keeps the lead-in.
+ *
+ * Sideways only. Down the page the first line's own top is where it belongs:
+ * above it is the song's title, which the page's heading already says, and
+ * in a short box (a phone on its side, the loop sheet open) the title's
+ * 100 px would push the bars being read or tapped out of it.
+ *
+ * A scroll that names no `left` is passed on as it came.
+ */
+export function withLeadInOnShow<T extends { left?: number; top?: number }>(
+  systems: readonly SystemBoundsLike[],
+  target: T,
+  boxWidth = 0,
+): T {
+  const first = systems[0]?.bars[0]?.realBounds;
+  const { left } = target;
+  if (!first || left === undefined || left <= 0) return target;
+  if (left > first.x + EDGE_TOLERANCE_PX) return target;
+  const clipsFirstBar = boxWidth > 0 && first.x + first.w > boxWidth + EDGE_TOLERANCE_PX;
+  return clipsFirstBar ? target : { ...target, left: 0 };
+}
+
 function axisScroll(start: number, length: number, scroll: number, size: number): number {
   const inView = isOnShow({ start, end: start + length }, { start: scroll, end: scroll + size });
   // A rect longer than the box can't all show: its start is what gets read first.

@@ -22,6 +22,7 @@ import {
 import { ratioToPercent } from '@/features/player/speed';
 import { bpmAtSpeed } from '@/features/player/tempo';
 import { usePlayer } from '@/features/player/usePlayer';
+import { useAppBannerLayout } from '@/features/offline/useAppBannerLayout';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useSittingRecorder } from '@/features/practice/useVisitSittings';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
@@ -207,13 +208,24 @@ function SongPlayer({
   });
   const stickyBarRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const stickyBarHeight = useHeightOf(stickyBarRef);
   const fold = useControlsFold(isRunning(snapshot.status));
   const focusWhenReady = useFocusWhenReady();
+  const loopPanel = useLoopPanelOpen();
+  const { setOpen: setLoopPanelOpen } = loopPanel;
+  // The open sheet adds room at the page's end (below), which goes when it closes.
+  const sheetRoom = loopPanel.open && !onRecording;
+  const banner = useAppBannerLayout();
   // The controls fold and unfold above the score at Play and Pause: the score stays where it
   // is on screen, so a bar tapped just after a Pause is the bar that was under the finger.
-  // What the window can't scroll back is held as room under the controls.
-  useStaysOnScreen(scrollRef, controlsRef, fold.folded);
+  // What the window can't scroll back is held as room under the controls. Likewise when the
+  // sheet's room goes from under the window (playback closes the sheet, 20.4a) and when the
+  // app's banner comes above the song (20.7a): room at the page's end, the window where it was.
+  useStaysOnScreen(scrollRef, controlsRef, fold.folded, {
+    endRef: pageRef,
+    layout: `${sheetRoom ? 'sheet' : ''}|${banner}`,
+  });
   const loops = useLoops(songId);
   const followed = useVideoFollow(player, snapshot, recording);
   const followedBar = followed.bar;
@@ -239,8 +251,6 @@ function SongPlayer({
     off: onRecording,
     recordingSpace,
   });
-  const loopPanel = useLoopPanelOpen();
-  const { setOpen: setLoopPanelOpen } = loopPanel;
   const pickingBars = practice.editor !== null;
   // The loop form lives in the panel, however it was opened (a drag on the score opens it too).
   useEffect(() => {
@@ -268,6 +278,10 @@ function SongPlayer({
           : fold.folded
             ? 'playing'
             : null,
+      scoreCovered: sheetRoom,
+      // Not the fold: with the controls shown again mid-song ("Show controls") a turn of the
+      // phone still has to bring the bar being played, or the count-in number, back.
+      running: !onRecording && isRunning(snapshot.status),
     },
   );
   // A soundfont failure still leaves readable notation; these leave an empty white box.
@@ -292,10 +306,12 @@ function SongPlayer({
     // while the sheet is open, leaves room to scroll the score up above it: below 768 px the
     // score box is one line of music, so the page alone is too short to bring it clear.
     <div
+      ref={pageRef}
+      // useStaysOnScreen writes the room it holds at the page's end as this element's bottom
+      // margin, so the style below must never set one.
+      data-testid="song-player"
       className={`flex flex-col gap-3 ${
-        loopPanel.open && !onRecording
-          ? 'pb-[calc(45dvh+4rem)] md:pb-[calc(min(40dvh,30rem)+4rem)]'
-          : 'pb-12'
+        sheetRoom ? 'pb-[calc(45dvh+4rem)] md:pb-[calc(min(40dvh,30rem)+4rem)]' : 'pb-12'
       }`}
       style={{ '--jam-bar-height': `${stickyBarHeight}px` } as CSSProperties}
     >
@@ -331,7 +347,6 @@ function SongPlayer({
           <ShortcutsButton onOpen={shortcuts.openHelp} />
         </div>
       )}
-      <SessionNotice tracker={tracker} loops={loops.data} />
       {/* The score has the page's whole width; the loop sheet lies over it when open. */}
       <ScoreBox
         scrollRef={scrollRef}
@@ -343,6 +358,10 @@ function SongPlayer({
         // A lined-up video goes to the bar that is tapped.
         tappable={canTapToSeek(recording)}
       />
+      {/* Under the score, not above it (13.30): "Practice logged" comes a moment after the
+          Pause that logs the session, and above the score it pushed the bar under the finger
+          down a line. The practice screen's finish prompt sits here for the same reason. */}
+      <SessionNotice tracker={tracker} loops={loops.data} underScore />
       {/* Hidden on a recording, not unmounted: a loop save still on its way keeps its form. */}
       <div hidden={onRecording} className="contents">
         <LoopPanel

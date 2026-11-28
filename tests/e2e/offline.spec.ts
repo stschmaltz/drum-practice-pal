@@ -149,7 +149,10 @@ test('offline, a song opened before plays its loops, and the practice syncs once
   await sessionCount(user).toBe(1);
   await expect.poll(async () => (await loopsOf(user))[0]?.speed_ratio).toBe(0.8);
   await expect.poll(() => outboxCount(page)).toBe(0);
-  await expect(banner(page)).toBeHidden();
+  // Its words go; on a screen with a score its box stays, empty, so the score doesn't move
+  // (20 batch 3, 20.7a).
+  await expect(banner(page)).not.toContainText("You're offline.");
+  await expect(banner(page).getByRole('status')).toHaveCount(0);
 
   // Opened again online: nothing is sent twice.
   await page.reload();

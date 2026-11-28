@@ -54,7 +54,8 @@ export function AppShell() {
           fullWidth ? '' : 'max-w-5xl'
         }`}
       >
-        <OfflineBanner />
+        {/* On a screen with a score its room stays once shown, so the score doesn't move. */}
+        <OfflineBanner keepsRoom={fullWidth} />
         <Outlet />
       </main>
 

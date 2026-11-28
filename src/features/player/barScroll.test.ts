@@ -1,5 +1,5 @@
 import type { SystemBoundsLike } from './barHitTest';
-import { barBounds, scrollToShow, type ScrollView } from './barScroll';
+import { barBounds, scrollToShow, withLeadInOnShow, type ScrollView } from './barScroll';
 
 /** Six bars on two lines of three, each 100 wide and 80 tall, from (10, 20). */
 const TWO_LINES: SystemBoundsLike[] = [0, 1].map((line) => ({
@@ -274,5 +274,112 @@ describe('scrollToShow with the bar played next (19 QA fix round 1: the page tur
     const bar = { x: 100, y: 20, w: 200, h: 150 };
     const beside = { x: 300, y: 20, w: 200, h: 150 };
     expect(scrollToShow(bar, phone(0), beside)).toBeNull();
+  });
+});
+
+describe('withLeadInOnShow (13.26: what leads in to the first bar stays on show)', () => {
+  /** A phone's one line: the first bar's own edge 47 px in, after the track's name and the bar number. */
+  const PHONE: SystemBoundsLike[] = [
+    {
+      realBounds: { x: 0, y: 0, w: 3758, h: 202 },
+      bars: [0, 1, 2].map((index) => ({
+        index,
+        realBounds: { x: 47 + index * 280, y: 0, w: 280, h: 202 },
+      })),
+    },
+  ];
+  /** A tablet's page: the first line 104 px down, under the title. */
+  const PAGE: SystemBoundsLike[] = [0, 1, 2].map((row) => ({
+    realBounds: { x: 0, y: 104 + row * 130, w: 556, h: 130 },
+    bars: [0, 1].map((column) => ({
+      index: row * 2 + column,
+      realBounds: { x: 30 + column * 260, y: 104 + row * 130, w: 260, h: 130 },
+    })),
+  }));
+
+  it('a scroll to the first bar’s own left edge goes to the box’s start instead', () => {
+    expect(withLeadInOnShow(PHONE, { left: 47, behavior: 'smooth' })).toEqual({
+      left: 0,
+      behavior: 'smooth',
+    });
+    expect(withLeadInOnShow(PHONE, { left: 47, top: 0, behavior: 'instant' })).toEqual({
+      left: 0,
+      top: 0,
+      behavior: 'instant',
+    });
+  });
+
+  // Copilot review on #49: the lead-in is kept only while all of the first bar still shows
+  // with it. Bar 1 being played with its last notes off the box's edge is worse than no clef.
+  describe('given the box’s width', () => {
+    const firstBar = (w: number): SystemBoundsLike[] => [
+      {
+        realBounds: { x: 0, y: 0, w: 3758, h: 202 },
+        bars: [
+          { index: 0, realBounds: { x: 47, y: 0, w, h: 202 } },
+          { index: 1, realBounds: { x: 47 + w, y: 0, w: 280, h: 202 } },
+        ],
+      },
+    ];
+
+    it.each([
+      ['fits with its lead-in (280 px in 358)', 280, 0],
+      ['fits to the pixel (311 px)', 311, 0],
+      ['fits alone but not with its lead-in (340 px)', 340, 47],
+      ['is wider than the box (400 px): its start is what is read first', 400, 47],
+    ])('a first bar that %s', (_, w, left) => {
+      expect(withLeadInOnShow(firstBar(w), { left: 47, behavior: 'smooth' }, 358)).toEqual({
+        left,
+        behavior: 'smooth',
+      });
+    });
+
+    it('a box not laid out yet (no width) keeps the lead-in', () => {
+      expect(withLeadInOnShow(firstBar(340), { left: 47 }, 0)).toEqual({ left: 0 });
+    });
+  });
+
+  it('any other bar goes where it was asked to', () => {
+    const second = { left: 327, behavior: 'smooth' } as const;
+    expect(withLeadInOnShow(PHONE, second)).toBe(second);
+  });
+
+  it('down the page the first line’s own top is left where it was asked: the title above it gives way to the bars', () => {
+    const firstLine = { top: 104, behavior: 'smooth' } as const;
+    expect(withLeadInOnShow(PAGE, firstLine)).toBe(firstLine);
+    const both = { left: 0, top: 104 };
+    expect(withLeadInOnShow(PAGE, both)).toBe(both);
+    expect(withLeadInOnShow(PAGE, { top: 234 })).toEqual({ top: 234 });
+  });
+
+  it('a scroll that names no left is not given one', () => {
+    expect(withLeadInOnShow(PHONE, { top: 12 })).not.toHaveProperty('left');
+  });
+
+  it('a fraction of a pixel past the edge still counts as the edge', () => {
+    expect(withLeadInOnShow(PHONE, { left: 47.6 })).toEqual({ left: 0 });
+    expect(withLeadInOnShow(PHONE, { left: 49 })).toEqual({ left: 49 });
+  });
+
+  it('only some bars drawn (a loop’s practice screen): the first bar drawn is the one led in to', () => {
+    const loop: SystemBoundsLike[] = [
+      {
+        realBounds: { x: 0, y: 0, w: 900, h: 202 },
+        bars: [4, 5, 6, 7].map((index, place) => ({
+          index,
+          realBounds: { x: 47 + place * 200, y: 0, w: 200, h: 202 },
+        })),
+      },
+    ];
+    expect(withLeadInOnShow(loop, { left: 47 })).toEqual({ left: 0 });
+    expect(withLeadInOnShow(loop, { left: 247 })).toEqual({ left: 247 });
+  });
+
+  it('with nothing drawn yet the scroll is passed on as it came', () => {
+    const target = { left: 47, top: 104 };
+    expect(withLeadInOnShow([], target)).toBe(target);
+    expect(withLeadInOnShow([{ realBounds: { x: 0, y: 0, w: 0, h: 0 }, bars: [] }], target)).toBe(
+      target,
+    );
   });
 });

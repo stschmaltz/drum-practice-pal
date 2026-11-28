@@ -462,3 +462,41 @@ test('Play/Pause in the sticky bar works from the keyboard', async ({ user, page
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Back to start' })).toBeFocused();
 });
+
+// Unit 20 batch 3 (13.26): alphaTab scrolls the box to its cursor at about the moment Play
+// is enabled. On a phone that left the one line of music 40 to 47 px along, the track's name
+// and the bar number cut off (06 QA). The song opens on bar 1 with nothing scrolled away to
+// its left, at every size, and Play from bar 1 leaves it so. (Down a page the first line's
+// own top is at the box's top, as before: the title above it gives way to the bars.)
+test('the tab opens with nothing scrolled away to the left of bar 1, and Play from bar 1 keeps it so', async ({
+  user,
+  page,
+}) => {
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  // `openFixture` has waited for the box to stop moving; a late scroll would still show here.
+  await page.waitForTimeout(500);
+  const atStart = () =>
+    viewport(page).evaluate((element) => {
+      const frame = element.getBoundingClientRect();
+      const surface = element.querySelector('.at-surface')?.getBoundingClientRect();
+      return {
+        scrollLeft: element.scrollLeft,
+        // The drawn score starts at the box's own left edge, not to the left of it.
+        surfaceLeft: surface ? Math.round(surface.left - frame.left - element.clientLeft) : null,
+      };
+    });
+  expect(await atStart()).toEqual({ scrollLeft: 0, surfaceLeft: 0 });
+  expect(await barNumber(page)).toBe(1);
+
+  // Slow enough that bar 1 is still playing when it is looked at: two seconds a bar.
+  await speedSlider(page).fill('50');
+  await chooseCountIn(page, 0);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await page.waitForTimeout(600);
+  const playing = await atStart();
+  expect(await barNumber(page)).toBe(1);
+  expect(playing).toEqual({ scrollLeft: 0, surfaceLeft: 0 });
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+});

@@ -13,6 +13,7 @@ import {
 } from './designPage';
 import {
   closeLoopPanel,
+  loopPanelToggle,
   loopItem,
   loopPanel,
   loopSheetHeader,
@@ -20,8 +21,10 @@ import {
   saveNewLoop,
 } from './loopsPage';
 import {
+  boxOf,
   controls,
   chooseCountIn,
+  offlineBanner,
   openFixture,
   openSongOverview,
   playButton,
@@ -38,6 +41,7 @@ import {
   overviewItem,
   playFor,
   practiceSpeed,
+  sessionLogged,
   visitSummary,
   shortSessions,
 } from './practicePage';
@@ -993,4 +997,183 @@ test('a refused Mark finished from the practice screen’s prompt: the prompt is
   await expect(overviewItem(page, 'on the go', 'Verse')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Dismiss/ })).toHaveCount(0);
   await expect(page.getByText(/Couldn't (mark the loop finished|reopen the loop)/)).toHaveCount(0);
+});
+
+// Copilot review on #49: the notice rose over the score by a fixed 4rem at most, so one
+// taller than that (a long loop name over several lines, the narrowest phone, larger text)
+// still ran behind the sheet's header. Its whole box is asked about, not its middle.
+test('a “Practice logged” of several lines is all above the loop sheet’s header where it arrives, at the reader’s text size too', async ({
+  user,
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const name = 'The long fill that leads out of the second chorus and into the bridge, slowly';
+  await shortSessions(page, 2);
+  if (testInfo.project.name === 'phone') await page.setViewportSize({ width: 320, height: 640 });
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await chooseCountIn(page, 0);
+  await saveNewLoop(page, { name, firstBar: 1, lastBar: 2 });
+  await closeLoopPanel(page);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await playButton(page).click();
+  await playFor(page, 3_000);
+  const notice = page.getByTestId('session-notice-under-score');
+  await expect(notice).toContainText('into the bridge');
+
+  /** The notice against the header, with the score's lower edge at `offset` px above the header's top. */
+  const placed = async (offset: number | null) => {
+    if (offset !== null) {
+      const scoreNow = await boxOf(viewport(page), 'score');
+      const headerNow = await boxOf(loopSheetHeader(page), 'sheet header');
+      const by = scoreNow.y + scoreNow.height - headerNow.y + offset;
+      await page.evaluate((top) => window.scrollBy({ top, behavior: 'instant' }), by);
+    }
+    const box = await boxOf(notice, 'notice');
+    const header = await boxOf(loopSheetHeader(page), 'sheet header');
+    const score = await boxOf(viewport(page), 'score');
+    return {
+      // How far the header's top is under the notice's end: negative when it runs behind.
+      clear: Math.round(header.y - (box.y + box.height)),
+      beside: box.x < header.x + header.width && header.x < box.x + box.width,
+      scoreEnd: Math.round(header.y - (score.y + score.height)),
+      height: Math.round(box.height),
+    };
+  };
+  for (const text of ['', '125%']) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+    }, text);
+    const at = `[${testInfo.project.name}] text ${text || '100%'}`;
+    // The score's end a line above the header's top, right at it (the notice's own line is
+    // then all behind the header), and 30 px under it, still in the window: the notice has to
+    // rise over the score by all of its height and more. Each place is checked to have been
+    // reached, so a pass can't be a page that didn't scroll there.
+    for (const offset of [20, 0, -30]) {
+      const place = await placed(offset);
+      const where = `${at}, the score's end ${offset} px above the header: ${JSON.stringify(place)}`;
+      expect(Math.abs(place.scoreEnd - offset), `${where}: reached`).toBeLessThanOrEqual(2);
+      if (testInfo.project.name !== 'desktop') {
+        expect(place.height, `${where}: several lines`).toBeGreaterThan(40);
+      }
+      if (place.beside) expect(place.clear, where).toBeGreaterThanOrEqual(0);
+      await expect(notice, where).toBeInViewport({ ratio: 1 });
+    }
+    expect(await textSpillingOutOf(notice), at).toEqual([]);
+  }
+});
+
+/** What is drawn over the middle of `locator`, as words for the failure; null when nothing is. */
+const coveredBy = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const onTop = document.elementFromPoint(left + width / 2, top + height / 2);
+    if (!onTop) return 'outside the window';
+    if (onTop === element || element.contains(onTop)) return null;
+    return `${onTop.tagName.toLowerCase()} ${onTop.getAttribute('data-testid') ?? onTop.textContent?.trim().slice(0, 40)}`;
+  });
+
+// Unit 20 batch 3, Test: the states that batch moved or made. "Practice logged" now sits
+// under the score on the Tab page; the offline banner comes above a play screen, and once it
+// has gone its box stays there, empty; the practice screen says a session is kept for the
+// connection above its band.
+test('the Tab page with “Practice logged” under the score, the offline banner and the room it keeps, and the practice screen offline with a session kept', async ({
+  user,
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await shortSessions(page, 2);
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await chooseCountIn(page, 0);
+  await saveNewLoop(page, { name: 'Verse', firstBar: 1, lastBar: 2 });
+  await closeLoopPanel(page);
+  // From the top of the page, where a tablet's score box ends just above the sheet's header.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await playButton(page).click();
+  await playFor(page, 3_000);
+
+  // The notice: under the score box, and readable, not behind the loop sheet's header.
+  const notice = sessionLogged(page);
+  await expect(notice).toContainText('of Verse');
+  // Where it arrives, with nothing scrolled (20 batch 3 QA, issue 1: on a tablet in portrait
+  // the sheet's header was drawn over all of it, on a phone over its lower third): all of it
+  // in the window, clear of the sheet's header, and at the score's lower edge, over no more
+  // of the score than the notice is tall.
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  expect(await coveredBy(notice), 'what lies over “Practice logged” as it arrives').toBeNull();
+  const score = await boxOf(viewport(page), 'score box');
+  const noticeBox = await boxOf(notice, 'session notice');
+  const header = await boxOf(loopPanelToggle(page), 'loop sheet header');
+  const besideHeader =
+    noticeBox.x < header.x + header.width && header.x < noticeBox.x + noticeBox.width;
+  if (besideHeader) {
+    expect(
+      noticeBox.y + noticeBox.height,
+      'the notice ends above the sheet’s header',
+    ).toBeLessThanOrEqual(header.y);
+  }
+  expect(noticeBox.y + noticeBox.height, 'the notice is at the score’s end').toBeGreaterThanOrEqual(
+    score.y + score.height,
+  );
+  // Scrolled to the page's end nothing lies over it either.
+  await page.evaluate(() =>
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }),
+  );
+  expect(await coveredBy(notice), 'what lies over “Practice logged”').toBeNull();
+  expect(await textSpillingOutOf(page.getByTestId('song-player'))).toEqual([]);
+  await expectWellDrawn(page, 'song, practice logged');
+  await expectFocusRings(page, 'song, practice logged');
+
+  // Offline: the banner above the song.
+  const banner = page.getByTestId('app-banner');
+  await context.setOffline(true);
+  await expect(offlineBanner(page)).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(offlineBanner(page)).toBeInViewport();
+  expect(await textSpillingOutOf(banner)).toEqual([]);
+  await expectWellDrawn(page, 'song, offline banner');
+  const shown = await boxOf(banner, 'banner');
+
+  // Online again: its box stays, with nothing in it and nothing drawn (no edge, no fill).
+  await context.setOffline(false);
+  await expect(offlineBanner(page)).toHaveCount(0);
+  await expect(banner).toBeEmpty();
+  const kept = await boxOf(banner, 'kept box');
+  expect(Math.abs(kept.height - shown.height), 'as tall as the banner was').toBeLessThanOrEqual(1);
+  const drawn = await banner.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      background: style.backgroundColor,
+      border: style.borderTopWidth,
+      shadow: style.boxShadow,
+      focusable: element.tabIndex >= 0,
+      role: element.getAttribute('role'),
+    };
+  });
+  expect(drawn).toEqual({
+    background: 'rgba(0, 0, 0, 0)',
+    border: '0px',
+    shadow: 'none',
+    focusable: false,
+    role: null,
+  });
+  await expectWellDrawn(page, 'song, the banner’s room kept');
+  await expectFocusRings(page, 'song, the banner’s room kept');
+
+  // The practice screen, offline, with a session it couldn't send yet.
+  await backTo(page, 'Groove 120').click();
+  await openPractice(page, 'Verse');
+  await context.setOffline(true);
+  await expect(offlineBanner(page)).toBeVisible();
+  await playButton(page).click();
+  await playFor(page, 3_000);
+  const waiting = page.getByTestId('session-waiting');
+  await expect(waiting).toContainText('saved on this device');
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  expect(await coveredBy(waiting), 'what lies over the line about the session').toBeNull();
+  expect(await textSpillingOutOf(waiting)).toEqual([]);
+  await expectWellDrawn(page, 'practice, offline with a session kept');
+  await expectFocusRings(page, 'practice, offline with a session kept');
+  await context.setOffline(false);
+  await expect(waiting).toHaveCount(0);
 });
