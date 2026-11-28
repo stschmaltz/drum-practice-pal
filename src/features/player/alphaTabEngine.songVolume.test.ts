@@ -44,9 +44,18 @@ const stub = vi.hoisted(() => {
     index: 3,
     playbackInfo: { primaryChannel: drumChannel, secondaryChannel: drumChannel, volume: 16 },
   };
-  return { apis: [] as StubApi[], guitar, bass, drums, percussion, withPercussion: false };
+  return {
+    apis: [] as StubApi[],
+    guitar,
+    bass,
+    drums,
+    percussion,
+    withPercussion: false,
+    // The track alphaTab draws: the drum track, or the first track of a song with none.
+    drawn: drums as typeof guitar,
+  };
 });
-const { guitar: GUITAR, drums: DRUMS } = stub;
+const { guitar: GUITAR, bass: BASS, drums: DRUMS } = stub;
 
 vi.mock('@coderline/alphatab', () => {
   class Event {
@@ -87,8 +96,8 @@ vi.mock('@coderline/alphatab', () => {
         ...(stub.withPercussion ? [stub.percussion] : []),
       ],
     };
-    // Only the drum track is drawn, as on the song page.
-    tracks = [stub.drums];
+    // Only one track is drawn, as on the song page: the drum track unless a test says otherwise.
+    tracks = [stub.drawn];
     channelVolumes = new Map<number, number>();
     mutedChannels = new Set<number>();
     player = {
@@ -183,9 +192,11 @@ function midiFile() {
 async function setup({
   songVolume,
   withPercussion = false,
-}: { songVolume?: number; withPercussion?: boolean } = {}) {
+  drawn = DRUMS,
+}: { songVolume?: number; withPercussion?: boolean; drawn?: typeof GUITAR } = {}) {
   stub.apis.length = 0;
   stub.withPercussion = withPercussion;
+  stub.drawn = drawn;
   const scrollElement = document.createElement('div');
   const element = document.createElement('div');
   scrollElement.appendChild(element);
@@ -285,6 +296,23 @@ describe('the song volume in the engine', () => {
     expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN);
     expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
     for (const channel of BAND_CHANNELS) expect(volumeOf(channel)).toBe(1);
+  });
+
+  it('keeps the level the file gives a drawn track that has no boost', async () => {
+    // alphaTab sets a drawn track to the file's level on playerReady (the bass here, 12 of
+    // 16); the song volume is a gain over that, so 100% is the song as it played before.
+    const { engine, volumeOf } = await setup({ drawn: BASS });
+    const fileLevel = BASS.playbackInfo.volume / 16;
+    expect(volumeOf(BASS.playbackInfo.primaryChannel)).toBe(fileLevel);
+
+    engine.setSongVolume(0.5);
+    expect(volumeOf(BASS.playbackInfo.primaryChannel)).toBe(fileLevel * 0.5);
+    expect(volumeOf(BASS.playbackInfo.secondaryChannel)).toBe(fileLevel * 0.5);
+    expect(volumeOf(GUITAR.playbackInfo.primaryChannel)).toBe(0.5);
+
+    engine.setSongVolume(1);
+    expect(volumeOf(BASS.playbackInfo.primaryChannel)).toBe(fileLevel);
+    expect(volumeOf(GUITAR.playbackInfo.primaryChannel)).toBe(1);
   });
 
   it('is sent again after a new MIDI (a metronome voice change) and after playerReady', async () => {

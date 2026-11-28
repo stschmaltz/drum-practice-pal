@@ -154,6 +154,10 @@ async function recordChannelVolumes(page: Page): Promise<void> {
 const channelVolumesSince = (page: Page, from: number) =>
   page.evaluate((start) => (window as unknown as VolumeWindow).__channelVolumes.slice(start), from);
 
+/** Where each channel was left: the last volume sent to it. */
+const lastVolumePerChannel = (messages: VolumeWindow['__channelVolumes']) =>
+  new Map(messages.map((m) => [m.channel, m.volume]));
+
 const channelVolumeCount = (page: Page) =>
   page.evaluate(() => (window as unknown as VolumeWindow).__channelVolumes.length);
 
@@ -194,7 +198,7 @@ test('the song volume opens at 100% and turns the song down mid-play, not the me
   expect(channels.has(9)).toBe(true);
   expect(channels.size).toBeGreaterThanOrEqual(5);
   expect(channels.has(metronomeChannel ?? -1)).toBe(false);
-  // Half way on the slider is a quarter of the level: no channel is sent a silence.
+  // No channel is sent a silence; how far down they went is compared with 100% below.
   expect(Math.min(...sent.map((m) => m.volume))).toBeGreaterThan(0);
   await expect(controls(page).getByRole('slider', { name: 'Metronome volume' })).toHaveValue('30');
 
@@ -210,6 +214,14 @@ test('the song volume opens at 100% and turns the song down mid-play, not the me
   const restored = await channelVolumesSince(page, mark);
   expect(restored.map((m) => m.channel)).not.toContain(metronomeChannel);
   expect(Math.min(...restored.map((m) => m.volume))).toBeGreaterThanOrEqual(1);
+  // The same channels, each at 50% a quarter of its level at 100% (the squared taper):
+  // equal levels at both settings would mean the song was never turned down (Copilot, PR 48).
+  const atHalf = lastVolumePerChannel(sent);
+  const atFull = lastVolumePerChannel(restored);
+  expect([...atHalf.keys()].sort()).toEqual([...atFull.keys()].sort());
+  for (const [channel, full] of atFull) {
+    expect(atHalf.get(channel), `channel ${channel}`).toBeCloseTo(full / 4, 6);
+  }
   expect(await recordedStatuses(page)).toEqual(['playing']);
 });
 

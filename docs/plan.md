@@ -764,6 +764,8 @@ Shane, 2026-11-28, while practising: "I also want the ability to control the glo
 
 - The volume is per player: set on the Tab page, it is back at 100% on a loop's practice screen and on the next song. Shane asked for 100% at the start; decide after using it whether it should hold for the sitting (kept in memory for the page's lifetime, still never stored).
 - A boost above 100% was asked about and not built. alphaTab takes a channel volume above 1 (the drum boost is 2.5), so it is a higher top on the slider; whether the whole band boosted clips needs a listen.
+- A file with two percussion tracks has both on the drum channel (alphaTab puts every percussion track on channel 9), and alphaTab's track mute is a channel mute. So muting the second one, in the track mixer or by Drums only, mutes the drum track with it, and the last mute sent decides. Older than the slider (Unit 07, the mixer); the slider's own level on a shared channel is right since PR 47's review. No fixture has two percussion tracks: add one, then keep one mute per channel as `applyTrackVolumes` keeps one level. The cymbals' channel follows the first track on the drum channel, which is the song's drum track unless a track before it is on channel 9 without a percussion staff. (song volume Review)
+- The slider's sounds are proven as messages to the synth (which channels, what level), never as audio; the tablet size was not run in e2e for it. (song volume Build, Review)
 
 ## Open human checks
 

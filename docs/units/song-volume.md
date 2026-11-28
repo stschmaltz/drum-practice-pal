@@ -82,3 +82,45 @@ Shane, 2026-11-28: a slider like the metronome's for the song, loop, band and dr
 **Human check:** by ear at the kit against a YouTube video, at 50% and 100%, metronome unchanged (the row in `docs/plan.md`, Open human checks).
 
 **Verify:** `npm run check` green; `player.spec.ts` and `design.spec.ts` green at phone and desktop.
+
+## Review
+
+Both commits (`7f6a7cf`, the slider, merged unreviewed as PR 47; `04a95cc`, e2e, the phone row, the shared-channel fix and the docs), every line, against `docs/review-checklist.md` and alphaTab 1.9's source (`alphaTab.core.mjs`).
+
+**Inventory**
+
+- `alphaTabEngine.ts`: `applyTrackVolumes` (one level per channel, then the cymbals' channel), `setSongVolume`, the `songVolume` / `songVolumeUsed` state; its two listeners (`midiLoaded`, a microtask after `playerReady`) were there before.
+- `PlayerService.setSongVolume`, `snapshot.songVolume`.
+- `playerOptions.ts`: `clampSongVolume`, `songVolumeGain` (pure).
+- `PlayerControls.tsx`: the second `VolumeSlider`, the wrapper that gives the two volumes a row on a phone.
+- Tests: `alphaTabEngine.songVolume.test.ts`, the service, controls and options tests, `player.spec.ts` (the worker-message recorder), `design.spec.ts` (four rows).
+- No hook, mutation, migration, script, listener, timer or DOM added.
+
+**Walked, and found right**
+
+- Never the metronome's channel. `freeChannel` picks above every channel with an event in the MIDI, and alphaTab's generator writes set-up events for every track's primary and secondary channel (`generate()` calls `_generateTrack` for each track, used or not), so no track's channel can be the metronome's or the cymbals'. Only `createMetronomeTrack` writes the metronome's. Tested in the engine and against the real worker in e2e.
+- Live: `setChannelVolume` only; the synth sets the level on voices already sounding (`channelSetMixVolume`). No stop, play or reload (engine, service, e2e's recorded statuses).
+- Kept: every write is an absolute level worked out afresh, so a new MIDI, `playerReady` (alphaTab's own reset of the drawn track comes first, ours a microtask later) and a soundfont reload each end on the right level whatever the synth kept. Set before the load, it is sent with the first MIDI.
+- Mutes: alphaTab's channel mute is a separate flag; Mute drums, Drums only, Mute all and the mixer send mutes only. The cymbals' channel is held at 0 while the drum track is muted, at any slider value.
+- Shared channel (Copilot, PR 47): the fix is right in either track order (defaults first, then asked-for levels). Its test fails with the rule broken (checked by breaking it).
+- Until first moved, the same writes as before the change (`changeTrackVolume` was the same two `setChannelVolume` calls).
+- Gate: `canChangeOptions`, the predicate of the slider beside it; off once the player has failed. Nothing opens later and sets the volume over the user's.
+- Focus and fold: `useFocusKeptInBar` remembers whatever control of the bar had focus, so the slider folded away hands focus to the fold toggle like the others. A focused range slider keeps its arrow and page keys (`focusKindOf`); Space still plays.
+- Drawn: name by words at every size (`max-md:sr-only`), icon `aria-hidden`, 44 px measured on the input, tokens only. `design.spec.ts` is stricter than before, not looser: four rows at most at every width down to 320 px (three was only asserted from 360 px), eleven controls, the two volumes on one row at 80 px or more each. A missing slider fails the width check, not the `toBe` of two undefineds.
+- Docs say what the code does (AGENTS.md's Player line, the plan's scope, the checklist row).
+
+**Findings**
+
+1. _Untested branch_ (`alphaTabEngine.ts`, the default level of a drawn track; checklist: a row with no test). Every engine test drew the drum track, whose boost replaces the default, so "a drawn track keeps the file's level" could have been deleted with every test green. A drummer meets it on a song with no drum track: track 0 is drawn at the file's level (often under 16), and without the branch the first touch of the slider would make it louder than before. Added "keeps the level the file gives a drawn track that has no boost"; it fails with the branch replaced by 1. No code change.
+2. _Stale comment_ (`PlayerControls.tsx`, `PercentSlider`): "pushes the volume onto a fourth row" from when three rows was the rule. Reworded.
+3. _An e2e that could not see the song fail to go down_ (Copilot, PR 48, `tests/e2e/player.spec.ts`; checklist: vacuous tests). Real. At 50% the test asked only for positive levels and at 100% for levels of 1 or more, so the same levels sent at both settings passed. Confirmed by forcing the service's gain to 1: every old assertion passed. Now each channel's last level at 50% must be a quarter of its last level at 100%, over the same set of channels; with the gain forced to 1 it fails on channel 9 (2.5 where 0.625 was expected). The engine and service unit tests already held the levels; this was the e2e's own hole.
+
+**Open issues** (in `docs/plan.md`, "After 20: song volume", Carried forward)
+
+- Two percussion tracks: alphaTab's mute is per channel, so muting the second (mixer, Drums only) mutes the drum track too. Read from alphaTab's source (`changeTrackMute` sets the mute of the track's two channels), not reproduced: no fixture has two percussion tracks. Older than this change and larger than it.
+- The cymbals follow the first track on the drum channel (Build's known gap). That is the song's drum track unless an earlier track is on channel 9 without a percussion staff.
+- Sound itself is unheard, and the tablet was not run in e2e.
+
+**For Shane:** nothing new to decide beyond the two lines already carried forward (should the level hold for the sitting; a boost above 100%).
+
+**Verify:** `npm run check` green; `player.spec.ts` green at phone and desktop (48 passed, 6 skipped).

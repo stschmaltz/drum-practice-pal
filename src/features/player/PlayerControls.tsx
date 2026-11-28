@@ -635,7 +635,7 @@ function PercentSlider({
         aria-valuetext={`${value}%`}
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
-        // w-0: left to its own width (129 px in Chromium), a slider pushes the volume onto a fourth row on a phone.
+        // w-0: left to its own width (129 px in Chromium), a slider wraps its neighbour onto a row more on a phone.
         className={`min-h-touch w-0 min-w-0 flex-1 ${sliderClassName}`}
       />
       <output
