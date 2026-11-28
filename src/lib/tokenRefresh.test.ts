@@ -299,6 +299,12 @@ describe('sendRefreshingToken (Copilot review: a token getSession still thinks i
     ['the answer was not the auth server’s (a gateway’s page)', new AuthUnknownError('<html>', {})],
     // 20 batch 6 Review: the auth server's own answers that are about the asking or about
     // itself, not about the session.
+    // Copilot review on #43: a 408 with a JSON body is an `AuthApiError` too, and is about
+    // the request (it timed out), not the session.
+    [
+      'the request for the refresh timed out (408)',
+      new AuthApiError('Request Timeout', 408, 'request_timeout'),
+    ],
     [
       'the auth server had too many refreshes of this session at once (409)',
       new AuthApiError('Too many concurrent token refresh requests', 409, 'conflict'),

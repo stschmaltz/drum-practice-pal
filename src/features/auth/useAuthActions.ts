@@ -56,14 +56,18 @@ export function useSignOut() {
       // Answered once the device is signed out, not when the server has answered the
       // revoke, which on the connection "Sign out anyway" is for may be never
       // (deviceSignOut.ts). What was promised then holds: the unsent writes go. Signed
-      // out with `result` an error (the revoke failed) is the same. With the session
-      // still stored the user is still signed in, and nothing is deleted.
-      const result = await signOutOfDevice();
-      const discard = options?.discardUnsent;
-      if (discard && readStoredSession() === null) {
-        await discardUnsentWrites(discard.userId, discard.listed);
+      // out with an error answered (the revoke failed) is the same, and so is signed
+      // out with a throw (Copilot review on #43: auth-js can throw after it has removed
+      // the session), hence the `finally`. With the session still stored the user is
+      // still signed in, and nothing is deleted, however the sign-out ended.
+      try {
+        throwIfError(await signOutOfDevice());
+      } finally {
+        const discard = options?.discardUnsent;
+        if (discard && readStoredSession() === null) {
+          await discardUnsentWrites(discard.userId, discard.listed);
+        }
       }
-      throwIfError(result);
     },
   });
 }

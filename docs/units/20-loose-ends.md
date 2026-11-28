@@ -1682,6 +1682,43 @@ Three comments on PR #43, each checked against the code before anything changed.
 
 **Checks:** `npm run check` green: 162 test files (161 passed, 1 skipped), 6,689 tests (6,687 passed, 2 skipped); 6,672 passed before. `E2E_PORT=4383 npx playwright test auth.spec.ts settings.spec.ts offline.spec.ts --project=phone --project=desktop`: 58 passed, 4 skipped by their own size conditions. The port had no listener before the run and none after. No `db:reset`, no `db:seed`, nothing on port 54321. Not run: `npm run test:db` (nothing here touches the database), the tablet project, two real tabs (the other-tab window is tested with the stored session removed by hand).
 
+#### Second round (two more comments on PR #43)
+
+Both confirmed with failing tests first.
+
+**A. A confirmed discard was skipped when the sign-out threw with the session gone** (id 4728433931, `useAuthActions.ts`).
+
+- `useSignOut` awaited `signOutOfDevice()` and deleted afterwards, so a rejection skipped the delete. `signOutOfDevice()` rejects only when `signOut` throws before `SIGNED_OUT` is heard; auth-js 2.119 can do that with the session already removed (`_removeSession` removes the session's key, then two more keys, then posts to the other tabs' channel, and only then tells subscribers: a throw from any of those). A throwing subscriber is not this case: every subscriber has been called by then, so `signOutOfDevice()` has already resolved.
+- **Tests first** (failed before): `SignOutButton.test.tsx`, "deletes what it named, nobody else's, when the sign-out throws with the session already removed" (`['s1', 'speed-1', 'theirs']` for `['theirs']`); `forcedSignOut.test.tsx`, the same on the real routes, guard and `AuthProvider`: the listed row deleted, another user's kept, the sign-in page on show with the way back, no "Couldn't sign out". The existing "deletes nothing when the sign-out throws" now stores the session first, which is the case its name meant ("with the session still stored": nothing deleted, "Couldn't sign out.").
+- **Fix:** the discard is in a `finally` and still asks `readStoredSession() === null`, so it runs however the sign-out ended and deletes nothing while the user is still signed in.
+- **For the sign-in page** the `finally` is not enough: in this case nobody has heard `SIGNED_OUT`, so the page stayed on a signed-in screen, saying "Couldn't sign out", its requests going out as nobody's, the caches and files of the user still on the device. `signOutOfDevice()` now asks `signOut` once more when the first threw with the session gone: with nothing stored auth-js sends nothing, removes nothing and says `SIGNED_OUT`. If that throws too, the first failure is reported. This is in the shared owner, so the forced sign-out gets it as well. It is more than the comment asked for.
+
+**B. A 408 ended the session** (id 4728433959, `sessionRefresh.ts`).
+
+- A JSON 408 is an `AuthApiError` (auth-js 2.119 counts only 500 to 504 and 520 to 530 as a dropped connection), and the rule was "any 4xx but 429 and 409".
+- **Tests first:** a new `sessionRefresh.test.ts`, a table over `sessionIsOver` (408, 425, 404, 422 and 418 failed before); a 408 row beside the 409 in `tokenRecovery.test.ts` (a read) and `tokenRefresh.test.ts` (a queued write), both failed before with a sign-out.
+- **Fix, the rule now:** over for an `AuthApiError` with status 400, 401 or 403, or `AuthSessionMissingError` (auth-js's name for the code `session_not_found`, whatever the status). Not over for anything else: 404, 408, 409, 422, 425, 429, any other 4xx, every 5xx, a body that isn't JSON, a dropped connection, a throw.
+- **Checked:** the stack on 54421 (GoTrue 2.198) answers an unknown refresh token `400 refresh_token_not_found`, which is also what `auth.spec.ts`'s forced sign-out stubs. That a revoked or reused token is a 400 too (`refresh_token_already_used`, `session_not_found`, `session_expired`) is from GoTrue's source as remembered, not run here. 401 and 403 are not what GoTrue gives a refresh; they are kept as "over" on the task's rule.
+
+**Async windows and inputs**
+
+- _Between `signOut` throwing with the session gone and the second `signOut` saying `SIGNED_OUT`_ (a few microtasks; nothing is sent): the mutation is pending and the confirm locked. A sign-in in that gap would be signed out by the second call; it would need a completed sign-in within microtasks on a page still showing Settings.
+- _The discard in the `finally`_ runs after the second attempt has settled, so `AuthProvider` has heard `SIGNED_OUT` (holds void, caches cleared) before the rows go, as before.
+
+**Known gaps**
+
+- If the second `signOut` throws as well (storage or the channel still broken), the listed rows are deleted, the session is gone and the page says "Couldn't sign out." on a signed-in screen until a reload. Pinned by the `SignOutButton` test, whose mock always throws.
+- A 401 from a gateway in front of the auth server (a bad API key, as JSON) still reads as "over", as it did.
+- While checking how GoTrue answers, one request (a refresh with a made-up token, which changes nothing) went to port 54321 by mistake, from `.env.development`'s URL, before the same request to 54421. Nothing else touched that stack.
+
+**Checklist:** "What counts as a refusal" (the allow-list, and a status nobody has heard of in the test) and "A step reported as done because it was asked for" (its mirror: done, then threw). No new row.
+
+**AGENTS.md:** `sessionIsOver`'s sentence, and `signOutOfDevice()`'s second ask with the `finally` rule.
+
+**Files:** `src/features/auth/useAuthActions.ts`, `src/lib/deviceSignOut.ts`, `src/lib/sessionRefresh.ts`, `src/lib/sessionRefresh.test.ts` (new), `src/lib/tokenRecovery.test.ts`, `src/lib/tokenRefresh.test.ts`, `src/features/auth/SignOutButton.test.tsx`, `src/features/auth/forcedSignOut.test.tsx`, `docs/review-checklist.md`, `AGENTS.md`.
+
+**Checks:** `npm run check` green: 163 test files (162 passed, 1 skipped), 6,713 tests (6,711 passed, 2 skipped). `E2E_PORT=4383 npx playwright test tests/e2e/auth.spec.ts tests/e2e/settings.spec.ts --project=phone --project=desktop`: 45 passed, 3 skipped by their own size conditions; the port had no listener before the run and none after. No `db:reset`, no `db:seed`. Not run: the tablet project, `npm run test:db`.
+
 ## Batch 8: Focus and small jumps
 
 ### Build

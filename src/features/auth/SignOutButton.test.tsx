@@ -698,7 +698,8 @@ describe('Sign out anyway', () => {
     await waitFor(async () => expect(await queuedIds()).toEqual(['theirs']));
   });
 
-  it('deletes nothing when the sign-out throws, and says it failed', async () => {
+  it('deletes nothing when the sign-out throws with the session still stored, and says it failed', async () => {
+    localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession()));
     fakeSupabase.auth.signOut.mockRejectedValue(new Error('lock timed out'));
     const { opener } = await renderWithUnsent(speed);
     await userEvent.click(opener);
@@ -708,6 +709,22 @@ describe('Sign out anyway', () => {
     // Fixed copy, never the error's own words.
     expect(alert).not.toHaveTextContent('lock timed out');
     expect(await queuedIds()).toEqual(['speed-1']);
+  });
+
+  // Copilot review on #43: auth-js can throw after it has removed the session (storage that
+  // failed part-way, a channel to the other tabs that had closed). The device is signed out
+  // then, and what the confirm promised holds: the writes it named must not be there to be
+  // sent at the next sign-in.
+  it("deletes what it named, nobody else's, when the sign-out throws with the session already removed", async () => {
+    localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession()));
+    fakeSupabase.auth.signOut.mockImplementation(async () => {
+      localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+      throw new Error('channel closed');
+    });
+    const { opener } = await renderWithUnsent(speed, practice('s1'), practice('theirs', 'u2'));
+    await userEvent.click(opener);
+    await userEvent.click(confirmButton());
+    await waitFor(async () => expect(await queuedIds()).toEqual(['theirs']));
   });
 
   it('"Stay signed in", once everything has arrived, puts the question away and hands focus to Sign out, now on', async () => {

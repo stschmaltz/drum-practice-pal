@@ -33,35 +33,35 @@ import { supabase } from './supabase';
  *   stored now is newer than the token that was refused.
  * - `noConnection`: the auth server wasn't reached. Still signed in.
  * - `unclear`: an answer that says nothing about the session (a rate limit, a
- *   gateway's or a captive portal's page, a lock that timed out), or a session
- *   the server says is over that this device could not be signed out of (the
- *   sign-out failed with the session still stored). Still signed in; the next
- *   refusal asks again.
+ *   request that timed out, a gateway's or a captive portal's page, a lock
+ *   that timed out), or a session the server says is over that this device
+ *   could not be signed out of (the sign-out failed with the session still
+ *   stored). Still signed in; the next refusal asks again.
  */
 export type RefreshOutcome = 'refreshed' | 'signedOut' | 'discarded' | 'noConnection' | 'unclear';
 
 /**
- * The auth server's answers that are about the asking, not about the session:
- * "too many requests", and "too many concurrent token refresh requests on the
- * same session" (a 409 it gives when refreshes of one session collide).
+ * The auth server's answers that say the session is over: 400 (GoTrue's
+ * answer to a refresh token it doesn't know, has revoked or has seen used:
+ * `refresh_token_not_found` and its kin; the unknown token was checked on the
+ * local stack, GoTrue 2.198), and 401 and 403, its "not you" and "not allowed".
  */
-const RATE_LIMITED = 429;
-const CONFLICT = 409;
+const SESSION_ENDING_STATUSES: readonly number[] = [400, 401, 403];
 
 /**
- * Whether a failed refresh says the session is over: the auth server's own
- * refusal of it (a 4xx), or no session left to refresh. Not a rate limit (20
- * batch 6 Test: a 429 signed the user out of a session the server would still
- * have refreshed a minute later) or a conflict, not a failure of the server
- * itself (auth-js counts most 5xx as a dropped connection, not all), and not
- * an answer that isn't the auth server's (a gateway's or a captive portal's
- * page, which auth-js reports as unknown).
+ * Whether a failed refresh says the session is over: one of the auth server's
+ * own answers listed above, or no session left to refresh. Every other answer
+ * is "not known", listed here or not (a deny-list signed the user out for
+ * each one nobody had thought of: a 429, then a 409, then a 408): a request
+ * that timed out (408, Copilot review on #43), refreshes that collided (409),
+ * too early (425), a rate limit (429), a failure of the server itself
+ * (auth-js counts most 5xx as a dropped connection, not all), and an answer
+ * that isn't the auth server's (a gateway's or a captive portal's page, which
+ * auth-js reports as unknown).
  */
 export function sessionIsOver(error: unknown): boolean {
   if (isAuthSessionMissingError(error)) return true;
-  if (!isAuthApiError(error)) return false;
-  const { status } = error;
-  return status >= 400 && status < 500 && status !== RATE_LIMITED && status !== CONFLICT;
+  return isAuthApiError(error) && SESSION_ENDING_STATUSES.includes(error.status);
 }
 
 /**

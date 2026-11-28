@@ -603,6 +603,37 @@ describe('a queued write that is the first thing refused for its token', () => {
   });
 });
 
+// Copilot review on #43: auth-js removes the session and then throws before any subscriber
+// has heard SIGNED_OUT. The device is signed out; the confirm's promise and the page follow.
+describe('"Sign out anyway" confirmed, and the sign-out throws after the session was removed', () => {
+  it("deletes what was listed, nobody else's, and puts the sign-in page on show", async () => {
+    await offlineDb.outbox.bulkPut([SPEED, { ...PRACTICE, id: 'theirs', userId: 'user-2' }]);
+    serve(null);
+    openApp('/settings');
+    const signOutAsAuthJsDoes = fakeSupabase.auth.signOut.getMockImplementation()!;
+    fakeSupabase.auth.signOut
+      .mockImplementationOnce(async () => {
+        localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+        throw new Error('channel closed');
+      })
+      .mockImplementation(signOutAsAuthJsDoes);
+
+    const account = within(await screen.findByRole('main'));
+    await userEvent.click(await account.findByRole('button', { name: 'Sign out anyway' }));
+    const question = await screen.findByRole('group', { name: 'Sign out anyway' });
+    expect(await within(question).findByText('The new speed of 1 loop')).toBeInTheDocument();
+    await userEvent.click(within(question).getByRole('button', { name: 'Sign out and lose them' }));
+
+    await waitFor(async () => expect(await outboxIds()).toEqual(['theirs']));
+    expect(
+      await screen.findByRole('button', { name: 'Email me a sign-in link' }),
+    ).toBeInTheDocument();
+    expect(where()).toBe('/login?next=%2Fsettings');
+    expect(screen.queryByText(/Couldn't sign out/)).not.toBeInTheDocument();
+    expect(screen.queryByText(SIGNED_OUT_BY_SERVER)).not.toBeInTheDocument();
+  });
+});
+
 // Known gap (20 batch 6, fixes after Test), pinned: where storage can't be read (site data
 // blocked), sessionRefresh.ts takes the device for signed out already and forces nothing.
 describe('a session the server ended, on a device whose storage cannot be read', () => {

@@ -255,6 +255,12 @@ describe('a read refused for its access token', () => {
       new AuthUnknownError('Unexpected token < in JSON', new Error('not JSON')),
     ],
     // 20 batch 6 Review: the auth server's own answers that say nothing about the session.
+    // Copilot review on #43: a 408 with a JSON body is an `AuthApiError` too, and is about
+    // the request (it timed out), not the session.
+    [
+      'the request for the refresh timed out (408)',
+      new AuthApiError('Request Timeout', 408, 'request_timeout'),
+    ],
     [
       'the auth server had too many refreshes of this session at once (409)',
       new AuthApiError('Too many concurrent token refresh requests', 409, 'conflict'),
