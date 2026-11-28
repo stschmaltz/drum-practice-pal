@@ -39,7 +39,11 @@ export function AppShell() {
         </nav>
         <div className="mt-auto flex flex-col gap-2 border-t border-line px-1 pt-4 text-sm">
           <AccountLine email={user.email ?? ''} />
-          <SignOutButton className={`${ghostButtonClass} w-full justify-start`} />
+          {/* The sidebar has no room for the "Sign out anyway" question: Settings asks it. */}
+          <SignOutButton
+            className={`${ghostButtonClass} w-full justify-start`}
+            anyway="inSettings"
+          />
         </div>
       </aside>
 

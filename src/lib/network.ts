@@ -93,8 +93,10 @@ export function isTokenRefusal(error: unknown): boolean {
  * on when the connection is back; a write held back for want of a session,
  * `SessionNotLoadedError`, is one of those) or the access token's, never after
  * a refusal of the write. A token refusal reaches the retries only when the
- * write's refresh couldn't reach the server; one the server won't refresh is
- * a `TokenRefusedError`, which is final.
+ * write's refresh got no new token and no word that the session is over (no
+ * connection, discarded for another tab's, rate-limited); a session the
+ * server has ended is a `TokenRefusedError`, which is final, thrown once the
+ * device is signed out.
  */
 export function retryNetworkFailures(_failureCount: number, error: unknown): boolean {
   return isNetworkFailure(error) || isTokenRefusal(error);

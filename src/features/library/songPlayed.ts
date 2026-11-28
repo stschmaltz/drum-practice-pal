@@ -12,7 +12,8 @@
  */
 import { useCallback } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { putOutboxEntry, type OutboxHold } from '@/features/offline/outbox';
+import { putOutboxEntry, settleHold, type OutboxHold } from '@/features/offline/outbox';
+import { useSignedInAt } from '@/features/offline/useSignedInAt';
 import { useSignedInUser } from '@/lib/auth';
 import { queuedWriteRetry } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
@@ -62,8 +63,12 @@ export function playedAtAfterAnswer(
   return current === sent ? kept : latest([current, kept]);
 }
 
-/** One definition of the write, for a press on this page and for the replay of one an earlier page left. */
-function songPlayedOptions(queryClient: QueryClient, userId: string) {
+/**
+ * One definition of the write, for a press on this page and for the replay of
+ * one an earlier page left. `signedInAt`: the sign-in it was picked up under,
+ * which its outbox hold belongs to (outbox.ts).
+ */
+function songPlayedOptions(queryClient: QueryClient, userId: string, signedInAt: number) {
   const mutationKey = songKeys.plays(userId);
   return {
     mutationKey,
@@ -78,14 +83,10 @@ function songPlayedOptions(queryClient: QueryClient, userId: string) {
     }: SongPlayed) => {
       // Started first, awaited last, as a loop edit does: the list moves at once, and the
       // request goes only once the entry is stored.
-      const queued = putOutboxEntry({
-        kind: 'songPlayed',
-        id: queueId,
-        userId,
-        queuedAt,
-        songId,
-        playedAt,
-      });
+      const queued = putOutboxEntry(
+        { kind: 'songPlayed', id: queueId, userId, queuedAt, songId, playedAt },
+        signedInAt,
+      );
       // A read of the list already on its way is from before this write: landing after it,
       // it would put the old time back, and the old order would be persisted for offline
       // (Copilot review on #34). Not awaited, as the loop edits don't: the list moves at once.
@@ -106,11 +107,11 @@ function songPlayedOptions(queryClient: QueryClient, userId: string) {
     // refusal leaves the list's order a moment ahead of the server until its next read.
     onSettled: (
       _kept: string | null | undefined,
-      _error: Error | null,
+      error: Error | null,
       _variables: SongPlayed,
       context: { queued: OutboxHold } | undefined,
     ) => {
-      if (context) void context.queued.release();
+      if (context) void settleHold(context.queued, error);
       // The list held its own refetches while this was pending (`useSongs`); once the last
       // such write has settled it is read again, so what the server kept is what shows.
       // 1 is this mutation, still counted as pending inside its own onSettled.
@@ -130,8 +131,9 @@ export function markSongPlayedUnobserved(
   queryClient: QueryClient,
   userId: string,
   played: SongPlayed,
+  signedInAt: number,
 ): void {
-  void sendSongPlayedUnobserved(queryClient, userId, played);
+  void sendSongPlayedUnobserved(queryClient, userId, played, signedInAt);
 }
 
 /**
@@ -142,10 +144,11 @@ export function sendSongPlayedUnobserved(
   queryClient: QueryClient,
   userId: string,
   played: SongPlayed,
+  signedInAt: number,
 ): Promise<void> {
   return queryClient
     .getMutationCache()
-    .build(queryClient, songPlayedOptions(queryClient, userId))
+    .build(queryClient, songPlayedOptions(queryClient, userId, signedInAt))
     .execute(played)
     .then(
       () => {},
@@ -158,12 +161,15 @@ export function useMarkSongPlayed(): (songId: string) => void {
   const user = useSignedInUser();
   const queryClient = useQueryClient();
   const userId = user.id;
+  const signedInAt = useSignedInAt();
   return useCallback(
     (songId: string) =>
-      markSongPlayedUnobserved(queryClient, userId, {
-        songId,
-        playedAt: new Date().toISOString(),
-      }),
-    [queryClient, userId],
+      markSongPlayedUnobserved(
+        queryClient,
+        userId,
+        { songId, playedAt: new Date().toISOString() },
+        signedInAt,
+      ),
+    [queryClient, userId, signedInAt],
   );
 }

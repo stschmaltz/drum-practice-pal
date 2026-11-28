@@ -23,7 +23,9 @@ import { takeLeftoverOutboxEntries, type LeftoverEntry } from './outbox';
  *
  * No cancel on unmount: entries are claimed as they are read (so StrictMode's
  * second run finds none), and a claimed entry that isn't sent would wait for
- * the next page. After a sign-out the server refuses them, which drops them.
+ * the next page. After a sign-out the server refuses them as nobody's; their
+ * rows stay (outbox.ts) and this sends them when the same user is back.
+ * Another user's entries are never read: the outbox is asked for this user's.
  */
 export function useOutboxReplay(): void {
   const user = useSignedInUser();
@@ -44,23 +46,32 @@ export function useOutboxReplay(): void {
  * mutation holds the entry for itself as it queues it again; the replay's own
  * hold, from the read, is let go once that send has settled, so the entry is
  * this page's without a gap and its row goes with the last hold.
+ *
+ * The mutation queues itself a moment after this starts it, so it is given the
+ * sign-in the entry was read under (`signedInAt`): signed out in that moment,
+ * its hold is void like the read's, and the row stays (Copilot review on #43).
  */
 function replayEntry(
   queryClient: QueryClient,
   userId: string,
-  { entry, release }: LeftoverEntry,
+  { entry, release, signedInAt }: LeftoverEntry,
 ): void {
   if (entry.kind === 'session') {
-    void logSessionUnobserved(queryClient, userId, entry.record).then(release);
+    void logSessionUnobserved(queryClient, userId, entry.record, signedInAt).then(release);
     return;
   }
   if (entry.kind === 'songPlayed') {
-    void sendSongPlayedUnobserved(queryClient, userId, {
-      songId: entry.songId,
-      playedAt: entry.playedAt,
-      queueId: entry.id,
-      queuedAt: entry.queuedAt,
-    }).then(release);
+    void sendSongPlayedUnobserved(
+      queryClient,
+      userId,
+      {
+        songId: entry.songId,
+        playedAt: entry.playedAt,
+        queueId: entry.id,
+        queuedAt: entry.queuedAt,
+      },
+      signedInAt,
+    ).then(release);
     return;
   }
   // An edit made on this page before the outbox was read is newer, and joined the queue
@@ -72,7 +83,7 @@ function replayEntry(
   }
   const mutation = queryClient
     .getMutationCache()
-    .build(queryClient, loopEditOptions(queryClient, userId, entry.songId));
+    .build(queryClient, loopEditOptions(queryClient, userId, entry.songId, signedInAt));
   // A refusal has rolled back in the mutation's own callbacks.
   void mutation
     .execute({

@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
-import { putOutboxEntry, type OutboxHold } from '@/features/offline/outbox';
+import type { OutboxEntry } from '@/features/offline/offlineDb';
+import {
+  keepOutboxEntry,
+  putOutboxEntry,
+  settleHold,
+  type OutboxHold,
+} from '@/features/offline/outbox';
+import { useSignedInAt } from '@/features/offline/useSignedInAt';
 import { useSignedInUser } from '@/lib/auth';
 import { queuedWriteRetry } from '@/lib/network';
 import { sendRefreshingToken } from '@/lib/tokenRefresh';
@@ -84,9 +91,28 @@ function refetchLoopsWhenIdle(queryClient: QueryClient, userId: string) {
  * practice done offline, or on a page closed before its log got through, is
  * logged at the next start. Called before every send, whichever way it goes;
  * the caller releases the hold it gets once that send has its answer.
+ * `signedInAt`: the sign-in the session was practised under (outbox.ts).
  */
-export function queueSession(userId: string, record: SessionRecord): OutboxHold {
-  return putOutboxEntry({ kind: 'session', id: record.id, userId, queuedAt: Date.now(), record });
+export function queueSession(
+  userId: string,
+  record: SessionRecord,
+  signedInAt: number,
+): OutboxHold {
+  return putOutboxEntry(sessionEntry(userId, record), signedInAt);
+}
+
+/**
+ * Keeps a session on this device without sending it: for one that ended after
+ * `userId` was signed out of the device (the server ended the session
+ * mid-loop). It waits in the outbox under that user and is logged by the
+ * replay when they sign in here again; sent now it could only go as nobody.
+ */
+export function keepSessionForNextSignIn(userId: string, record: SessionRecord): Promise<void> {
+  return keepOutboxEntry(sessionEntry(userId, record));
+}
+
+function sessionEntry(userId: string, record: SessionRecord): OutboxEntry {
+  return { kind: 'session', id: record.id, userId, queuedAt: Date.now(), record };
 }
 
 /**
@@ -96,12 +122,12 @@ export function queueSession(userId: string, record: SessionRecord): OutboxHold 
  * request the connection dropped is tried again, so only the server's refusal
  * fails it.
  */
-function logSessionOptions(queryClient: QueryClient, userId: string) {
+function logSessionOptions(queryClient: QueryClient, userId: string, signedInAt: number) {
   return {
     mutationKey: sessionKeys.logs(userId),
     mutationFn: (record: SessionRecord) => sendRefreshingToken(() => logSession(userId, record)),
     onMutate: async (record: SessionRecord): Promise<OutboxHold> => {
-      const queued = queueSession(userId, record);
+      const queued = queueSession(userId, record, signedInAt);
       await queued.stored;
       return queued;
     },
@@ -111,14 +137,15 @@ function logSessionOptions(queryClient: QueryClient, userId: string) {
       else sessionLoopGone(queryClient, userId);
     },
     // Answered either way: logged, its loop gone, or refused (it would be refused again).
+    // Not answered at all with nobody signed in to send it: then the row stays (`settleHold`).
     // Only this send's hold: another send of the same session (a second "Try again") may
     // still be on its way, and the row is its copy too.
     onSettled: (
       _result: LogSessionResult | undefined,
-      _error: Error | null,
+      error: Error | null,
       _record: SessionRecord,
       queued: OutboxHold | undefined,
-    ) => queued?.release(),
+    ) => queued && settleHold(queued, error),
   };
 }
 
@@ -130,23 +157,26 @@ function logSessionOptions(queryClient: QueryClient, userId: string) {
 export function useLogSession() {
   const user = useSignedInUser();
   const queryClient = useQueryClient();
-  return useMutation(logSessionOptions(queryClient, user.id));
+  const signedInAt = useSignedInAt();
+  return useMutation(logSessionOptions(queryClient, user.id, signedInAt));
 }
 
 /**
  * The same mutation, run from the cache with no component behind it: for the
  * session that ends as the song page unmounts, when the hook's own observer is
  * on its way out. Resolves to whether it went through; there is nobody left to
- * show a failure to, so it doesn't reject.
+ * show a failure to, so it doesn't reject. `signedInAt` is the sign-in the
+ * session was picked up under: the screen's, or the replay's read.
  */
 export async function logSessionUnobserved(
   queryClient: QueryClient,
   userId: string,
   record: SessionRecord,
+  signedInAt: number,
 ): Promise<boolean> {
   const mutation = queryClient
     .getMutationCache()
-    .build(queryClient, logSessionOptions(queryClient, userId));
+    .build(queryClient, logSessionOptions(queryClient, userId, signedInAt));
   try {
     await mutation.execute(record);
     return true;

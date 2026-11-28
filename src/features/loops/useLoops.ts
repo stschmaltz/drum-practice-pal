@@ -8,7 +8,8 @@ import {
 } from '@tanstack/react-query';
 import type { Song } from '@/features/library/songForm';
 import { songKeys } from '@/features/library/useSongs';
-import { putOutboxEntry, type OutboxHold } from '@/features/offline/outbox';
+import { putOutboxEntry, settleHold, type OutboxHold } from '@/features/offline/outbox';
+import { useSignedInAt } from '@/features/offline/useSignedInAt';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import type { PracticeSession } from '@/features/practice/sessions';
 import { useSignedInUser } from '@/lib/auth';
@@ -202,8 +203,16 @@ interface LoopEditContext {
  * Every loop edit of the user's runs in one queue (`scope`): two waiting
  * offline would otherwise be sent at once when the connection came back, and
  * the server could get the newer speed first and keep the older one.
+ *
+ * `signedInAt` is the sign-in the edit was picked up under (`useSignedInAt()`
+ * for a screen, the read's for the replay): what its outbox hold belongs to.
  */
-export function loopEditOptions(queryClient: QueryClient, userId: string, songId: string) {
+export function loopEditOptions(
+  queryClient: QueryClient,
+  userId: string,
+  songId: string,
+  signedInAt: number,
+) {
   return {
     mutationKey: loopKeys.writes(userId),
     scope: { id: loopKeys.writes(userId).join('/') },
@@ -219,15 +228,10 @@ export function loopEditOptions(queryClient: QueryClient, userId: string, songId
       // Started first, awaited last: the screen shows the edit without waiting for the
       // database, and the request goes only once the entry is stored (its removal, when
       // the answer comes, is queued behind it).
-      const queued = putOutboxEntry({
-        kind: 'loopEdit',
-        id: queueId,
-        userId,
-        queuedAt,
-        songId,
-        loopId,
-        changes,
-      });
+      const queued = putOutboxEntry(
+        { kind: 'loopEdit', id: queueId, userId, queuedAt, songId, loopId, changes },
+        signedInAt,
+      );
       // A refetch landing after this would overwrite the optimistic value. Every
       // loops query, since the home page's list holds the loop too.
       await queryClient.cancelQueries({ queryKey: loopKeys.forUser(userId) });
@@ -262,11 +266,12 @@ export function loopEditOptions(queryClient: QueryClient, userId: string, songId
     },
     onSettled: (
       _saved: Loop | undefined,
-      _error: Error | null,
+      error: Error | null,
       _variables: LoopUpdate,
       context: LoopEditContext | undefined,
     ) => {
-      if (context) void context.queued.release();
+      // The row goes for the server's answer, and stays if nobody was signed in to send it.
+      if (context) void settleHold(context.queued, error);
       return invalidateWhenIdle(queryClient, userId);
     },
   };
@@ -280,7 +285,8 @@ export function loopEditOptions(queryClient: QueryClient, userId: string, songId
 export function useUpdateLoop(songId: string) {
   const user = useSignedInUser();
   const queryClient = useQueryClient();
-  return useMutation(loopEditOptions(queryClient, user.id, songId));
+  const signedInAt = useSignedInAt();
+  return useMutation(loopEditOptions(queryClient, user.id, songId, signedInAt));
 }
 
 /** Whether a mutation's variables are a write of this loop's status. */

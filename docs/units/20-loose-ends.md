@@ -7,6 +7,7 @@ One section per batch of `docs/loose-ends.md`.
 The running list for Shane (`docs/loose-ends.md`, Decisions for Shane, has each decision's options and reasoning). Each was built without waiting for an answer; he can overrule any of them.
 
 - **D1, does the Tab page still play loops?** Built: **A**, keep the loop sheet and fix its three cheap faults (batch 4, built here: the count-in that starts a run closes the sheet, focus goes to its header, the reopened sheet shows the playing loop; typed bars come on screen under either answer). Not built: B, make the sheet a list of links to the practice screen (a unit of its own, never started without his say).
+- **D2, what happens to unsent practice when a sign-out is forced, or can't happen?** Built: **B** (batch 6): the outbox is kept across every sign-out and sent when the same user signs in on the device again, never under another account; and "Sign out anyway", built after Shane's yes on 2026-11-28, says what hasn't been saved and deletes only that on "Sign out and lose them". Two choices inside it he can overrule: another user's unsent writes are left on the device unread rather than dropped when someone else signs in (D2 as written said drop; that would be a silent delete), and "Sign out anyway" stays off while offline like Sign out itself (one line to allow). Not built: A, leave both; C, only "Sign out anyway".
 - **D4, should a loop's History group sessions by day?** Built: **B**, one row per day practised (batch 5): the day, its play time, the speed most of it was played at (the slower on a tie, the Stats chart's rule) and its passes. Sessions are stored one per stop, as before. Not built: A, leave a row per session.
 - **D9, which count-ins close the Tab page's loop sheet?** (new with batch 4) Built: **A**, only the count-in that starts a run, and never while the loop form is open. With "before every repeat", a sheet opened mid-loop stays open and each repeat's count-in is heard but not seen behind it on a phone and a tablet. Not built: B, every count-in closes it (one line, but the sheet then closes under the finger at every pass); C, A plus a beat count in the sheet's header (QA's idea, small).
 - **D10, what does History say about a day that had a try at full speed?** (new with batch 5) Built: **A**, one line under the History's total, in the Stats page's own sentence: "Each day counts at the speed you spent the most time at, so a quick try at full speed isn't a day at full speed." Not built: B, "mostly 80%" in each row; C, the day's top speed beside it ("80%, up to 100%"), which needs the tracker to keep that speed and a column to store it.
@@ -993,6 +994,730 @@ One comment on PR #40 (id 4726553546, `sessionTracker.ts`), confirmed and fixed.
 **Async windows and inputs:** none added. The tracker is a pure reducer; the case is two inputs at one timestamp, which the new tests feed.
 
 **Checks:** `npm run check` green. No e2e (a pure tracker rule, nothing else changed).
+
+## Batch 6: Sign-in and sign-out
+
+### Build
+
+Items 13.01, 13.05a and 13.05b of `docs/loose-ends.md` (D2, option B; Shane said yes to "Sign out anyway" on 2026-11-28). No migration.
+
+**Walk-through (docs/product.md)**
+
+- _Day one, one song:_ nothing new on screen while things work. A read refused for its token now mends itself (or lands on the sign-in page and comes back to where it was) instead of leaving "Your sign-in has run out" with no way on. No step added.
+- _A missing piece:_ a song with only a link has one queued write, its played time; it is kept across a forced sign-out like the rest, and "Sign out anyway" names it ("When you last played 1 song"). Nothing here needs a tab, a loop or a recording.
+- _Offline at the jam space:_ a token can't be refused and a sign-out can't be forced without the server, so 13.01 and 13.05a don't arise. Sign out stays off offline as before, and "Sign out anyway" is locked with it, under the same "once you're back online" note: a user who signed out there could not sign in again until the connection was back.
+- No forced order and no chore. "Sign out anyway" is a second, optional door, and it only asks its question when pressed.
+
+**13.01: a read refused for its token**
+
+- New `src/lib/tokenRecovery.ts`, wired as the query cache's `onError` in `queryClient.ts`. On `isTokenRefusal` (PGRST301, PGRST303) the first refusal of a burst calls `supabase.auth.refreshSession()` once; refusals that arrive while it is out join it. When it lands, every query a screen is showing whose error is such a refusal is read again.
+- A refresh the server refuses signs this device out (`signOut({ scope: 'local' })`); `AuthProvider` hears `SIGNED_OUT` and `RequireAuth` sends the user to `/login?next=…`. The explicit sign-out is needed: auth-js 2.119 keeps the session after a refused refresh whenever the stored access token hasn't expired by this device's clock, which is exactly the case here (supabase-js would have refreshed an expiring one itself).
+- Not a sign-out: a refresh that lacked a connection (`isAuthRetryableFetchError`), one auth-js threw away because the stored session changed under it (`isAuthRefreshDiscardedError`, another tab refreshed: the queries are read again), and a throw that is no answer from the server.
+- No loops: for `FRESH_TOKEN_MS` (10 s) after a refresh, a query refused again is read once more without a refresh (it may have been sent with the old token) and after that keeps its error. A new token refused is not a sign-out. Queries no longer retry a token refusal (`retryUnlessTokenRefused` replaces `retry: 2`; other failures still get two more tries).
+- **The 42501 case (batch 2's note to this batch): covered, lightly.** A read sent with no session in memory while one is stored goes out as `anon` and gets 42501, which `isTokenRefusal` doesn't match and which a missing grant also gives. No refresh is asked for it (supabase-js is already retrying one, and asking is what its 60 s failure cache answers). Instead `AuthProvider` calls `rereadRefusedQueries` on every `TOKEN_REFRESHED`, which reads again every query on show whose error is a token refusal or a 42501. So the screen recovers when supabase-js's refresh lands (its timer ticks every 30 s), whoever refreshed, in every tab. A genuine 42501 is read once more per token refresh, about hourly, which is harmless. The copy shown meanwhile is still "The server refused it."
+
+**13.05a: unsent practice survives a forced sign-out**
+
+- `clearOfflineData` (`offlineData.ts`) no longer empties the outbox: song files and the persisted cache go, as before; queued writes stay.
+- Entries were already keyed by user id and read by it (`takeLeftoverOutboxEntries(userId)`), so the replay sends them when the same user next signs in on the device, on the same page or after a reload.
+- **Another user's entries are left unread, not dropped.** The batch's hard rule is that only "Sign out anyway" may delete data, so nothing deletes them when someone else signs in. They are never read for that user (the outbox is asked for one user id), never sent under their token, and don't hold up their Sign out. If the first user comes back to the device, their practice is sent. What stays on the device is small rows (a loop's id, a speed, a time), shown nowhere. (D2's text said "drop them when another does"; that would be a silent delete.)
+- `outbox.ts`, the one change to its hold machinery, and why it was needed: a write still out at a forced sign-out goes on in memory, is answered as nobody's (42501 or no rows) and then released its hold, which deleted the row. Keeping the table was not enough. Each `Claims` now records the sign-in it was made under (`signedInAt`, `offlineData.ts`'s generation, which `clearOfflineData` moves on): a `release()` from before the last sign-out leaves the row and does nothing else, and such claims no longer hide an entry from the replay. A delete begun before the sign-out can't drop a claim made after it (`queuedHere.get(id) === claims`). Nothing else in the file changed; `tokenRefresh.ts` is untouched.
+- "Never under another account" rests on what was already there: every queued write's API function scopes by `user_id` and RLS checks it, so a leftover send made after the next user signed in on the same page updates no row or is refused, and its row is kept for its own user.
+
+**13.05b: "Sign out anyway"**
+
+- `SignOutButton`: while Sign out is off for unsent writes, a quiet "Sign out anyway" button sits under the existing note. Pressing it puts a question in its place (a `dangerPanelClass` group, `role="group"`, focused on mount, no modal). It lists what is waiting and offers "Sign out and lose them" (`dangerButtonClass`) and "Keep waiting". Nothing is signed out or deleted by asking.
+- Only the confirm signs out, through the same `useSignOut` mutation with `{ discardUnsentOf: userId }`; once the device is signed out (`readStoredSession() === null`) it calls `discardUnsentWrites(userId)`, the one function that deletes outbox rows, and only that user's. auth-js removes the local session before it asks the server to revoke it, so this works on a connection that never answers; the revoke's failure doesn't undo the sign-out, and the promised delete still happens. If the session is still stored (the sign-out really failed), nothing is deleted and "Couldn't sign out." shows.
+- The list is `useUnsentLines(userId)` (`unsentWrites.ts`), live from the outbox (any tab's entries) and the mutation cache; wording and counting are pure, in `unsentSummary.ts`.
+- Focus: the question focuses itself; "Keep waiting" hands focus back to "Sign out anyway" (or to Sign out, if the writes arrived meanwhile); if the writes arrive while focus is on "Sign out anyway", which then leaves, focus goes to Sign out, now on; after the sign-out the page is the sign-in page.
+- The sidebar's Sign out (tablet and laptop) has no room for the question, and the sidebar doesn't scroll, so there the note is followed by a link, "Sign out anyway, in Settings".
+
+**The exact copy**
+
+- Button: `Sign out anyway` (sidebar link: `Sign out anyway, in Settings`)
+- Question: `These haven't reached the server yet. If you sign out now they are deleted from this device and can't be got back:`
+- Its list, one line per kind that is waiting:
+  - `1 practice session` / `3 practice sessions`
+  - `The speed of 1 loop` / `The speeds of 2 loops`
+  - `1 loop marked finished or reopened` / `2 loops marked finished or reopened`
+  - `1 other change to a loop` / `2 other changes to loops`
+  - `When you last played 1 song` / `When you last played 2 songs`
+  - `A save that is still in progress` (an upload, a song edit or delete, a settings save or a recordings save this page is sending)
+  - `Your latest practice or changes` (when the outbox can't be read, or nothing above fits)
+- Buttons: `Sign out and lose them`, `Keep waiting`; while it runs, `Signing out…`
+- If everything arrives while it is asking: `Everything has arrived now, so signing out loses nothing.` with `Sign out` and `Stay signed in`
+- Unchanged: the notes above it, and `Couldn't sign out. …` from `failureCopy`. No error's own message is rendered.
+
+**Files touched**
+
+- New: `src/lib/tokenRecovery.ts`, `tokenRecovery.test.ts`; `src/features/offline/unsentSummary.ts`, `unsentSummary.test.ts`
+- `src/lib/queryClient.ts`, `src/lib/AuthProvider.tsx`, `AuthProvider.test.tsx`, `src/lib/routes.ts` (`SETTINGS_PATH`), `src/features/shell/navItems.ts`, `src/features/shell/AppShell.tsx`
+- `src/features/offline/offlineData.ts`, `outbox.ts` (`signedInAt`, `watchOutbox`), `unsentWrites.ts` (`useUnsentLines`), `useOutboxReplay.ts` (comment), `offlineStore.test.ts`, `queuedWrites.test.tsx`
+- `src/features/auth/SignOutButton.tsx`, `SignOutButton.test.tsx`, `useAuthActions.ts`
+- `src/test/setup.ts` (empties the outbox after each test, now that a sign-out keeps it)
+- `tests/e2e/auth.spec.ts` (two cases), `settings.spec.ts` (one), `design.spec.ts` (one), `offline.spec.ts` (one assertion; the Sign out locator made exact, as in the other two)
+- `AGENTS.md`: a new "Sign-in and sign-out" section; four sentences elsewhere that said the old thing
+
+**Decisions**
+
+- The refresh after a token refusal lives in one place for queries (the cache's `onError`), not in each API function, and re-reads through `TOKEN_REFRESHED` as well as after its own refresh, so a refresh made by a queued write or another tab mends this tab's screens too.
+- Only queries a screen is showing are read again. One nobody shows is read when a screen mounts it.
+- A new token refused too leaves the error on show and signs nobody out: the task makes "the server won't refresh" the only forced sign-out, and a server whose clock disagrees would otherwise bounce the user to sign in for ever.
+- The outbox is kept at every sign-out, not only a forced one. `AuthProvider` can't tell them apart, and it needn't: the user's own Sign out runs only with the outbox empty of their entries, and "Sign out anyway" deletes them itself. A write that slips in between the press and the sign-out is now kept for the next sign-in, where it used to be deleted without a word.
+- "Sign out anyway" stays off while offline, though auth-js 2.119 could sign out locally without a connection. The task asks for the four online-only parts to stay, the existing note already says why, and a user signed out with no connection can't get back in. **For Shane:** it is one line to allow if wanted.
+- Loops and songs are counted, not entries: a speed nudged five times is one thing lost.
+- When everything arrives while the question is open, its button becomes the plain guarded sign-out and deletes nothing, so a write queued in the instant before the press is never deleted unnamed.
+- The question is not optimistic and can't be pressed twice (a ref set at the press; `isPending` is drawn too late for a double press).
+
+**Async windows and inputs**
+
+- _The refresh after a token refusal, pending_ (new).
+  - Another query refused: joins; read again when the refresh lands (test).
+  - A query refused after the refresh landed, sent before it: one more read, no refresh (test).
+  - The same query refused again with the new token: nothing more (test).
+  - The user signs out, or another tab does: auth-js discards the refresh; the re-read finds an empty cache.
+  - Another tab refreshes first: discarded here, queries read again with the token now stored (test).
+  - The connection drops: not a sign-out; the next refusal asks again (test). Until something reads the query again its error stays (Known gaps).
+  - Offline: can't start (no refusal without the server).
+  - A queued write refused at the same moment: its own `refreshSession()` joins auth-js's one request.
+  - The screen unmounts: nothing here is tied to a component; an unshown query isn't read again (test).
+- _The local sign-out after a refused refresh_ (new): removes the session and emits `SIGNED_OUT` before the revoke request, whose answer is not needed. A subscriber that throws is caught (test).
+- _A queued write still out at a sign-out_ (changed).
+  - Its answer, whatever it is: the row stays (tests in `offlineStore.test.ts` and through `useLogSession` / `useUpdateLoop`).
+  - The same user signs in on the same page before it answers: the replay takes the entry; the old send's late release takes nothing from it (test). Both may then send it once each; every queued write is safe to send twice.
+  - Another user signs in: nothing read, nothing sent (test).
+  - A row delete begun before the sign-out, finishing after the replay claimed the id: the claim holds (test).
+  - The page closes: the row is there for the next start.
+- _The "Sign out anyway" question on show_ (new).
+  - Writes arrive one by one: the list follows; at none, it says so and the button is the plain sign-out (test).
+  - A write queued after that, before the press: the press is refused and the question lists it (test).
+  - The connection drops: both the opener and the confirm are locked with `aria-disabled`, focus stays, a press does nothing, also one made before the lock is drawn (tests).
+  - "Keep waiting": closes, focus back (test). Locked while the sign-out runs.
+  - Another tab signs out: `SIGNED_OUT` reaches this tab, the guard redirects and the question goes with the page.
+  - Navigation away: the question's state goes with the component; nothing was started.
+- _The sign-out the confirm starts, pending_ (changed: it may now discard).
+  - A second press, or "Keep waiting": refused (test).
+  - Fails with the user still signed in: nothing deleted, the question stays for another try (test).
+  - Returns an error with the device signed out: the writes are deleted as promised (test).
+  - Other tabs: they hear `SIGNED_OUT`; their holds become void; the rows were deleted by this tab from the database they share.
+  - The page closes between the sign-out and the delete: the rows stay and are sent at the user's next sign-in. The loss promised didn't happen; nothing is lost that wasn't named.
+
+**Known gaps**
+
+- After a refresh that failed for the connection, nothing reads the refused queries again until something else does (window focus, reconnect, a screen opening). A refusal and a lost connection inside the same second.
+- For a moment between the refusal and the re-read the screen shows its error ("Your sign-in has run out…" on a first load). It is replaced as the read lands; no spinner was added for it.
+- The sign-in page says nothing about why the user was sent there after a forced sign-out. It was so before for every forced sign-out; `RequireAuth` passes no reason.
+- A song file's download from Storage refused for its token is not covered: Storage's errors carry no PGRST code.
+- A write still retrying in memory when its user is signed out and signs in again on the same page, before that write's next try, can land from the old send as well as from the replay. Harmless for a session (insert, ignore duplicates). For two edits of one loop the old send is outside the new replay's ordering, so the older value could land last; it needs a forced sign-out, two unsent edits of one loop and a sign-in within the retry's back-off (30 s at most).
+- A kept entry can be weeks old when its user next signs in on that device, and a replayed loop speed can then overwrite a newer one saved elsewhere. This is the accepted replay risk of Unit 11, with a longer wait.
+- After "Sign out anyway", a write this tab still had in memory dies at its next try (refused as nobody's). If the same user signs in again on that page first, it can land after all. The user was told it would be lost and it wasn't.
+- The count in the question can be one behind a write queued in the instant before the confirm, while writes are still listed.
+- "Sign out anyway" in the sidebar is a link to Settings, so on a laptop it is one click more.
+- Not run: `npm run test:db` (nothing touches the database), the tablet project, any real device, Safari or Firefox. No e2e forces a sign-out with a write unsent (it is unit-tested through the hooks); the Test stage may want one.
+- The question was checked by the design audit, not looked at by eye.
+
+**How to verify**
+
+- `npm run check` (green: 6499 tests passed, 2 skipped).
+- `npx vitest run src/lib/tokenRecovery.test.ts src/lib/AuthProvider.test.tsx src/features/offline src/features/auth`. The new tests were seen failing first: the recovery and summary tests before their modules existed, the `AuthProvider` case before the `TOKEN_REFRESHED` line, the outbox and forced sign-out cases with `outbox.ts` put back (5 failed), and the 12 then 3 "Sign out anyway" cases before the component changed.
+- `E2E_PORT=4383 npx playwright test tests/e2e/auth.spec.ts tests/e2e/settings.spec.ts tests/e2e/design.spec.ts tests/e2e/offline.spec.ts --project=phone --project=desktop` (76 passed, 6 skipped as before; no screenshots rewritten).
+- By hand (none of these was run by Build; the e2e cases are the same three paths with the requests answered by `page.route`):
+  - 13.01: sign in on the dev server, change one character in the middle of `access_token` in the `sb-…-auth-token` entry of localStorage, and reload. The lists should load after one request to `/auth/v1/token`, where they used to stop at "Your sign-in has run out."
+  - 13.05b: a write has to hang, not fail (DevTools' request blocking fails it at once, which holds nothing up). With a custom throttling profile of a very long latency, change a setting and press Save: Sign out goes off with its note and "Sign out anyway" appears; it lists "A save that is still in progress"; "Keep waiting" changes nothing; "Sign out and lose them" lands on the sign-in page.
+  - 13.05a: there is no handy way to make the local server refuse a refresh while a write is unsent; `queuedWrites.test.tsx` ("writes still unsent at a sign-out the server forces") is the proof to read.
+
+### Test
+
+**Summary.** The build's unit tests covered each fix on its main path. This stage adds the windows its list named without a test, takes each acceptance line through the real app (jsdom, on the real routes, guard and `AuthProvider`) and through Chromium at the phone and desktop projects, and breaks the app to see each new test fail. 35 Vitest tests and 6 e2e tests are new (3 more are written as known bugs: `it.fails` ×3, `test.fixme` ×1). One app file changed, by one small helper (`sessionIsOver` in `tokenRecovery.ts`, bug 3). No test id was added.
+
+**One line of the acceptance is not met: see bug 1.** Practice queued before a forced sign-out is kept only when a read meets the dead session first. When the queued write meets it first, which is what happens while practising, the write is deleted from the device before anything signs it out.
+
+**Tests per acceptance line**
+
+- **A query refused for its token either recovers by itself or lands the user on `/login?next=…`.**
+  - _What the user sees, on the Songs page inside the real app_ (new `src/features/auth/forcedSignOut.test.tsx`): the flash is pinned. While the refresh is out the page shows "Couldn't load your songs. Your sign-in has run out. Sign in again to carry on." with "Try again"; once the refresh lands it shows "Loading your songs…" for the second read; then the list. One refresh, two reads, no redirect. "Try again" pressed during the flash starts no second refresh. A refresh the server refuses: the sign-in page, `next` holding the path and its search encoded (`/login?next=%2F%3Fq%3Dfill%26sort%3Dadded`), no alert, the device's song files gone and the unsent write kept; signing in again lands on the same search. A refresh that lacked a connection: still signed in, the error stays (the build's known gap, pinned) and "Try again" mends it. A read sent with no session (42501): "The server refused it…", no refresh asked, read again on `TOKEN_REFRESHED`.
+  - _The module_ (`tokenRecovery.test.ts`, 12 new): a burst the server won't refresh signs out once, and a read refused while that sign-out is under way asks for nothing more; two tabs (the other's `TOKEN_REFRESHED` reads again, this tab's refresh comes back discarded: nobody signed out, nothing read twice); `TOKEN_REFRESHED` heard before the refresh answers, as auth-js sends it, with the new token refused too (two reads, not three: the loop guard in that order); "Try again" during the refresh (its read, refused with the old token, is read once more); a refusal with the connection dropping in the same second (error kept, recovers on reconnect); with the app's own retry function, a read dropped then refused on the retry; a rate limit, a page that isn't the auth server's, and no session left (bug 3); a refused Storage download (known gap, pinned: no refresh, not read again on `TOKEN_REFRESHED`, retried with the same token); and one test on the app's real `queryClient`, which fails if it is unwired.
+  - _e2e_: the build's two cases in `auth.spec.ts`. The first was flaky (bug 4, fixed in the test).
+- **Practice queued before a forced sign-out reaches the server after the same user signs in again, and never reaches another user's account.**
+  - _e2e, `auth.spec.ts`, "a sign-out the server forces with a loop speed still unsent"_: a loop's speed set to 80% while the connection drops every loop write, then the server refuses the token to reads and won't refresh. (1) After a page load (phone and desktop): one outbox row, the user's; song files gone; the server still at 100%; after the magic link exactly one PATCH is answered, 200, with this user's token and `{ speed_ratio: 0.8 }`, and the outbox is empty. (2) On the same page, signing in with the emailed code (desktop): saved, by one or two PATCHes of the same value, all this user's (the build's known gap, pinned: the send still in memory may go too). (3) Another user signs in on the same page (desktop): the first user's write, still retrying in memory, goes out under the second user's token; every such request names the first user's row (`user_id=eq.<first>`), the server answers 4xx, the first user's speed is still 100% and the second user has no loop; the outbox row is unchanged; the second user's Sign out is on with no note and no "Sign out anyway", and their sign-out leaves the row; the first user signs in and the speed is saved once, as theirs.
+  - _Vitest_ (`queuedWrites.test.tsx`, 6 new that pass): the same hard path through the hooks, for a loop's speed and for a practice session (every send carries the first user's id, never the second's; the row is kept and not counted for the second user); the same user back on the same page within the retry's wait (sent by the replay and by the old send, same value, the row gone once); a kept entry replayed three weeks later still sends its old value over a newer one saved elsewhere (known gap, pinned); and "Sign out anyway" followed by the same user signing in on that page (below).
+  - _`SignOutButton.test.tsx`_: another user signed in on the device is offered nothing for the first user's rows, and their sign-out leaves them.
+- **Behind a connection that never answers the user can still sign out, after being told what won't be saved.**
+  - _`SignOutButton.test.tsx`, 11 new, one of them the other-user case above_: every kind listed in its own words in one order, loops and songs counted once (two sessions, two loops' speeds from three entries, a finish, a rename, two songs from three entries, a save in progress), another user's rows never counted; an outbox that can't be read ("Your latest practice or changes", beside a save in progress, which is how unreadable is told from empty); a queued write with no row; a write another tab queues while the question is open joins the list; nothing is deleted while the sign-out is under way, only once the device is signed out; a sign-out that throws deletes nothing and says so in fixed copy; "Stay signed in" hands focus to Sign out; "Keep waiting" still answers offline and hands focus to the opener, locked; StrictMode (asks once, signs out once, deletes once); the count one behind a write queued in the instant before the confirm (known gap, pinned).
+  - _A sign-out from elsewhere while the question is open_ (`forcedSignOut.test.tsx`): the page goes to `/login?next=%2Fsettings`, this tab signs nobody out and deletes nothing.
+  - _e2e, `settings.spec.ts`_: with one of each kind left by an earlier page and writes that never answer: the five lines; the sidebar's "Sign out anyway, in Settings" goes to Settings and asks nothing (desktop; absent on a phone); "Keep waiting" leaves all eight rows and gives focus back; offline with the question open the confirm is locked where it stands and a forced press does nothing, and the opener is locked too; the confirm lands on `/login` and the outbox is empty; signing in again sends none of it. A second case: another user's rows on the same device are still there after "Sign out and lose them".
+  - _e2e, `design.spec.ts`_: the question with every kind listed at 390 px, 320 px and 1440 px: `expectWellDrawn`, focus rings, no text outside the box, the box inside the window, both buttons 44 px high and on show.
+
+**Does a write still in memory after "Sign out anyway" reach another account?** No. It is the same path as (3) above: it can only be sent with its own user's id in the request (the loop update's filter, the session row's `user_id`), which the server refuses under anyone else's token. What can happen is the build's known gap, pinned in `queuedWrites.test.tsx`: if the same user signs in again on that page before the write's next try, it lands after all, though they were told it was lost.
+
+**Bugs found**
+
+1. **A queued write that is the first thing refused for its token, with the refresh refused too, is deleted from the device: the loss 13.05a was built to stop. Blocker for the acceptance line; not fixed (the fix is in `tokenRefresh.ts`, which the batch was told to leave alone, and it is a decision: should a write sign the device out?).**
+   - _Why:_ `sendRefreshingToken` turns a refused refresh into `TokenRefusedError`, which is final. auth-js keeps the session after such a refresh while the stored token hasn't expired by the device's clock, so nothing has signed the device out, the write's hold is still good, and its release deletes the outbox row. The read that follows (the failed edit's own refetch) then signs the device out, with nothing left to keep.
+   - _How likely:_ this is the usual order, not a corner. Reads are cached for 30 s and a write goes out at once, so while practising the queued write meets a dead session before any read does. It needs a token the server refuses while the device still thinks it good (a session ended on the server with the device's clock behind, a rotated signing secret), which is exactly the case `tokenRecovery.ts` exists for.
+   - _Repro (e2e, `auth.spec.ts`, `test.fixme`, seen failing with the marker off):_ play a loop, make the server answer every request 401 PGRST303 and the refresh 400, set the speed to 80%. The page goes to `/login` and the outbox is empty; after signing in the loop is still at 100%.
+   - _Repro (Vitest, `queuedWrites.test.tsx`, "when the queued write is the first to meet the dead session"):_ `it.fails` states what should happen; a second test pins today's loss.
+   - _Suggested fix:_ in `sendRefreshingToken`, when the refresh says the session is over, sign out of this device (as `tokenRecovery.ts` does) before failing the write. The sign-out moves the generation on, the hold is void, the row stays for the next sign-in. Then take `.fails` and `fixme` off, and change `tokenRefresh.test.ts`'s "a refused refresh is a final refusal".
+2. **Same module, same row of the checklist ("what counts as a refusal"): a refresh that auth-js discarded because another tab refreshed first, and one the auth server rate-limited (429), also fail the write for good and delete its row. Medium; not fixed (same file).** Two tabs each with a queued write refused for its token is the first case; both refresh, one is discarded, and that tab's write is dropped though a good token is now stored. `it.fails.each` in the same describe. The fix is the classification `tokenRecovery.ts` has (`sessionIsOver`): discarded sends again, a rate limit is left to the retries.
+3. **A rate-limited refresh signed the user out. Low to medium; fixed (one helper, `tokenRecovery.ts`).** `refreshOnce` signed out on any `AuthError`. A 429 from the auth server is an `AuthApiError`, and a 4xx page that isn't JSON (a gateway, a captive portal's 511) is an `AuthUnknownError`: both ended a session the server would have refreshed a minute later, emptied the device's files, and sent the user to ask for an email that may be rate-limited too. Now `sessionIsOver`: the auth server's own answer other than 429, or no session left. Three tests; AGENTS.md says the rule.
+4. **The build's e2e "recovers by itself" failed one run in about twenty** (`expect(refreshes).toBe(1)` read 0). After the reload the list shows from the cache kept for offline before the refused read and its refresh have happened. The counts are polled now; 48 runs passed.
+5. **Not this batch's, noted:** `offline.spec.ts`'s "signing out empties the device: song files, queued writes and the cache kept for offline" still passes, because the user's own sign-out waits for an empty outbox, but its title says what is no longer true. Readability may want to rename it.
+
+**Known gaps pinned (the build's list, each with a test now)**
+
+- The error flash between a refusal and the re-read, and what it says (`forcedSignOut.test.tsx`).
+- Nothing reads again by itself after a refresh that lacked a connection; reconnect and "Try again" do (`tokenRecovery.test.ts`, `forcedSignOut.test.tsx`).
+- A Storage download refused for its token isn't recovered (`tokenRecovery.test.ts`).
+- The same user back on the same page: the old send and the replay both go (`queuedWrites.test.tsx`, e2e (2)).
+- A kept entry replayed weeks later overwrites a newer value (`queuedWrites.test.tsx`).
+- A write in memory lands after "Sign out anyway" if the same user is back on that page first (`queuedWrites.test.tsx`).
+- The count one behind a write queued in the instant before the confirm (`SignOutButton.test.tsx`).
+
+**Found while testing, not a bug**
+
+- A forced sign-out needs a read that reaches the server. Stats, opened by its nav link straight after a song, showed sessions read seconds before (the streak badge's) and asked nothing, so nothing was refused. The e2e makes the read happen as coming back to the tab does (`visibilitychange` until the cache is stale). It is also why bug 1's order is the usual one.
+
+**Checked by breaking the app (each restored)**
+
+- `tokenRecovery.ts`: any auth error signs out (the 429 and unknown-answer tests fail); no sign-out with no session left; re-read again when the own refresh answers (the `TOKEN_REFRESHED`-first test); no extra read for a refusal after the refresh ("Try again" during the refresh, and the build's late-refusal test); every refusal asks for a refresh (the burst tests and four of the screen tests); token refusals retried (the app-retries test and the wired-client test).
+- `queryClient.ts` unwired (the wired-client test); `AuthProvider` without the `TOKEN_REFRESHED` line (the 42501 screen test).
+- `offlineData.ts`: sign-out empties the outbox (the screen test, six `queuedWrites` tests, and, with the app rebuilt, e2e (1) and (3)); the discard takes everyone's rows (three component tests and the e2e "another user's writes").
+- `outbox.ts`: a hold from before the sign-out still deletes (four tests); the replay reads every user's entries (four); the outbox watch counts every user's entries (three); an unreadable outbox read as empty (one, after the test was made to tell the two apart: it passed vacuously at first); any user's entries hold up Sign out (two).
+- `loopsApi.ts`: the update not scoped by `user_id` (the other-account loop test).
+- `useAuthActions.ts`: the discard before the sign-out (three). `SignOutButton.tsx`: no focus hand-back from "Keep waiting" (four); the confirm not refused offline (two). `unsentSummary.ts` / `unsentWrites.ts`: speeds counted by entry, saves in progress never named, no line for a write with no row, the list read once and not kept up (one to three each).
+
+**Files**
+
+- New: `src/features/auth/forcedSignOut.test.tsx`, `tests/e2e/unsentPage.ts`
+- Tests added to: `src/lib/tokenRecovery.test.ts`, `src/features/auth/SignOutButton.test.tsx`, `src/features/offline/queuedWrites.test.tsx`, `tests/e2e/auth.spec.ts`, `tests/e2e/settings.spec.ts`, `tests/e2e/design.spec.ts`
+- App: `src/lib/tokenRecovery.ts` (`sessionIsOver`, bug 3)
+- `AGENTS.md`: what counts as the session being over, and the test patterns above
+
+**Not covered**
+
+- Safari, Firefox, a real device, the tablet project. Two real browser tabs (the two-tab cases are unit tests on what auth-js tells each tab). A real 429 from the local auth server.
+- `offline.spec.ts` was not touched and not run again; the build ran it.
+- `npm run test:db`: no database test was added. "Never under another account" rests on RLS, which `tests/db` already proves, and on the e2e above against the real server.
+
+**Results**
+
+- `npm run check`: green. 6534 passed, 3 expected failures (bugs 1 and 2), 2 skipped.
+- `E2E_PORT=4383 npx playwright test tests/e2e/auth.spec.ts --project=phone --project=desktop`: 28 passed, 4 skipped (the fixme on both, and the two desktop-only cases on phone).
+- `… tests/e2e/settings.spec.ts tests/e2e/design.spec.ts --project=phone --project=desktop`: 45 passed, 5 skipped (as before: size-specific design cases). No screenshot rewritten.
+- Throwaway users only, each deleted by its fixture or in a `finally`; nothing was reset or seeded.
+
+### Build (fixes after Test)
+
+**Summary.** Fixes bugs 1, 2 and 5 of this batch's Test stage, and nothing else. A queued write refused for its token now asks the same code a read does, and that code signs the device out when the server says the session is over, before the write fails. So the write's outbox row is kept for the next sign-in whichever of a read or a write meets the dead session first.
+
+**The walk** (a fix, so only what it touches)
+
+- _Practising, session ended on the server, device's clock says the token is good:_ the speed change is refused, the refresh is refused, the device signs out, the page goes to the sign-in page with the way back and no alert. Signing in sends the speed. Nothing is asked of the user but the sign-in the server already required.
+- _Two tabs, each with a queued write, both refused:_ both refresh, auth-js discards one. That tab's write waits a second and goes with the token the other tab stored. Nothing shown.
+- _Offline:_ unchanged. A write refused with the auth server unreachable was already left to the retries.
+
+**The shape, and why**
+
+- New `src/lib/sessionRefresh.ts`: `refreshSessionOrSignOut()` returns `refreshed`, `signedOut`, `discarded`, `noConnection` or `unclear`, and owns `sessionIsOver` (moved from `tokenRecovery.ts`, not copied) and the local sign-out. It is the one place that decides a session is over. `tokenRecovery.ts` (reads) and `tokenRefresh.ts` (queued writes) both call it and only act on the outcome, so they can't come to disagree about a rate limit or a discarded refresh again, which is what bug 2 was.
+- The write signs out through it rather than throwing something for a later read to act on: the row is deleted by the write's own `release()`, in its `onSettled`, so the generation has to have moved before the write fails. `signOut({ scope: 'local' })` emits `SIGNED_OUT` to `AuthProvider` before it resolves, which clears the client and calls `clearOfflineData()` (generation + 1); the write awaits that and only then throws `TokenRefusedError`.
+- One sign-out: callers that arrive while a sign-out is under way join it (a module-level promise); and a refusal that finds no session stored any more signs nobody out (auth-js removed the session itself and said so, or the request was sent before a sign-out and answered after it). The second rule also ends a double sign-out reads already had in that last case.
+
+**Bug 1.** `sendRefreshingToken`: on `signedOut`, `TokenRefusedError` as before, but the device is signed out by then. After that it is the path batch 6 Build already had and tested for "a write answered after a forced sign-out": the hold is void, the row stays, the optimistic value is rolled back into a cleared cache (`setCachedLoop` never creates an entry), the mutation cache was cleared before the failure so nothing lists it as a failed save, and loop edits queued behind it in the same scope go out as nobody's, are refused and are kept too.
+
+**Bug 2.** Every outcome that is neither a new token nor "the session is over" rethrows the token refusal, which `retryNetworkFailures` already retries with back-off: a refresh auth-js discarded, a 429, an answer that isn't the auth server's, and a refresh that threw (which used to fail the write for good as well). The write stays pending, its row stays, the user stays signed in.
+
+**Bug 5.** `offline.spec.ts`: "signing out empties the device: song files, queued writes…" is now "the user's own sign-out, with nothing left unsent, leaves nothing of theirs on the device: no song files, no cache kept for offline, an empty outbox", with a comment pointing at `auth.spec.ts` for the forced one. What it checks is unchanged and still true.
+
+**Files touched**
+
+- App: `src/lib/sessionRefresh.ts` (new), `src/lib/tokenRefresh.ts`, `src/lib/tokenRecovery.ts` (its refresh and sign-out moved out), `src/lib/network.ts` (a comment)
+- Tests: `src/lib/tokenRefresh.test.ts`, `src/lib/tokenRecovery.test.ts`, `src/features/offline/queuedWrites.test.tsx`, `tests/e2e/auth.spec.ts`, `tests/e2e/offline.spec.ts`
+- Docs: `AGENTS.md` (Sign-in and sign-out; the Queued bullet), this note
+
+**Tests**
+
+- `queuedWrites.test.tsx`, "when the queued write is the first to meet the dead session": the `it.fails` is an ordinary test (signs out once, the row is kept, sent once, nothing left in the mutation cache or counted as unsent, and the replay sends it when the same user is back). The test that pinned the loss is gone; in its place a loop speed refused the same way with a second edit queued behind it (one sign-out, one refresh, both rows kept, nothing put back into the cleared cache). The `it.fails.each` for bug 2 is an ordinary `it.each`, and now also proves the write lands at its next try. New: a 42501 and a 23514 with a live session still fail, take their row and sign nobody out.
+- `tokenRefresh.test.ts`: "a refused refresh is a final refusal" became a describe: signed out before the write fails; waits for a sign-out that hangs; a sign-out that throws; two writes in a burst and a third during the sign-out sign out once; a write answered after a sign-out signs nobody out. Plus discarded, 429, not the auth server's, and a thrown refresh: retried, signed in, landing at the next try.
+- `tokenRecovery.test.ts`: every test now starts signed in (a stored session); new "signs nobody out a second time when the refused refresh finds no session stored any more" and "signs out once when a read and a queued write are refused for the same dead session".
+- `auth.spec.ts`: the `test.fixme` is a test, and no longer skipped on phone. It also asserts the sign-in page shows no alert, the server still has 100% before the sign-in, and the outbox is empty after it.
+- Seen failing: with the sign-out taken out of `refreshSessionOrSignOut`, 11 tests fail (the two new queued-write tests among them); with `discarded` and `unclear` answered as `signedOut`, 7 fail.
+
+**Async windows and inputs**
+
+- _Between the write's token refusal and the refresh's answer._ A read refused meanwhile: `tokenRecovery` asks too; auth-js answers both from one request; both get the same outcome. `TOKEN_REFRESHED` from another tab: this refresh comes back `discarded`, the write is retried. Going offline: `noConnection`, retried.
+- _Between "the session is over" and the sign-out resolving_ (local scope: the session is gone and `SIGNED_OUT` heard at once; the promise then waits for the server's revoke). Another write or read refused: joins the same promise, no second `signOut`, no second refresh. The write does not fail until it resolves; a sign-out that throws counts as done.
+- _After the sign-out, a request sent before it is answered with a token refusal._ The refresh says no session; none is stored; outcome `signedOut` with no `signOut` call. The write fails for good with its hold already void.
+- _After the sign-out, the write's `onError` and `onSettled`._ They run against a cleared client, as for any write answered after a forced sign-out (batch 6 Build's list).
+- _A retry's wait after `discarded` or `unclear`_ (1, 2, 4… seconds). A sign-out by the user or the server: the next try finds no session and goes out for its refusal, hold void, row kept. "Sign out anyway": as batch 6 Build's known gap (the send in memory goes on).
+
+**Decisions**
+
+- A write may sign the device out. It only does what a read would do a moment later on the same evidence, and doing it first is what keeps the practice.
+- "No session stored" is read after the refresh's answer, not before: a refused refresh may remove the session itself. Where storage can't be read at all the device is treated as signed out already, as `sendRefreshingToken` and `AuthProvider` already do.
+- `unclear` is retried without limit, like a connection that never answers. The user can still sign out ("Sign out anyway" lists the write).
+
+**Known gaps**
+
+- A new token refused too (the refresh worked, the second send is still a token refusal) is still final and still takes the row: the session is not over by anything the app can see, so nothing signs out and nothing keeps the write. Not one of the three bugs; left as it was. It needs a server that issues a token it then refuses.
+- With storage unreadable, a session the server ended is never signed out of by force (see Decisions); the error stays on the screen.
+- The retries of an `unclear` refresh ask the auth server again at each try (auth-js answers a failed refresh from memory for 60 s per refresh token, so a rate limit is not made worse in that minute).
+
+**Manual verify**
+
+- Not possible by hand without ending a session on the server while the device's clock is behind; the e2e does it by route (`serverEndsTheSession(context, { writesToo: true })`).
+
+**Checks**
+
+- `npm run check`: green, with no expected failure left for bugs 1 and 2.
+- `E2E_PORT=4383 npx playwright test tests/e2e/auth.spec.ts --project=phone --project=desktop`: 30 passed, 2 skipped (the two desktop-only cases on phone). The un-fixme'd test 10 more times (`--repeat-each=5`, both sizes): 10 passed.
+- `E2E_PORT=4383 npx playwright test tests/e2e/offline.spec.ts tests/e2e/settings.spec.ts --project=phone --project=desktop`: 25 passed, 1 skipped by its own condition.
+- The port was free before; the preview server stopped with the run. No screenshot rewritten. No `db:reset`, no `db:seed`, nothing on port 54321.
+
+### Test (after fixes)
+
+**Summary.** A re-check of the fixes for bugs 1 and 2 on the affected area only. Bug 1 is fixed on real screens. 8 Vitest tests are new, no app code changed, no test id added, no e2e case added or changed (so e2e was not run again). No blocker: nothing found sends one user's write under another account or deletes anything without the confirm. Two known gaps are pinned and rated, both low.
+
+**The seven points**
+
+1. **Bug 1 on real screens: fixed.** `forcedSignOut.test.tsx`, "a queued write that is the first thing refused for its token": the real `<App />`, every read answered, a loop speed and a practice session (left by an earlier page, sent by the layout's replay through the same mutations a live edit uses) refused for their token and the refresh refused. The page lands on `/login?next=%2F%3Fq%3Dfill`, one local sign-out, no alert, both rows kept, each sent once. The same user signs in on that page: back on the same search, each sent once more and no more, the outbox empty, no alert, no failed mutation, nothing counted as unsent. The live path (a hook's own `mutate`) is the builder's two tests in `queuedWrites.test.tsx`.
+2. **A refusal answered after the device is signed out: no second `signOut`, reads and writes.** The builder's two tests cover auth-js's own "no session" answer. The `beforeEach` in `tokenRecovery.test.ts` did hide one case: nothing stored and the auth server's own 400. New tests for a read (`tokenRecovery.test.ts`) and a write (`tokenRefresh.test.ts`): nobody is signed out; the read keeps its error and "Try again" asks for one more refresh each time, with no loop; the write fails for good. That is right after a sign-out (the guard has the page). The other way to get there is point 5. With the `beforeEach`'s stored session taken out, only the five tests that expect a sign-out fail, so it hides nothing else.
+3. **A new token refused too: still loses the write. Known gap, low.** Pinned in `queuedWrites.test.tsx` (a practice session: sent twice, one refresh, failed with the sign-in copy, its row deleted, nobody signed out, the session still stored) and in `tokenRefresh.test.ts`. It needs the API and the auth server to disagree about a token the auth server has just issued: a signing key part-way through a rotation, or the two servers' clocks apart. Both pass, so a kept row could have been sent later, and the loss is real. It is not a deleted user: the auth server refuses that user's refresh, which is the sign-out of point 1 (from how GoTrue treats a deleted user's sessions; not run here). The user is told (the write's own failure says to sign in again), reads show their error without looping, and a hosted project rotates keys only when its owner does it. Keeping the row means retrying a token refusal, with a refresh at every try; that is a decision, not a few lines.
+4. **An `unclear` refresh retried without limit: the user is never stuck.** `forcedSignOut.test.tsx`: a loop speed refused, the refresh rate-limited for ever. The write is sent again a second later, nobody is signed out, the row stays; Settings offers "Sign out anyway", the question lists "The speed of 1 loop", and "Sign out and lose them" lands on the sign-in page with one local sign-out and an empty outbox.
+5. **Storage that can't be read: the old dead end, with a way on. Known gap, low.** `forcedSignOut.test.tsx`, with `localStorage` throwing: a read refused, the refresh refused, and the page stays on "Couldn't load your songs. Your sign-in has run out. Sign in again to carry on." with only "Try again", which asks the server again and gets the same answers. No link in the message signs anyone in. The way on is the user's own Sign out in the nav, which works (auth-js removes the session, held in memory there, before it asks the server) and lands on the sign-in page. Low because it takes both a browser that refuses site storage (auth-js then keeps the session in memory, so every reload signs out anyway, and IndexedDB is refused with it, so there is no outbox to lose) and a session ended on the server while the device's clock calls the token good. A fix would ask auth-js (`getSession`) rather than storage whether there is a session to sign out of.
+6. **Three writes and the reads refused in one burst.** `forcedSignOut.test.tsx`: one of each kind of queued write (speed, session, song played) and the Songs page's reads, all refused while the refresh is held; the optimistic 80% is in the cache. When the refresh answers: one sign-out, all three rows kept, each write sent once, the loops cache and every loops query gone, no failed mutation, no alert on the sign-in page. Signing in again sends each once, empties the outbox, and nothing is listed as failed or unsent. **One thing differs from "one refresh":** the reads share one `refreshSession()` call, but each write makes its own (four calls here). auth-js answers them from one request (its lock, and a failed refresh kept for 60 s), so the server is asked once when the refresh fails. When it succeeds, each write refused in the same burst refreshes the new token again in turn. Harmless, not a bug; noted for Review.
+7. **Expected failures are ordinary tests.** No `it.fails`, `it.fails.each` or `test.fixme` is left in `src/` or `tests/`. `npm run check` reports no expected failure.
+
+**Checked by breaking the app (each restored)**
+
+- `sessionRefresh.ts` without the forced sign-out: 13 fail, the two new write-first screen tests among them.
+- A 429 taken as the session being over: 4 fail, the "Sign out anyway" screen test among them.
+- Signing out with nothing stored: 5 fail (both new no-session tests, the storage test, the builder's two).
+- A second token refusal retried instead of final: 3 fail (the two new pins and the builder's).
+- Sign-out emptying the outbox: 10 fail, both new write-first screen tests among them. (A first attempt at this break cleared the outbox outside the transaction's tables, which only aborted the clear: the new tests passed against it, rightly.)
+- `AuthProvider` not clearing the client on `SIGNED_OUT`: both new write-first screen tests fail.
+
+**Bugs found**
+
+None new. Two known gaps pinned, both low (points 3 and 5), and one note (point 6).
+
+**Files**
+
+- Tests added to: `src/features/auth/forcedSignOut.test.tsx` (4; `serveWrites`, `signInAgain`, `writesSent`, and `openApp` takes a cache to start from), `src/features/offline/queuedWrites.test.tsx` (1), `src/lib/tokenRecovery.test.ts` (1), `src/lib/tokenRefresh.test.ts` (2)
+
+**Not covered**
+
+- e2e was not run: no e2e case was added or changed. The builder's run of `auth.spec.ts` stands.
+- The burst is tested against the fake client, where the stored session is gone in the same tick as the sign-out starts. That auth-js serialises a refresh and a sign-out through its lock is read from `GoTrueClient.js` 2.119, not run.
+- A real browser with site storage blocked; a real key rotation.
+
+**Results**
+
+- `npm run check`: green. 6558 passed, 2 skipped, no expected failure.
+- `forcedSignOut.test.tsx` six more times: 10 of 10 each.
+
+### QA
+
+Run on a development-mode build (`vite preview`, port 4383) against this worktree's local stack (API 54421), in Chromium through Playwright at 390x844, 820x1180 and 1440x900, with a temporary spec (not committed) built on `unsentPage.ts`. Real unsent work each time: a song uploaded, two loops saved, one played, then every write to the database held unanswered while a session was logged at Pause, the loop's speed set to 80% and the other loop marked finished. No app code changed. Screenshots: `docs/units/20-shots/b6-*.png` (nine).
+
+**Verdict: FAIL, on one major issue (1).** Everything the batch built does what its note says, and the acceptance lines pass as they are written. The practice being played at the moment a sign-out is forced is still lost.
+
+**Acceptance**
+
+- **A query refused for its token recovers by itself or lands the user on `/login?next=…`: pass**, all three sizes. Songs, Stats and a song's overview each recovered after one refresh; a refused refresh landed on `/login?next=<the page>`. Issues 2 and 3 are about what is on screen meanwhile.
+- **Practice queued before a forced sign-out reaches the server after the same user signs in again: pass as written**, all three sizes. A speed unsent at the forced sign-out was saved once (one PATCH, 200) on return. A session whose own log was the write refused (Pause) was kept and is in History once ("Today · 4 s · 100% (120 BPM)"). **But see issue 1:** the session still being played when the sign-out is forced is not queued, and is lost.
+- **…and never reaches another user's account: pass**, all three sizes. A second user signed in on the same page between: no write went out while they were in, their lists were empty, the first user's row stayed in the outbox through the second user's own sign-out, and it was sent once the first user was back.
+- **Behind a connection that never answers the user can still sign out, after being told what won't be saved: pass**, all three sizes (the walk below).
+
+**The "Sign out anyway" walk** (the same at every size unless said)
+
+- _The note and the button:_ Sign out is off, with "Your latest practice or changes are still on their way. You can sign out once they've arrived." and a quiet "Sign out anyway" under it (`b6-phone-note-and-button.png`). On the phone the tab bar has no Sign out at all, held writes or not: Settings is the only place, and it works there. Nothing on the song page says the writes are stuck (no alert, no status).
+- _The question:_ "These haven't reached the server yet. If you sign out now they are deleted from this device and can't be got back:" then "1 practice session", "The speed of 1 loop", "1 loop marked finished or reopened", and "Sign out and lose them" / "Keep waiting" (`b6-phone-question-full-list.png`, `b6-desktop-question-full-list.png`). Asking sent nothing and deleted nothing: three outbox rows before and after, the server untouched.
+- _Keyboard only:_ Tab reaches "Sign out anyway" (the disabled Sign out is skipped, as a disabled button is), Enter opens the question with focus on the group, Tab goes to "Sign out and lose them", Tab to "Keep waiting", Space closes it and focus is back on "Sign out anyway". Every button is named by its words.
+- _Offline:_ with the question open, "Sign out and lose them" locks where it stands (`aria-disabled`, drawn off, focus kept), Enter on it does nothing, and the note above changes to "You can sign out once you're back online." (`b6-phone-offline-locked.png`). "Keep waiting" still answers; "Sign out anyway" is then locked too, under the same note. Back online both unlock.
+- _Everything arrives while the question is open:_ within 80 ms of the writes being let through the question reads "Everything has arrived now, so signing out loses nothing." with "Sign out" and "Stay signed in" (`b6-phone-all-arrived.png`); focus stays on the same button, now "Sign out". The server had the session, 80% and the finished loop; the outbox was empty. "Stay signed in" hands focus to Sign out, on again, which signs out as usual.
+- _"Sign out and lose them":_ the sign-in page in about 40 ms, `/login?next=%2Fsettings`, no alert, the outbox empty. The two requests the page still had in memory were tried once more as nobody and refused; the server kept 100%, both loops active and no session. Signing in again by the emailed link: no write sent, the overview says "Bars 5 to 6 · 100% · Not practised yet" for both loops under "0 of 2 mastered", Stats says "No practice yet", Sign out is on with no note.
+- _The sidebar (tablet, laptop):_ the note and "Sign out anyway, in Settings" fit with nothing clipped (`b6-tablet-sidebar-link.png`); the link goes to Settings and asks nothing (issue 5).
+
+**My reading of the wording**
+
+- The question is plain and says the two things that matter: not saved yet, and gone for good from this device. "Sign out and lose them" and "Keep waiting" can't be mistaken for each other. "The server" is the only word a drummer might not use, and the offline banner already speaks that way.
+- "1 practice session": clear.
+- "The speed of 1 loop": understood, but it doesn't say the loop keeps a speed, the last one saved. "The new speed of 1 loop" would say what is lost.
+- "1 loop marked finished or reopened": clumsy. The entry knows which it was; "1 loop marked finished" / "1 loop reopened" would read as what the user did.
+- "When you last played 1 song": reads like the start of a question. "The last-played time of 1 song" would be better, or leave it out: nobody will miss it.
+- No line names the loop or song. The outbox holds ids only, so that is a build, not a copy change; with one or two things waiting the counts are enough.
+- "Everything has arrived now, so signing out loses nothing." is right, but it sits in the red panel over a red "Sign out" (issue 8).
+
+**Issues**
+
+1. **Major. The session being played when a sign-out is forced is lost.** While a loop sounds, the first thing to meet a dead session is the loop's own speed save (a nudge), or a read. The device signs out, the song page unmounts, and the tracker logs the session in progress _after_ the sign-out: it goes out with no token (`POST /rest/v1/practice_sessions` as anon), is refused, and its outbox row is released, since its hold was made under the new sign-in. Only the speed is kept.
+   - _Repro (all three sizes):_ `shortSessions(page, 2)`; open a song, save a loop, "Play loop", let it play 4 s; `serverEndsTheSession(context, { writesToo: true })`; set the loop's Speed % to 80 without pausing. The page is on `/login?next=…` in about 40 ms. The outbox holds one row, the `loopEdit`. Sign in again: the speed is 80%, `practice_sessions` has no row, History is empty. With Pause pressed in place of the speed change, the session is kept and logged once.
+   - _Why major:_ D2's reason for this batch is that a silently lost session is the one failure a drummer can't see or redo, and this is the usual moment for a forced sign-out to land: mid-practice, on a speed nudge, with the whole sitting's play time still in the tracker. The forced sign-out itself is rare.
+   - _Where to look:_ `usePracticeTracker`'s unmount path (`logSessionUnobserved`) and `sendRefreshingToken`. With no session in memory and none stored, a session log should be left in the outbox for its user's next sign-in, not sent as nobody.
+2. **Minor. The sign-in page gives no reason after a forced sign-out** (the builder's known gap; `b6-phone-login-after-forced-sign-out.png`). Mid-loop the sound stops and the screen is the bare sign-in page within a twentieth of a second: no alert, nothing about why, nothing to say the practice not yet sent is safe. It reads as a crash. One fixed line when the device was signed out by the server ("You've been signed out. Sign in to carry on where you were. Practice not yet saved is kept on this device.") would do. Signing in with the code on that page does land back on the song (`/songs/<id>/play`), in jam mode with the loop one tap away.
+3. **Minor. A recovering read looks like a failure for as long as the refresh takes.** On a first load with nothing cached, the screen shows the red "Couldn't load your songs. Your sign-in has run out. Sign in again to carry on." with "Try again" (`b6-desktop-refused-read-flash.png`) from the refusal until the refresh answers, then "Loading your songs…", then the list. Against the local stack that is 10 to 20 ms and can't be seen. It lasts as long as the refresh's round trip, so expect 100 to 400 ms on a hosted project; it was 1.5 s when the refresh was held for 1.5 s. It is a red alert telling the user to do something they needn't. With the list cached (any later visit) there is no flash at all. A song's overview says only "Couldn't load this song." in the same window. Showing the loading line while the recovery's refresh is out would remove it.
+4. **Minor. A second user who signs in after the first was forced out lands on "Song not found".** The sign-in page still carries the first user's `next` (`/songs/<their song>/play`), so the second user's first screen is "This song isn't in your library. It may have been deleted." with "Go to Songs". Nothing of the first user's is shown, sent or changed, and their Sign out works with no note. Needs a shared device and a forced sign-out.
+5. **Minor. "Sign out anyway, in Settings" lands at the top of Settings, with the button off screen.** The Account card is the last thing on the page: its "Sign out anyway" is 1144 px down in a 900 px window (laptop) and 1276 px down in 1180 px (tablet). Pressed while already on Settings, the link does nothing that can be seen. Scrolling to and focusing the Account card's button would make it one click.
+6. **Minor. The question opens partly off screen.** It focuses itself with `preventScroll` and is taller than the button it replaces. On the phone, pressed at the bottom of Settings, only the warning's first lines show above the tab bar; the list and both buttons are below it until the user scrolls (`b6-phone-question-as-opened.png`; the question is at 699 to 981 px in an 844 px window, the tab bar from 787). On the laptop and tablet its buttons are below the window's edge the same way. Tab does bring them into view. Scroll the question into view (`block: 'nearest'`) when it opens.
+7. **Minor (screen reader). The question's text is not tied to the group that takes focus.** The group is named "Sign out anyway" and has no `aria-describedby`, so what is announced on opening is the name and role; the warning and the list are heard only by reading on. The next Tab stop does say "Sign out and lose them". When everything arrives, the text and both buttons' names change under the user with no live region. Describe the group by its paragraph and list, and make the paragraph a polite status.
+8. **Cosmetic. "Everything has arrived now" keeps the danger panel and the red button**, though nothing is lost by then. Not changed here: the button must stay the same element for focus, and the colour is a design call.
+9. **Cosmetic. The list shows "Your latest practice or changes" for about 10 ms** when the question first opens, before the outbox has been read. Not visible; a screen reader could catch it.
+
+**Checked and fine**
+
+- "Keep waiting", going offline and "Stay signed in" delete nothing and sign nobody out.
+- After "Sign out and lose them" nothing of the discarded work is sent by the next page, and the screens show the last saved state.
+- A request already on the wire when the confirm is pressed can still land if the connection wakes up (seen when the held requests were let go rather than dropped: the session and the speed arrived, the finish did not). The user was told they would be lost; nothing is deleted that wasn't named. As the builder's known gap.
+- The sidebar's block grows by its note and link while any write is out, and shrinks again; the note did so before this batch.
+
+**Not run**
+
+- Safari, Firefox, a real device, a real screen reader (names, roles and focus were read from the page).
+- Two real tabs. A forced sign-out started by a read while a loop plays (the same unmount path as issue 1).
+- The app's real 30-second minimum: sessions were shortened to 2 seconds, as the e2e specs do.
+
+**Human check (Shane)**
+
+- At the kit, phone on a slow or captive connection: change a loop's speed, open Settings, and read the "Sign out anyway" question cold. Is it clear what goes, and is "The speed of 1 loop" enough?
+- With a screen reader (VoiceOver on the iPhone): open the question and listen to what is said before the buttons.
+- On the hosted project, where a refresh takes real time: watch a first load after a token has gone stale for the red "Couldn't load…" before the list.
+- Decide whether the sign-in page should say why after a forced sign-out (issue 2), and whether "Sign out anyway" should be allowed offline (the builder's question).
+
+**Housekeeping**
+
+- Throwaway users only (`e2e-qa-b6-…@drumpal.test`), each deleted with its files by its fixture or in a `finally`; a listing of the stack's users afterwards shows none left. No `db:reset`, no `db:seed`, nothing on port 54321. The preview server on 4383 was stopped.
+
+### Build (QA fix round 1)
+
+**Summary.** Fixes QA's issue 1 (the session being played at a forced sign-out was lost) and the small items the round listed: issues 2, 3, 5, 6, 7 and 8 and the wording of the list. Issues 4 and 9 are left for the reviewer to record. No migration, no change to what a session is (`SESSION_MIN_PLAY_SECONDS`, the client id and "insert, on conflict do nothing" are as they were).
+
+**The walk** (a fix round, so only what it touches)
+
+- _Day one with a song:_ nothing here shows. No new step, order or chore; the one new line a user can meet unasked is on the sign-in page after a sign-out they didn't press.
+- _A song missing a piece:_ no loops means no session and nothing to keep; a link-only song has no tracker. The question and the sign-in line don't depend on any of it.
+- _Offline:_ a sign-out can't be forced offline (a refresh that found no connection is not a sign-out). A session kept at a forced sign-out waits in the outbox; if the user signs in again and drops offline, the replay's mutation waits for the connection as any queued write does. "Sign out anyway" is locked offline as before.
+- _Mid-loop, the server ends the session:_ the speed nudge is refused, the refresh is refused, the device signs out and the play screen unmounts. The sign-in page says "You were signed out. Anything not yet saved is kept on this device and is sent when you sign in again." Signing in again sends the speed and logs the session, once each. Nothing is asked of the user but the sign-in the server already required.
+
+**Issue 1: what was wrong, and the fix**
+
+The play screen unmounts after the sign-out, and the tracker's cleanup logged the session then: a hold made after the sign-out (a good one, since it was made under the new generation), a send that went out as `anon`, a 42501, and a release that deleted the row. Three changes, each closing one door:
+
+- `usePracticeTracker` reads `offlineGeneration()` when the screen opens and asks `stillCurrent` before it sends (`signedOutSince`). Signed out since, the session is written to the outbox with `keepSessionForNextSignIn(userId, record)` (`keepOutboxEntry`: a row nobody on the page claims or sends) and nothing is sent. `userId` is the hook's closure, from the last render while signed in; nothing reads the user at unmount. The same question is asked before a failed keepalive's fallback, which could also run after a sign-out.
+- `sendRefreshingToken` sends nothing with no session in memory and none stored, and fails for good with `TokenRefusedError`. It used to send for the server's refusal, as `anon`. Batch 2's rule is unchanged and now has no exception: with a session stored but not in memory it still throws `SessionNotLoadedError` and waits.
+- `takeLeftoverOutboxEntries` reads the generation before it reads the outbox and takes nothing if the device was signed out meanwhile. Found while fixing: with the change above, a replay whose read straddled the sign-out took holds after it, its sends failed as nobody's and the rows were deleted (before the change the same sends went out as `anon` and were deleted for the 42501; the existing screen test hid it by dropping every write).
+
+The generation, not "is a session stored", is the signal: it is what the outbox's own void holds already go by, it moves on synchronously in `AuthProvider`'s `SIGNED_OUT` handler before the guard unmounts anything, and unit tests have no stored session by default.
+
+**The small items**
+
+| Item                                                                 | Outcome                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Issue 6: the question opens partly off screen                        | Fixed. The group focuses with `preventScroll` and then `scrollIntoView({ block: 'nearest' })`, with a `scroll-mb` that clears a phone's tab bar. It does so again when its list changes while focus is inside it: the list is read from the outbox a moment after the first drawing and grows by a line per kind, which is why one scroll at mount left it 80 px short in e2e |
+| Issue 5: "Sign out anyway, in Settings" lands at the top             | Fixed. The link carries router state (`SIGN_OUT_ANYWAY_STATE`); the Settings page's own "Sign out anyway" (or its open question) takes focus and is scrolled into view for every press, on Settings already or not                                                                                                                                                            |
+| Issue 7: the warning isn't tied to the group; the change isn't said  | Fixed. `aria-describedby` the warning and the list (or the "arrived" line); "Everything has arrived now…" is drawn inside a `role="status"` region that is in the group, empty, from the start                                                                                                                                                                                |
+| Wording                                                              | Fixed. See the copy below. `countUnsent` counts each loop's latest mark waiting (by `queuedAt`), as finished or as reopened                                                                                                                                                                                                                                                   |
+| Issue 8: "Everything has arrived" keeps the danger panel and button  | Fixed. `cardClass` and `buttonClass` once nothing would be lost; the same elements, so focus stays                                                                                                                                                                                                                                                                            |
+| Issue 3: the red "Couldn't load… Try again" while the refresh is out | Fixed, in one place. `tokenRecovery.ts` marks its refresh in `tokenRecoverySignal.ts`; `LoadErrorAlert` draws a loading line while one is out. No screen has code for it                                                                                                                                                                                                      |
+| Issue 2: the sign-in page gives no reason                            | Fixed. `signedOutReason.ts` holds a known code, set only by `sessionRefresh.ts` as it forces a sign-out and cleared on `SIGNED_IN`; `LoginPage` maps it to fixed copy. Not set by the user's own sign-out or "Sign out anyway"                                                                                                                                                |
+| Issue 4 (a second user lands on the first user's `next`)             | Left, as asked                                                                                                                                                                                                                                                                                                                                                                |
+| Issue 9 (a 10 ms fallback line)                                      | Left, as asked                                                                                                                                                                                                                                                                                                                                                                |
+
+**Copy, as it now reads**
+
+- The list: "1 practice session" / "3 practice sessions" (unchanged); "The new speed of 1 loop" / "The new speeds of 2 loops"; "1 loop marked finished" / "4 loops marked finished"; "1 loop reopened" / "7 loops reopened"; "1 other change to a loop" / "5 other changes to loops" (unchanged); "The last-played time of 1 song" / "The last-played time of 6 songs"; "A save that is still in progress" and "Your latest practice or changes" (unchanged).
+- The sign-in page after a forced sign-out: "You were signed out. Anything not yet saved is kept on this device and is sent when you sign in again."
+- A failed first load while its refresh is out: "Loading…" (the shared loading line; the screen's own "Couldn't load…" follows only if the refresh didn't mend it).
+- Unchanged: the question's warning, "Everything has arrived now, so signing out loses nothing.", and every button.
+
+**Files touched**
+
+- `src/features/practice/usePracticeTracker.ts`, `useSessions.ts` (`keepSessionForNextSignIn`), `src/features/offline/outbox.ts` (`keepOutboxEntry`, the check in `takeLeftoverOutboxEntries`), `src/lib/tokenRefresh.ts`.
+- `src/features/auth/SignOutButton.tsx`, `LoginPage.tsx`, `src/lib/routes.ts`, `src/features/offline/unsentSummary.ts`.
+- New: `src/lib/tokenRecoverySignal.ts`, `src/lib/signedOutReason.ts`, `src/components/LoadErrorAlert.test.tsx`. Changed for them: `src/lib/tokenRecovery.ts`, `src/lib/sessionRefresh.ts`, `src/lib/AuthProvider.tsx`, `src/components/LoadErrorAlert.tsx`, `src/test/setup.ts` (both stores are reset after every test).
+- Tests: `usePracticeTracker.test.tsx`, `forcedSignOut.test.tsx`, `SignOutButton.test.tsx`, `offlineStore.test.ts`, `queuedWrites.test.tsx`, `unsentSummary.test.ts`, `tokenRefresh.test.ts`; e2e `auth.spec.ts`, `settings.spec.ts`, `unsentPage.ts`.
+- `AGENTS.md`: the three-ways-out bullet, the queued-write bullet, and Sign-in and sign-out.
+
+**Tests, failing first**
+
+- `usePracticeTracker.test.tsx`, "a sign-out the server forces while a loop plays": the session is in the outbox under its user, nothing is sent, the replay logs it once at the next sign-in; never read for another user; a stretch under 30 seconds is still dropped; a keepalive answered after the sign-out sends no fallback. Three of the four failed before the fix (the short stretch is a guard).
+- `forcedSignOut.test.tsx`, "a sign-out the server forces while a loop is playing": the real play screen (the file now mocks the engine as `SongPage.test.tsx` does), a nudge that meets the dead session, the sign-in page, both rows kept, each sent once after signing in again. With the tracker's check taken out it fails on the missing session row.
+- `auth.spec.ts`, "keeps the practice being played…": QA's repro. It records every `practice_sessions` POST with its `Authorization`, so "never as nobody" is asserted on the wire: none while signed out, one under the user's token after.
+- Tests that pinned the old behaviour were rewritten to the new: the two "flash" tests in `forcedSignOut.test.tsx` (now a loading line; the second is replaced by one that collects every `role="alert"` on the way to the sign-in page), three in `tokenRefresh.test.ts` and two in `queuedWrites.test.tsx` (nothing sent as nobody), and one screen test whose session's turn now comes after the sign-out.
+- The tests for issues 5 to 8 were written before the code but not run red first; each asserts something the old code had no line for (`scrollIntoView`, `aria-describedby`, the status region, the classes, the router state).
+
+**Decisions**
+
+- The tracker keeps and doesn't send, rather than sending and trusting the failure to keep the row: a send made with nobody signed in can only be refused, and a mutation left in memory could still be there when someone else signs in on the page.
+- No "leave the row" variant of a hold's release. After this round nothing takes a hold after a sign-out (the tracker and the replay were the two that could), so the outbox's rule stays one sentence: a hold from before a sign-out is void, and none is made after one.
+- Router state for the sidebar's link, not a fragment: nothing of it is in the address, so it can't end up in a `?next=`.
+- The loading line is in `LoadErrorAlert`, not in each screen, and shows for any failed first load while a recovery refresh is out, whatever that load's own error: in that window the page's failures are the refused token's.
+- The sign-in line is a note with no role, not an alert: nothing in it is the user's to put right, and the existing tests that say the page shows no alert after a forced sign-out still hold.
+
+**Async windows and inputs**
+
+- _The play screen unmounting after a sign-out_ (`send` with `signedOutSince()`): the row's write is under way and nothing else. The same user signing in on that page: the replay reads the row (if its read beats the write, the next page start finds it). Another user signing in: never read (`takeLeftoverOutboxEntries(userId)`). The user's own "Sign out and lose them" from Settings can't overlap it (no play screen is mounted there).
+- _A keepalive out when the device is signed out:_ its answer (`failed`) starts no fallback; its hold, from before the sign-out, is void, so the row stays. `logged` or `loopGone` are handled as before.
+- _`takeLeftoverOutboxEntries` reading:_ a sign-out meanwhile gives the replay nothing; the next sign-in mounts the layout again and reads again.
+- _`sendRefreshingToken` asking `getSession()`:_ a sign-out meanwhile ends it unsent and final; a session stored but not loaded still waits.
+- _A recovery refresh out_ (`tokenRecoveryStarted`): failed first loads draw a loading line, so "Try again" can't be pressed in that window. Answered `refreshed`: the reads go again. `signedOut`: the guard takes the page. No connection or unclear: the alert shows. A second refusal in the window joins the one refresh, as before.
+- _The sidebar link's summons_ (up to `FOCUS_WAIT_MS`): the opener not on the page yet (looked for at each render); the user moving focus elsewhere (left alone); the writes arriving (nothing to land on, and the summons expires); the link pressed again (a new `location.key`).
+- _The question open:_ lines arriving or leaving re-scroll it only while focus is inside it; everything arriving changes the description, the status region and the classes, on the same elements.
+- _The sign-in line:_ set before the forced `signOut` call, cleared on `SIGNED_IN`. A sign-out heard from another tab sets nothing.
+
+**Known gaps**
+
+- A recovery refresh that never answers leaves "Loading…" where the alert was, with no "Try again". The alert there did nothing useful either (a retry joins the same refresh), but it did say something was wrong.
+- The sign-in line is this page's memory: a reload of the sign-in page loses it, and a tab that hears the sign-out from another tab never shows it.
+- The link's state stays in the history entry, so a reload of Settings reached that way lands on the button again.
+- If Settings' form is still loading when the link lands, the form appearing above can push the button down again (Chromium's scroll anchoring holds it; Safari has none).
+- The user's own Sign out pressed from the sidebar while a loop plays (tablet, laptop) now keeps that session in the outbox for their next sign-in on this device. Before, it went out as nobody and was dropped. It is their practice, so kept seems right; it does mean a row can outlive the user's own sign-out.
+- From the earlier rounds, unchanged: a new token refused too is final and takes the row; storage that can't be read.
+
+**Manual verify**
+
+- Issue 1 can't be reached by hand without ending a session on the server; the e2e does it by route.
+- Settings on a phone with a write held (dev tools: block `rest/v1`): scroll to the foot, press "Sign out anyway"; the whole question, both buttons included, is above the tab bar.
+- Tablet or laptop, the same: from Stats press the sidebar's "Sign out anyway, in Settings"; the Account card's button is on screen and focused. Scroll up and press the link again: the same.
+
+**Checks**
+
+- `npm run check`: green, 161 test files (160 passed, 1 skipped), 6,584 tests (6,582 passed, 2 skipped).
+- `E2E_PORT=4383 npx playwright test auth.spec.ts settings.spec.ts design.spec.ts practice.spec.ts --project=phone --project=desktop` on this worktree's build: 104 passed, 8 skipped by their own width conditions. The port had no listener before the run and none after. No screenshot under `docs/units/` was rewritten. Tablet and the other specs were not run.
+- No `db:reset`, no `db:seed`, nothing on port 54321 (`.env.development.local` points the build at 54421). Throwaway users only, deleted by the fixture.
+
+**For Test and QA to re-check**
+
+- Issue 1 at all three sizes (the e2e ran on phone and desktop), and started by a read rather than a nudge: play a loop, end the session for reads only, bring the tab to the front until a stale read is refused.
+- That the kept session is never sent under another user who signs in on the same page (unit-tested; not in e2e).
+- The question on a real phone: all of it above the tab bar as it opens, with one line and with five.
+- The sidebar link with Settings not yet loaded, and with the question already open.
+- A screen reader on the question (what is read on opening, and when everything arrives) and on the sign-in page's line.
+- The loading line in place of the alert on a slow refresh, on every screen that has a failed first load (Songs, a song's overview, Stats, Settings, the loop panel, History).
+- The wording, read cold: "The new speed of 1 loop", "1 loop reopened", "The last-played time of 1 song".
+
+### QA (after fix round 1)
+
+Re-check of the affected area only, on a development-mode build of b6c05fa (`vite preview`, port 4383) against this worktree's stack (API 54421), Chromium through Playwright at 390x844, 820x1180 and 1440x900, with a temporary spec (not committed) built on `unsentPage.ts` and `designPage.ts`. No app code changed. Screenshots: `docs/units/20-shots/b6r-*.png` (six).
+
+**Verdict: PASS.** Issue 1 is fixed at every size and by every way in that was tried. Two new minor issues, neither losing anything.
+
+**The earlier issues**
+
+| Issue                                                         | State                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 (major): the session being played at a forced sign-out      | **Fixed**, all three sizes. See the walk below                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 2: the sign-in page gives no reason                           | **Fixed.** The line shows after a forced sign-out (by a nudge or by a read), as a plain paragraph in a quiet card above the Email field, with no role and no alert (`b6r-phone-login-after-forced-sign-out.png`); the design audit of that page is clean at all three sizes. Not shown after the user's own Sign out (Settings or the sidebar), after "Sign out and lose them", or after the question's plain "Sign out"; gone once anyone signs in |
+| 3: the red "Couldn't load…" while the refresh is out          | **Fixed** on Songs, a song's overview, Stats and Settings, all three sizes, on a first load with nothing cached and the refresh held 1.5 s: "Loading…" where the alert was while the refresh is out (read 0.7 s into it), then the content; one refresh; no `role="alert"` drawn at any moment (a `MutationObserver` watched from the page's start) (`b6r-desktop-slow-refresh-loading.png`). New issue 2 is what is left                           |
+| 4: a second user lands on the first user's `next`             | Left, as the round said. Still so: the second user's first screen is the first user's `/songs/<id>/play`                                                                                                                                                                                                                                                                                                                                            |
+| 5: "Sign out anyway, in Settings" lands at the top            | **Fixed with Settings cached** (on Settings already and scrolled to the top: the button is focused and whole on screen; with the question open: the question is). **Not fixed with Settings not yet read**: new issue 1                                                                                                                                                                                                                             |
+| 6: the question opens partly off screen                       | **Fixed.** Pressed at the foot of Settings on the phone, the whole question is above the tab bar (whose top is at 787 px) as it opens: with one line 538 to 772 px, with four 466 to 772, with six 418 to 772 (`b6r-phone-question-as-opened.png`). Tablet and laptop the same, 16 px clear of the window's foot                                                                                                                                    |
+| 7: the warning isn't tied to the group; the change isn't said | **Fixed**, as read from the accessibility tree: the group is described by the warning and the list; the `status` region is there, empty, from the start, and holds "Everything has arrived now, so signing out loses nothing." once they have, which is then the group's description                                                                                                                                                                |
+| 8: "Everything has arrived" keeps the danger panel            | **Fixed.** The panel goes from the danger fill to the card's and the button from the red to the plain one; the button is the same element and keeps focus, now "Sign out" beside "Stay signed in"; the outbox is empty; that "Sign out" signs out with no line on the sign-in page (`b6r-phone-all-arrived.png`)                                                                                                                                    |
+| 9: a 10 ms fallback line                                      | Left. Still there: read in the instant the question opens over a held settings save, the list is "Your latest practice or changes" and "A save that is still in progress", then the second alone                                                                                                                                                                                                                                                    |
+| Wording                                                       | **Fixed.** Read cold, each says what the user did or would lose: "The new speed of 1 loop", "1 loop marked finished", "1 loop reopened", "The last-played time of 1 song" (`b6r-desktop-reworded-lines.png`); plurals "The new speeds of 3 loops", "2 loops marked finished", "The last-played time of 2 songs". The last-played line is still the one nobody would miss                                                                            |
+
+**Issue 1, walked** (a loop playing 4 s or more with sessions shortened to 2 s; the server refusing the token to everything and refusing the refresh; every write the browser was asked to send recorded with the user its token is for)
+
+- _(a) A speed nudge, not paused:_ the batch's own e2e, now at all three sizes. The sign-in page with the line; the outbox holds the speed and the session under the user; no `practice_sessions` request while signed out; after signing in again one POST under the user's token, 80% saved, one line in History.
+- _(b) A read:_ nothing pressed; the tab coming to the front until a stale read is refused (26 s in, at every size). The sign-in page with the line, the outbox holds one `session` row under the user, nothing sent while signed out and nothing as nobody. Signed in again by the link: one POST (201, `authenticated`, the user's `sub`), one row in the database (29 s, 7 passes, 100%), History "Today · 29 s · 100% (120 BPM) · 7 passes", the outbox empty, no second send in the 2 s after.
+- _(c) The user's own Sign out from the sidebar while the loop plays (tablet, laptop):_ the sign-in page with no line; no request went out at all; the session is in the outbox under the user. Signed in again: logged once (201, their token), in History once. As the builder's note says, a row now outlives the user's own sign-out; kept is right.
+- _A second user in between, on the same page (all three sizes):_ forced out by a nudge mid-loop; the second user signs in with the emailed code on that page. While they are in: no write to `loops` or `practice_sessions` leaves the page at all, their Songs says "No songs yet", their Stats "No practice yet", both of the first user's rows stay in the outbox, the server still has 100% and no session, and their Sign out in Settings is on with no note, leaves the rows where they are, and puts no line on the sign-in page. The first user signs in with the code, still the same page: one PATCH to `loops` (200) and one POST to `practice_sessions` (201), both under their token; 80%, one session, in History once; nothing under the second user's account.
+
+**New issues**
+
+1. **Minor. "Sign out anyway, in Settings" still lands at the top when Settings hasn't been read yet on this device.** The link focuses the button while the page is only "Loading settings…" and the cards under it, short enough that nothing scrolls; the form then appears above and the button, still focused, is at 1435 px in a 1180 px window (tablet) and 1447 px in 900 (laptop), `scrollY` 0 (`b6r-tablet-sidebar-link-settings-not-cached.png`). Scroll anchoring doesn't hold it, as the builder's known gap hoped: the window was never scrolled. The same with the settings read taking 0, 300 or 1500 ms.
+   - _Repro (tablet, laptop):_ sign in on `/stats` (a sign-in starts with nothing cached) with writes to the database never answered and an entry in the outbox; press the sidebar's link without having opened Settings or a song first.
+   - _Reach:_ small. A song's play screen reads the settings too, so anyone who has practised since signing in has them cached, and then the link lands right. It is the user who signs in behind a connection that never answers, sees leftover writes stuck, and goes straight to the link. Enter or Tab from the focused button still brings the question on screen.
+   - _Where to look:_ the summons in `SignOutButton` stops at the first render that has the button (`until = 0`); bring it on screen again when the page above it grows inside `FOCUS_WAIT_MS`, as the question does for its list.
+2. **Minor. A refresh that never answers leaves "Loading…" for good, with nothing said** (the builder's known gap, measured). With every read refused for its token and the refresh request neither answered nor failed, Songs said "Loading…" at 2, 10, 30, 60, 90 and 120 s: no alert, no "Try again", no banner; auth-js does not give the request up in that time. Stats and Settings the same ("Loading…" in place of the form; the Keyboard and Account cards still draw). Going to another screen and back, the tab coming to the front, and a reload (which starts a second refresh that hangs the same way, watched for 45 s) change nothing.
+   - _Ways on:_ Sign out in Settings is on. The moment the refresh is answered the screen reads again and draws by itself, nothing pressed (seen within 5 s of the connection coming back). Nothing is lost, and with the list cached (every visit but the first on a device) the list shows and none of this is seen.
+   - _Rating:_ minor. It takes a first load, a dead access token and a connection that carries the 401s but hangs the auth server. The alert it replaced was wrong in the usual case, and its "Try again" did nothing here either, but a spinner that runs for minutes says less than it did. After some seconds of recovery (ten, say) the line could become the screen's own alert, or "Still trying to sign you back in…".
+
+**Checked and fine**
+
+- Nothing left the page with no account in any walk: every recorded write carried a user's token.
+- The sidebar's link carries nothing into the address (no fragment, pathname `/settings`), and asked and deleted nothing.
+- The question at its longest passes the design audit; so does it once everything has arrived.
+
+**Not run**
+
+- Safari, Firefox, a real device, a real screen reader (names, roles, descriptions and the status region were read from the page's accessibility tree).
+- Two real tabs. The loop panel's and History's failed first loads under a slow refresh (they use the same `LoadErrorAlert`).
+- The app's real 30-second minimum: sessions were shortened to 2 seconds, as the e2e specs do.
+
+**Human check (Shane)**
+
+- VoiceOver on the iPhone: open the "Sign out anyway" question and listen for the warning and the list before the buttons; let the writes arrive and listen for "Everything has arrived now…".
+- On the hosted project, a first load after a token has gone stale: "Loading…" and then the list, with no red alert between.
+- Read the sign-in page's line cold after a forced sign-out. Is "Anything not yet saved is kept on this device and is sent when you sign in again." enough to say the practice is safe?
+- Decide new issue 2: how long a "Loading…" with nothing said is acceptable on a connection that hangs.
+
+**Housekeeping**
+
+- Throwaway users only: 38 created (`e2e-zz-qa-b6r-…`, `e2e-qa-b6r-other-…`, and three `e2e-auth-…` by the batch's own spec), each deleted with its files by its fixture or in a `finally`; a listing of the stack's users afterwards has none of them. No `db:reset`, no `db:seed`, nothing on port 54321. Nothing listens on 4383. The temporary spec and `test-results/` were removed.
+
+### Review
+
+Reviewed `git diff origin/main...HEAD` after merging main (batches 8 and 9; no conflict), every line, tests and e2e helpers included, with auth-js 2.119.2's `GoTrueClient.js` and `lib/fetch.js` open beside it for each claim the batch makes about it. Three findings fixed, each with a test seen failing first; QA's two new issues fixed the same way; one finding accepted (20.6k). File and line numbers below are as of `b86ab36`, before this stage's changes. No migration. Nothing but "Sign out and lose them" deletes an outbox row, and after this stage it deletes only the rows it listed.
+
+**Inventory** (the stateful pieces the batch adds or changes)
+
+- `src/lib/sessionRefresh.ts`: `refreshSessionOrSignOut()`, `sessionIsOver`, the module-level `signingOut` promise.
+- `src/lib/tokenRecovery.ts`: the query cache's `onError`, the per-client `Recovery` (`refreshing`, `refreshedAt`, `rereadAt`), `rereadRefusedQueries`, `retryUnlessTokenRefused`.
+- `src/lib/tokenRecoverySignal.ts` (module count read by `LoadErrorAlert`) and `src/lib/signedOutReason.ts` (module code read by `LoginPage`).
+- `src/lib/tokenRefresh.ts`: `sendRefreshingToken` (no session and none stored is final and unsent; the refresh's outcomes).
+- `src/lib/AuthProvider.tsx`: `SIGNED_IN` clears the reason, `TOKEN_REFRESHED` reads refused queries again.
+- `src/features/offline/outbox.ts`: `Claims.signedInAt`, void holds, `keepOutboxEntry`, `takeLeftoverOutboxEntries`' generation check, `watchOutbox`. `offlineData.ts`: `clearOfflineData` keeps the outbox, `discardUnsentWrites`.
+- `src/features/offline/unsentWrites.ts` (`useUnsentSummary`, was `useUnsentLines`) and `unsentSummary.ts` (pure).
+- `src/features/practice/usePracticeTracker.ts` (`signedOutSince`, the keep-don't-send path, the keepalive fallback) and `useSessions.ts` (`keepSessionForNextSignIn`).
+- `src/features/auth/SignOutButton.tsx` (the opener, the question, the sidebar link's summons, focus hand-overs) and `useAuthActions.ts` (`useSignOut` with the discard).
+- `LoadErrorAlert`, `LoginPage`'s line, `routes.ts` (`SIGN_OUT_ANYWAY_STATE`), `src/test/setup.ts`, `tests/e2e/unsentPage.ts`.
+- New in this stage: `src/lib/deviceSignOut.ts`.
+
+**Findings fixed**
+
+1. **"Sign out and lose them" never deleted anything on the connection it is for, and a forced sign-out could hold the page for good** (`useAuthActions.ts:53`, `sessionRefresh.ts:66`; checklist: interleavings, a new row). Both awaited `supabase.auth.signOut({ scope: 'local' })`. auth-js removes the session and emits `SIGNED_OUT` first, then awaits the server's revoke, and its fetch has no time limit (`_signOut` in `GoTrueClient.js`; no `AbortController` in `lib/fetch.js`). Behind a connection that answers nothing the user landed on the sign-in page and the promised delete never ran: the rows stayed and were sent at the next sign-in. QA's "connection that never answers" held only `rest/v1`, so the auth server still answered. In the forced path the module's `signingOut` promise stayed set, and every later refusal on the page, the next user's too, joined it and waited: seen at once in `tokenRefresh.test.ts`, where the new test's unanswered revoke hung all 14 tests after it.
+   - _Fix:_ `signOutOfDevice()` in the new `src/lib/deviceSignOut.ts`: resolves when `SIGNED_OUT` is heard or when `signOut` answers, whichever is first; rejects only if `signOut` throws before either. `useSignOut` and `sessionRefresh.ts` both use it, and nothing else calls `supabase.auth.signOut`.
+   - _Tests, red first:_ `SignOutButton.test.tsx` "deletes them as soon as the device is signed out, though the server never answers the revoke"; `tokenRefresh.test.ts` "does not wait for the server to answer the revoke…, and the next sign-in is not held by it"; e2e `settings.spec.ts`, where `**/auth/v1/logout*` is now never answered before the confirm. Run against the old code in Chromium, that e2e left all 8 rows in the outbox with the page on `/login`: the real auth-js does what its source says.
+2. **A 409 from the auth server, or a 5xx auth-js doesn't count as a dropped connection, signed the user out** (`sessionRefresh.ts:51`; checklist: what counts as a refusal, extended). `sessionIsOver` was "any `AuthApiError` but 429". The auth server answers 409 ("too many concurrent token refresh requests on the same session") when refreshes of one session collide (from its source as remembered; not provoked on the local stack), and `lib/fetch.js` makes an `AuthApiError` of any status outside 500 to 504 and 520 to 530 that has a JSON body. Now: a 4xx other than 429 and 409, or no session left. _Tests, red first:_ two more rows in the `it.each` of `tokenRecovery.test.ts` and of `tokenRefresh.test.ts` (stay signed in, the write kept for its retries, the next try lands).
+3. **The confirm deleted a write it had not named** (`useAuthActions.ts:59`, `offlineData.ts:54`; checklist: an action that throws away pending work, extended). `discardUnsentWrites(userId)` took every row of the user's as the outbox stood when the delete ran, so one queued between the list's last drawing and the press went too. The Test stage had pinned it as a known gap. Now `useUnsentSummary` gives the ids its lines were counted from, the confirm passes them (`discardUnsent: { userId, listed }`), and only those are deleted; with the outbox unreadable (the list says "Your latest practice or changes") every row of the user's goes, as it said. The late write stays for the user's next sign-in (Accepted 20.6n). _Tests, red first:_ the pinned test rewritten ("deletes only what it named…"), and `offlineStore.test.ts` (listed ids only, never another user's row whatever the list holds).
+4. **QA new issue 2: a recovery refresh that never answers left "Loading…" for good** (`tokenRecoverySignal.ts`). One timer in the signal: after `RECOVERY_PATIENCE_MS` (10 s) `useRecoveringToken()` is false and `LoadErrorAlert` shows the screen's alert with "Try again" for as long as that refresh stays out; the timer starts with the first refresh out and is cleared when the last is answered. _Tests, red first:_ three in `LoadErrorAlert.test.tsx` (the alert at the wait's end and not a millisecond before; a refusal joining the slow refresh doesn't bring the loading line back; the next refresh gets its own full wait; an answered refresh leaves no timer to cut the next short, which fails with the `clearTimeout` taken out). What "Try again" can and can't do there is Accepted 20.6l.
+5. **QA new issue 1: "Sign out anyway, in Settings" landed with the button off screen when Settings had not been read** (`SignOutButton.tsx`). Once landed, `keepOnScreenWhilePageGrows` watches `<body>` with a `ResizeObserver` until the summons' own `FOCUS_WAIT_MS` ends, and brings the button on screen again each time the page grows while focus is still on it; it stops when focus moves, when the time is up, at the next press and on unmount. _Tests, red first:_ five in `SignOutButton.test.tsx` under "while the page above it is still being drawn", on a stubbed `ResizeObserver`; the three that say nothing moved first assert an observer is watching (they passed on an empty list before that). And in Chromium, where there is a layout: `settings.spec.ts`, "…keeps its button on screen when the settings form arrives after it has landed" (signed in on Stats, the settings read held for a second).
+
+**Found and not fixed**
+
+- **Two tabs: a write tried in the other tab in the milliseconds before it hears of a forced sign-out is failed for good and its row deleted** (`tokenRefresh.ts:84`, `sessionRefresh.ts:104`; checklist: every tab hears it). Storage is emptied for every tab at once; the other tab's `SIGNED_OUT`, which is what makes its holds void, comes by `BroadcastChannel` a moment later. A write that asks for the session in between finds none in memory and none stored, fails with `TokenRefusedError`, and releases a hold that is still good. Within one tab there is no such gap: auth-js's storage calls are synchronous under their `await`s, so no timer or response runs between the removal and the event (read from `_removeSession`). A fix needs this tab to know it hasn't heard yet (a record of what auth-js last told it, and a retry rather than a failure meanwhile), which adds a wait that never ends for a tab whose storage was cleared from outside; not a small change in the riskiest file of the batch. Accepted as 20.6k, with 13.22.
+- **The 10-second `FRESH_TOKEN_MS` window is measured when a refusal arrives, not when its request was sent**, so an API that refuses brand-new tokens and takes over 10 s to say so would be asked for a refresh per read, one every 10 s or more, for as long as a screen shows the query and something reads it. Each step needs a new read (a "Try again", a focus), so it is not a loop by itself. Part of 20.6a's world; not changed.
+- `Recovery.refreshedAt` is per query client, not per user: a second user whose first read is refused within 10 s of the first user's last refresh gets one read without a refresh, then asks at the next refusal. Not reachable in practice; not changed.
+
+**Checked and found right**
+
+- _Every outcome of a refresh:_ `refreshed`, `signedOut` (only the auth server's own 4xx refusal or no session left, and only with a session still stored is anybody signed out), `discarded`, `noConnection`, `unclear` (429, 409, 5xx, a page that isn't the auth server's, a throw). None but `signedOut` signs out; a read and a write refused together sign out once.
+- _One user's entry under another's token, or as `anon`:_ the replay asks the outbox for one user id; a leftover send in memory after another user signs in carries its own user's id in the request (`user_id` filter or row) and is refused; with no session in memory and none stored nothing is sent at all; the keepalive path is guarded by `signedOutSince` before it builds a request. No path found.
+- _A delete without the confirm:_ `discardUnsentWrites` has one caller, behind `readStoredSession() === null`. A hold's `release()` deletes only for a send answered under the sign-in it was made in. What remains is 20.6a (a new token refused too) and 20.6k.
+- _The tracker:_ `userId` is the closure's from the last signed-in render; `observe` ends a session only at the minimum play time, so the keep path can't store a short one; a keepalive answered `failed` after the sign-out starts no fallback and its void hold leaves the row; a session that did reach the server and whose answer was lost is sent again by the replay under "insert, on conflict do nothing".
+- _Module state:_ the signal and the reason are reset in `src/test/setup.ts`; the reason is cleared on `SIGNED_IN`; `signingOut` now always settles (finding 1); the generation only moves forward. StrictMode: nothing here is created in an effect that a second run could double, and the `SignOutButton` StrictMode test asks, signs out and deletes once.
+- _Double press, offline lock, focus:_ covered by tests that were seen to bite (below).
+
+**The tests never seen red (QA items: the question's scroll, the sidebar link, `aria-describedby` and the live region, the plain panel)**
+
+Each fix was broken in `SignOutButton.tsx` and put back:
+
+- The question never scrolls: both issue 6 tests fail. Scrolls though focus has left it: the second fails.
+- The link carries no router state, or the summons focuses and doesn't scroll: the three issue 5 tests fail (and the five new ones).
+- No `aria-describedby`: both issue 7 tests fail. The status region mounted together with its text: "was there, empty, from the start" fails.
+- Always the danger panel and button: the issue 8 test fails.
+
+None needed strengthening.
+
+**What became of each open issue**
+
+- QA new issue 1 and 2: fixed (findings 5 and 4).
+- QA issue 4 (a second user lands on the first user's `next`): Accepted 20.6f. QA issue 9 (a 10 ms fallback line): Accepted 20.6m.
+- The build's and Test's known gaps: Accepted 20.6a (a new token refused too), 20.6b (storage unreadable), 20.6c (a kept entry replayed weeks later), 20.6d (a write on the wire or in memory at "Sign out and lose them"), 20.6e (another user's entries left unread), 20.6g (the sign-in line in memory only, and not for auth-js's own sign-outs), 20.6h (off while offline), 20.6i (a refresh call per refused write), 20.6j (a refused Storage download). "The count one behind a write queued before the confirm" is fixed (finding 3) and what it leaves is 20.6n.
+- The orchestrator's calls were followed; none overruled.
+
+**Docs**
+
+- `docs/plan.md`: the two Carried forward lines this batch closes are gone from Unit 13 (13.01; D2's 13.05a and 13.05b); batch 6 is Done in Unit 20's list and D2 says built, with the two choices Shane can overrule; Accepted has a "Sign-in and sign-out" group, 20.6a to 20.6n; Open human checks has two rows (Sign out anyway and VoiceOver; a stale token on the live app and the sign-in page's line).
+- `docs/loose-ends.md`: D2 marked built (B), with the two choices; batch 6 marked Done.
+- `docs/release.md`: the refresh-token row says why the reuse interval must stay above 0, and a new row for the hosted Sessions settings (time-box, inactivity timeout, single session), each of which ends sessions on the server and so forces a sign-out mid-practice. JWT expiry was already a row.
+- `docs/review-checklist.md`: a new row, "Waiting on the network for a step already done here"; "What counts as a refusal" extended to what decides the session is over; "An action that throws away pending work" extended: a confirm deletes what it listed, by id.
+- `AGENTS.md`, Sign-in and sign-out: `signOutOfDevice()` as the only sign-out; `sessionIsOver`'s rule; the discard by listed ids and `useUnsentSummary`; `RECOVERY_PATIENCE_MS`; the summons kept on screen; the test patterns.
+- "Decisions built as defaults" at the top of this note has D2.
+
+**Results**
+
+- `npm run check`: green. 162 test files (161 passed, 1 skipped), 6,674 tests (6,672 passed, 2 skipped). After the merge and before this stage's changes it was 6,656 passed.
+- `E2E_PORT=4383 npx playwright test auth.spec.ts settings.spec.ts design.spec.ts offline.spec.ts practice.spec.ts --project=phone --project=desktop`: 117 passed, 9 skipped by their own size conditions. Then `settings.spec.ts` again with the e2e added last (the sidebar link with Settings not yet read, desktop only): 13 passed, 1 skipped. That test was also run with the on-screen watch turned off: it fails with the button at viewport ratio 0, which is QA's new issue 1.
+- The port had no listener before each run and none after. No screenshot under `docs/units/` was rewritten. No `db:reset`, no `db:seed`, nothing on port 54321; throwaway users only, deleted by their fixtures.
+- Not run: `npm run test:db` (nothing here touches the database), the tablet project, Safari, Firefox, a real device, two real tabs.
+
+**Human check (Shane)**: the two batch 6 rows of Open human checks in `docs/plan.md` (the question read cold and with VoiceOver; a stale token on the live app and the sign-in page's line), and D2's two choices in `docs/loose-ends.md`.
+
+### Copilot review
+
+Three comments on PR #43, each checked against the code before anything changed. All three confirmed and fixed; the sweep found two more cases of the same classes, fixed too.
+
+**A. A replayed send's hold was taken under the next sign-in** (id 4728334004, `outbox.ts`). Confirmed.
+
+- `takeLeftoverOutboxEntries` claimed each entry under the generation it read. The mutation that replays it takes its own hold in `onMutate`, and TanStack awaits the mutation cache's `onMutate` first, so that is at least a microtask later; `hold()` read `offlineGeneration()` there. A sign-out in between left the replay's hold void and made the mutation's a good one of the next sign-in. The send found nobody signed in, failed for good, and its release deleted the row.
+- **Test first** (`queuedWrites.test.tsx`, "a sign-out between the replay reading the outbox and its sends queueing themselves"): a session, a loop edit and a played time left by an earlier page; the test client's `MutationCache({ onMutate })` signs the device out in exactly that gap. Before the fix all three rows were gone (`[]` for `['e-left', 'p-left', 's-left']`). After: nothing sent, all three kept, and each sent once when the same user is back.
+- **Fix:** a hold belongs to the sign-in its write was picked up under. `putOutboxEntry(entry, signedInAt)` takes it from the caller and never reads it; a hold asked for under a sign-in that has ended is void from the start (the row is written, nobody claims it, no release deletes it). `LeftoverEntry` carries the read's `signedInAt`, and the replay hands it to `logSessionUnobserved`, `sendSongPlayedUnobserved` and `loopEditOptions`. The same for a write a screen starts: `useSignedInAt()` (the generation at mount) in `useUpdateLoop`, `useLogSession` and `useMarkSongPlayed`, and the tracker passes the one it already kept to `queueSession` and to both of its unobserved sends.
+- Unit tests in `offlineStore.test.ts`: the replayed send that queues itself after the sign-out, and a write picked up before a sign-out and queued after it.
+
+**B. A sign-out that failed was reported as signed out** (id 4728334021, `sessionRefresh.ts`). Confirmed.
+
+- `signOutOfThisDevice()` swallowed a rejection and never read the answer, and `refreshSessionOrSignOut()` then returned `signedOut`, also to callers that had joined `signingOut`. auth-js 2.119's `_signOut` returns `{ error }` before it removes the session when the session can't be read, and its lock can throw. The write then failed for good with its hold still good, so the row was deleted with the user still signed in. The reason for the sign-in page stayed noted too, so the user's own sign-out later would have been explained as the server's.
+- **Tests first** (all failed before the fix): `tokenRefresh.test.ts`, "a sign-out that rejects / answers an error with the session still stored": the caller that started it and one that joined both get the token refusal back (retried, not final), no reason is noted, and the next refusal tries the sign-out again. `queuedWrites.test.tsx`, the same two failures through the hooks: a practice session that started the sign-out and a loop speed that joined it stay pending, stay in the outbox, the speed stays on show, the session stays stored, and both land at their retry. `tokenRecovery.test.ts`: the read side.
+- **Fix:** `signingOut` resolves to whether the device is signed out, read from storage after the attempt whichever way it ended (an error with the session gone, such as a failed revoke or a subscriber that threw, is still signed out). Not signed out is `unclear` for the starter and for every joiner, and the noted reason is cleared. The existing test of "a sign-out that throws" asserted the old answer with the session still stored; it now removes the session before it throws, which is the case its name describes.
+
+**C. The notice promised more than is kept** (id 4728334041, `LoginPage.tsx`). Confirmed: only outbox entries survive a sign-out (sessions, loop edits, played times). A settings draft or an online-only save in progress does not, and entries are sent only for the same user.
+
+- Copy now: "You were signed out. Practice and speed changes not yet sent are kept on this device, and are sent when you sign in to the same account again." Nothing in it is untrue; it leaves out "marked finished", "reopened" and last-played times, which are kept as well.
+- Changed with it: `forcedSignOut.test.tsx`, `tests/e2e/auth.spec.ts`. The line as quoted in the QA sections above is what was on screen then.
+
+**Sweep**
+
+- _Holds and claims, generation read at the wrong moment:_ every `putOutboxEntry` caller now hands the generation in (above). The tracker's `keepSessionForNextSignIn` and its keepalive fallback compare the generation kept at mount, which is the pick-up: right as they were; the fallback's unobserved send now carries it too. `discardUnsentWrites` takes no hold and runs only after `readStoredSession() === null`: right as it was. `songFileStore` reads the generation when the download starts: right.
+- _Found:_ a screen still mounted in the moment after a sign-out could start a write whose hold was the next sign-in's (the same bug as A without the replay). Fixed by `useSignedInAt()`; test "a write started by a screen that outlived its sign-out by a moment".
+- _"Signed out" said without the page knowing it:_ `sendRefreshingToken` fails a write for good when no session is in memory and none is stored, and `refreshSessionOrSignOut` answers `signedOut` when storage is already empty. Both are true of the device, but another tab's sign-out empties storage at once and this tab hears `SIGNED_OUT` a moment later, so its holds were still good and the failure deleted the row. Test first: "a write that finds nobody signed in before this page has heard of the sign-out" (failed: `[]` for `['s1']`). Fix: those two failures are `SignedOutError` (a `TokenRefusedError`, so copy and retries are unchanged), and the mutations let their hold go with `settleHold(hold, error)`, which leaves the row for that failure, for the hold itself and for any other hold of the id let go after (the tracker's, the replay's). A new token refused too is still a plain `TokenRefusedError` and still takes its row: the server answered (the known gap pinned in Test).
+- `useSignOut` already deletes for "Sign out anyway" only once storage is empty, whatever `signOut` answered.
+
+**Async windows and inputs**
+
+- _Between a write being started and its `onMutate`_ (a microtask or more; the loop edit's also awaits a cancel): a sign-out. The hold is void, the row is written and kept, the send fails as signed out. A sign-out and the same user's sign-in again in that gap would leave the write's row held by nobody on the page; it is sent by the next replay, once.
+- _While the forced sign-out is under way_ (`signingOut`): another refusal joins it and gets its answer, signed out or not. A sign-in on the page during it is not held (unchanged from Review).
+- _After a failed sign-out:_ the write is between retries, signed in, with its row; a refusal at the retry asks for the refresh and the sign-out again (auth-js answers a failed refresh from memory for 60 s, so the server is not asked each time).
+- _Between another tab's sign-out and this tab hearing it:_ a write here fails as signed out and leaves its row; the replay sends it at the same user's next sign-in.
+
+**Checklist:** section 1 gains "A generation read when the work is acted on, not when it was picked up" and "A step reported as done because it was asked for"; "What counts as a refusal" now says that "nobody is signed in" is not an answer about the write.
+
+**AGENTS.md:** Sign-in and sign-out (a hold's sign-in, `useSignedInAt`, `settleHold` and `SignedOutError`, the confirmed sign-out, what the notice may promise, the two test patterns) and the queued-write bullet under PWA and offline.
+
+**Known gaps**
+
+- "Practice and speed changes" does not name a loop marked finished or reopened, or a last-played time, though both are kept. Shane may want other words.
+- A write whose row is left by `settleHold` while the page was never signed out at all cannot arise from today's code (`SignedOutError` is thrown only with no session stored), but if it did the row would wait for the next page load, and be sent once.
+
+**Checks:** `npm run check` green: 162 test files (161 passed, 1 skipped), 6,689 tests (6,687 passed, 2 skipped); 6,672 passed before. `E2E_PORT=4383 npx playwright test auth.spec.ts settings.spec.ts offline.spec.ts --project=phone --project=desktop`: 58 passed, 4 skipped by their own size conditions. The port had no listener before the run and none after. No `db:reset`, no `db:seed`, nothing on port 54321. Not run: `npm run test:db` (nothing here touches the database), the tablet project, two real tabs (the other-tab window is tested with the stored session removed by hand).
+
+#### Second round (two more comments on PR #43)
+
+Both confirmed with failing tests first.
+
+**A. A confirmed discard was skipped when the sign-out threw with the session gone** (id 4728433931, `useAuthActions.ts`).
+
+- `useSignOut` awaited `signOutOfDevice()` and deleted afterwards, so a rejection skipped the delete. `signOutOfDevice()` rejects only when `signOut` throws before `SIGNED_OUT` is heard; auth-js 2.119 can do that with the session already removed (`_removeSession` removes the session's key, then two more keys, then posts to the other tabs' channel, and only then tells subscribers: a throw from any of those). A throwing subscriber is not this case: every subscriber has been called by then, so `signOutOfDevice()` has already resolved.
+- **Tests first** (failed before): `SignOutButton.test.tsx`, "deletes what it named, nobody else's, when the sign-out throws with the session already removed" (`['s1', 'speed-1', 'theirs']` for `['theirs']`); `forcedSignOut.test.tsx`, the same on the real routes, guard and `AuthProvider`: the listed row deleted, another user's kept, the sign-in page on show with the way back, no "Couldn't sign out". The existing "deletes nothing when the sign-out throws" now stores the session first, which is the case its name meant ("with the session still stored": nothing deleted, "Couldn't sign out.").
+- **Fix:** the discard is in a `finally` and still asks `readStoredSession() === null`, so it runs however the sign-out ended and deletes nothing while the user is still signed in.
+- **For the sign-in page** the `finally` is not enough: in this case nobody has heard `SIGNED_OUT`, so the page stayed on a signed-in screen, saying "Couldn't sign out", its requests going out as nobody's, the caches and files of the user still on the device. `signOutOfDevice()` now asks `signOut` once more when the first threw with the session gone: with nothing stored auth-js sends nothing, removes nothing and says `SIGNED_OUT`. If that throws too, the first failure is reported. This is in the shared owner, so the forced sign-out gets it as well. It is more than the comment asked for.
+
+**B. A 408 ended the session** (id 4728433959, `sessionRefresh.ts`).
+
+- A JSON 408 is an `AuthApiError` (auth-js 2.119 counts only 500 to 504 and 520 to 530 as a dropped connection), and the rule was "any 4xx but 429 and 409".
+- **Tests first:** a new `sessionRefresh.test.ts`, a table over `sessionIsOver` (408, 425, 404, 422 and 418 failed before); a 408 row beside the 409 in `tokenRecovery.test.ts` (a read) and `tokenRefresh.test.ts` (a queued write), both failed before with a sign-out.
+- **Fix, the rule now:** over for an `AuthApiError` with status 400, 401 or 403, or `AuthSessionMissingError` (auth-js's name for the code `session_not_found`, whatever the status). Not over for anything else: 404, 408, 409, 422, 425, 429, any other 4xx, every 5xx, a body that isn't JSON, a dropped connection, a throw.
+- **Checked:** the stack on 54421 (GoTrue 2.198) answers an unknown refresh token `400 refresh_token_not_found`, which is also what `auth.spec.ts`'s forced sign-out stubs. That a revoked or reused token is a 400 too (`refresh_token_already_used`, `session_not_found`, `session_expired`) is from GoTrue's source as remembered, not run here. 401 and 403 are not what GoTrue gives a refresh; they are kept as "over" on the task's rule.
+
+**Async windows and inputs**
+
+- _Between `signOut` throwing with the session gone and the second `signOut` saying `SIGNED_OUT`_ (a few microtasks; nothing is sent): the mutation is pending and the confirm locked. A sign-in in that gap would be signed out by the second call; it would need a completed sign-in within microtasks on a page still showing Settings.
+- _The discard in the `finally`_ runs after the second attempt has settled, so `AuthProvider` has heard `SIGNED_OUT` (holds void, caches cleared) before the rows go, as before.
+
+**Known gaps**
+
+- If the second `signOut` throws as well (storage or the channel still broken), the listed rows are deleted, the session is gone and the page says "Couldn't sign out." on a signed-in screen until a reload. Pinned by the `SignOutButton` test, whose mock always throws.
+- A 401 from a gateway in front of the auth server (a bad API key, as JSON) still reads as "over", as it did.
+- While checking how GoTrue answers, one request (a refresh with a made-up token, which changes nothing) went to port 54321 by mistake, from `.env.development`'s URL, before the same request to 54421. Nothing else touched that stack.
+
+**Checklist:** "What counts as a refusal" (the allow-list, and a status nobody has heard of in the test) and "A step reported as done because it was asked for" (its mirror: done, then threw). No new row.
+
+**AGENTS.md:** `sessionIsOver`'s sentence, and `signOutOfDevice()`'s second ask with the `finally` rule.
+
+**Files:** `src/features/auth/useAuthActions.ts`, `src/lib/deviceSignOut.ts`, `src/lib/sessionRefresh.ts`, `src/lib/sessionRefresh.test.ts` (new), `src/lib/tokenRecovery.test.ts`, `src/lib/tokenRefresh.test.ts`, `src/features/auth/SignOutButton.test.tsx`, `src/features/auth/forcedSignOut.test.tsx`, `docs/review-checklist.md`, `AGENTS.md`.
+
+**Checks:** `npm run check` green: 163 test files (162 passed, 1 skipped), 6,713 tests (6,711 passed, 2 skipped). `E2E_PORT=4383 npx playwright test tests/e2e/auth.spec.ts tests/e2e/settings.spec.ts --project=phone --project=desktop`: 45 passed, 3 skipped by their own size conditions; the port had no listener before the run and none after. No `db:reset`, no `db:seed`. Not run: the tablet project, `npm run test:db`.
 
 ## Batch 8: Focus and small jumps
 
