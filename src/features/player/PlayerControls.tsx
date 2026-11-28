@@ -29,6 +29,7 @@ import {
 } from './controlGates';
 import { MetronomeVoiceFields } from './MetronomeVoiceFields';
 import { metronomeVoiceSummary } from './metronomeSounds';
+import { SONG_VOLUME_MAX, SONG_VOLUME_MIN } from './playerOptions';
 import { isRunning, type PlayerService, type PlayerSnapshot } from './PlayerService';
 import { percentToRatio, ratioToPercent, SPEED_STEP_PERCENT } from './speed';
 
@@ -106,9 +107,11 @@ export function PlayPauseButton({
  * back to start, speed, metronome, count-in, drum mute and drums only. Every
  * change is live; none restarts playback.
  *
- * Three rows on a phone: the buttons as one row of tiles, the speed beside
- * the metronome volume, then the count-in; a tablet the same. From 1024 px
- * the buttons are a line of icon-and-label buttons beside the sliders.
+ * Four rows on a phone: the buttons as one row of tiles, the speed, the two
+ * volumes (metronome and song) side by side, then the count-in. Three sliders
+ * don't fit one row of a phone at a width a thumb can use. From 768 px the
+ * sliders share a row where there is room; from 1024 px the buttons are a
+ * line of icon-and-label buttons beside them.
  *
  * Folded (`fold`, while playback runs on the song page) it is one strip: the
  * metronome, the speed and "Show controls". The two kept are the same
@@ -210,7 +213,7 @@ export function PlayerControls({
         )}
       </div>
 
-      {/* Speed takes the larger share; on the narrowest phones the volume wraps under it. */}
+      {/* Speed takes the larger share; on a phone the two volumes have the row under it. */}
       <div
         className={
           folded
@@ -232,12 +235,30 @@ export function PlayerControls({
             onChange={(ratio) => player?.setSpeed(ratio)}
           />
         )}
+        {/* Both fold away: a volume is set once, not ridden while playing. From 768 px the
+            wrapper is no box of its own and the sliders sit in the speed's row. */}
         {!folded && (
-          <VolumeSlider
-            volume={snapshot.metronomeVolume}
-            disabled={optionsDisabled}
-            onChange={(volume) => player?.setMetronomeVolume(volume)}
-          />
+          <div className="flex min-w-0 gap-x-4 max-md:basis-full md:contents">
+            <VolumeSlider
+              label="Metronome volume"
+              icon="volume"
+              volume={snapshot.metronomeVolume}
+              min={METRONOME_VOLUME_MIN}
+              max={METRONOME_VOLUME_MAX}
+              disabled={optionsDisabled}
+              onChange={(volume) => player?.setMetronomeVolume(volume)}
+            />
+            {/* Everything the tab plays but the metronome, to sit under a video playing beside it. */}
+            <VolumeSlider
+              label="Song volume"
+              icon="music"
+              volume={snapshot.songVolume}
+              min={SONG_VOLUME_MIN}
+              max={SONG_VOLUME_MAX}
+              disabled={optionsDisabled}
+              onChange={(volume) => player?.setSongVolume(volume)}
+            />
+          </div>
         )}
       </div>
 
@@ -386,26 +407,35 @@ function SpeedSlider({
   );
 }
 
+/** The metronome's volume and the song's: the same slider, told apart on a phone by its icon. */
 function VolumeSlider({
+  label,
+  icon,
   volume,
+  min,
+  max,
   disabled,
   onChange,
 }: {
+  label: string;
+  icon: IconName;
   volume: number;
+  min: number;
+  max: number;
   disabled: boolean;
   onChange: (volume: number) => void;
 }) {
   return (
     <PercentSlider
-      label="Metronome volume"
-      icon="volume"
-      // The row has no room for the words or the readout on a phone; the speaker stands for them.
+      label={label}
+      icon={icon}
+      // The row has no room for the words or the readout on a phone; the icon stands for them.
       compact
       className="flex-[1_1_5rem]"
       sliderClassName="min-w-12"
       value={ratioToPercent(volume)}
-      min={ratioToPercent(METRONOME_VOLUME_MIN)}
-      max={ratioToPercent(METRONOME_VOLUME_MAX)}
+      min={ratioToPercent(min)}
+      max={ratioToPercent(max)}
       step={VOLUME_STEP_PERCENT}
       disabled={disabled}
       onChange={(percent) => onChange(percent / 100)}
@@ -605,7 +635,7 @@ function PercentSlider({
         aria-valuetext={`${value}%`}
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
-        // w-0: left to its own width (129 px in Chromium), a slider pushes the volume onto a fourth row on a phone.
+        // w-0: left to its own width (129 px in Chromium), a slider wraps its neighbour onto a row more on a phone.
         className={`min-h-touch w-0 min-w-0 flex-1 ${sliderClassName}`}
       />
       <output

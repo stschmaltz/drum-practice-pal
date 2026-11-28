@@ -36,7 +36,12 @@ export function RecordingBar({
   return (
     <>
       <div ref={recording.barRef} data-testid="recording-bar" className={recordingBarClass}>
-        <RecordingBox songTitle={songTitle} video={video} frameRef={recording.frameRef}>
+        <RecordingBox
+          songTitle={songTitle}
+          video={video}
+          frameRef={recording.frameRef}
+          player={recording.player}
+        >
           {video ? (
             <LineUp
               // Another link is another line-up: "Line up again" half-way doesn't carry over.

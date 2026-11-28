@@ -287,6 +287,7 @@ test('icons are hidden from screen readers and every control keeps its words', a
   await expect(bar.getByRole('slider', { name: 'Speed', exact: true })).toBeVisible();
   // Its words are screen-reader only on a phone; the name is the same at every size.
   await expect(bar.getByRole('slider', { name: 'Metronome volume', exact: true })).toBeVisible();
+  await expect(bar.getByRole('slider', { name: 'Song volume', exact: true })).toBeVisible();
   // Segmented controls since the 12 UX pass; the mode shows only with a count-in to play.
   await expect(bar.getByRole('radiogroup', { name: 'Count-in', exact: true })).toBeVisible();
   for (const name of ['Off', '1 bar', '2 bars']) {
@@ -317,7 +318,7 @@ const controlBoxes = (page: Page) =>
         }),
     );
 
-test('the controls bar fits a phone in three rows, and spills nowhere at 320 px', async ({
+test('the controls bar fits a phone in four rows, and spills nowhere at 320 px', async ({
   user,
   page,
 }) => {
@@ -325,17 +326,26 @@ test('the controls bar fits a phone in three rows, and spills nowhere at 320 px'
   await openFixture(page, user, 'groove-120', 'Groove 120');
 
   // An iPhone, an iPhone mini or SE, a common Android width, and the narrowest
-  // phone, where the volume may wrap under the speed but nothing may spill.
+  // phone: tiles, speed, the two volumes side by side, count-in.
   for (const width of [390, 375, 360, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const region = await controls(page).boundingBox();
     if (!region) throw new Error('No controls bar');
     const boxes = await controlBoxes(page);
-    // Back to start, Metronome, Mute drums, Drums only, Mute all, Speed, volume, and the
-    // count-in's Off / 1 bar / 2 bars (its mode shows only once a count-in is chosen).
-    expect(boxes, `${width} px: controls on show`).toHaveLength(10);
-    if (width >= 360) {
-      expect(rowsOf(boxes), `${width} px: rows of ${JSON.stringify(boxes)}`).toBeLessThanOrEqual(3);
+    // Back to start, Metronome, Mute drums, Drums only, Mute all, Speed, the metronome's
+    // volume and the song's, and the count-in's Off / 1 bar / 2 bars (its mode shows only
+    // once a count-in is chosen).
+    expect(boxes, `${width} px: controls on show`).toHaveLength(11);
+    expect(rowsOf(boxes), `${width} px: rows of ${JSON.stringify(boxes)}`).toBeLessThanOrEqual(4);
+    // The two volumes share their row, each wide enough for a thumb.
+    const [metronomeVolume, songVolume] = await Promise.all(
+      ['Metronome volume', 'Song volume'].map((name) =>
+        controls(page).getByRole('slider', { name, exact: true }).boundingBox(),
+      ),
+    );
+    expect(metronomeVolume?.y, `${width} px`).toBe(songVolume?.y);
+    for (const slider of [metronomeVolume, songVolume]) {
+      expect(slider?.width ?? 0, `${width} px`).toBeGreaterThanOrEqual(80);
     }
     // Nothing spills out of the bar sideways (06 QA: the volume readout at 320 px).
     for (const box of boxes) {

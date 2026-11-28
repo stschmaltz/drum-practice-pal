@@ -4,7 +4,7 @@ import { useRecordingPlayer } from '@/features/recordings/useRecordingPlayer';
 
 /** What the play screen hands its player while it is on a recording (Unit 19). */
 export interface RecordingSession {
-  /** The video's player; null while there is no frame (the links still read, offline). */
+  /** The video's player; null while there is no frame (the links still read; offline, unless its video had loaded). */
   player: RecordingPlayer | null;
   /** The second of the video at which bar 1 starts, or null while the link isn't lined up. */
   barOneSeconds: number | null;

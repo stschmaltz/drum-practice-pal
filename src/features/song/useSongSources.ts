@@ -107,7 +107,8 @@ function sourceShown(choice: SourceChoice): PlaySource {
 /**
  * Records that the song was played along to (`markPlayed`) each time a
  * recording is opened: once per opening of a source, not at each render, and
- * not while offline, when no video shows.
+ * not while offline, when no video is opened (one that had loaded stays on
+ * show, and is still the opening already recorded).
  */
 function useMarkedPlayed(songId: string, choice: SourceChoice, shown: PlaySource) {
   const online = useOnline();

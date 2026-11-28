@@ -47,6 +47,7 @@ const backToStart = () => screen.getByRole('button', { name: 'Back to start' });
 const speed = () => screen.getByRole('slider', { name: 'Speed' });
 const metronome = () => screen.getByRole('button', { name: 'Metronome' });
 const volume = () => screen.getByRole('slider', { name: 'Metronome volume' });
+const songVolume = () => screen.getByRole('slider', { name: 'Song volume' });
 const muteDrums = () => screen.getByRole('button', { name: 'Mute drums' });
 const drumsOnly = () => screen.getByRole('button', { name: 'Drums only' });
 
@@ -66,7 +67,14 @@ describe('PlayerControls before the player exists', () => {
       />,
     );
     expect(screen.getByRole('region', { name: 'Player controls' })).toBeInTheDocument();
-    for (const control of [playButton(), backToStart(), speed(), metronome(), volume()]) {
+    for (const control of [
+      playButton(),
+      backToStart(),
+      speed(),
+      metronome(),
+      volume(),
+      songVolume(),
+    ]) {
       expect(control).toBeDisabled();
     }
     expect(muteDrums()).toBeDisabled();
@@ -120,7 +128,14 @@ describe('PlayerControls transport', () => {
   it('disables playback and every option when the player is in error', () => {
     const { engine } = setup();
     act(() => engine.fire('error', { error: new Error('render') }));
-    for (const control of [playButton(), backToStart(), speed(), metronome(), volume()]) {
+    for (const control of [
+      playButton(),
+      backToStart(),
+      speed(),
+      metronome(),
+      volume(),
+      songVolume(),
+    ]) {
       expect(control).toBeDisabled();
     }
     expect(muteDrums()).toBeDisabled();
@@ -173,6 +188,35 @@ describe('PlayerControls live changes', () => {
     expect(speed()).toHaveAttribute('min', '25');
     expect(speed()).toHaveAttribute('max', '200');
     expect(speed()).toHaveAttribute('step', '5');
+  });
+
+  it('has a song volume that opens at 100% and changes while playing without restarting', async () => {
+    const { engine, player, user } = setup();
+    expect(songVolume()).toHaveValue('100');
+    expect(songVolume()).toHaveAttribute('aria-valuetext', '100%');
+    expect(songVolume()).toHaveAttribute('min', '0');
+    expect(songVolume()).toHaveAttribute('max', '100');
+    expect(engine.setSongVolume).not.toHaveBeenCalled();
+    await startPlaying(engine, user);
+    const restartsBefore = engine.restartCalls();
+    engine.setMetronomeVolume.mockClear();
+
+    fireEvent.change(songVolume(), { target: { value: '50' } });
+
+    expect(songVolume()).toHaveValue('50');
+    expect(player.getSnapshot().songVolume).toBe(0.5);
+    expect(engine.setSongVolume).toHaveBeenCalledTimes(1);
+    // The metronome's slider and level stay where they were.
+    expect(volume()).toHaveValue('80');
+    expect(engine.setMetronomeVolume).not.toHaveBeenCalled();
+    expect(engine.restartCalls()).toBe(restartsBefore);
+    expect(playButton()).toHaveTextContent('Pause');
+  });
+
+  it('turns the song volume off with the other options once the player has failed', () => {
+    const { engine } = setup();
+    act(() => engine.fire('error', { error: new Error('boom') }));
+    expect(songVolume()).toBeDisabled();
   });
 
   it('toggles the metronome and changes its volume while playing without restarting', async () => {
@@ -952,6 +996,15 @@ describe('PlayerControls folded', () => {
       fold: (folded: boolean) => view.rerender(<Folding player={player} folded={folded} />),
     };
   }
+
+  it('leaves the song volume out of the strip and keeps its value for the full bar', () => {
+    const { fold, player } = setupFolded();
+    act(() => player.setSongVolume(0.6));
+    fold(true);
+    expect(screen.queryByRole('slider', { name: 'Song volume' })).not.toBeInTheDocument();
+    fold(false);
+    expect(songVolume()).toHaveValue('60');
+  });
 
   it('keeps only the metronome, the speed and Show controls, in the same region', () => {
     const { fold } = setupFolded();

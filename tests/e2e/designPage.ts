@@ -407,7 +407,7 @@ export function motionOf(locator: Locator) {
 
 /**
  * The rows a set of boxes stands in: boxes whose vertical extents overlap
- * share a row. For "the controls bar is at most three rows".
+ * share a row. For "the controls bar is at most four rows".
  */
 export function rowsOf(boxes: { y: number; height: number }[]): number {
   const sorted = [...boxes].sort((a, b) => a.y - b.y);
