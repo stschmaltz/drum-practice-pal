@@ -1761,6 +1761,29 @@ describe('SongPage practice sessions', () => {
     ]);
   });
 
+  // Unit 20 batch 3 (13.30): the notice comes a moment after the Pause, and above the score
+  // it pushed the bar under the finger down a line. The score's place on screen is e2e's.
+  it('says what became of a session under the score, never above it', async () => {
+    const under = (notice: HTMLElement) =>
+      screen.getByTestId('score-viewport').compareDocumentPosition(notice) &
+      Node.DOCUMENT_POSITION_FOLLOWING;
+    await playVerseFor(60);
+    expect(under(await screen.findByTestId('session-logged'))).toBeTruthy();
+  });
+
+  it('says a session could not be saved under the score too', async () => {
+    serve({ loops: [verse] });
+    failSessionLogs();
+    const { pause } = await startVerse();
+    later(45);
+    await pause();
+    const alert = await screen.findByText("Couldn't save your last practice session.");
+    expect(
+      screen.getByTestId('score-viewport').compareDocumentPosition(alert) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('a pedal switching loops while playing logs the loop it left, at that loop’s speed', async () => {
     serve({ loops: [verse, chorus] });
     const { user, engine } = await startVerse();

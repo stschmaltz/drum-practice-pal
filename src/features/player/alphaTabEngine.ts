@@ -8,7 +8,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { loadGuitarPro } from '@/features/library/parseScore';
 import { highlightRects, type BarIndexRange } from './barHighlight';
 import { barIndexAtPoint, type SystemBoundsLike } from './barHitTest';
-import { barBounds, scrollToShow } from './barScroll';
+import { barBounds, scrollToShow, withLeadInOnShow } from './barScroll';
 import { barMeters } from './countIn';
 import type { BarTicks } from './barTicks';
 import { createEmitter, type Emitter } from './emitter';
@@ -95,6 +95,7 @@ export function createAlphaTabEngine({
 
   // Read afresh each time: the bounds change with every layout, and are null until the first.
   const staffSystems = () => api.boundsLookup?.staffSystems ?? [];
+  const stopKeepingLeadIn = keepLeadInOnShow(scrollElement, staffSystems);
   const stopWatchingPointer = watchScorePointer(element, scrollElement, staffSystems, taps);
   const highlight = createHighlightLayer(element, staffSystems);
   // Bounds change with every layout (resize, page or horizontal). alphaTab
@@ -257,6 +258,7 @@ export function createAlphaTabEngine({
       return barRectInWindow(element, staffSystems(), barIndex);
     },
     destroy() {
+      stopKeepingLeadIn();
       stopWatchingPointer();
       highlight.remove();
       taps.clear();
@@ -459,6 +461,45 @@ function scrollBoxToBar(
     scrollElement.scrollTop = target.top;
   }
   return true;
+}
+
+/**
+ * Keeps what leads in to the first bar drawn on show: every scroll asked of
+ * the score box through `scrollTo` goes where `withLeadInOnShow` says, which
+ * is the box's start instead of the first bar's own left edge (13.26: a phone
+ * opened the tab 47 px along, the track's name and the bar number cut off).
+ *
+ * The box's own `scrollTo` is wrapped because alphaTab's scrolls can't be
+ * reached any other way short of replacing its scroll handler: it scrolls the
+ * box to the cursor's bar a frame after every drawing (as a song opens, at
+ * about the moment Play is enabled) and at each new bar or line while
+ * playing, always with `scrollElement.scrollTo`. Scrolling back afterwards
+ * would have to guess when that was, and would fight a user reading further
+ * along. The engine's own scroll to a bar (`scrollBoxToBar`) goes through
+ * the same call, so one rule covers both. A finger or a wheel doesn't.
+ *
+ * Returns the function that gives the box its `scrollTo` back.
+ */
+function keepLeadInOnShow(scrollElement: HTMLElement, systems: StaffSystems): () => void {
+  // jsdom has no Element.scrollTo: there is nothing to wrap, and nothing scrolls.
+  if (typeof scrollElement.scrollTo !== 'function') return () => {};
+  const scrollTo = scrollElement.scrollTo.bind(scrollElement);
+  const kept: typeof scrollElement.scrollTo = (
+    ...args: [options?: ScrollToOptions] | [x: number, y: number]
+  ) => {
+    const [target] = args;
+    // The two-number form names a place the caller worked out itself; nothing here uses it.
+    if (args.length === 2 || typeof target !== 'object') {
+      scrollTo(...(args as [number, number]));
+      return;
+    }
+    scrollTo(withLeadInOnShow(systems(), target));
+  };
+  scrollElement.scrollTo = kept;
+  return () => {
+    // The wrapper is the element's own property; without it the prototype's shows again.
+    if (scrollElement.scrollTo === kept) delete (scrollElement as { scrollTo?: unknown }).scrollTo;
+  };
 }
 
 /** Where a bar is drawn in the window now, from alphaTab's bounds; null while it has none. */

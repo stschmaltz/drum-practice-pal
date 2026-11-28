@@ -392,6 +392,135 @@ Not done: preventing overlapping sends in the tracker. The Test stage's 14.6 cas
 - `npm run check`: green (5690 tests passed, 2 skipped).
 - `E2E_PORT=4383 npx playwright test tests/e2e/offline.spec.ts --project=phone --project=desktop`: 13 passed, 1 skipped (the token case on phone, as before). Not run: any other spec, a real device, Safari or Firefox.
 
+## Batch 3: Tab page, the score stays put
+
+### Build
+
+**Summary.** Items 13.26, 13.29, 13.30, 13.31a of the triage, and 20.4a and 20.7a found by batches 4 and 7. Every one was first reproduced on this branch with a failing e2e (the triage was written before Unit 19 and batches 4 and 8 changed these screens); all six still happened. Nothing about what plays, what is saved or what is logged changes: this batch is only about where the score is on screen.
+
+| Item   | Reproduced                                                                                                                                                                    | What changed                                                                                                                                                                                                                                                                                                    | Its test                                                                                                                                                                                                                                                           |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 13.26  | Yes. Phone: the score box opened at `scrollLeft` 47, the track's name and the bar number cut off                                                                              | The box's `scrollTo` is wrapped in the engine (`keepLeadInOnShow`); a scroll aimed at the first bar drawn's own left edge goes to the box's start (`withLeadInOnShow`, pure). Sideways only (see Decisions)                                                                                                     | `jam.spec.ts`, "the tab opens with nothing scrolled away to the left of bar 1, and Play from bar 1 keeps it so" (all three sizes); `barScroll.test.ts`; `alphaTabEngine.pointer.test.ts`, "what leads in to the first bar"                                         |
+| 13.29  | Yes. 390 x 844 turned to 844 x 390 during a count-in: the number at 345 to 521 of a 390 px window. 320 x 640 turned three times while playing: the beat cursor off the window | `useJamMode` brings the score box on screen again after a turn of the device while running, at once: in the frame of the `resize`, and once more when the player says the score is drawn for the new width. A turn is a change of `window.innerWidth` (`createTurnWatch`, pure)                                 | `player.spec.ts`, "a phone turned on its side during a count-in…" and "a small phone turned on its side, back, and on its side again…" (phone project); `turnWatch.test.ts`; `useJamMode.test.tsx`                                                                 |
+| 13.30  | Yes. The score moved 32 px down when "Practice logged" came, at every size                                                                                                    | `SessionNotice` is drawn under `ScoreBox` on the Tab page                                                                                                                                                                                                                                                       | `practice.spec.ts`, "on the Tab page, “Practice logged” appearing after a Pause does not move the score" (frame by frame, all three sizes); `SongPage.test.tsx`, two cases on the notice's place                                                                   |
+| 13.31a | Yes, but not for the reason the triage gives (see "What a smooth scroll does" below). 53 px on a laptop, 55 on a tablet, 3 on a phone                                         | `useStaysOnScreen` sets the window's place once more in the frame after an unfold, which takes back the step the smooth scroll was already making. It also does the triage's own fix (an instant `scrollTo` of the current place at every fold change), which by itself changes nothing                         | `player.spec.ts`, the `test.fixme` dropped, and the test now reads positions at the end of each frame, from the frame before the controls came back (see Decisions); the model, "Play’s smooth scroll of the window"                                               |
+| 20.4a  | Yes, to the pixel of batch 4's figures: phone, page at its end, 118 → 302 at the count-in → 514 after Pause                                                                   | `useStaysOnScreen` takes a `layout` string (the sheet's room, the app's banner) and holds room at the page's end (`endRef`, `endRoomFor`) for a window the page has become too short for. `useJamMode` brings the score on screen once more when the sheet that covered it goes while it plays (`scoreCovered`) | `loop-scroll.spec.ts`, "the score when playback closes the open sheet…" (all three sizes); the model, "the loop sheet closing under the window (20.4a)"; `keepInPlace.test.ts`, `endRoomFor`                                                                       |
+| 20.7a  | Yes, at every size (64 px on a laptop, 82 on a tablet), on the Tab page, the practice screen and under a recording                                                            | The banner's coming is made up for by `useStaysOnScreen` on both player screens (its lines are in `layout`); on a screen with a score the banner keeps its box, empty, once it has been shown (`OfflineBanner keepsRoom`), so its going moves nothing either                                                    | `player.spec.ts`, "the connection going and coming back leaves the score where it is, at the top of the page and scrolled"; the same on the practice screen (`practice.spec.ts`) and under a recording (`recordings.spec.ts`); `OfflineBanner.test.tsx`; the model |
+
+**Walk-through** (as `docs/product.md` asks, before any code):
+
+- _Day one, one song with a tab:_ opens the Tab page. The score is at its start, with the track's name and the first bar number on show on a phone. Play, Pause, a pause during Play's scroll: the bars stay under the finger. No new control, no new step, nothing to learn.
+- _Missing a piece:_ a song with no loops never opens the sheet's room, so 20.4a has nothing to do. A song with no tab has no Tab page and no practice screen: nothing here mounts. A song with a recording and a tab gets 20.7a under the video. No drum track: untouched.
+- _Offline:_ this is the user 20.7a is about, and the one the fix costs something. The banner still comes, at the top of the page as before, and the score no longer jumps when a jam space's Wi-Fi comes and goes. But where the window was at the very top of the page, the window is scrolled down by the banner's height to keep the score still, so the banner arrives just above the window: it is read by scrolling up, as it already was for anyone reading the score further down. A screen reader still announces it (`role="status"`), and each screen's own offline notes are unchanged. See Decisions and the Human check.
+- No forced order, and no chore. One thing was built differently from the triage for a user it would have been wrong for: keeping the title above the first line on show in page layout (my first cut of 13.26) pushed bar 1 out of a phone-on-its-side's score box, where the loop form asks for a tap on it, and off the window under a lined-up video. The rule is sideways only.
+
+**What a smooth scroll does when an instant one cuts in** (measured in Chromium, on a bare page and in the app; it decides 13.31a and part of 20.4a)
+
+- An instant `scrollTo` or `scrollBy` of the window does end a smooth scroll that is running, whether or not it is called from a frame callback. The triage's diagnosis for 13.31a ("the unfold's instant scroll doesn't end Chromium's smooth scroll") is not what happens.
+- But the smooth scroll runs off the main thread, a frame ahead of what the page can read from a plain task, and a Pause is handled in one (the player answers from its worker). The step the scroll was already making lands on top of where the page then puts the window, in the next frame: 53 px at a laptop's speed, 3 on a phone. From inside a frame callback there is no such step.
+- Setting the window's place again in the next frame callback takes that step back before the frame is drawn. That is the fix.
+- A second smooth `scrollIntoView` asked for just after an instant scroll ended the first one does not run at all on the tablet project (touch), in the same task or in the next frame. An instant one does.
+
+**Files touched**
+
+- `src/features/song/useStaysOnScreen.ts`: the `layout` and `endRef` options, room at the page's end, the spare room held while it measures, the instant `scrollTo` at a fold change, the next-frame settle after an unfold, `roomRef` may be null. `keepInPlace.ts`: `endRoomFor` (pure). Tests: `useStaysOnScreen.test.tsx` (the model extended first: banner, sheet room, end room, `scrollHeight`, a smooth scroll with its step on its way, frame callbacks; 22 new cases, 3 old ones changed, see Decisions) and `keepInPlace.test.ts`.
+- `src/features/song/useJamMode.ts`: `bringScoreOnScreen` (shared), the turn effect, `scoreCovered`. `turnWatch.ts` (new, pure). Tests: `useJamMode.test.tsx` (new), `turnWatch.test.ts` (new).
+- `src/features/song/SongPage.tsx`: the hook's options, `sheetRoom`, `SessionNotice` under the score, `data-testid="song-player"` on the element that holds the end room. `LoopPracticePage.tsx`: the hook, for the banner, the session line and the player's error. `sessionNotice.ts` (new, pure): `sessionNoticeKind`, the one rule `SessionNotice` (`playerScreen.tsx`) and the practice screen share. Tests: `sessionNotice.test.ts` (new), `SongPage.test.tsx`.
+- `src/features/offline/OfflineBanner.tsx`: `keepsRoom`. `useAppBannerLayout.ts` (new). `src/features/shell/AppShell.tsx`: `keepsRoom` on `showsScore` routes. Test: `OfflineBanner.test.tsx`.
+- `src/features/player/alphaTabEngine.ts`: `keepLeadInOnShow`. `barScroll.ts`: `withLeadInOnShow` (pure). Tests: `barScroll.test.ts`, `alphaTabEngine.pointer.test.ts`.
+- `src/test/setup.ts`: jsdom's `window.scrollTo` is a no-op (its own only reports that it isn't implemented, at every fold).
+- e2e: `player.spec.ts` (fixme dropped and rewritten, three new tests), `jam.spec.ts`, `practice.spec.ts` (two), `recordings.spec.ts` (one), `loop-scroll.spec.ts` (20.4a's assertions), `offline.spec.ts` (one assertion: the banner's words gone, not its box), `playerPage.ts` (`settledScoreTop`, `offlineBanner`, `expectScoreStillAcrossConnection`, and `nextBarPoint` scrolls a phone's box along before measuring bar 2).
+- `AGENTS.md`: a new section, "The score stays put (from Unit 20, batch 3)", and a pointer to it from the fold's paragraph.
+
+**Decisions**
+
+- **20.7a is made up for by scrolling, and the banner keeps its room once shown.** The triage offers two ways: reserve the banner's room, or make up for it like the fold. Reserving it always would put 64 px of nothing (over 200 on a narrow phone with large text) at the top of every play screen for a banner most sittings never see. So its first coming is made up for by the window (with room at the page's end where the page can't scroll), and from then on its box stays, empty, until a screen without a score or a new window width: flapping Wi-Fi then moves nothing at all. The cost is in the walk-through: at the very top of the page the banner arrives just above the window. I could not find a place for it that is both on screen and takes no room from the score (fixed at the bottom covers the score's lower edge and the loop sheet; over the page's header covers the way back). If Shane wants it seen at the top, the smallest next step is a one-line "Offline" in the sticky bar.
+- **13.26 is fixed where the scroll is asked for, not after it, and sideways only.** alphaTab scrolls the box a frame after every drawing, through `requestAnimationFrame`, so an instant scroll "after `readyForPlayback`" (the triage's first suggestion) runs before alphaTab's and loses; the scroll offset (its second) would move every playing bar 47 px in. Wrapping the one call both alphaTab and the engine scroll the box with is the one place that sees every such scroll. It changes only a target that is the first bar's own left edge. Down the page it leaves the first line's top where alphaTab puts it: showing the title cost 104 px of a tablet's box, and in a phone on its side it pushed bar 1 out of the box (two `loop-scroll.spec.ts` and two `recordings.spec.ts` tests failed on it). So on a tablet and a laptop the tab still opens with the title above the first line scrolled away, as before; the page's own heading says the song.
+- **On a 390 px phone bar 1 now fills the score box at open** (47 px of lead-in and a 280 px bar in 358): bar 2, of which 60 px used to show, starts off the right edge until bar 1 has played or the box is scrolled. That is the item's own trade. `nextBarPoint` in `playerPage.ts` scrolls the box along before it measures bar 2 there.
+- **The fixme test was rewritten, not only un-skipped.** It read the score's top inside a frame callback and from the instant of the press. Inside a frame callback it sees the step the page is about to take back in that same frame, which is never drawn; and between the press and the Pause being handled the smooth scroll is still Play's to run. It now reads at the end of each frame and asserts stillness from the frame before the controls came back, and that they came back within ten frames. It fails without the next-frame settle (the 53 px).
+- **Room at the page's end is held for any change, so two older behaviours changed for the better, and three model cases with them.** Before, an unfold on a page that couldn't scroll far enough moved the score ("Show controls: the page can't scroll, so the score moves down 56 px"; a Pause after a rotation at the top of a short page). Now the window scrolls into room at the page's end and the score stays. The three cases (`Show controls, Hide controls and Pause…`, `a rotation while playing at the top of a short page…`, `rotated there and back across two runs…`) assert the new numbers; every other existing case is unchanged and green.
+- **The room at the page's end stays until the next change** (a fold, the sheet, the banner, a turn). After a Pause on a phone the page can be scrolled into up to a sheet's height of blank below the score. Trimming it as the user scrolls up would need a scroll listener writing layout; the sheet's own room is the same kind of blank.
+- **A change of `layout` that moved nothing scrolls nothing.** `keepInPlace` works the room above out afresh at each call, which can take a scroll; at a fold that is right, but the sheet closing a render after Play would have ended Play's smooth scroll with it.
+- **When the sheet's going does take a scroll (the page at its end), the score is brought on screen again in the next frame, at once.** The correcting scroll ends Play's smooth one part way, with the score's top under the sticky bars (tablet: −81). A second smooth scroll doesn't run there (above), so it is instant. On a laptop, where the first smooth scroll would have run on, Play in the bar with the sheet open now jumps the score to its place a frame after it starts moving, instead of gliding. The figures in `loop-scroll.spec.ts` for a tablet and a laptop with the page at its end changed with this: the score ends just under the bars (+208 and +220) where the pulled-back window used to leave it (+420 then +488 after Pause; +376), and Pause moves nothing.
+- **The practice screen's line about a session (`unsaved`, `waiting`) and its error line are in its `layout`.** Mounting the hook there turns the browser's scroll anchoring off, which in Chrome had been keeping the score still when those lines came; they are made up for by the hook now, as in Safari they never were.
+- **`useStaysOnScreen` stays a hook that reads where the score was during render.** A class component's `getSnapshotBeforeUpdate` is the textbook place, and would also let the spare room be set before React touches the page; it would have meant rebuilding a hook with four rounds of fixes behind it.
+
+**Async windows and inputs**
+
+No request or promise was added. Three frame callbacks and one event listener were.
+
+1. _Between an unfold's layout effect and the next frame_ (`useStaysOnScreen`, the settle).
+   - Nothing was scrolling: the callback finds the window where it left it and does nothing.
+   - A smooth scroll's step lands: taken back.
+   - Play again before the frame: the fold cancels the callback (its own smooth scroll must run). Tested.
+   - The sheet opened or closed, or the banner changed, before the frame: any change cancels it and decides afresh.
+   - A turn of the device: the `resize` cancels it (the place was the old size's). Tested.
+   - The page left: cancelled in the effect's cleanup. Tested.
+   - The user's own wheel or touch scroll inside that one frame: put back by up to a frame's distance, once. Not tested; see Known gaps.
+2. _Between a turn (`resize`, a new width) and the score drawn for it_ (`useJamMode`, up to `TURN_REDRAW_WAIT_MS`).
+   - The frame of the resize: the score is brought on screen, after every `resize` listener has run (the rooms dropped at a turn are gone).
+   - `rendered` within the wait: brought once more. A second `rendered`: nothing.
+   - `rendered` with no turn before it (a loop's bars, a layout): nothing.
+   - Turned again before the frame or before the drawing: one frame callback, one drawing answers the last turn.
+   - Pause, or the screen left, in between: the effect's cleanup drops the callback and both listeners.
+   - A resize of height alone (a toolbar): never a turn.
+   - The user scrolls away after the frame and before the drawing: the drawing brings the score back once. See Known gaps.
+3. _Between the sheet going while playing and the next frame_ (`useJamMode`, `scoreCovered`).
+   - Pause, the sheet opened again, or the screen left before the frame: cancelled.
+   - Opened while playing: nothing is asked for. Closed while paused: nothing.
+   - StrictMode's second run of the effect: sees the sheet as it is, asks for nothing more.
+4. _The banner's room_ (`OfflineBanner`): measured in a layout effect when its lines or the width change; a `resize` to a new width drops it and it is measured again at the next showing. A screen without a score in between gives it back.
+5. _A render that changes `layout` and is thrown away_ (a transition, StrictMode): where the score was is read again by the render that commits, as for the fold (the model's StrictMode cases run the new ones too).
+
+**Known gaps**
+
+- **At the very top of a play screen the offline banner arrives just above the window** (Decisions, and the Human check). The same for "A new version of the app is ready".
+- **After the banner has gone, its empty box stays at the top of the play screens** until a screen without a score is opened or the window's width changes: 64 px on a laptop, more on a phone.
+- **Tablet and laptop: the tab still opens with the title above the first line scrolled away** (22 px on a laptop, 104 on a tablet). 13.26 is the phone's item and is fixed there; down the page it was left on purpose.
+- **Everything about a smooth scroll here was measured in Chromium only.** Safari and Firefox run smooth scrolls their own way. The next-frame settle does nothing when nothing moved, so the worst case elsewhere is the old one (a frame's step after a Pause during Play's scroll). The instant second bring is right in any browser.
+- **A user's own scroll in the one frame after a Pause, or between a turn and its redraw, is undone once.** Not reproduced; an instant programmatic scroll at the unfold already cut a touch fling short before this batch.
+- **The room at the page's end can be scrolled into** (Decisions).
+- **A change of the window's height alone while room is held at the page's end** (a toolbar on a browser that resizes the layout viewport for it) leaves the room as it was, so the window can be pulled back by the difference. Chrome and Safari keep the layout viewport still for their toolbars.
+- **13.31b** (accepted in the triage: the sheet closed while the controls are folded moves the score up to 32 px) should be gone with 20.4a's room at the page's end. Not measured.
+- **The practice screen is covered for the banner, the session line and the error line only.** Its "Save as loop" sheet opening, and the whole-song toggle, redraw the score on purpose.
+- **Under a recording, what the video's own box does offline is batch 7's.** On this branch the frame gives way to a note in the same box and the score doesn't move. Batch 7's test in `recordings.spec.ts` ("offline under a kept video…") pins the banner as the one thing that moves the score; when the branches meet it has to say nothing moves, and can use `expectScoreStillAcrossConnection` or `offlineBanner` from `playerPage.ts`. Its `app-banner` assertions, if any ask for the box to be gone, need the banner's words instead.
+- **Not run:** `design.spec.ts`, `shortcuts.spec.ts`, `drums-only.spec.ts`, `stats.spec.ts` and the rest of the suite, by this batch's rule. `design.spec.ts` measures every screen and state; the session notice has moved under the score and the banner can leave an empty box, neither of which it was run against.
+
+**Carried forward** (for the lines this batch may not write into `docs/plan.md` and `docs/loose-ends.md`)
+
+- 13.26, 13.29, 13.30, 13.31a, 20.4a, 20.7a: done. 13.31b: probably gone, to be measured.
+- New, for Shane: the offline banner at the top of a play screen (above); whether a tablet and a laptop should open with the score's title on show.
+- New, for batch 7's branch: its banner pin in `recordings.spec.ts` (above).
+
+**How to verify**
+
+- `npm run check`.
+- `npx vitest run src/features/song src/features/offline src/features/player/barScroll.test.ts src/features/player/alphaTabEngine.pointer.test.ts`.
+- e2e (a build on `E2E_PORT=4383`): see Checks below for what was run and at which sizes.
+- By hand, a phone-sized window:
+  1. Open a tab: the track's name and "1" are at the box's left edge. Play: nothing slides sideways until bar 2.
+  2. Open the loop sheet, "New loop" (the score comes up above the sheet), save bars 1 to 2, set a 2-bar count-in, press Play in the bar: the sheet closes and the score stays where it is; Pause: it stays.
+  3. Play a loop for a few seconds with short sessions on (`window.__drumPalMinSessionSeconds = 2`), Pause: "Practice logged" appears under the score, and the score doesn't move.
+  4. With a 2-bar count-in at 50%, press Play and turn the window to 844 x 390 before the downbeat: the number is in the window.
+  5. DevTools, Network, Offline: the score doesn't move; scroll up, the banner is there; back online: its words go, its room stays, the score doesn't move.
+  6. A laptop-sized window: scroll so the score is half below the window, press Play and at once Pause: the score stops where it was when the controls came back.
+
+**Checks**
+
+- `npm run check`: green (170 test files, 7132 tests passed, 2 skipped).
+- e2e in Chromium against a development build on `E2E_PORT=4383`, never the whole suite:
+  - Phone and desktop projects, whole specs: `player.spec.ts`, `jam.spec.ts`, `count-in.spec.ts`, `practice.spec.ts` (129 passed, 13 skipped by their own size conditions); `loop-scroll.spec.ts`, `recordings.spec.ts`, `offline.spec.ts` (101 passed, 17 skipped).
+  - Phone project: `loops.spec.ts` and `journey.spec.ts` (18 passed, 2 skipped), because `nextBarPoint` in the shared `playerPage.ts` changed for a phone.
+  - Tablet project: this batch's tests and the older "score stays where it is" tests of `player.spec.ts`, `jam.spec.ts`, `loop-scroll.spec.ts`, `practice.spec.ts` and `recordings.spec.ts` (17 passed, 2 skipped: the two turned-phone tests are phone only).
+- Each of the six items' e2e was run against the unchanged app first and failed there. One break check: with the next-frame settle taken out of `useStaysOnScreen`, "a Pause while Play is still bringing the score on screen…" fails at all three sizes (53, 55 and 3 px), and passes with it back.
+- No screenshot under `docs/units/*-shots/` was rewritten. The preview server was stopped. No migration, nothing written to the shared database but the specs' throwaway users.
+
+**Human check** (for the list in `docs/loose-ends.md`)
+
+- iPhone and iPad, Safari: Pause while Play is still scrolling the score into view (does the score stop where it is, or take one more step?); making a loop and playing it with the sheet open (20.4a); turning the phone during a count-in and while playing (13.29). All of it was measured in Chromium only.
+- At the kit, offline: is the banner arriving above the window (at the top of the Tab page) good enough, or should the sticky bar say "Offline"? Is the empty box it leaves at the top noticeable?
+- Phone: the tab opening with bar 1 and its lead-in filling the box, bar 2 not yet in sight. Better or worse than the clipped start?
+
 ## Batch 4: Tab page, the loop sheet
 
 ### Build

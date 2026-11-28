@@ -87,6 +87,32 @@ export function scrollToShow(
   return { left, top };
 }
 
+/**
+ * Where a scroll of the score box should really go, given where it was asked
+ * to go: the same place, unless that is the first bar drawn's own left edge
+ * in a score laid out as one line (a phone). Both alphaTab and `scrollToShow`
+ * put a bar's own left edge at the box's left, and for the first bar that
+ * scrolls away what leads in to it and is drawn before that edge: the
+ * track's name and the bar number, 40 to 47 px. All of the bar is on show
+ * with the box at its start, so that is where such a scroll goes instead.
+ *
+ * Sideways only. Down the page the first line's own top is where it belongs:
+ * above it is the song's title, which the page's heading already says, and
+ * in a short box (a phone on its side, the loop sheet open) the title's
+ * 100 px would push the bars being read or tapped out of it.
+ *
+ * A scroll that names no `left` is passed on as it came.
+ */
+export function withLeadInOnShow<T extends { left?: number; top?: number }>(
+  systems: readonly SystemBoundsLike[],
+  target: T,
+): T {
+  const first = systems[0]?.bars[0]?.realBounds;
+  const { left } = target;
+  if (!first || left === undefined || left <= 0) return target;
+  return left <= first.x + EDGE_TOLERANCE_PX ? { ...target, left: 0 } : target;
+}
+
 function axisScroll(start: number, length: number, scroll: number, size: number): number {
   const inView = isOnShow({ start, end: start + length }, { start: scroll, end: scroll + size });
   // A rect longer than the box can't all show: its start is what gets read first.

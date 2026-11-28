@@ -60,3 +60,28 @@ export function roomAfterResize({
 }): number {
   return widthAfter === widthBefore ? reserve : 0;
 }
+
+/**
+ * The room to hold at the page's end so the window can be scrolled to
+ * `scrollY`: none when the page is long enough by itself, else what it lacks.
+ * Something that made the page shorter under the window (the loop sheet
+ * closing takes its room at the page's end with it; the controls unfolding
+ * want the window further down than a short page goes) would otherwise pull
+ * the window back, and the element with it. Worked out afresh at each change,
+ * like the room above: it is only ever what the window's place needs now.
+ *
+ * `contentHeight` is the page's height with no room held. Pure:
+ * `useStaysOnScreen` measures and applies.
+ */
+export function endRoomFor({
+  scrollY,
+  contentHeight,
+  viewportHeight,
+}: {
+  scrollY: number;
+  contentHeight: number;
+  viewportHeight: number;
+}): number {
+  const reachable = Math.max(0, contentHeight - viewportHeight);
+  return scrollY > reachable ? Math.ceil(scrollY + viewportHeight - contentHeight) : 0;
+}

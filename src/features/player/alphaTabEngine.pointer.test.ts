@@ -849,3 +849,78 @@ describe('alphaTab’s own scroll to its cursor', () => {
     expect(api.render).not.toHaveBeenCalled();
   });
 });
+
+describe('what leads in to the first bar (13.26)', () => {
+  /**
+   * An engine on a score box whose `scrollTo` is on the prototype, as a
+   * browser's is (jsdom has none): `asked` is what reaches it.
+   */
+  function mountedWithScrollTo() {
+    const asked = vi.fn();
+    const prototype = HTMLElement.prototype as { scrollTo?: unknown };
+    prototype.scrollTo = asked;
+    const scrollElement = document.createElement('div');
+    const element = document.createElement('div');
+    scrollElement.appendChild(element);
+    document.body.appendChild(scrollElement);
+    const engine: PlayerEngine = createAlphaTabEngine({ element, scrollElement, layout: 'page' });
+    const api = stub.apis.at(-1)!;
+    api.boundsLookup = { staffSystems: TWO_LINES };
+    return { asked, engine, scrollElement };
+  }
+
+  afterEach(() => {
+    delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+  });
+
+  it('a scroll alphaTab asks of the box to the first bar’s own edge goes to the box’s start', () => {
+    const { asked, scrollElement } = mountedWithScrollTo();
+    const firstBar = TWO_LINES[0]!.bars[0]!.realBounds;
+    // As alphaTab asks: one axis, smooth. Sideways it goes to the start; down the page the
+    // line's own top is where it belongs.
+    scrollElement.scrollTo({ left: firstBar.x, behavior: 'smooth' });
+    scrollElement.scrollTo({ top: firstBar.y, behavior: 'smooth' });
+    expect(asked.mock.calls).toEqual([
+      [{ left: 0, behavior: 'smooth' }],
+      [{ top: firstBar.y, behavior: 'smooth' }],
+    ]);
+  });
+
+  it('a scroll to any other bar or line is passed on as asked', () => {
+    const { asked, scrollElement } = mountedWithScrollTo();
+    const secondBar = TWO_LINES[0]!.bars[1]!.realBounds;
+    scrollElement.scrollTo({ left: secondBar.x, behavior: 'smooth' });
+    scrollElement.scrollTo(12, 34);
+    expect(asked.mock.calls).toEqual([[{ left: secondBar.x, behavior: 'smooth' }], [12, 34]]);
+  });
+
+  it('follows the bars drawn now: the first of a loop’s bars is the one led in to', () => {
+    const { asked, scrollElement, engine } = mountedWithScrollTo();
+    const api = stub.apis.at(-1)!;
+    engine.setVisibleBars({ startBarIndex: 3, endBarIndex: 5 });
+    api.boundsLookup = { staffSystems: [TWO_LINES[1]!] };
+    api.postRenderFinished.fire();
+    const first = TWO_LINES[1]!.bars[0]!.realBounds;
+    scrollElement.scrollTo({ left: first.x, behavior: 'smooth' });
+    expect(asked).toHaveBeenLastCalledWith({ left: 0, behavior: 'smooth' });
+    // The bar that was first before is now just a bar: only when it isn't at the same edge.
+    const second = TWO_LINES[1]!.bars[1]!.realBounds;
+    scrollElement.scrollTo({ left: second.x, behavior: 'smooth' });
+    expect(asked).toHaveBeenLastCalledWith({ left: second.x, behavior: 'smooth' });
+  });
+
+  it('destroy gives the box its own scrollTo back', () => {
+    const { asked, engine, scrollElement } = mountedWithScrollTo();
+    expect(Object.hasOwn(scrollElement, 'scrollTo')).toBe(true);
+    engine.destroy();
+    expect(Object.hasOwn(scrollElement, 'scrollTo')).toBe(false);
+    const firstBar = TWO_LINES[0]!.bars[0]!.realBounds;
+    scrollElement.scrollTo({ left: firstBar.x });
+    expect(asked).toHaveBeenLastCalledWith({ left: firstBar.x });
+  });
+
+  it('a box with no scrollTo (jsdom) is left as it is', () => {
+    const { engine } = setup();
+    expect(() => engine.destroy()).not.toThrow();
+  });
+});

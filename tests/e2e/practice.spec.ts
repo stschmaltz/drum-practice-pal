@@ -15,6 +15,7 @@ import {
   boxOf,
   chooseCountIn,
   chooseCountInMode,
+  expectScoreStillAcrossConnection,
   openFixture,
   playButton,
   recordedStatuses,
@@ -663,4 +664,60 @@ test('a sitting mostly at 80% with a last try at 100% is logged at 80%, summed u
     }`,
   ]);
   expect(await textSpillingOutOf(history)).toEqual([]);
+});
+
+// Unit 20 batch 3 (13.30): "Practice logged" comes about 100 ms after the Pause that logs the
+// session. Above the score it pushed the score down 32 px, so a bar tapped just then was the
+// one under the bar meant. The score is followed frame by frame from the Pause until the
+// notice has been up a while.
+test('on the Tab page, “Practice logged” appearing after a Pause does not move the score', async ({
+  page,
+  user,
+}) => {
+  await shortSessions(page, 2);
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await saveNewLoop(page, { name: 'Verse', firstBar: 1, lastBar: 4 });
+  await playLoopButton(page, 'Verse').click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect(status(page)).not.toContainText('Counting in');
+  await page.waitForTimeout(3_000);
+  await windowScrollSettled(page);
+
+  const tops = await page.evaluate(async () => {
+    const box = document.querySelector('[data-testid="score-viewport"]')!;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const pause = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Pause',
+    );
+    if (!pause) return null;
+    const seen = [box.getBoundingClientRect().top];
+    pause.click();
+    let sinceNotice = 0;
+    // Until the notice has been on the page for 20 frames, or five seconds.
+    for (let i = 0; i < 300 && sinceNotice < 20; i++) {
+      await frame();
+      seen.push(box.getBoundingClientRect().top);
+      if (document.querySelector('[data-testid="session-logged"]')) sinceNotice += 1;
+    }
+    return seen;
+  });
+  expect(tops, 'Pause was pressed').not.toBeNull();
+  await expect(sessionLogged(page)).toContainText('of Verse');
+  const moved = Math.max(...tops!) - Math.min(...tops!);
+  expect(moved, `score tops from the Pause on: ${tops!.join(', ')}`).toBeLessThanOrEqual(1);
+});
+
+// Unit 20 batch 3 (20.7a): the practice screen under the app's offline banner.
+test('on the practice screen the connection going and coming back leaves the score where it is', async ({
+  page,
+  user,
+  context,
+}) => {
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await saveNewLoop(page, { name: 'Still', firstBar: 1, lastBar: 2 });
+  await backTo(page, 'Groove 120').click();
+  await openPractice(page, 'Still');
+  await scoreSettled(page);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expectScoreStillAcrossConnection(page, context, 'at the top');
 });

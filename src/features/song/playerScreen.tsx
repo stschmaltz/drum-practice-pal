@@ -16,6 +16,7 @@ import { ratioToPercent } from '@/features/player/speed';
 import { durationLabel } from '@/features/practice/sessions';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useOnline } from '@/lib/network';
+import { sessionNoticeKind } from './sessionNotice';
 
 /*
  * The parts every screen that plays a song shares: the whole song (SongPage)
@@ -115,8 +116,9 @@ export function ScoreBox({
 
 /**
  * What became of the last practice session: logged, kept on the device until
- * the connection is back, or refused with a way to send it again. Above the
- * score, because the loop panel is a closed sheet while practising.
+ * the connection is back, or refused with a way to send it again. On the page,
+ * not in the loop panel, which is a closed sheet while practising; on the Tab
+ * page under the score, so its coming never moves the score (13.30).
  */
 export function SessionNotice({
   tracker,
@@ -128,9 +130,10 @@ export function SessionNotice({
   /** False on the practice screen, where a pause shows nothing: the song's overview sums up. */
   showLogged?: boolean;
 }) {
-  const { lastLogged, unsaved, waiting, retryUnsaved } = tracker;
+  const { lastLogged, unsaved, retryUnsaved } = tracker;
   const online = useOnline();
-  if (unsaved.length > 0) {
+  const kind = sessionNoticeKind(tracker, { online, showLogged, loops });
+  if (kind === 'unsaved') {
     return (
       <div
         role="alert"
@@ -148,7 +151,7 @@ export function SessionNotice({
       </div>
     );
   }
-  if (waiting.length > 0 && !online) {
+  if (kind === 'waiting') {
     return (
       <p
         role="status"
@@ -160,10 +163,8 @@ export function SessionNotice({
       </p>
     );
   }
-  if (!lastLogged || !showLogged) return null;
+  if (kind !== 'logged' || !lastLogged) return null;
   const loopName = loops?.find((loop) => loop.id === lastLogged.loopId)?.name;
-  // Deleted since (here or on another device): the notice would be about nothing on show.
-  if (loops !== undefined && loopName === undefined) return null;
   return (
     <p role="status" className="text-sm text-ink-muted" data-testid="session-logged">
       <Icon name="check" className={`${inlineIconClass} size-4 text-success`} />

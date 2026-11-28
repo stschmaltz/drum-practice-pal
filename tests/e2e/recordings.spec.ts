@@ -2,7 +2,15 @@
 import type { Page } from '@playwright/test';
 import { expect, signIn, test } from './auth';
 import { textSpillingOutOf } from './designPage';
-import { boxOf, openSongOverview, playButton, uploadFixture, viewport } from './playerPage';
+import {
+  boxOf,
+  offlineBanner,
+  openSongOverview,
+  playButton,
+  settledScoreTop,
+  uploadFixture,
+  viewport,
+} from './playerPage';
 import { highlightBoxes } from './loopsPage';
 import { navLink } from './practicePage';
 import {
@@ -1536,4 +1544,38 @@ test.describe('the tab follows the video (Unit 19)', () => {
     expect(services.frames()).toEqual([EMBED_URL]);
     await expect(lineUp(page)).toBeVisible();
   });
+});
+
+// Unit 20 batch 3 (20.7a): under a recording the score is read while the connection comes
+// and goes. The app's offline banner, above the song, must not move it. (What the video's own
+// box does offline is batch 7's; here the box keeps its size either way.)
+test('under a recording the connection going and coming back leaves the score where it is', async ({
+  user,
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await stubServices(context);
+  await openVideo(page, user);
+  await scoreLaidOut(page);
+  for (const where of ['at the top', 'scrolled'] as const) {
+    await page.evaluate(
+      (to) => window.scrollTo({ top: to === 'at the top' ? 0 : 300, behavior: 'instant' }),
+      where,
+    );
+    const before = await settledScoreTop(page);
+    await context.setOffline(true);
+    await expect(offlineBanner(page)).toBeVisible();
+    expect(
+      Math.abs((await settledScoreTop(page)) - before),
+      `${where}: offline`,
+    ).toBeLessThanOrEqual(1);
+    await context.setOffline(false);
+    await expect(offlineBanner(page)).toHaveCount(0);
+    await expect(recordingFrame(page)).toHaveAttribute('src', EMBED_URL);
+    expect(
+      Math.abs((await settledScoreTop(page)) - before),
+      `${where}: back online`,
+    ).toBeLessThanOrEqual(1);
+  }
 });

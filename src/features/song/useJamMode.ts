@@ -1,6 +1,7 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { canPlay } from '@/features/player/controlGates';
 import type { PlayerService } from '@/features/player/PlayerService';
+import { createTurnWatch } from './turnWatch';
 
 /** Space left between the sticky bar and the score box after the scroll. */
 const GAP_BELOW_STICKY_BAR_PX = 8;
@@ -27,6 +28,15 @@ export interface JamModeOptions {
   /** False while taps mean something else: picking a loop's bars (useLoopPractice). */
   seekOnTap: boolean;
   scoreOnScreen: ScoreOnScreen;
+  /**
+   * Something lies over the score and takes room on the page while it does
+   * (the Tab page's open loop sheet). When it goes while the score is
+   * `playing`, the score is brought on screen once more: the page under the
+   * window has just changed, and whatever kept the score where it was through
+   * that (`useStaysOnScreen`) may have broken off the scroll that was bringing
+   * it on.
+   */
+  scoreCovered?: boolean;
 }
 
 /**
@@ -37,10 +47,11 @@ export interface JamModeOptions {
 export function useJamMode(
   player: PlayerService | null,
   refs: JamModeRefs,
-  { seekOnTap, scoreOnScreen }: JamModeOptions,
+  { seekOnTap, scoreOnScreen, scoreCovered = false }: JamModeOptions,
 ): void {
   useSeekOnTap(player, seekOnTap);
-  useScoreOnScreen(refs, scoreOnScreen);
+  useScoreOnScreen(refs, scoreOnScreen, scoreCovered);
+  useScoreOnScreenAfterTurn(player, refs, scoreOnScreen === 'playing');
 }
 
 function useSeekOnTap(player: PlayerService | null, enabled: boolean): void {
@@ -59,29 +70,99 @@ function useSeekOnTap(player: PlayerService | null, enabled: boolean): void {
  * sure the box itself is in the window, which on a short screen it may not
  * be, without sliding it under the sticky bar.
  */
-function useScoreOnScreen(
-  { scrollRef, stickyBarRef, stickyControlsRef }: JamModeRefs,
-  when: ScoreOnScreen,
-): void {
+function useScoreOnScreen(refs: JamModeRefs, when: ScoreOnScreen, covered: boolean): void {
+  const { scrollRef, stickyBarRef, stickyControlsRef } = refs;
   useEffect(() => {
     if (when === null) return;
-    const box = scrollRef.current;
-    if (!box) return;
-    // Measured, not a fixed class: the bar's height depends on wrapping and the safe area.
-    // The controls fold in the same render that starts playback, so by now they are the strip.
-    const barHeight =
-      (stickyBarRef.current?.getBoundingClientRect().height ?? 0) +
-      stickyHeight(stickyControlsRef?.current ?? null);
-    box.style.scrollMarginTop = `${Math.ceil(barHeight) + GAP_BELOW_STICKY_BAR_PX}px`;
     // 'nearest' leaves the page alone when the box is already fully visible,
     // and only when the controls fold (a start, or Hide controls), so it never fights the user
     // scrolling the page while playing.
-    // jsdom has no scrollIntoView.
-    box.scrollIntoView?.({
-      block: when === 'picking-bars' ? 'start' : 'nearest',
-      behavior: 'smooth',
-    });
+    bringScoreOnScreen(
+      { scrollRef, stickyBarRef, stickyControlsRef },
+      when === 'picking-bars' ? 'start' : 'nearest',
+      'smooth',
+    );
   }, [when, scrollRef, stickyBarRef, stickyControlsRef]);
+
+  // Playback with a count-in closes the loop sheet a render after it folds the controls
+  // (20.4a): the scroll above has started by then, and keeping the score still as the
+  // sheet's room goes can end it part way, the score's top left under the sticky bars.
+  // Only its going, never its coming: opening the sheet mid-play scrolls nothing.
+  const playing = when === 'playing';
+  const wasCovered = useRef(covered);
+  useEffect(() => {
+    const uncovered = wasCovered.current && !covered;
+    wasCovered.current = covered;
+    if (!playing || !uncovered) return;
+    // At once, not animated: a second smooth scroll asked for just after the first was ended
+    // doesn't run at all (Chromium with a touch screen, a tablet's page at its end). And in
+    // the next frame, when the step the first was making has landed, so it isn't added on.
+    const frame = requestAnimationFrame(() =>
+      bringScoreOnScreen({ scrollRef, stickyBarRef, stickyControlsRef }, 'nearest', 'instant'),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [covered, playing, scrollRef, stickyBarRef, stickyControlsRef]);
+}
+
+/**
+ * While playback runs, a turn of the device brings the score box on screen
+ * again (13.29): the turn lays the whole page out anew, and the box, with the
+ * count-in number or the beat cursor in it, was left below a window that is
+ * now half as tall. Twice for a turn, as `createTurnWatch` says: once the
+ * stylesheet has laid the page out (the frame of the resize, after every
+ * `resize` listener, so the room `useStaysOnScreen` drops at a turn is gone),
+ * and once more when alphaTab has drawn the score for the new width. At
+ * once, not animated: the bar is being played now. Nothing else brings it
+ * back, so a window the user scrolled away from the score stays theirs.
+ */
+function useScoreOnScreenAfterTurn(
+  player: PlayerService | null,
+  refs: JamModeRefs,
+  running: boolean,
+): void {
+  const { scrollRef, stickyBarRef, stickyControlsRef } = refs;
+  useEffect(() => {
+    if (!player || !running) return;
+    const bring = () =>
+      bringScoreOnScreen({ scrollRef, stickyBarRef, stickyControlsRef }, 'nearest', 'instant');
+    const turns = createTurnWatch(window.innerWidth);
+    let frame: number | null = null;
+    const onResize = () => {
+      if (!turns.resized(window.innerWidth, performance.now())) return;
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        bring();
+      });
+    };
+    const offRendered = player.on('rendered', () => {
+      if (turns.rendered(performance.now())) bring();
+    });
+    window.addEventListener('resize', onResize);
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      offRendered();
+      window.removeEventListener('resize', onResize);
+    };
+  }, [player, running, scrollRef, stickyBarRef, stickyControlsRef]);
+}
+
+/** Scrolls the window so the score box is in it, clear of the bars that stick at its top. */
+function bringScoreOnScreen(
+  { scrollRef, stickyBarRef, stickyControlsRef }: JamModeRefs,
+  block: 'start' | 'nearest',
+  behavior: 'smooth' | 'instant',
+): void {
+  const box = scrollRef.current;
+  if (!box) return;
+  // Measured, not a fixed class: the bar's height depends on wrapping and the safe area.
+  // The controls fold in the same render that starts playback, so by now they are the strip.
+  const barHeight =
+    (stickyBarRef.current?.getBoundingClientRect().height ?? 0) +
+    stickyHeight(stickyControlsRef?.current ?? null);
+  box.style.scrollMarginTop = `${Math.ceil(barHeight) + GAP_BELOW_STICKY_BAR_PX}px`;
+  // jsdom has no scrollIntoView.
+  box.scrollIntoView?.({ block, behavior });
 }
 
 /** The height an element covers at the top of the window: its own when it sticks, else none. */
