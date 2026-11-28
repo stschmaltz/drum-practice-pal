@@ -919,6 +919,44 @@ describe('what leads in to the first bar (13.26)', () => {
     expect(asked).toHaveBeenLastCalledWith({ left: firstBar.x });
   });
 
+  // Two engines on one box (a mount cancelled after its engine was built, usePlayer): the one
+  // destroyed must not take the other's rule with it, whichever was built first, and must
+  // not go on judging scrolls by the bars of a score that has gone.
+  it.each(['the first built', 'the second built'] as const)(
+    'with two engines on one box, destroying %s leaves the other keeping the lead-in',
+    (destroyed) => {
+      const { asked, engine: first, scrollElement } = mountedWithScrollTo();
+      const element = scrollElement.firstElementChild as HTMLElement;
+      const second: PlayerEngine = createAlphaTabEngine({ element, scrollElement, layout: 'page' });
+      // The second's score is drawn elsewhere: its first bar starts 300 px along.
+      const along = TWO_LINES.map((system) => ({
+        ...system,
+        bars: system.bars.map((bar) => ({
+          ...bar,
+          realBounds: { ...bar.realBounds, x: bar.realBounds.x + 300 },
+        })),
+      }));
+      stub.apis.at(-1)!.boundsLookup = { staffSystems: along };
+      const firstBar = TWO_LINES[0]!.bars[0]!.realBounds;
+      const [gone, left, edge] =
+        destroyed === 'the first built'
+          ? [first, second, firstBar.x + 300]
+          : [second, first, firstBar.x];
+      gone.destroy();
+      scrollElement.scrollTo({ left: edge, behavior: 'smooth' });
+      expect(asked).toHaveBeenLastCalledWith({ left: 0, behavior: 'smooth' });
+      // Past the bars of the engine that is left, and inside the gone one's first bar: as asked.
+      if (destroyed === 'the second built') {
+        scrollElement.scrollTo({ left: firstBar.x + 200, behavior: 'smooth' });
+        expect(asked).toHaveBeenLastCalledWith({ left: firstBar.x + 200, behavior: 'smooth' });
+      }
+      // Both gone: every scroll is passed on as asked (a stopped wrapper may still be in the way).
+      left.destroy();
+      scrollElement.scrollTo({ left: edge });
+      expect(asked).toHaveBeenLastCalledWith({ left: edge });
+    },
+  );
+
   it('a box with no scrollTo (jsdom) is left as it is', () => {
     const { engine } = setup();
     expect(() => engine.destroy()).not.toThrow();

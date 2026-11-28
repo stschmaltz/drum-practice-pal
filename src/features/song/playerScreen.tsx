@@ -119,16 +119,64 @@ export function ScoreBox({
  * the connection is back, or refused with a way to send it again. On the page,
  * not in the loop panel, which is a closed sheet while practising; on the Tab
  * page under the score, so its coming never moves the score (13.30).
+ *
+ * `underScore` (the Tab page) keeps it readable there. The loop sheet's header
+ * is fixed over the foot of the window, and a score box that ends just above
+ * it (a tablet in portrait, a phone at the top of the page) left the notice's
+ * own line behind that header (20 batch 3 QA, issue 1). So it sticks above
+ * the header, rising over the score's lower edge by no more than
+ * `UNDER_SCORE_RISE`: its wrapper starts that far up the score, and a sticky
+ * box can't leave its wrapper. In the page's flow it is still the line under
+ * the score, so its coming moves nothing; with the score's end below the
+ * window it is below the window too, like anything under the score.
  */
 export function SessionNotice({
   tracker,
   loops,
   showLogged = true,
+  underScore = false,
 }: {
   tracker: PracticeTracker;
   loops: readonly Loop[] | undefined;
   /** False on the practice screen, where a pause shows nothing: the song's overview sums up. */
   showLogged?: boolean;
+  underScore?: boolean;
+}) {
+  const line = useSessionNoticeLine({ tracker, loops, showLogged });
+  if (line === null || !underScore) return line;
+  return (
+    // Nothing of the wrapper is drawn or takes a press but the notice: taps on the bars under
+    // its spacer go to the score.
+    <div className={`pointer-events-none ${UNDER_SCORE_RISE.wrapper}`}>
+      <div className={UNDER_SCORE_RISE.spacer} aria-hidden="true" />
+      <div
+        // The sheet's header (and on a phone the tab bar under it), as the score box's own
+        // bottom scroll margin has them, less the space that margin leaves above the header.
+        className="pointer-events-auto sticky bottom-[calc(6.75rem+env(safe-area-inset-bottom))] w-fit max-w-full rounded-control bg-canvas px-2 py-1 md:bottom-[calc(3.25rem+env(safe-area-inset-bottom))]"
+        data-testid="session-notice-under-score"
+      >
+        {line}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * How far the notice may rise over the score's lower edge to stay above the
+ * loop sheet's header: the wrapper's negative margin and the spacer that fills
+ * it are one length, so in the flow the notice sits where it would without them.
+ */
+const UNDER_SCORE_RISE = { wrapper: '-mt-16', spacer: 'h-16' } as const;
+
+/** The notice's line itself; null when there is nothing to say. */
+function useSessionNoticeLine({
+  tracker,
+  loops,
+  showLogged,
+}: {
+  tracker: PracticeTracker;
+  loops: readonly Loop[] | undefined;
+  showLogged: boolean;
 }) {
   const { lastLogged, unsaved, retryUnsaved } = tracker;
   const online = useOnline();

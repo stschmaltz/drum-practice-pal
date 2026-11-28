@@ -517,13 +517,19 @@ function scrollBoxToBar(
 function keepLeadInOnShow(scrollElement: HTMLElement, systems: StaffSystems): () => void {
   // jsdom has no Element.scrollTo: there is nothing to wrap, and nothing scrolls.
   if (typeof scrollElement.scrollTo !== 'function') return () => {};
-  const scrollTo = scrollElement.scrollTo.bind(scrollElement);
+  // What the box had before: the prototype's, or the wrapper of another engine on the same
+  // box (a mount cancelled after its engine was built). Each engine undoes only its own.
+  const wrapsAnother = Object.hasOwn(scrollElement, 'scrollTo');
+  const before = scrollElement.scrollTo;
+  const scrollTo = before.bind(scrollElement);
+  let stopped = false;
   const kept: typeof scrollElement.scrollTo = (
     ...args: [options?: ScrollToOptions] | [x: number, y: number]
   ) => {
     const [target] = args;
     // The two-number form names a place the caller worked out itself; nothing here uses it.
-    if (args.length === 2 || typeof target !== 'object') {
+    // Stopped, but still under a later engine's wrapper: that engine's bars decide, not these.
+    if (stopped || args.length === 2 || typeof target !== 'object') {
       scrollTo(...(args as [number, number]));
       return;
     }
@@ -531,8 +537,12 @@ function keepLeadInOnShow(scrollElement: HTMLElement, systems: StaffSystems): ()
   };
   scrollElement.scrollTo = kept;
   return () => {
+    stopped = true;
+    // Under another engine's wrapper there is nothing of the box's to put back.
+    if (scrollElement.scrollTo !== kept) return;
+    if (wrapsAnother) scrollElement.scrollTo = before;
     // The wrapper is the element's own property; without it the prototype's shows again.
-    if (scrollElement.scrollTo === kept) delete (scrollElement as { scrollTo?: unknown }).scrollTo;
+    else delete (scrollElement as { scrollTo?: unknown }).scrollTo;
   };
 }
 

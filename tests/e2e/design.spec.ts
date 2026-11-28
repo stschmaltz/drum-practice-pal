@@ -13,6 +13,7 @@ import {
 } from './designPage';
 import {
   closeLoopPanel,
+  loopPanelToggle,
   loopItem,
   loopPanel,
   loopSheetHeader,
@@ -1023,18 +1024,38 @@ test('the Tab page with “Practice logged” under the score, the offline banne
   await chooseCountIn(page, 0);
   await saveNewLoop(page, { name: 'Verse', firstBar: 1, lastBar: 2 });
   await closeLoopPanel(page);
+  // From the top of the page, where a tablet's score box ends just above the sheet's header.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await playButton(page).click();
   await playFor(page, 3_000);
 
   // The notice: under the score box, and readable, not behind the loop sheet's header.
   const notice = sessionLogged(page);
   await expect(notice).toContainText('of Verse');
+  // Where it arrives, with nothing scrolled (20 batch 3 QA, issue 1: on a tablet in portrait
+  // the sheet's header was drawn over all of it, on a phone over its lower third): all of it
+  // in the window, clear of the sheet's header, and at the score's lower edge, over no more
+  // of the score than the notice is tall.
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  expect(await coveredBy(notice), 'what lies over “Practice logged” as it arrives').toBeNull();
   const score = await boxOf(viewport(page), 'score box');
   const noticeBox = await boxOf(notice, 'session notice');
-  expect(noticeBox.y, 'the notice is under the score').toBeGreaterThanOrEqual(
+  const header = await boxOf(loopPanelToggle(page), 'loop sheet header');
+  const besideHeader =
+    noticeBox.x < header.x + header.width && header.x < noticeBox.x + noticeBox.width;
+  if (besideHeader) {
+    expect(
+      noticeBox.y + noticeBox.height,
+      'the notice ends above the sheet’s header',
+    ).toBeLessThanOrEqual(header.y);
+  }
+  expect(noticeBox.y + noticeBox.height, 'the notice is at the score’s end').toBeGreaterThanOrEqual(
     score.y + score.height,
   );
-  await notice.scrollIntoViewIfNeeded();
+  // Scrolled to the page's end nothing lies over it either.
+  await page.evaluate(() =>
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }),
+  );
   expect(await coveredBy(notice), 'what lies over “Practice logged”').toBeNull();
   expect(await textSpillingOutOf(page.getByTestId('song-player'))).toEqual([]);
   await expectWellDrawn(page, 'song, practice logged');

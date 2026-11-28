@@ -358,7 +358,7 @@ function SongPlayer({
       {/* Under the score, not above it (13.30): "Practice logged" comes a moment after the
           Pause that logs the session, and above the score it pushed the bar under the finger
           down a line. The practice screen's finish prompt sits here for the same reason. */}
-      <SessionNotice tracker={tracker} loops={loops.data} />
+      <SessionNotice tracker={tracker} loops={loops.data} underScore />
       {/* Hidden on a recording, not unmounted: a loop save still on its way keeps its form. */}
       <div hidden={onRecording} className="contents">
         <LoopPanel

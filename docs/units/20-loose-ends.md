@@ -677,6 +677,67 @@ Nothing cosmetic was fixed in this stage: none of the cosmetic issues has a cosm
 
 **Throwaway users** (39, created by the probe specs' `user` fixture and deleted by it, files first; afterwards each id was looked up by the service role: none is left, and no song of theirs): 043ea8ad-1e18-4c04-ba7c-d77908169cec, 0daf7c35-8b33-469b-a533-e007ac43e115, 18d46f8c-b1fe-48f9-ad25-07872241214b, 1b9d11bd-35ae-400d-a825-02c4c14ed645, 1c0c4084-2c7b-4849-9d3a-4c0f15db49cb, 2d31d146-9f12-44b6-8755-0af0be57577d, 2e79460f-4334-4a73-b8cd-d4246fdeea80, 300a1ee8-e806-4f3b-af9e-de3149eaf089, 33f47c58-8bee-4820-b971-6eb12097e7f1, 356ec816-92dd-441e-a595-ec27b0a83f96, 371a39bf-2d84-4a7e-9209-468f275754d2, 3b26de99-2d3a-4906-bb17-622bf667ace9, 3c2f691b-234a-44ea-9e99-b19f2f07a92f, 3d44604b-f9bb-47c3-b046-f3acb5674b01, 4f841d5d-fb3a-47ad-83e6-e328a7ac3542, 6460cb07-490e-4793-afdb-586eb151bc96, 6fbd88d4-e46e-43a1-ae22-ad0d7916679c, 71365328-d4c5-4c80-acd7-18a3f069ea00, 776dfe1f-f5c6-4df3-bcd9-fb30421fea15, 881a57b1-bff7-4994-9b58-86727fda0306, 8b716aa3-492c-40ff-a21f-8dfdad8fe33b, 8badd307-017e-4f9b-bb90-4e33590265db, 8f3c0b17-3b53-49ed-842c-897fbae74cb4, 949f86b3-cd00-4014-a31d-798b493fef03, 9d057a4c-ea43-4416-a803-983fd3ecb091, b06405af-631d-4835-acb4-9e4badacbd98, b3f0d9cb-a447-4dc4-a4ae-ee5ef271015e, b4d12943-6c6f-4c4f-a386-ac4c10cc7d2f, c15299f8-678f-42af-8cf1-517f52703f1a, cd79970d-5df7-4591-99ef-3965dd5af4e6, dbb7566f-17c4-4c71-8c50-91e28032eb93, dc190e75-1403-4464-a9d7-461735bea98d, dd9aaa27-2dea-467b-853e-051082aa092b, dda794d3-9e41-47cc-a3b3-c7cc30a2c756, e0d12a07-eb9d-49a2-a72b-d7105e62a006, e2d46d59-70b5-4c08-afc2-85808522cf5a, e51c8a84-3183-4b04-acc9-02c41f44cc95, e7d6c07b-43d7-4666-be3d-d09f13ba0f3b, fe85e970-3dd0-44ad-a479-b5c9f7b3c716.
 
+### Review
+
+Reviewed `git diff origin/main...HEAD` after merging main (batch 7's recordings, the Song volume slider and batches 5, 6, 8, 9 and 10 since this branch was cut).
+
+**The merge.** One conflict, the import block of `tests/e2e/recordings.spec.ts` (both sides added names): both kept. Everything else merged by itself (`AGENTS.md`, this note, `alphaTabEngine.ts`, `SongPage.test.tsx`, `design.spec.ts`, `player.spec.ts`). Two things to reconcile, as the Build said:
+
+- Batch 7's "offline under a kept video…" pinned the app's banner as the one thing that moved the score (by the banner's height plus its margin). It now asserts the opposite, at 390 px, 320 px and 320 px with text at 125%: the score's top in the window is within 1 px of where it was with the connection gone and with it back, the banner having been waited for, and the video's bar and the line-up still keep their heights. Its title says "nothing moves the score".
+- The phone's controls bar is a row taller since Song volume. Nothing in this batch's e2e or in the keep-in-place maths holds a pixel figure for it (the hook measures; the tests compare before with after), and every one passed unchanged.
+
+**Inventory** (the stateful pieces the batch adds or changes)
+
+- `useStaysOnScreen` (`layout`, `endRef` and the room at the page's end; the spare room while it measures; the instant `scrollTo` at a fold; the next-frame settle after an unfold, a frame callback cancelled by any change, a resize or unmount), with `endRoomFor` in `keepInPlace.ts`.
+- `useJamMode`: `useScoreOnScreen`'s second effect (`scoreCovered`, a frame callback), `useScoreOnScreenAfterTurn` (a `resize` listener, a `rendered` listener, a frame callback), `createTurnWatch` (`turnWatch.ts`, pure).
+- `OfflineBanner` (`keepsRoom`: state for the room and the width it was measured at, a layout effect, a `resize` listener), `useAppBannerLayout`, `AppShell` passing `keepsRoom` on `showsScore` routes.
+- `alphaTabEngine.ts`: `keepLeadInOnShow` (the score box's `scrollTo` wrapped, undone in `destroy()`), `withLeadInOnShow` in `barScroll.ts` (pure).
+- `SongPage` (the hook's options, `sheetRoom`, `SessionNotice` under the score, `pageRef`), `LoopPracticePage` (the hook mounted, its `layout`), `sessionNoticeKind` (`sessionNotice.ts`, pure), `SessionNotice`.
+- Test helpers: `src/test/setup.ts` (`window.scrollTo`), the model in `useStaysOnScreen.test.tsx`, `playerPage.ts` (`settledScoreTop`, `offlineBanner`, `expectScoreStillAcrossConnection`, `nextBarPoint`).
+- No mutation, query, migration or script.
+
+**Findings**
+
+1. _Fixed (QA issue 1). What is drawn (a new checklist row)._ `src/features/song/SongPage.tsx` drew `SessionNotice` under `ScoreBox`, which is behind the loop sheet's header wherever the score box ends just above it: all of "Practice logged" on a tablet in portrait, its lower third on a phone at the top of the page. The Test stage's `design.spec.ts` case didn't see it for two reasons: it called `scrollIntoViewIfNeeded` before asking what covered the notice, and it began after `saveNewLoop`, which had already scrolled the page. With both taken out it failed at all three sizes ("button Loop: VerseOpen" over the notice on phone and tablet; on a laptop the paragraph's own box ran behind the corner sheet).
+   - The fix is in `playerScreen.tsx` (`SessionNotice underScore`, `UNDER_SCORE_RISE`): on the Tab page the notice is `position: sticky` above the header (the header's height as its `bottom`, and on a phone the tab bar's too) inside a wrapper that starts 4rem up the score, so it can rise over the score's lower edge by its own height and no further; it has the page's background, is as wide as its words, and its wrapper takes no presses and is not rendered while there is nothing to say. In the flow it is still the line under the score, so its coming moves nothing: `practice.spec.ts`, "…“Practice logged” appearing after a Pause does not move the score", passes unchanged at all three sizes.
+   - What it costs is 20.3m in Accepted: on a tablet it lies over about the lowest 12 px of the score box, on a phone about 14 px; with the score's end below the window it is below the window too.
+   - Tests: `design.spec.ts` (from the top of the page: all of it in the window, nothing over its middle, its end above the header where they share a column, then the same once scrolled to the page's end); `SongPage.test.tsx` (in the box, and no box with nothing to say).
+2. _Fixed. Interleavings, "effects run twice" (the row now says so)._ `alphaTabEngine.ts`, `keepLeadInOnShow`: `destroy()` deleted the box's own `scrollTo`. With two engines on one box (`usePlayer` destroys an engine whose mount was cancelled after the factory had built it) and the later one destroyed first, the first's wrapper went with it, and the tab was back to opening 47 px along. The other order left a destroyed engine's wrapper judging scrolls by the bars of a score that had gone. Not reachable in production today (both StrictMode passes wait on one import and the cancelled one throws before it builds; a new song is a new element), which is why it is a few lines and not more: each engine remembers what the box had, puts that back only while its own wrapper is the one on show, and otherwise just stops judging. `alphaTabEngine.pointer.test.ts`, "with two engines on one box…", both orders; the second-built-destroyed case failed before the change.
+3. _Fixed, docs._ `AGENTS.md`, "The score stays put": the lead-in bullet said a scroll to "the first line's own top (page layout)" also goes to the box's start and that a tab opens with `scrollTop` 0 at every size. `withLeadInOnShow` is sideways only, on purpose (the Build's Decisions), and a tablet and a laptop still open with the title scrolled away (20.3e). Rewritten.
+4. _Checked, no change. Interleavings in one frame._ The three frame callbacks and two listeners, against each other and against the user:
+   - The settle after an unfold is cancelled by a fold, any `layout` change, a resize and unmount, and `useJamMode`'s two callbacks by their effects' cleanups (a Pause, the sheet reopened, the screen gone); the model and `useJamMode.test.tsx` have each, StrictMode included, and assert on counts.
+   - Nothing here scrolls the window on a timer or on `scroll`: every scroll of the app's own follows a press, a connection change or a turn. The two places a scroll of the user's can be undone (one frame after a Pause; between a turn and its redraw) are 20.3h.
+   - A resize of height alone is not a turn for any of the three owners of a remembered width (`createTurnWatch`, the hook, the banner).
+   - The width is `window.innerWidth` in all three, as `roomAfterResize` already read it. On iOS that follows a pinch zoom, which fires no `resize`; a later toolbar resize while zoomed would then read as a turn. Not reproducible here; it is in the Safari row of Open human checks by way of "turn the phone".
+5. _Checked, no change. Leaks._ Every listener and frame callback has its removal in the same effect; the banner's kept box has no role, no `aria-live` and no `tabindex`; the hook's two margins are on elements the screen itself renders, so they go with it; scroll anchoring is put back by the last hook to unmount (the existing "two song pages in a row" cases).
+6. _Checked, no change. Gates, round trips, validated paths, bars._ No control, stored value, input or bar index is added. `withLeadInOnShow` reads `systems[0].bars[0]`, the first bar drawn, not bar 1, which is right on the practice screen (a loop's own bars).
+7. _Checked, no change. Hygiene._ No `{ data, error }` is added. The new tests restore every spy, stubbed global and fake timer in `afterEach`; the e2e that holds a route releases it; no spec writes to the database but through the `user` fixture.
+8. _Not fixed, Accepted._ The tester's two timing gaps (20.3f, 20.3g) and QA's issues 2 to 8 and 10 (20.3a to 20.3c, 20.3e, 20.3i, 20.3k, 20.3l, 20.3n; 20.3d, 20.3h and 20.3j are the Build's and the Test's own known gaps). Issue 6 (C while paused) was looked at as a one-line addition to the Tab page's `layout`: it would keep the score still by scrolling the window, which moves the count-in control out from under the finger that pressed it, so it is not the trivial fix it looks like.
+
+**Vacuous tests.** Finding 1's e2e failed at phone, tablet and desktop before the fix and passes after; finding 2's failed in the order that loses the rule. The rewritten batch 7 test is the old one with its expectation turned round, so it failed by construction on main's behaviour.
+
+**Docs**
+
+- `docs/plan.md`: Unit 13's Carried forward lines for 13.26, 13.29, 13.30, 13.31a, 20.4a and 20.7a deleted (the list is now "None left"); 13.31b deleted from Accepted (fixed, measured in Test); Unit 20's batch 3 marked Done; D11 added to Decisions for Shane; Accepted gained 20.3a to 20.3n under "The score stays put"; Open human checks gained a "The score stays put" row, and the "Tab page on phone and tablet" and "Count-in on screen" rows say what batch 3 changed.
+- `docs/loose-ends.md`: Batch 3 **Done**, with what was built differently from its lines; D11 with its three options; 13.31b's row and the one-list note say it is fixed.
+- `docs/review-checklist.md`: a new row under "What is drawn" (moved out of the way, and into what is fixed over the page), and "Effects run twice" now covers a patch on something shared.
+- `AGENTS.md`, "The score stays put": the lead-in bullet corrected, each engine undoing only its own wrapper, and where a notice under the score has to be readable (`SessionNotice underScore`).
+
+**Open issues**
+
+None beyond the Accepted lines (20.3a to 20.3n) and D11 for Shane.
+
+**Human check** (in the plan's table): Safari on an iPhone and an iPad for the Pause during Play's scroll, the new-loop flow and turning the phone; airplane mode at the kit (D11); "Practice logged" above the sheet's header on a tablet in portrait; the bar-1 opening on a phone.
+
+**Checks**
+
+- `npm run check`: green, 171 test files passed and 1 skipped, 7213 tests passed and 2 skipped.
+- e2e, Chromium, a development build on `E2E_PORT=4383` (free when checked, the server stopped after), the local stack on 54421:
+  - Phone and desktop, whole: `player.spec.ts`, `jam.spec.ts`, `practice.spec.ts`, `loop-scroll.spec.ts`, `recordings.spec.ts`, `offline.spec.ts`, `design.spec.ts`: 257 passed, 35 skipped by their own size conditions.
+  - Tablet, this batch's tests and the older "score stays where it is" ones in those specs: 15 passed, 1 skipped (a phone-only case).
+  - Not run: the rest of the suite, by this batch's rule; Safari and Firefox.
+- No migration, so `npm run test:db` was not run. Nothing was written to the shared database but the specs' throwaway users, which their fixture deletes by id, files first. No screenshot was rewritten.
+
 ## Batch 4: Tab page, the loop sheet
 
 ### Build

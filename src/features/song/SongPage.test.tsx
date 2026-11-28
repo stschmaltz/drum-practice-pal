@@ -1768,7 +1768,18 @@ describe('SongPage practice sessions', () => {
       screen.getByTestId('score-viewport').compareDocumentPosition(notice) &
       Node.DOCUMENT_POSITION_FOLLOWING;
     await playVerseFor(60);
-    expect(under(await screen.findByTestId('session-logged'))).toBeTruthy();
+    const notice = await screen.findByTestId('session-logged');
+    expect(under(notice)).toBeTruthy();
+    // In the box that keeps it above the loop sheet's header (20 batch 3 QA, issue 1; where
+    // that puts it on screen is e2e's, design.spec.ts).
+    expect(screen.getByTestId('session-notice-under-score')).toContainElement(notice);
+  });
+
+  it('with nothing to say about a session, nothing of the notice is on the page', async () => {
+    serve({ loops: [verse] });
+    await startVerse();
+    await settle();
+    expect(screen.queryByTestId('session-notice-under-score')).not.toBeInTheDocument();
   });
 
   it('says a session could not be saved under the score too', async () => {
