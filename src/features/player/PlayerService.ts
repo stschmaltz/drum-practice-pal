@@ -24,7 +24,14 @@ import { createEmitter, type Handler } from './emitter';
 import type { LayoutChoice } from './layout';
 import type { PlayerEngine, WindowRect } from './playerEngine';
 import { isSameVoice, type MetronomeVoice } from './metronomeSounds';
-import { clampVolume, effectiveMetronomeVolume, type PlayerOptions } from './playerOptions';
+import {
+  clampSongVolume,
+  clampVolume,
+  DEFAULT_SONG_VOLUME,
+  effectiveMetronomeVolume,
+  songVolumeGain,
+  type PlayerOptions,
+} from './playerOptions';
 
 /**
  * The drum track's level over the file's own (1). The kit was really quiet in
@@ -123,6 +130,11 @@ export interface PlayerSnapshot extends PlayerOptions {
    * switch. Always off when a song opens.
    */
   allMuted: boolean;
+  /**
+   * How loud the song plays, 0 to 1: every track, drums and band, but not the
+   * metronome. 1 (as the file plays) when a song opens; never stored.
+   */
+  songVolume: number;
   range: BarRange | null;
   looping: boolean;
   /** The bars marked on the score: a drawing only, set by the screen (see setHighlight). */
@@ -215,6 +227,7 @@ export function initialPlayerSnapshot(
     hasDrumTrack: drumTrackIndex !== null,
     drumsOnly: false,
     allMuted: false,
+    songVolume: DEFAULT_SONG_VOLUME,
     range: null,
     looping: false,
     highlight: null,
@@ -582,6 +595,18 @@ export class PlayerService {
     if (this.disposed) return;
     this.update({ metronomeVolume: clampVolume(volume) });
     this.applyMetronome();
+  }
+
+  /**
+   * How loud everything but the metronome plays (0 to 1, clamped). Live: a
+   * level in the engine, which keeps it across a new MIDI; the mutes are
+   * separate, so a muted track stays muted and comes back at this level.
+   */
+  setSongVolume(volume: number): void {
+    if (this.disposed) return;
+    const songVolume = clampSongVolume(volume);
+    this.update({ songVolume });
+    this.engine.setSongVolume(songVolumeGain(songVolume));
   }
 
   /**

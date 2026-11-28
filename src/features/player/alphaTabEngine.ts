@@ -116,11 +116,22 @@ export function createAlphaTabEngine({
   // new MIDI, as it does the metronome's: sent again at the same two moments.
   const trackVolumes = new Map<number, number>();
   const mutedTracks = new Set<number>();
+  // The song volume: every track's level times this. Not alphaTab's
+  // masterVolume, which is the synth's global gain and would turn the
+  // metronome's channel down with the song.
+  let songVolume = 1;
+  // Until it first moves, tracks with no level of their own are left exactly
+  // as alphaTab has them, so nothing differs for a song it is never used on.
+  let songVolumeUsed = false;
   const applyTrackVolumes = () => {
     if (!api.player) return;
-    for (const [trackIndex, volume] of trackVolumes) {
-      const track = api.score?.tracks[trackIndex];
-      if (track) api.changeTrackVolume([track], volume);
+    for (const track of api.score?.tracks ?? []) {
+      const own = trackVolumes.get(track.index);
+      if (own === undefined && !songVolumeUsed) continue;
+      // alphaTab's own level for a track: the file's for one it draws (set on
+      // playerReady), 1 for the rest (the file's volume is already in their MIDI).
+      const base = own ?? (api.tracks.includes(track) ? track.playbackInfo.volume / 16 : 1);
+      api.changeTrackVolume([track], base * songVolume);
     }
     // The cymbals' channel belongs to no track, so alphaTab's track mute and
     // volume never reach it: it follows the drum track's from here.
@@ -132,7 +143,7 @@ export function createAlphaTabEngine({
     const drumVolume = trackVolumes.get(drums.index) ?? drums.playbackInfo.volume / 16;
     api.player.setChannelVolume(
       cymbalChannel,
-      mutedTracks.has(drums.index) ? 0 : drumVolume * CYMBAL_GAIN,
+      mutedTracks.has(drums.index) ? 0 : drumVolume * CYMBAL_GAIN * songVolume,
     );
   };
   api.midiLoaded.on(applyTrackVolumes);
@@ -237,6 +248,11 @@ export function createAlphaTabEngine({
     },
     setTrackVolume(trackIndex, volume) {
       trackVolumes.set(trackIndex, volume);
+      applyTrackVolumes();
+    },
+    setSongVolume(volume) {
+      songVolume = volume;
+      songVolumeUsed = true;
       applyTrackVolumes();
     },
     setPlaybackRange(range) {

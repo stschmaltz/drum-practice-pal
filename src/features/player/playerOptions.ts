@@ -87,6 +87,28 @@ export function clampVolume(volume: number): number {
   return Math.min(METRONOME_VOLUME_MAX, Math.max(METRONOME_VOLUME_MIN, volume));
 }
 
+/** The song volume's ends: silent, and the song as loud as it plays untouched. */
+export const SONG_VOLUME_MIN = 0;
+export const SONG_VOLUME_MAX = 1;
+/** Every song opens here, like speed: the song volume is not a setting and is never stored. */
+export const DEFAULT_SONG_VOLUME = SONG_VOLUME_MAX;
+
+export function clampSongVolume(volume: number): number {
+  if (Number.isNaN(volume)) return DEFAULT_SONG_VOLUME;
+  return Math.min(SONG_VOLUME_MAX, Math.max(SONG_VOLUME_MIN, volume));
+}
+
+/**
+ * The channel gain for a song volume (0 to 1, as the slider has it). Squared,
+ * like the metronome's (`metronomeChannelGain`): half way is a quarter of the
+ * amplitude, which is about half as loud to the ear, and the quiet end stays
+ * fine-grained for sitting the tab under a video. 1 stays 1.
+ */
+export function songVolumeGain(volume: number): number {
+  const clamped = clampSongVolume(volume);
+  return clamped * clamped;
+}
+
 /** The metronome volume alphaTab should play at: silent while the metronome is off. */
 export function effectiveMetronomeVolume(
   options: Pick<PlayerOptions, 'metronomeOn' | 'metronomeVolume'>,
