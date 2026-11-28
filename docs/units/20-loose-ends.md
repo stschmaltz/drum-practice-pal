@@ -1314,6 +1314,78 @@ None new. Two known gaps pinned, both low (points 3 and 5), and one note (point 
 - `npm run check`: green. 6558 passed, 2 skipped, no expected failure.
 - `forcedSignOut.test.tsx` six more times: 10 of 10 each.
 
+### QA
+
+Run on a development-mode build (`vite preview`, port 4383) against this worktree's local stack (API 54421), in Chromium through Playwright at 390x844, 820x1180 and 1440x900, with a temporary spec (not committed) built on `unsentPage.ts`. Real unsent work each time: a song uploaded, two loops saved, one played, then every write to the database held unanswered while a session was logged at Pause, the loop's speed set to 80% and the other loop marked finished. No app code changed. Screenshots: `docs/units/20-shots/b6-*.png` (nine).
+
+**Verdict: FAIL, on one major issue (1).** Everything the batch built does what its note says, and the acceptance lines pass as they are written. The practice being played at the moment a sign-out is forced is still lost.
+
+**Acceptance**
+
+- **A query refused for its token recovers by itself or lands the user on `/login?next=…`: pass**, all three sizes. Songs, Stats and a song's overview each recovered after one refresh; a refused refresh landed on `/login?next=<the page>`. Issues 2 and 3 are about what is on screen meanwhile.
+- **Practice queued before a forced sign-out reaches the server after the same user signs in again: pass as written**, all three sizes. A speed unsent at the forced sign-out was saved once (one PATCH, 200) on return. A session whose own log was the write refused (Pause) was kept and is in History once ("Today · 4 s · 100% (120 BPM)"). **But see issue 1:** the session still being played when the sign-out is forced is not queued, and is lost.
+- **…and never reaches another user's account: pass**, all three sizes. A second user signed in on the same page between: no write went out while they were in, their lists were empty, the first user's row stayed in the outbox through the second user's own sign-out, and it was sent once the first user was back.
+- **Behind a connection that never answers the user can still sign out, after being told what won't be saved: pass**, all three sizes (the walk below).
+
+**The "Sign out anyway" walk** (the same at every size unless said)
+
+- _The note and the button:_ Sign out is off, with "Your latest practice or changes are still on their way. You can sign out once they've arrived." and a quiet "Sign out anyway" under it (`b6-phone-note-and-button.png`). On the phone the tab bar has no Sign out at all, held writes or not: Settings is the only place, and it works there. Nothing on the song page says the writes are stuck (no alert, no status).
+- _The question:_ "These haven't reached the server yet. If you sign out now they are deleted from this device and can't be got back:" then "1 practice session", "The speed of 1 loop", "1 loop marked finished or reopened", and "Sign out and lose them" / "Keep waiting" (`b6-phone-question-full-list.png`, `b6-desktop-question-full-list.png`). Asking sent nothing and deleted nothing: three outbox rows before and after, the server untouched.
+- _Keyboard only:_ Tab reaches "Sign out anyway" (the disabled Sign out is skipped, as a disabled button is), Enter opens the question with focus on the group, Tab goes to "Sign out and lose them", Tab to "Keep waiting", Space closes it and focus is back on "Sign out anyway". Every button is named by its words.
+- _Offline:_ with the question open, "Sign out and lose them" locks where it stands (`aria-disabled`, drawn off, focus kept), Enter on it does nothing, and the note above changes to "You can sign out once you're back online." (`b6-phone-offline-locked.png`). "Keep waiting" still answers; "Sign out anyway" is then locked too, under the same note. Back online both unlock.
+- _Everything arrives while the question is open:_ within 80 ms of the writes being let through the question reads "Everything has arrived now, so signing out loses nothing." with "Sign out" and "Stay signed in" (`b6-phone-all-arrived.png`); focus stays on the same button, now "Sign out". The server had the session, 80% and the finished loop; the outbox was empty. "Stay signed in" hands focus to Sign out, on again, which signs out as usual.
+- _"Sign out and lose them":_ the sign-in page in about 40 ms, `/login?next=%2Fsettings`, no alert, the outbox empty. The two requests the page still had in memory were tried once more as nobody and refused; the server kept 100%, both loops active and no session. Signing in again by the emailed link: no write sent, the overview says "Bars 5 to 6 · 100% · Not practised yet" for both loops under "0 of 2 mastered", Stats says "No practice yet", Sign out is on with no note.
+- _The sidebar (tablet, laptop):_ the note and "Sign out anyway, in Settings" fit with nothing clipped (`b6-tablet-sidebar-link.png`); the link goes to Settings and asks nothing (issue 5).
+
+**My reading of the wording**
+
+- The question is plain and says the two things that matter: not saved yet, and gone for good from this device. "Sign out and lose them" and "Keep waiting" can't be mistaken for each other. "The server" is the only word a drummer might not use, and the offline banner already speaks that way.
+- "1 practice session": clear.
+- "The speed of 1 loop": understood, but it doesn't say the loop keeps a speed, the last one saved. "The new speed of 1 loop" would say what is lost.
+- "1 loop marked finished or reopened": clumsy. The entry knows which it was; "1 loop marked finished" / "1 loop reopened" would read as what the user did.
+- "When you last played 1 song": reads like the start of a question. "The last-played time of 1 song" would be better, or leave it out: nobody will miss it.
+- No line names the loop or song. The outbox holds ids only, so that is a build, not a copy change; with one or two things waiting the counts are enough.
+- "Everything has arrived now, so signing out loses nothing." is right, but it sits in the red panel over a red "Sign out" (issue 8).
+
+**Issues**
+
+1. **Major. The session being played when a sign-out is forced is lost.** While a loop sounds, the first thing to meet a dead session is the loop's own speed save (a nudge), or a read. The device signs out, the song page unmounts, and the tracker logs the session in progress _after_ the sign-out: it goes out with no token (`POST /rest/v1/practice_sessions` as anon), is refused, and its outbox row is released, since its hold was made under the new sign-in. Only the speed is kept.
+   - _Repro (all three sizes):_ `shortSessions(page, 2)`; open a song, save a loop, "Play loop", let it play 4 s; `serverEndsTheSession(context, { writesToo: true })`; set the loop's Speed % to 80 without pausing. The page is on `/login?next=…` in about 40 ms. The outbox holds one row, the `loopEdit`. Sign in again: the speed is 80%, `practice_sessions` has no row, History is empty. With Pause pressed in place of the speed change, the session is kept and logged once.
+   - _Why major:_ D2's reason for this batch is that a silently lost session is the one failure a drummer can't see or redo, and this is the usual moment for a forced sign-out to land: mid-practice, on a speed nudge, with the whole sitting's play time still in the tracker. The forced sign-out itself is rare.
+   - _Where to look:_ `usePracticeTracker`'s unmount path (`logSessionUnobserved`) and `sendRefreshingToken`. With no session in memory and none stored, a session log should be left in the outbox for its user's next sign-in, not sent as nobody.
+2. **Minor. The sign-in page gives no reason after a forced sign-out** (the builder's known gap; `b6-phone-login-after-forced-sign-out.png`). Mid-loop the sound stops and the screen is the bare sign-in page within a twentieth of a second: no alert, nothing about why, nothing to say the practice not yet sent is safe. It reads as a crash. One fixed line when the device was signed out by the server ("You've been signed out. Sign in to carry on where you were. Practice not yet saved is kept on this device.") would do. Signing in with the code on that page does land back on the song (`/songs/<id>/play`), in jam mode with the loop one tap away.
+3. **Minor. A recovering read looks like a failure for as long as the refresh takes.** On a first load with nothing cached, the screen shows the red "Couldn't load your songs. Your sign-in has run out. Sign in again to carry on." with "Try again" (`b6-desktop-refused-read-flash.png`) from the refusal until the refresh answers, then "Loading your songs…", then the list. Against the local stack that is 10 to 20 ms and can't be seen. It lasts as long as the refresh's round trip, so expect 100 to 400 ms on a hosted project; it was 1.5 s when the refresh was held for 1.5 s. It is a red alert telling the user to do something they needn't. With the list cached (any later visit) there is no flash at all. A song's overview says only "Couldn't load this song." in the same window. Showing the loading line while the recovery's refresh is out would remove it.
+4. **Minor. A second user who signs in after the first was forced out lands on "Song not found".** The sign-in page still carries the first user's `next` (`/songs/<their song>/play`), so the second user's first screen is "This song isn't in your library. It may have been deleted." with "Go to Songs". Nothing of the first user's is shown, sent or changed, and their Sign out works with no note. Needs a shared device and a forced sign-out.
+5. **Minor. "Sign out anyway, in Settings" lands at the top of Settings, with the button off screen.** The Account card is the last thing on the page: its "Sign out anyway" is 1144 px down in a 900 px window (laptop) and 1276 px down in 1180 px (tablet). Pressed while already on Settings, the link does nothing that can be seen. Scrolling to and focusing the Account card's button would make it one click.
+6. **Minor. The question opens partly off screen.** It focuses itself with `preventScroll` and is taller than the button it replaces. On the phone, pressed at the bottom of Settings, only the warning's first lines show above the tab bar; the list and both buttons are below it until the user scrolls (`b6-phone-question-as-opened.png`; the question is at 699 to 981 px in an 844 px window, the tab bar from 787). On the laptop and tablet its buttons are below the window's edge the same way. Tab does bring them into view. Scroll the question into view (`block: 'nearest'`) when it opens.
+7. **Minor (screen reader). The question's text is not tied to the group that takes focus.** The group is named "Sign out anyway" and has no `aria-describedby`, so what is announced on opening is the name and role; the warning and the list are heard only by reading on. The next Tab stop does say "Sign out and lose them". When everything arrives, the text and both buttons' names change under the user with no live region. Describe the group by its paragraph and list, and make the paragraph a polite status.
+8. **Cosmetic. "Everything has arrived now" keeps the danger panel and the red button**, though nothing is lost by then. Not changed here: the button must stay the same element for focus, and the colour is a design call.
+9. **Cosmetic. The list shows "Your latest practice or changes" for about 10 ms** when the question first opens, before the outbox has been read. Not visible; a screen reader could catch it.
+
+**Checked and fine**
+
+- "Keep waiting", going offline and "Stay signed in" delete nothing and sign nobody out.
+- After "Sign out and lose them" nothing of the discarded work is sent by the next page, and the screens show the last saved state.
+- A request already on the wire when the confirm is pressed can still land if the connection wakes up (seen when the held requests were let go rather than dropped: the session and the speed arrived, the finish did not). The user was told they would be lost; nothing is deleted that wasn't named. As the builder's known gap.
+- The sidebar's block grows by its note and link while any write is out, and shrinks again; the note did so before this batch.
+
+**Not run**
+
+- Safari, Firefox, a real device, a real screen reader (names, roles and focus were read from the page).
+- Two real tabs. A forced sign-out started by a read while a loop plays (the same unmount path as issue 1).
+- The app's real 30-second minimum: sessions were shortened to 2 seconds, as the e2e specs do.
+
+**Human check (Shane)**
+
+- At the kit, phone on a slow or captive connection: change a loop's speed, open Settings, and read the "Sign out anyway" question cold. Is it clear what goes, and is "The speed of 1 loop" enough?
+- With a screen reader (VoiceOver on the iPhone): open the question and listen to what is said before the buttons.
+- On the hosted project, where a refresh takes real time: watch a first load after a token has gone stale for the red "Couldn't load…" before the list.
+- Decide whether the sign-in page should say why after a forced sign-out (issue 2), and whether "Sign out anyway" should be allowed offline (the builder's question).
+
+**Housekeeping**
+
+- Throwaway users only (`e2e-qa-b6-…@drumpal.test`), each deleted with its files by its fixture or in a `finally`; a listing of the stack's users afterwards shows none left. No `db:reset`, no `db:seed`, nothing on port 54321. The preview server on 4383 was stopped.
+
 ## Batch 8: Focus and small jumps
 
 ### Build
