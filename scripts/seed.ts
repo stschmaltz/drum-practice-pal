@@ -1,6 +1,7 @@
 /**
  * Seeds the local Supabase stack with two users, their songs (real files in
- * Storage, built from the synthetic fixtures), loops and practice sessions.
+ * Storage, built from the synthetic fixtures), recordings, loops and practice sessions
+ * (the data is in seed-data.ts).
  * Safe to re-run: the seed users are deleted first, which cascades to their rows.
  *
  * Run with: npm run db:seed (or npm run db:reset for migrations + seed)
@@ -15,124 +16,13 @@ import { isLocalSupabaseUrl } from '../src/lib/supabaseConfig.ts';
 import { localSupabaseEnv } from './local-supabase.ts';
 import { GP_FILES_BUCKET, songFilePath } from '../src/lib/schema.ts';
 import { drumTrackIndex, loadScoreFile, tempoAtBar } from '../tests/unit/score-helpers.ts';
+import { seedUsers, type SeedLink, type SeedLoop } from './seed-data.ts';
 import {
   createAdminClient,
   findUserIdsByEmail,
   removeUserFiles,
   type DbClient,
 } from './supabase-admin.ts';
-
-interface SeedSession {
-  daysAgo: number;
-  minutes: number;
-  speedRatio: number;
-  repeats: number;
-}
-
-interface SeedLoop {
-  name: string;
-  startBar: number;
-  endBar: number;
-  speedRatio: number;
-  finished?: boolean;
-  sessions?: SeedSession[];
-}
-
-interface SeedSong {
-  fixture: string;
-  loops: SeedLoop[];
-}
-
-interface SeedUser {
-  email: string;
-  songs: SeedSong[];
-}
-
-// Magic-link sign-in for these addresses lands in Mailpit (http://127.0.0.1:54324); on the
-// dev server "Dev: sign in" skips the email.
-const seedUsers: SeedUser[] = [
-  {
-    email: 'demo@drumpal.test',
-    songs: [
-      {
-        fixture: 'groove-120',
-        loops: [
-          {
-            name: 'Main groove',
-            startBar: 1,
-            endBar: 4,
-            speedRatio: 0.85,
-            // Three weeks of work from 60% up, so the Stats page (Unit 17) has a line to draw.
-            sessions: [
-              { daysAgo: 24, minutes: 6, speedRatio: 0.6, repeats: 12 },
-              { daysAgo: 21, minutes: 7, speedRatio: 0.65, repeats: 15 },
-              { daysAgo: 20, minutes: 5, speedRatio: 0.65, repeats: 11 },
-              { daysAgo: 17, minutes: 9, speedRatio: 0.7, repeats: 21 },
-              { daysAgo: 14, minutes: 8, speedRatio: 0.7, repeats: 19 },
-              { daysAgo: 12, minutes: 10, speedRatio: 0.75, repeats: 25 },
-              { daysAgo: 9, minutes: 12, speedRatio: 0.75, repeats: 30 },
-              { daysAgo: 6, minutes: 7, speedRatio: 0.8, repeats: 18 },
-              // Ten minutes at 80%, then a minute's try at full speed: a day at 80%.
-              { daysAgo: 3, minutes: 10, speedRatio: 0.8, repeats: 26 },
-              { daysAgo: 2.99, minutes: 1, speedRatio: 1.0, repeats: 3 },
-              { daysAgo: 1, minutes: 8, speedRatio: 0.85, repeats: 22 },
-              { daysAgo: 0.02, minutes: 6, speedRatio: 0.85, repeats: 17 },
-            ],
-          },
-          {
-            name: 'Whole song',
-            startBar: 1,
-            endBar: 16,
-            speedRatio: 1.0,
-            finished: true,
-            sessions: [
-              // Past the 30th day by more than a change of clocks moves it: stats.spec.ts needs practice in the month before.
-              { daysAgo: 32, minutes: 5, speedRatio: 0.9, repeats: 1 },
-              { daysAgo: 28, minutes: 6, speedRatio: 0.95, repeats: 1 },
-              { daysAgo: 27, minutes: 5, speedRatio: 1.0, repeats: 1 },
-              { daysAgo: 10, minutes: 5, speedRatio: 1.0, repeats: 1 },
-            ],
-          },
-        ],
-      },
-      {
-        fixture: 'tempo-change',
-        loops: [
-          {
-            name: 'Across the tempo drop',
-            startBar: 7,
-            endBar: 10,
-            speedRatio: 0.75,
-            sessions: [
-              { daysAgo: 15, minutes: 4, speedRatio: 0.6, repeats: 9 },
-              { daysAgo: 8, minutes: 6, speedRatio: 0.7, repeats: 14 },
-              { daysAgo: 2, minutes: 4, speedRatio: 0.75, repeats: 10 },
-              { daysAgo: 0.03, minutes: 5, speedRatio: 0.75, repeats: 12 },
-            ],
-          },
-          {
-            // Practised once and left: the Stats page's "Not practised lately" names it.
-            name: 'Single bar',
-            startBar: 9,
-            endBar: 9,
-            speedRatio: 0.5,
-            sessions: [{ daysAgo: 19, minutes: 3, speedRatio: 0.5, repeats: 20 }],
-          },
-        ],
-      },
-      { fixture: 'multi-track', loops: [] },
-    ],
-  },
-  {
-    email: 'other@drumpal.test',
-    songs: [
-      {
-        fixture: 'waltz-34',
-        loops: [{ name: 'Waltz intro', startBar: 1, endBar: 4, speedRatio: 1.0 }],
-      },
-    ],
-  },
-];
 
 const fixturesDir = fileURLToPath(new URL('../tests/fixtures/gp/', import.meta.url));
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -218,6 +108,20 @@ async function seedLoop(admin: DbClient, userId: string, songId: string, loop: S
   }
 }
 
+/** The song's recordings in one insert; bar one (Unit 19) keeps its default, unset. */
+async function seedLinks(admin: DbClient, userId: string, songId: string, links: SeedLink[]) {
+  if (links.length === 0) return;
+  const rows = links.map((link): TablesInsert<'song_links'> => ({
+    user_id: userId,
+    song_id: songId,
+    kind: link.kind,
+    provider: link.provider,
+    url: link.url,
+  }));
+  const { error } = await admin.from('song_links').insert(rows);
+  if (error) throw error;
+}
+
 async function main() {
   const admin = createAdminClient();
   // Decided once, before any account is touched (see createSeedUser).
@@ -229,6 +133,7 @@ async function main() {
     const titles: string[] = [];
     for (const song of user.songs) {
       const { songId, title } = await seedSong(admin, userId, song.fixture);
+      await seedLinks(admin, userId, songId, song.links ?? []);
       for (const loop of song.loops) await seedLoop(admin, userId, songId, loop);
       titles.push(title);
     }
