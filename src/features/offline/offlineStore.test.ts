@@ -2,13 +2,15 @@ import { QueryClient, type Query } from '@tanstack/react-query';
 import { songFileKeys, songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
 import type { SessionRecord } from '@/features/practice/sessionTracker';
+import { SignedOutError, TokenRefusedError } from '@/lib/tokenRefresh';
 import { offlineDb, type OutboxEntry } from './offlineDb';
-import { clearOfflineData, discardUnsentWrites } from './offlineData';
+import { clearOfflineData, discardUnsentWrites, offlineGeneration } from './offlineData';
 import {
   hasOutboxEntries,
   keepOutboxEntry,
   outboxEntries,
   putOutboxEntry,
+  settleHold,
   takeLeftoverOutboxEntries,
 } from './outbox';
 import {
@@ -104,7 +106,7 @@ async function leftBehind(...entries: OutboxEntry[]) {
 
 /** Queues an entry as a send on this page does, the row written; gives back the send's hold. */
 async function queued(entry: OutboxEntry) {
-  const hold = putOutboxEntry(entry);
+  const hold = putOutboxEntry(entry, offlineGeneration());
   await hold.stored;
   return hold;
 }
@@ -193,7 +195,7 @@ describe('outbox', () => {
   it('keeps an entry claimed when it is queued again while its last removal is on its way', async () => {
     const first = await queued(session('again'));
     const removing = first.release();
-    const again = putOutboxEntry(session('again'));
+    const again = putOutboxEntry(session('again'), offlineGeneration());
     await Promise.all([removing, again.stored]);
     expect((await outboxEntries('u1')).map((entry) => entry.id)).toEqual(['again']);
     // This page is sending it again, so a replay started now must leave it alone.
@@ -284,7 +286,7 @@ describe('outbox', () => {
   describe('across a sign-out', () => {
     it('keeps every queued write, one begun just before it too', async () => {
       await queued(session('a'));
-      const late = putOutboxEntry(session('b'));
+      const late = putOutboxEntry(session('b'), offlineGeneration());
       await clearOfflineData();
       await late.stored;
       expect((await outboxEntries('u1')).map((entry) => entry.id).sort()).toEqual(['a', 'b']);
@@ -311,6 +313,66 @@ describe('outbox', () => {
 
       await taken[0]!.release();
       expect(await outboxEntries('u1')).toEqual([]);
+    });
+
+    // Copilot review on #43: a send queues itself a moment after the read or the press that
+    // began it. Its hold is of the sign-in the work began under, not the one current by then.
+    it('a replayed send that queues itself after a sign-out holds nothing: its failure as nobody leaves the row, and the next replay takes it', async () => {
+      await leftBehind(session('left'));
+      const [taken] = await takeLeftoverOutboxEntries('u1');
+      await clearOfflineData();
+      // The mutation's onMutate, after the sign-out, with the sign-in the entry was read under.
+      const hold = putOutboxEntry(taken!.entry, taken!.signedInAt);
+      await hold.stored;
+      // It fails with nobody signed in and lets go; then the replay's own hold is let go.
+      await hold.release();
+      await taken!.release();
+      expect((await outboxEntries('u1')).map((entry) => entry.id)).toEqual(['left']);
+
+      // The user is back on this page: the entry is free for the replay, and goes when answered.
+      const again = await takeLeftoverOutboxEntries('u1');
+      expect(idsOf(again)).toEqual(['left']);
+      const resent = putOutboxEntry(again[0]!.entry, again[0]!.signedInAt);
+      await resent.stored;
+      await resent.release();
+      await again[0]!.release();
+      expect(await outboxEntries('u1')).toEqual([]);
+    });
+
+    it('a write picked up before a sign-out and queued after it is written, and held by nobody', async () => {
+      const pickedUpAt = offlineGeneration();
+      await clearOfflineData();
+      const hold = putOutboxEntry(session('late'), pickedUpAt);
+      await hold.stored;
+      await hold.release();
+      expect((await outboxEntries('u1')).map((entry) => entry.id)).toEqual(['late']);
+      expect(idsOf(await takeLeftoverOutboxEntries('u1'))).toEqual(['late']);
+    });
+
+    // The sweep after it: "nobody is signed in" can be the first a page hears of a sign-out
+    // (another tab did it), with its holds still good. That failure is no answer to the write.
+    it('a send that ended with nobody signed in leaves the row, and so does every other hold of the id let go after it', async () => {
+      const sends = await queued(session('mine'));
+      const callers = putOutboxEntry(session('mine'), offlineGeneration());
+      await callers.stored;
+      await sends.leave();
+      expect(await takeLeftoverOutboxEntries('u1')).toEqual([]);
+      // The caller's own hold (the tracker's, the replay's), let go as it always is.
+      await callers.release();
+      expect((await outboxEntries('u1')).map((entry) => entry.id)).toEqual(['mine']);
+      // Free for a replay, whose answered send takes the row as usual.
+      const [taken] = await takeLeftoverOutboxEntries('u1');
+      expect(taken?.entry.id).toBe('mine');
+      await taken!.release();
+      expect(await outboxEntries('u1')).toEqual([]);
+    });
+
+    it('settleHold leaves the row for a failure as signed out, and takes it for any other end', async () => {
+      await settleHold(await queued(session('nobody')), new SignedOutError());
+      await settleHold(await queued(session('refused')), new TokenRefusedError());
+      await settleHold(await queued(session('denied')), { code: '42501' });
+      await settleHold(await queued(session('saved')), null);
+      expect((await outboxEntries('u1')).map((entry) => entry.id)).toEqual(['nobody']);
     });
 
     it('gives another user who signs in none of them, and leaves them where they are', async () => {

@@ -497,7 +497,7 @@ test.describe('a sign-out the server forces with a loop speed still unsent', () 
     // The sign-in page says why it is on show, and nothing of an error.
     await expect(
       page.getByText(
-        'You were signed out. Anything not yet saved is kept on this device and is sent when you sign in again.',
+        'You were signed out. Practice and speed changes not yet sent are kept on this device, and are sent when you sign in to the same account again.',
       ),
     ).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);

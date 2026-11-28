@@ -4,12 +4,17 @@ import {
   AuthRetryableFetchError,
 } from '@supabase/supabase-js';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { IsRestoringProvider, onlineManager } from '@tanstack/react-query';
+import {
+  IsRestoringProvider,
+  MutationCache,
+  QueryClient,
+  onlineManager,
+} from '@tanstack/react-query';
 import { loopKeys } from '@/features/loops/loopKeys';
 import type { Loop } from '@/features/loops/loopForm';
 import { useUpdateLoop } from '@/features/loops/useLoops';
 import type { SessionRecord } from '@/features/practice/sessionTracker';
-import { useLogSession } from '@/features/practice/useSessions';
+import { queueSession, useLogSession } from '@/features/practice/useSessions';
 import {
   FAKE_AUTH_STORAGE_KEY,
   fakeSession,
@@ -24,9 +29,9 @@ import { LOOP_SONG_ID, loopRow } from '@/test/loopTable';
 import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import { failureKind } from '@/lib/errorCopy';
 import { TokenRefusedError } from '@/lib/tokenRefresh';
-import { clearOfflineData, discardUnsentWrites } from './offlineData';
+import { clearOfflineData, discardUnsentWrites, offlineGeneration } from './offlineData';
 import { offlineDb, type OutboxEntry } from './offlineDb';
-import { outboxEntries } from './outbox';
+import { outboxEntries, takeLeftoverOutboxEntries } from './outbox';
 import { hasUnsentWrites, useHasUnsentWrites } from './unsentWrites';
 import { useOutboxReplay } from './useOutboxReplay';
 
@@ -1071,6 +1076,69 @@ describe('writes still unsent at a sign-out the server forces', () => {
       expect(queryClient.getQueryData(loopKeys.forSong(USER, LOOP_SONG_ID))).toBeUndefined();
     });
 
+    // Copilot review on #43: the sign-out itself can fail with the session still stored
+    // (auth-js answers an error, or throws). The writes were told "signed out" all the
+    // same, failed for good under holds that were still good, and their rows were deleted
+    // with the user still signed in.
+    it.each([
+      ['rejects', () => Promise.reject(new Error('lock timed out'))],
+      ['answers an error', () => Promise.resolve({ error: { message: 'no' } })],
+    ])(
+      'a sign-out that %s before the device is signed out: the write that asked for it and one that joined are held for their retries, kept, and land signed in',
+      async (_how, failedSignOut) => {
+        storeSession();
+        queryResult.mockImplementation(async (call: QueryCall) =>
+          opArgs(call, 'update') || opArgs(call, 'upsert') ? tokenRefused : ok([loopRow('a')]),
+        );
+        fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+        let fail!: () => void;
+        const failing = new Promise<void>((resolve) => (fail = resolve));
+        fakeSupabase.auth.signOut.mockImplementation(async () => {
+          await failing;
+          return failedSignOut();
+        });
+        const queryClient = testQueryClient();
+        queryClient.setQueryData(loopKeys.forSong(USER, LOOP_SONG_ID), [
+          loopRow('a', { speed_ratio: 1 }),
+        ]);
+        const page = renderHook(
+          () => ({ log: useLogSession(), edit: useUpdateLoop(LOOP_SONG_ID) }),
+          { wrapper: wrapperFor(queryClient) },
+        );
+        act(() => page.result.current.log.mutate(record('s1')));
+        act(() => page.result.current.edit.mutate({ loopId: 'a', changes: { speed_ratio: 0.9 } }));
+        // Both were refused, and both asked: one started the sign-out, the other joined it.
+        await waitFor(() => expect(sessionInserts()).toHaveLength(1));
+        await waitFor(() => expect(loopUpdates()).toHaveLength(1));
+        await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+        await settle();
+        await act(async () => fail());
+        await settle();
+        await settle();
+
+        // Still signed in, so neither write may have been called refused.
+        expect(localStorage.getItem(FAKE_AUTH_STORAGE_KEY)).not.toBeNull();
+        expect(page.result.current.log.isError).toBe(false);
+        expect(page.result.current.edit.isError).toBe(false);
+        expect(await queuedIds()).toHaveLength(2);
+        expect(hasUnsentWrites(queryClient, USER)).toBe(true);
+        expect(
+          queryClient.getQueryData<Loop[]>(loopKeys.forSong(USER, LOOP_SONG_ID))?.[0]?.speed_ratio,
+        ).toBe(0.9);
+
+        // Their retries, a second later, with a token the server takes.
+        answerWith(loopRow('a', { speed_ratio: 1 }));
+        await waitFor(
+          () => {
+            expect(page.result.current.log.isSuccess).toBe(true);
+            expect(page.result.current.edit.isSuccess).toBe(true);
+          },
+          { timeout: 3000 },
+        );
+        await waitFor(async () => expect(await queuedIds()).toEqual([]));
+      },
+    );
+
     // Bug 2 (same module): what counts as the server's refusal of the session. A refresh
     // auth-js discarded because another tab refreshed first, and one the auth server
     // rate-limited, are neither: the write waits for its retries, signed in.
@@ -1152,6 +1220,134 @@ describe('writes still unsent at a sign-out the server forces', () => {
         expect(sessionInserts()).toEqual(['s1']);
       },
     );
+  });
+
+  // Copilot review on #43: the replay's hold is from the read, the mutation's own from its
+  // onMutate a moment later. Signed out in between, the mutation's hold used to be taken
+  // under the next sign-in: a good one, so the send's failure as nobody's deleted the row.
+  it('a sign-out between the replay reading the outbox and its sends queueing themselves: nothing is sent, and every kind of entry is kept for the next sign-in', async () => {
+    const left: OutboxEntry[] = [
+      { kind: 'session', id: 's-left', userId: USER, queuedAt: 1, record: record('s-left') },
+      {
+        kind: 'loopEdit',
+        id: 'e-left',
+        userId: USER,
+        queuedAt: 2,
+        songId: LOOP_SONG_ID,
+        loopId: 'a',
+        changes: { speed_ratio: 0.7 },
+      },
+      {
+        kind: 'songPlayed',
+        id: 'p-left',
+        userId: USER,
+        queuedAt: 3,
+        songId: 'song-9',
+        playedAt: '2026-11-26T09:00:00.000Z',
+      },
+    ];
+    const writes = () =>
+      queryResult.mock.calls
+        .map(([call]) => call)
+        .filter((call) => opArgs(call, 'update') ?? opArgs(call, 'upsert'))
+        .map((call) => call.table);
+    await offlineDb.outbox.bulkPut(left);
+    queryResult.mockResolvedValue(asNobody);
+    // The mutation cache's own onMutate runs after the replay has started a send and before
+    // that send's onMutate: the first one through signs the device out there.
+    let signedOut = false;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      mutationCache: new MutationCache({
+        onMutate: () => {
+          if (signedOut) return;
+          signedOut = true;
+          localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+          fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+          void signedOutByTheServer(queryClient);
+        },
+      }),
+    });
+    const page = renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(queryClient) });
+
+    await waitFor(() => expect(signedOut).toBe(true));
+    await waitFor(() => expect(fakeSupabase.auth.getSession).toHaveBeenCalledTimes(3));
+    await settle();
+    await settle();
+    expect(writes()).toEqual([]);
+    expect(await queuedIds()).toEqual(['e-left', 'p-left', 's-left']);
+    page.unmount();
+
+    // The same user signs in again: each is sent, once, and its row goes.
+    answerWith(loopRow('a'));
+    fakeSupabase.auth.getSession.mockResolvedValue({
+      data: { session: fakeSession(USER) },
+      error: null,
+    });
+    renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(testQueryClient()) });
+    await waitFor(async () => expect(await queuedIds()).toEqual([]));
+    expect(writes().sort()).toEqual(['loops', 'practice_sessions', 'songs']);
+  });
+
+  // Copilot review on #43, the sweep: another tab signs the device out. The session leaves
+  // storage at once, for every tab; this tab hears SIGNED_OUT a moment later, and until it
+  // does its holds are still good ones. A write that fails in that moment for want of anyone
+  // signed in has no answer from the server, so its row must stay.
+  it('a write that finds nobody signed in before this page has heard of the sign-out (another tab did it) is kept, whoever else holds it', async () => {
+    const queryClient = testQueryClient();
+    const page = renderHook(() => useLogSession(), { wrapper: wrapperFor(queryClient) });
+    // The tracker's own hold of the session, let go once the send has settled.
+    const trackers = queueSession(USER, record('s1'), offlineGeneration());
+    await trackers.stored;
+    localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+
+    act(() => page.result.current.mutate(record('s1')));
+    await waitFor(() => expect(page.result.current.isError).toBe(true));
+    expect(page.result.current.error).toBeInstanceOf(TokenRefusedError);
+    await trackers.release();
+    await settle();
+    expect(sessionInserts()).toEqual([]);
+    expect(await queuedIds()).toEqual(['s1']);
+
+    // SIGNED_OUT arrives, the user signs in again here, and the replay sends it.
+    await signedOutByTheServer(queryClient);
+    page.unmount();
+    fakeSupabase.auth.getSession.mockResolvedValue({
+      data: { session: fakeSession(USER) },
+      error: null,
+    });
+    queryResult.mockResolvedValue(ok(null));
+    renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(testQueryClient()) });
+    await waitFor(() => expect(sessionInserts()).toEqual(['s1']));
+    await waitFor(async () => expect(await queuedIds()).toEqual([]));
+  });
+
+  // A screen still mounted in the moment after a sign-out (the guard hasn't unmounted it
+  // yet) can start a write: an effect, a press already on its way. Its hold belongs to the
+  // sign-in the screen opened under, so it is void, and the row is kept.
+  it('a write started by a screen that outlived its sign-out by a moment is kept for the next sign-in, not held as the next one’s', async () => {
+    const queryClient = testQueryClient();
+    queryClient.setQueryData(loopKeys.forSong(USER, LOOP_SONG_ID), [
+      loopRow('a', { speed_ratio: 1 }),
+    ]);
+    const page = renderHook(() => ({ log: useLogSession(), edit: useUpdateLoop(LOOP_SONG_ID) }), {
+      wrapper: wrapperFor(queryClient),
+    });
+    localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+    await clearOfflineData();
+
+    act(() => page.result.current.log.mutate(record('s1')));
+    act(() => page.result.current.edit.mutate({ loopId: 'a', changes: { speed_ratio: 0.9 } }));
+    await waitFor(() => expect(page.result.current.log.isError).toBe(true));
+    await waitFor(() => expect(page.result.current.edit.isError).toBe(true));
+    await settle();
+    expect(sessionInserts()).toEqual([]);
+    expect(loopUpdates()).toEqual([]);
+    expect(await queuedIds()).toHaveLength(2);
+    // Nobody on the page claims them: the same user's replay, back on this page, takes both.
+    expect(await takeLeftoverOutboxEntries(USER)).toHaveLength(2);
   });
 
   // Known gap (20 batch 6 Build), pinned: "Sign out anyway" deletes the rows, but a write

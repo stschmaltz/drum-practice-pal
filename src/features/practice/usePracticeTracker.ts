@@ -148,7 +148,9 @@ export function usePracticeTracker(
             // The hook's own mutation observer went with the screen; see `unobserved`.
             // Either way the fallback takes over this send's hold on the outbox entry.
             if (screenGone.current) {
-              void logSessionUnobserved(queryClient, userId, record).then(queued.release);
+              void logSessionUnobserved(queryClient, userId, record, signedInAt.current).then(
+                queued.release,
+              );
             } else {
               sendNow(record, queued);
             }
@@ -182,10 +184,12 @@ export function usePracticeTracker(
       // Kept on the device first, started here in the same task: a page going away may
       // run nothing after this handler, and the next start sends what it finds.
       // Whichever way it goes, that send lets this hold go once it has its answer.
-      const queued = queueSession(userId, record);
+      const queued = queueSession(userId, record, signedInAt.current);
       const token = accessToken.current;
       if (via === 'unobserved') {
-        void logSessionUnobserved(queryClient, userId, record).then(queued.release);
+        void logSessionUnobserved(queryClient, userId, record, signedInAt.current).then(
+          queued.release,
+        );
       } else if (via === 'keepalive' && token !== null && isOnline()) {
         sendOnExit(record, token, queued);
       } else {

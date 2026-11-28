@@ -236,7 +236,7 @@ const where = () => screen.getByTestId('where').textContent;
 const songsError = () => within(screen.getByRole('main')).findByRole('alert');
 /** QA issue 2: why the sign-in page is suddenly on show, after a sign-out nobody pressed. */
 const SIGNED_OUT_BY_SERVER =
-  'You were signed out. Anything not yet saved is kept on this device and is sent when you sign in again.';
+  'You were signed out. Practice and speed changes not yet sent are kept on this device, and are sent when you sign in to the same account again.';
 const SIGN_IN_RAN_OUT =
   "Couldn't load your songs. Your sign-in has run out. Sign in again to carry on.";
 

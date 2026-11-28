@@ -33,10 +33,15 @@ import {
  * user's hands (signedOutReason.ts): fixed copy per known code, so a loop that
  * stopped mid-bar doesn't read as a crash, and the practice not yet sent isn't
  * taken for lost (it waits in the outbox for this user's next sign-in).
+ *
+ * It promises only what the outbox keeps (Copilot review on #43): queued
+ * writes, which are practice sessions and loop changes. A settings draft or an
+ * online-only save in progress is not kept, so "anything not yet saved" was
+ * untrue. And only for the same account: entries are read by user id.
  */
 const SIGNED_OUT_COPY: Record<SignedOutReason, string> = {
   session_ended:
-    'You were signed out. Anything not yet saved is kept on this device and is sent when you sign in again.',
+    'You were signed out. Practice and speed changes not yet sent are kept on this device, and are sent when you sign in to the same account again.',
 };
 
 /** Step one asks for an email; once it's sent, step two takes the code from it. */

@@ -1635,6 +1635,53 @@ None needed strengthening.
 
 **Human check (Shane)**: the two batch 6 rows of Open human checks in `docs/plan.md` (the question read cold and with VoiceOver; a stale token on the live app and the sign-in page's line), and D2's two choices in `docs/loose-ends.md`.
 
+### Copilot review
+
+Three comments on PR #43, each checked against the code before anything changed. All three confirmed and fixed; the sweep found two more cases of the same classes, fixed too.
+
+**A. A replayed send's hold was taken under the next sign-in** (id 4728334004, `outbox.ts`). Confirmed.
+
+- `takeLeftoverOutboxEntries` claimed each entry under the generation it read. The mutation that replays it takes its own hold in `onMutate`, and TanStack awaits the mutation cache's `onMutate` first, so that is at least a microtask later; `hold()` read `offlineGeneration()` there. A sign-out in between left the replay's hold void and made the mutation's a good one of the next sign-in. The send found nobody signed in, failed for good, and its release deleted the row.
+- **Test first** (`queuedWrites.test.tsx`, "a sign-out between the replay reading the outbox and its sends queueing themselves"): a session, a loop edit and a played time left by an earlier page; the test client's `MutationCache({ onMutate })` signs the device out in exactly that gap. Before the fix all three rows were gone (`[]` for `['e-left', 'p-left', 's-left']`). After: nothing sent, all three kept, and each sent once when the same user is back.
+- **Fix:** a hold belongs to the sign-in its write was picked up under. `putOutboxEntry(entry, signedInAt)` takes it from the caller and never reads it; a hold asked for under a sign-in that has ended is void from the start (the row is written, nobody claims it, no release deletes it). `LeftoverEntry` carries the read's `signedInAt`, and the replay hands it to `logSessionUnobserved`, `sendSongPlayedUnobserved` and `loopEditOptions`. The same for a write a screen starts: `useSignedInAt()` (the generation at mount) in `useUpdateLoop`, `useLogSession` and `useMarkSongPlayed`, and the tracker passes the one it already kept to `queueSession` and to both of its unobserved sends.
+- Unit tests in `offlineStore.test.ts`: the replayed send that queues itself after the sign-out, and a write picked up before a sign-out and queued after it.
+
+**B. A sign-out that failed was reported as signed out** (id 4728334021, `sessionRefresh.ts`). Confirmed.
+
+- `signOutOfThisDevice()` swallowed a rejection and never read the answer, and `refreshSessionOrSignOut()` then returned `signedOut`, also to callers that had joined `signingOut`. auth-js 2.119's `_signOut` returns `{ error }` before it removes the session when the session can't be read, and its lock can throw. The write then failed for good with its hold still good, so the row was deleted with the user still signed in. The reason for the sign-in page stayed noted too, so the user's own sign-out later would have been explained as the server's.
+- **Tests first** (all failed before the fix): `tokenRefresh.test.ts`, "a sign-out that rejects / answers an error with the session still stored": the caller that started it and one that joined both get the token refusal back (retried, not final), no reason is noted, and the next refusal tries the sign-out again. `queuedWrites.test.tsx`, the same two failures through the hooks: a practice session that started the sign-out and a loop speed that joined it stay pending, stay in the outbox, the speed stays on show, the session stays stored, and both land at their retry. `tokenRecovery.test.ts`: the read side.
+- **Fix:** `signingOut` resolves to whether the device is signed out, read from storage after the attempt whichever way it ended (an error with the session gone, such as a failed revoke or a subscriber that threw, is still signed out). Not signed out is `unclear` for the starter and for every joiner, and the noted reason is cleared. The existing test of "a sign-out that throws" asserted the old answer with the session still stored; it now removes the session before it throws, which is the case its name describes.
+
+**C. The notice promised more than is kept** (id 4728334041, `LoginPage.tsx`). Confirmed: only outbox entries survive a sign-out (sessions, loop edits, played times). A settings draft or an online-only save in progress does not, and entries are sent only for the same user.
+
+- Copy now: "You were signed out. Practice and speed changes not yet sent are kept on this device, and are sent when you sign in to the same account again." Nothing in it is untrue; it leaves out "marked finished", "reopened" and last-played times, which are kept as well.
+- Changed with it: `forcedSignOut.test.tsx`, `tests/e2e/auth.spec.ts`. The line as quoted in the QA sections above is what was on screen then.
+
+**Sweep**
+
+- _Holds and claims, generation read at the wrong moment:_ every `putOutboxEntry` caller now hands the generation in (above). The tracker's `keepSessionForNextSignIn` and its keepalive fallback compare the generation kept at mount, which is the pick-up: right as they were; the fallback's unobserved send now carries it too. `discardUnsentWrites` takes no hold and runs only after `readStoredSession() === null`: right as it was. `songFileStore` reads the generation when the download starts: right.
+- _Found:_ a screen still mounted in the moment after a sign-out could start a write whose hold was the next sign-in's (the same bug as A without the replay). Fixed by `useSignedInAt()`; test "a write started by a screen that outlived its sign-out by a moment".
+- _"Signed out" said without the page knowing it:_ `sendRefreshingToken` fails a write for good when no session is in memory and none is stored, and `refreshSessionOrSignOut` answers `signedOut` when storage is already empty. Both are true of the device, but another tab's sign-out empties storage at once and this tab hears `SIGNED_OUT` a moment later, so its holds were still good and the failure deleted the row. Test first: "a write that finds nobody signed in before this page has heard of the sign-out" (failed: `[]` for `['s1']`). Fix: those two failures are `SignedOutError` (a `TokenRefusedError`, so copy and retries are unchanged), and the mutations let their hold go with `settleHold(hold, error)`, which leaves the row for that failure, for the hold itself and for any other hold of the id let go after (the tracker's, the replay's). A new token refused too is still a plain `TokenRefusedError` and still takes its row: the server answered (the known gap pinned in Test).
+- `useSignOut` already deletes for "Sign out anyway" only once storage is empty, whatever `signOut` answered.
+
+**Async windows and inputs**
+
+- _Between a write being started and its `onMutate`_ (a microtask or more; the loop edit's also awaits a cancel): a sign-out. The hold is void, the row is written and kept, the send fails as signed out. A sign-out and the same user's sign-in again in that gap would leave the write's row held by nobody on the page; it is sent by the next replay, once.
+- _While the forced sign-out is under way_ (`signingOut`): another refusal joins it and gets its answer, signed out or not. A sign-in on the page during it is not held (unchanged from Review).
+- _After a failed sign-out:_ the write is between retries, signed in, with its row; a refusal at the retry asks for the refresh and the sign-out again (auth-js answers a failed refresh from memory for 60 s, so the server is not asked each time).
+- _Between another tab's sign-out and this tab hearing it:_ a write here fails as signed out and leaves its row; the replay sends it at the same user's next sign-in.
+
+**Checklist:** section 1 gains "A generation read when the work is acted on, not when it was picked up" and "A step reported as done because it was asked for"; "What counts as a refusal" now says that "nobody is signed in" is not an answer about the write.
+
+**AGENTS.md:** Sign-in and sign-out (a hold's sign-in, `useSignedInAt`, `settleHold` and `SignedOutError`, the confirmed sign-out, what the notice may promise, the two test patterns) and the queued-write bullet under PWA and offline.
+
+**Known gaps**
+
+- "Practice and speed changes" does not name a loop marked finished or reopened, or a last-played time, though both are kept. Shane may want other words.
+- A write whose row is left by `settleHold` while the page was never signed out at all cannot arise from today's code (`SignedOutError` is thrown only with no session stored), but if it did the row would wait for the next page load, and be sent once.
+
+**Checks:** `npm run check` green: 162 test files (161 passed, 1 skipped), 6,689 tests (6,687 passed, 2 skipped); 6,672 passed before. `E2E_PORT=4383 npx playwright test auth.spec.ts settings.spec.ts offline.spec.ts --project=phone --project=desktop`: 58 passed, 4 skipped by their own size conditions. The port had no listener before the run and none after. No `db:reset`, no `db:seed`, nothing on port 54321. Not run: `npm run test:db` (nothing here touches the database), the tablet project, two real tabs (the other-tab window is tested with the stored session removed by hand).
+
 ## Batch 8: Focus and small jumps
 
 ### Build

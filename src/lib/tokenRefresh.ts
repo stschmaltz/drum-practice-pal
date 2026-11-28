@@ -33,6 +33,24 @@ export class TokenRefusedError extends Error {
 }
 
 /**
+ * Nobody is signed in on this device to send the write as: it was not sent, or
+ * the session it was sent under is over and the device signed out of it. Final
+ * for this send like any `TokenRefusedError`, but it is no answer from the
+ * server about the write, so the write's outbox row is not this failure's to
+ * take (`settleHold` in outbox.ts): it waits for the user's next sign-in.
+ */
+export class SignedOutError extends TokenRefusedError {
+  constructor() {
+    super();
+    this.name = 'SignedOutError';
+  }
+}
+
+export function isSignedOutFailure(error: unknown): boolean {
+  return error instanceof SignedOutError;
+}
+
+/**
  * Whether supabase-js has a session to sign a request with. Asking is also
  * what makes it try the refresh again (`getSession` refreshes an expired
  * token), though not at every ask: auth-js answers with the last failure
@@ -58,14 +76,16 @@ async function hasSessionInMemory(): Promise<boolean> {
  * network failure, so the write's retries (`retryNetworkFailures`) wait for
  * the connection. With none stored either the device is signed out: nothing
  * is sent (it could only go out as nobody) and the write fails for good with
- * `TokenRefusedError`, as the write that met the forced sign-out does. A hold
- * from before the sign-out is void, so its outbox row waits for the user.
+ * `SignedOutError`, as the write that met the forced sign-out does. Its outbox
+ * row waits for the user: a hold from before the sign-out is void, and one
+ * still good (another tab signed out, and this page hasn't heard yet) leaves
+ * the row for this failure.
  *
  * On a token refusal it refreshes the session (sessionRefresh.ts) and sends
  * once more at once. What the refresh says decides the rest:
  *
  * - The session is over: the device is signed out before the write fails
- *   (`TokenRefusedError`, final). The order matters: a write that failed while
+ *   (`SignedOutError`, final). The order matters: a write that failed while
  *   still signed in would have its outbox row deleted as answered, and the
  *   practice in it would be gone before anything told the user to sign in.
  *   Signed out first, its hold is void (outbox.ts) and the row waits for the
@@ -81,14 +101,14 @@ export async function sendRefreshingToken<T>(send: () => Promise<T>): Promise<T>
   // removes the stored session while `getSession` is still answering.
   if (!(await hasSessionInMemory())) {
     if (readStoredSession() !== null) throw new SessionNotLoadedError();
-    throw new TokenRefusedError();
+    throw new SignedOutError();
   }
   try {
     return await send();
   } catch (error) {
     if (!isTokenRefusal(error)) throw error;
     const outcome = await refreshSessionOrSignOut();
-    if (outcome === 'signedOut') throw new TokenRefusedError();
+    if (outcome === 'signedOut') throw new SignedOutError();
     if (outcome !== 'refreshed') throw error;
   }
   try {

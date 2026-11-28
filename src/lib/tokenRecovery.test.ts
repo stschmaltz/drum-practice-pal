@@ -22,6 +22,7 @@ import {
 } from './tokenRecovery';
 import { TokenRefusedError, sendRefreshingToken } from './tokenRefresh';
 
+import { currentSignedOutReason } from './signedOutReason';
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
 
 const tokenRefused = { message: 'JWT expired', code: 'PGRST303' };
@@ -216,6 +217,29 @@ describe('a read refused for its access token', () => {
     await vi.waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
     // An unhandled rejection here fails the run.
     await settle();
+  });
+
+  // Copilot review on #43: a sign-out that failed with the session still stored is not a
+  // sign-out. The user is still signed in, so nothing may say why a sign-in page appeared.
+  it('a sign-out that fails with the session still stored notes no reason, and the next refusal tries it again', async () => {
+    fakeSupabase.auth.refreshSession.mockResolvedValue(refreshRefused);
+    fakeSupabase.auth.signOut.mockRejectedValueOnce(new Error('lock timed out'));
+    const client = clientRecoveringTokens();
+    const songs = shownQuery(client, 'songs', [tokenRefused]);
+    await vi.waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(songs.state().isError).toBe(true);
+    expect(localStorage.getItem(FAKE_AUTH_STORAGE_KEY)).not.toBeNull();
+    expect(currentSignedOutReason()).toBeNull();
+
+    fakeSupabase.auth.signOut.mockImplementationOnce(async () => {
+      localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+      return { error: null };
+    });
+    void client.refetchQueries({ queryKey: ['songs'] });
+    await vi.waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(currentSignedOutReason()).toBe('session_ended');
   });
 
   // 20 batch 6 Test, "what counts as a refusal": only the auth server's "no" to the session

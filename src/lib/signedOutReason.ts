@@ -31,6 +31,11 @@ export function clearSignedOutReason(): void {
   set(null);
 }
 
+/** The reason as it stands, for code outside React. */
+export function currentSignedOutReason(): SignedOutReason | null {
+  return reason;
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
