@@ -43,7 +43,7 @@ describe('seed script, run twice', () => {
     await seededUser(OTHER_EMAIL);
     expect(demoId).not.toBe(firstDemoId);
     const leftovers = await Promise.all(
-      ['songs', 'loops', 'practice_sessions', 'user_settings'].map(async (table) => {
+      ['songs', 'song_links', 'loops', 'practice_sessions', 'user_settings'].map(async (table) => {
         const { data } = await admin
           .from(table as 'songs')
           .select('user_id')
@@ -51,7 +51,7 @@ describe('seed script, run twice', () => {
         return data;
       }),
     );
-    expect(leftovers).toEqual([[], [], [], []]);
+    expect(leftovers).toEqual([[], [], [], [], []]);
   });
 
   it('gives each seed user one settings row with defaults', async () => {
@@ -81,6 +81,42 @@ describe('seed script, run twice', () => {
       expect(loop.end_bar).toBeGreaterThanOrEqual(loop.start_bar);
     }
     expect(loops.filter((l) => l.status === 'finished').map((l) => l.name)).toEqual(['Whole song']);
+  });
+
+  it('gives one demo song an Original and a Drumless recording, and no other song any', async () => {
+    const demoId = await seededUser(DEMO_EMAIL);
+    const { data, error } = await admin
+      .from('songs')
+      .select('title, song_links (kind, provider, url, bar_one_seconds)')
+      .eq('user_id', demoId)
+      .order('title');
+    expect(error).toBeNull();
+    const linksOf = (title: string) =>
+      data!
+        .find((song) => song.title === title)!
+        .song_links.toSorted((x, y) => y.kind.localeCompare(x.kind));
+    // As the app saves them (parseSongLink's forms), with where bar 1 falls left unset.
+    expect(linksOf('Groove 120')).toEqual([
+      {
+        kind: 'original',
+        provider: 'youtube',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        bar_one_seconds: null,
+      },
+      {
+        kind: 'drumless',
+        provider: 'spotify',
+        url: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC',
+        bar_one_seconds: null,
+      },
+    ]);
+    expect(linksOf('Multi Track')).toEqual([]);
+    expect(linksOf('Tempo Change')).toEqual([]);
+
+    const otherId = await seededUser(OTHER_EMAIL);
+    const others = await admin.from('song_links').select('id').eq('user_id', otherId);
+    expect(others.error).toBeNull();
+    expect(others.data).toEqual([]);
   });
 
   it('derives loop state from status and sessions', async () => {

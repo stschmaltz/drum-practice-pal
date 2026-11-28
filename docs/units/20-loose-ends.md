@@ -2275,3 +2275,262 @@ Two comments, both confirmed, and four failed CI jobs on f4d461b (the batch merg
 - CI's fonts aren't on the laptop. A wide font was forced to reproduce the overflow; the proof on CI's own is the next run.
 
 **Verify:** `npm run check` and `TZ=UTC npm run check` green (6,512 tests). `E2E_PORT=4384 npx playwright test tests/e2e/stats.spec.ts`: phone and desktop green; the 320 px and locale tests at all three sizes with `--repeat-each=3`, 45 of 45.
+
+## Batch 10: Scripts and seed
+
+### Build
+
+Items 13.10 (files in Storage with no songs row) and 14.5 (the seed has no links). No migration, no app code.
+
+**Walk-through (docs/product.md).** Nothing here is on a screen. The three users, as the sweep meets them: one on day one (no files, or one song: nothing is listed; a file uploaded seconds ago whose row hasn't landed is listed but never removed, it is under a day old); one missing a piece (a song with no tab has a null `file_path`: it is left out of the rows read, and it has no file to judge); one offline (the first read fails, the script says "Sweep stopped" and exits 1 with nothing removed). The seed now gives the demo user a song with both recordings, and still one song with none and one with no loops.
+
+**13.10 `npm run db:sweep`**
+
+- `scripts/orphan-files.ts` (pure): `findOrphanFiles(objects, songFilePaths, { now, olderThanMs })`, `isSongFilePath`, `parseSweepArgs`, `sweepTargetFrom`, `sweepRefusal`. `scripts/orphan-sweep.ts`: `listStoredObjects`, `readSongFilePaths`, `runSweep`. `scripts/sweep-orphan-files.ts`: the command.
+- An orphan is an object with no `songs.file_path` equal to its path ("no songs row"), or one whose path isn't exactly `{uuid}/{uuid}.gp` ("not a song file path"; a file at the bucket's root or in a subfolder).
+- Flags: `--user <uuid>[,<uuid>]` (repeatable), `--delete`, `--older-than <hours>` (default 24), `--yes-delete-on <name>`, `--dry-run` (the default, spelled out), `--help`. Exit 0 done, 1 stopped on a failure, 2 refused (bad arguments or a rail).
+- Rails:
+  - A dry run unless `--delete`. Unknown arguments are refused, never ignored (`--delet` does nothing); a flag is never taken as another flag's value (`--user --delete` is refused, not "every user").
+  - Local unless both `SWEEP_SUPABASE_URL` and `SWEEP_SUPABASE_SECRET_KEY` are set. One without the other is refused. The variables the other scripts share (`VITE_SUPABASE_URL`, `SUPABASE_SECRET_KEY`) can only give it a loopback URL: set to a hosted project they are refused, so a shell left set up for something else can't aim the sweep there.
+  - The target (name, local or "NOT LOCAL", URL), the scope and the mode are printed before anything is read. The key is never printed; errors print their message only.
+  - `--delete` away from the local stack needs `--yes-delete-on <project ref>` (the name the first line prints), and refuses `--older-than` under 24. A `--yes-delete-on` naming another target is refused everywhere, local included.
+  - It removes only what the same run listed, only orphans last written more than `--older-than` ago (the later of `created_at` and `updated_at`; an age it can't read, or one in the future, is never old enough; exactly 24 h is not "older than"), in batches of 50. Just before each batch it reads `songs` for those paths again and keeps any a row has appeared for ("kept …: a songs row has appeared for it").
+  - It prints `removed <path>` per batch as it goes, and throws at the first failed step, also when Storage answers with fewer objects than asked.
+- Reads every page: each folder level of `storage.list` by offset over a name order, subfolders too, and `songs` by `range` over `id`, 500 at a time.
+
+**14.5 seed**
+
+- The seed's data moved to `scripts/seed-data.ts` (no client) so it can be tested without a stack; `scripts/seed.ts` inserts each song's `links` into `song_links` (`seedLinks`).
+- Groove 120 gets an Original (YouTube, `watch?v=dQw4w9WgXcQ`) and a Drumless (Spotify track `4uLU6hMCjMI75M1A2tKUQC`), both ids the tests already use. `bar_one_seconds` is not sent, so it is null.
+- `tests/db/seed.test.ts`: a new case (Groove 120 has exactly those two rows with `bar_one_seconds` null; the other songs and the other user have none), and `song_links` joins the tables checked for leftovers of the first run's user.
+
+**Files touched**
+
+- New: `scripts/orphan-files.ts`, `scripts/orphan-sweep.ts`, `scripts/sweep-orphan-files.ts`, `scripts/seed-data.ts`, `tests/unit/orphan-files.test.ts` (39 cases), `src/features/recordings/seedData.test.ts` (7), `tests/db/orphan-sweep.test.ts` (10).
+- Changed: `scripts/seed.ts`, `scripts/supabase-admin.ts`, `tests/db/seed.test.ts`, `package.json`, `AGENTS.md` (Commands; two bullets under Supabase), `docs/release.md` (section 7; the line in section 6 that pointed at the plan).
+
+**Decisions**
+
+- The hosted target has variables of its own, not the shared ones. The task allowed "its URL and secret key given explicitly by env"; the shared names are also what CI and a `.env.local` loaded by hand set, so they are not explicit enough for something that deletes.
+- Tests move the clock, not the files: Storage's `created_at` can't be written through its API, so `runSweep` takes `now` and the test passes a day ahead. The command has no clock flag; `--older-than 0` is its way to take a fresh file, refused away from the local stack.
+- A YouTube Original and a Spotify Drumless, so the seed shows both a recording that plays in the page and one that opens out. Two YouTube links would show the Drumless source in the page too; change the one URL if that is wanted more.
+- The seed-data test is in `src/features/recordings/`, not `tests/unit/`: it uses `parseSongLink`, whose module imports through `@/`, which the node tsconfig (scripts, tests) can't resolve.
+- `removeUserFiles` (`scripts/supabase-admin.ts`) now throws when the user's folder has a subfolder. It lists one level and removed the folder's name, which removes nothing, so it looped for ever (found when a run of the new test, broken on purpose, left its nested stray for the teardown: the hook timed out and both test users were left; they were removed by hand, files first). The app never makes a subfolder. The new test removes its stray itself before `deleteTestUser`.
+- Objects whose path isn't a song file's are removed by `--delete` on the same terms as the rest: nothing else belongs in the bucket (its policies accept no other shape from a client).
+
+**Async windows and inputs**
+
+- Between listing the bucket and reading `songs`: an upload's row lands (the file is listed, then its row is read: not an orphan); a new upload (not listed: not judged by this run).
+- Between the dry run and a later `--delete`: anything. The `--delete` run lists again and removes only its own list.
+- Between the list and a batch's removal (`--delete`): a row appears for a listed orphan (the re-check before the batch keeps it); a file is removed by someone else (Storage answers with fewer than asked: the run stops and says which); a new upload (not listed, untouched). Between a batch's re-check and its `remove` call a row could still appear; the day's age is what covers that.
+- A failure at any read or remove: the run stops there. What was printed as removed is gone; nothing else is.
+
+**What ran**
+
+- `npm run check`: green (160 files, 6,559 tests).
+- `npx vitest run --config vitest.db.config.ts tests/db/orphan-sweep.test.ts`: 10 of 10 on the shared local stack (API 54421), every deleting run scoped to the test's two throwaway users. Broken on purpose twice to see it fail: with the age rule taken out of `runSweep` (3 cases fail), and with the scope ignored in `listStoredObjects`, dry-run cases only (2 fail).
+- `npm run db:sweep` unscoped, dry run, on that stack: "4 file(s) read, 0 orphan(s)" after the tests; `--delet` exits 2 with the usage.
+- One scoped `--delete --older-than 0 --user <the two leftover test users>` by hand, for the clean-up above.
+
+**What could not be run, and why**
+
+- `npm run db:seed`, `npm run db:reset` and `tests/db/seed.test.ts` (which runs the seed twice in its `beforeAll`, replacing the seed users): the stack is shared with another session. So the seed's insert into `song_links` has not run. What stands in: `tsc` over `seed.ts`, the seed-data test, and the new case's select run read-only against the stale demo user (no error; three songs, `song_links: []` each, which is why the case would fail there until a reseed). CI's `db` job runs `test:db` and `db:seed` for real.
+- The whole `npm run test:db`, `npm run e2e`: not run (no app code changed; e2e's `stats.spec.ts` reads the seed user's sessions only).
+- The sweep against the hosted project, in any mode. The "NOT LOCAL" paths are covered by the two refusal cases, which stop before a client is made.
+
+**Known gaps**
+
+- The re-check that keeps a file a row has appeared for (`claimed`) has no test: it needs a row inserted between a run's list and its delete, and `runSweep` has no seam for that.
+- `--delete` unscoped has never run anywhere, by the rule above. The scoped runs go through the same code with a narrower list.
+- A project whose host isn't `<ref>.supabase.co` (a custom domain) is named by its whole host, and that is what `--yes-delete-on` takes.
+- The sweep doesn't look for the reverse (a songs row whose file is missing). Not asked for; such a song says it can't load.
+- `offset` paging over a bucket that changes during the read can skip or repeat an entry. A repeat is harmless; a skip leaves an orphan for the next run.
+
+**Verify**
+
+1. `npm run check`.
+2. With a local stack of your own: `npm run db:reset`, then `npm run test:db` (the new `orphan-sweep.test.ts`, and `seed.test.ts`'s recordings case). Sign in as `demo@drumpal.test`: Groove 120 has Original and Drumless.
+3. `npm run db:sweep` (dry run); `npm run db:sweep -- --help`.
+4. `SWEEP_SUPABASE_URL=https://abcdefghijklmnopqrst.supabase.co SWEEP_SUPABASE_SECRET_KEY=x npm run db:sweep -- --delete` prints the target as NOT LOCAL and stops with exit 2, having contacted nothing.
+
+**For Test and Review**
+
+- The rails in `sweepRefusal` and `sweepTargetFrom`: is there an argument or env combination that deletes on a non-local target without its ref typed out, or reads a key from somewhere unexpected?
+- `parseSweepArgs`: values that look like flags, `=` forms, repeated flags.
+- `findOrphanFiles`' age rule at its edges, and what Storage really returns for `created_at` / `updated_at` on the hosted project (the local stack returns both as ISO strings).
+- `tests/db/orphan-sweep.test.ts` shares a stack: check no case can delete outside its two users, and that the teardown can't leave them behind.
+- The seed's `song_links` insert, on a stack that can be reseeded.
+
+### Test
+
+No screen changed, so there is no QA stage for this batch: these tests are the check on a script that can delete users' files. Nothing here found a way round a rail. Two bugs, both failing in the safe direction: one fixed (three lines), one logged.
+
+**How it is tested**
+
+- `tests/unit/fakeSupabaseServer.ts` (new): Storage's list and remove and PostgREST's `songs` over real HTTP on a loopback port. `runSweep` and `removeUserFiles` go through the real supabase-js client against it, and the command runs against it as a child process, so paging, failures on cue and "how many requests did a refused run make" need no stack and run in `npm run check`.
+- A fake on 127.0.0.2 stands for a target that is "NOT LOCAL" (loopback, but not a host `isLocalSupabaseUrl` knows), so the non-local rails are run end to end with the requests counted. Those three cases skip where the address can't be bound (macOS). Any other hosted target in a test is a `.invalid` host: if a rail gave way, the run could still reach no one.
+- The real services: `tests/db/orphan-sweep.test.ts` (10 cases from Build, 5 new) and `tests/db/seed-links.test.ts` (new, 3), on the worktree's stack (API 54421), every deleting run scoped to the file's own throwaway users.
+
+**Acceptance**
+
+| Line                                                      | Proved by                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `db:seed` gives the demo user a song with both recordings | Not run (see below). `seedData.test.ts` (14; 7 new): the data has one song with an Original and a Drumless; each link is `parseSongLink`'s own form with the right provider and media id; each passes `song_links_url_https`, `song_links_url_length` and the enums as read out of the migrations; no two of a kind per song; the rows built (`seedLinkRows`) carry only `user_id, song_id, kind, provider, url`, so bar one keeps its default. `tests/db/seed-links.test.ts`: the database takes exactly those rows for a throwaway user's song, stores them unchanged with `bar_one_seconds` null, the user reads them through RLS, and a second insert is a 23505 (`song_links_one_per_kind`). |
+| The sweep lists exactly the orphan                        | Build's db cases (scoped list is exactly the orphan and the stray; the live file and the other user's orphan are not in it); `sweep-cli.test.ts` "is a dry run by default" (line by line); db "a .gp named for another user's song".                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ...and removes it only when asked                         | `sweep-cli.test.ts`: no remove request on a dry run, on any refused command line, on `--help`; db and CLI cases for `--delete`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+**Rails**
+
+| Rail                                                             | Tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Nothing deletes on a non-local target without its name typed out | `orphan-files.test.ts` "the whole gate": 800 command lines (every pair of 20 flag sets, both orders, with and without `--delete` in front) against 7 targets, checked by rule: a delete on the hosted project or a LAN address has `--yes-delete-on <that target>` as the last name given and no `--older-than` under 24; nothing deletes without `--delete`, or with `--dry-run` or `--help`; with the shared variables hosted, or half of the sweep's own, nothing runs at all. Plus 21 explicit rows for the hosted project (the ref in upper case, with `.supabase.co`, as a URL, one letter short, `*`, `yes`, a flag as the name). End to end on 127.0.0.2: 12 refused command lines make **zero requests**; the allowed one removes only the file over a day old. |
+| `--older-than` under 24 refused there                            | the gate's rule and rows (23.999, 0, 48 then 1); 127.0.0.2 rows.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| One `SWEEP_*` variable alone                                     | 7 rows (missing, empty, blank; either one), each refused without asking for the local stack; the CLI with the shared variables set to a working local fake and `--delete --older-than 0`: exit 1, zero requests.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Shared variables at a hosted project                             | 5 URLs refused in `sweepTargetFrom` (dry run too); the CLI for 4 command lines: exit 1, nothing on stdout, neither shared key printed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Loopback spelled other ways                                      | 11 local rows (`localhost`, upper case, no port, `127.0.0.1` with a trailing slash, padded with spaces, another port, `[::1]`, the long form of `::1`, with userinfo) and 23 not-local rows (LAN addresses, `0.0.0.0`, `127.0.0.2`, `.local`, `localhost.evil.test`, `127.0.0.1.evil.test`, `localhost.`, `localhost@<project>`, a query or fragment saying localhost, the project with a slash, a port, upper case, `http`, white space, look-alike domains). Each not-local row also checks that `localhost` and `127.0.0.1:54321` are refused as its name.                                                                                                                                                                                                            |
+| `--user`                                                         | 16 values that aren't uuids (email, `*`, `all`, empty, stray commas, a slash, `..`, braces, a short one, white space, `%`), by flag and by `=`, and after a good one; the scope only ever adds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `--delete --dry-run`, duplicates, a flag as a value              | 5 orders of the pair; 21 spellings refused "rather than guess" (`--delete=false`, `-d`, `--DELETE`, `--delete yes`, an em dash); 8 flag-after-flag pairs; the last of a repeated `--older-than` or `--yes-delete-on` wins and is then what the rails judge. 19 of these through the CLI: exit 2, zero requests.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| A songs row appearing between the listing and the delete         | `runSweep`'s `onListed` is now awaited (the seam; one line). Fake: the row appears, the file is kept and never sent to Storage; in a scoped run; in the second batch; with an `onListed` that takes time; the CLI prints "kept ...: a songs row has appeared for it". Real stack: a row inserted through RLS in `onListed` keeps its file, the other orphan goes, and the next run lists nothing.                                                                                                                                                                                                                                                                                                                                                                        |
+| Pagination                                                       | Fake: one folder at 2, 3, 4, 6 and 11 entries with pages of 3; 7 folders and 2 files at the root with pages of 2; 7 songs rows with pages of 2, and 4 (a full last page); folders three deep. Real stack: the whole bucket read two entries a page finds a file at the root and a user's orphan.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Partial failure                                                  | Fake and CLI: 120 orphans, the second remove fails: the first 50 are reported (`onRemoved`, `removed <path>` lines) and gone, no third request, no "Removed N" summary, exit 1; the rerun removes the other 70 and the live file stays. Storage answering with fewer than asked, or nothing: stops, names the file, reports the rest, no next batch. A failed listing (first page or a later one), songs read or re-check: no remove request at all. Nothing answering at the address: exit 1.                                                                                                                                                                                                                                                                           |
+| Ages                                                             | 22 timestamps a millisecond either side of the limit in UTC and in zones east and west, "yesterday" by the calendar but 13 hours ago, the future, the epoch, empty, words, no zone; one bad or future timestamp outweighs an old one; a limit of 0 still leaves the future and the unknown.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Paths                                                            | 18 wrong shapes (slashes, case, `.gp.gp`, white space, braces, `..`, a folder above) listed as "not a song file path" whether or not a row names them; another user's song id in this folder is an orphan (fake and real); names with commas, brackets, an apostrophe, a space, `&` and `=` are listed and removed on the real stack. The path whose folder isn't the row's user can't be a row: `songs_file_path_matches_owner`.                                                                                                                                                                                                                                                                                                                                        |
+| The key is never printed                                         | Every CLI run in both files is searched, on both streams, for the key's value, `sb_secret`, a JWT's `eyJ...`, and `apikey` / `authorization` / `bearer`; one run uses a JWT as the key; the fake checks the key did arrive with every request, so its absence from the output isn't for want of one. The two variables the wrong way round print neither.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `removeUserFiles`                                                | Fake: 230 files in one folder; an empty folder; a subfolder throws after one listing, removing nothing, also with files beside it; a scoped sweep then lets it finish. Real stack: the same (Storage does list a folder with a null id), ending with the user deleted. Its callers: the seed stops before deleting the old seed user; `deleteTestUser` and e2e's `deleteE2eUser` throw before `deleteUser`, so the user is left, loudly (the hook or the test fails, naming `db:sweep`), where before it hung. Deleting the user first would orphan the files. No test or spec makes a subfolder but `orphan-sweep.test.ts`, which removes its own before the teardown.                                                                                                  |
+
+**Checked by breaking it**
+
+42 mutations, each made, run and put back; every one turned at least one test red. `orphan-sweep.ts` (10): first page only of the listing, of `songs`; no re-check; no fewer-than-asked check; no subfolders; `onListed` not awaited; a dry run that deletes; scope ignored; age ignored; a remove error ignored. `supabase-admin.ts`: no subfolder throw. `orphan-files.ts` (17): no name needed; no 24-hour floor; any name accepted; shared variables may be hosted; a URL without its key; a flag taken as a value; `--dry-run` with `--delete`; `>=` at the limit; the future; case; "looks local"; an unreadable timestamp; the ref without its port; one good user enough; a name without `--delete`; `--delete=false`; a zone not required. `sweep-orphan-files.ts` (10): the refusal ignored; the key printed; the whole error printed; a failure exiting 0; removals not printed; "kept" not printed; a refusal exiting 0; the scope, the mode or the age not passed on. Against the real stack (4): no re-check, no subfolders, a seed row that isn't https, two seed rows of one kind.
+
+**Bugs found**
+
+1. **Logged, low.** A batch whose paths are long stops the sweep for good. The re-check puts a batch's 50 paths in one URL; 50 files of about 240 characters each (`<user>/NN-xxx...x.gp`, 200 x's) get "URI too long" from the local gateway. The run exits 1 having removed nothing from that batch, and every rerun stops at the same batch, so nothing in it or after it can be swept. Safe direction; only a secret-key client can upload such names (the bucket's policies take `{uuid}/{uuid}.gp` only, 76 characters, 50 of which fit). Repro on the stack: upload 50 such files into a throwaway user's folder, `npm run db:sweep -- --delete --older-than 0 --user <id>`. Fix: split the re-check (or the batch) by a character budget, about 15 lines in the delete path, so left for Review. `orphan-sweep.test.ts` has an `it.fails` for it, and a test that today's run stops with nothing removed.
+2. **Fixed.** A timestamp with no zone was read in the machine's own zone, so the same file could be a day old on one laptop and not on another (up to 14 hours out against a 24-hour floor). Storage sends "Z" today, so nothing was at risk. `lastWrittenMs` now calls such a time unknown, like one it can't read (`SAYS_ITS_ZONE`, `orphan-files.ts`). The real stack's delete cases pass with it, so Storage's own timestamps do say their zone.
+
+Not bugs, for Review to weigh:
+
+- The first line prints `target.url` as it was given. A URL with userinfo (`https://user:secret@host`) would print it. Supabase URLs have none; `new URL(url).origin` would close it.
+- An error's `message` is printed as the server sent it. A gateway that echoed request headers in an error body would put the key on screen. Supabase's services don't.
+- `127.0.0.2`, `localhost.` and `0.0.0.0` are this machine but count as "NOT LOCAL": the cautious side.
+- `--older-than` goes through `Number()`, so `0x18` and `2.4e1` are 24.
+- `npm run db:sweep --delete` without the `--` gives the script no flags (npm takes them): a dry run, which says so. A value npm leaves behind (`npm run db:sweep --user <id> --delete`) reaches the script alone and is refused.
+
+**Changes outside tests**
+
+- `scripts/orphan-sweep.ts`: `onListed` may return a promise and is awaited (the seam for the re-check's test).
+- `scripts/orphan-files.ts`: bug 2.
+- `scripts/seed-data.ts`, `scripts/seed.ts`: the rows `seedLinks` built inline are built by `seedLinkRows` in `seed-data.ts`, so a db test inserts the seed's own rows without importing `seed.ts` (which runs on import). No change to what is inserted.
+- `AGENTS.md`: the fake server pattern, `seedLinkRows`, the zone rule.
+
+**What ran**
+
+- `npm run check`: green, 161 files passed and 1 skipped (the real-fixtures file, as before), 6,834 tests passed, 2 skipped as before, 1 expected fail (bug 1). Build ended at 6,559. New: `orphan-files.test.ts` 39 to 246, `orphan-sweep.test.ts` 35, `sweep-cli.test.ts` 27, `seedData.test.ts` 7 to 14.
+- `npx vitest run --config vitest.db.config.ts tests/db/orphan-sweep.test.ts tests/db/seed-links.test.ts`: 18 of 18.
+- `E2E_PORT=4373 npx playwright test tests/e2e/library.spec.ts`: 39 of 39 at phone, tablet and desktop. Its teardown is `removeUserFiles` after real uploads, the one e2e path this batch touched.
+- After the last run: `npm run db:sweep` unscoped (dry run) says "4 file(s) read, 0 orphan(s)", as before the first; the stack's users are the three that were there (`demo`, `other`, and one of Shane's). No `--delete` ran unscoped, and nothing touched port 54321 or a hosted project.
+
+**What could not be run, and why**
+
+- `npm run db:seed`, `npm run db:reset`, `tests/db/seed.test.ts`: they replace the seed users on a stack another session is using. So the seed script's own run is still unproved here; what stands in is above (the data, the row builder, and the database taking those rows). I read `seed.test.ts`'s new case against the data and the SQL: on a fresh seed Groove 120 has exactly the two rows it expects in the order its sort gives (original, then drumless), `bar_one_seconds` null, the other two demo songs and the other user none. CI's `db` job runs it.
+- The whole `npm run test:db` and the whole `npm run e2e`: the same shared stack; only the files above, by path.
+- The sweep against a hosted project, in any mode.
+- Names longer than 255 characters: the local Storage keeps files on disk and refuses them (`ENAMETOOLONG`); the hosted one takes 1,024.
+
+**For Review**
+
+- Bug 1, and whether the batch or the re-check should be split.
+- The two "not bugs" about what is printed.
+- `it.fails` in `orphan-sweep.test.ts` goes when bug 1 is fixed.
+
+### Review
+
+Read every line of `git diff origin/main...HEAD` (`origin/main` at adbd42a was already in the branch: nothing to merge). Nothing found lets the sweep remove a file that has its row, on any target. Four things fixed, each with a test that was red first.
+
+**Inventory**
+
+- `scripts/orphan-files.ts` (pure): `isSongFilePath`, `findOrphanFiles` and its age rule, `parseSweepArgs`, `sweepTargetFrom`, `sweepRefusal`, and now `sweepTargetLine`.
+- `scripts/orphan-sweep.ts`: `listStoredObjects` (every page of every level), `readSongFilePaths`, the re-check before each batch (`pathsWithSongRow`), `runSweep`.
+- `scripts/sweep-orphan-files.ts`: the command (exit codes, what is printed, in what order).
+- `scripts/supabase-admin.ts`: `removeUserFiles`' subfolder throw, and its callers (`deleteTestUser`, `deleteE2eUser`, the seed's `deleteUserByEmail`).
+- `scripts/seed-data.ts`, `scripts/seed.ts`: `seedLinkRows`, `seedLinks`.
+- Tests: `tests/unit/fakeSupabaseServer.ts` (a stub of two services), the three unit files, `seedData.test.ts`, `tests/db/orphan-sweep.test.ts`, `seed-links.test.ts`, `seed.test.ts`.
+- No migration, no app code, no hook or component.
+
+**Can it delete a file it should not? (validated paths, walked by hand)**
+
+- A file with its row, in scope: its path is in `songFilePaths`, or, when the offset read of `songs` skipped the row (one deleted meanwhile moves the pages along), the re-check before the batch finds it and keeps it. Tested by the row-appears-late cases, which are the same thing to the code.
+- A file whose path is not `{uuid}/{uuid}.gp` is always an orphan. Checked that no row can point at one: `songs_file_path_matches_owner` is `file_path = user_id::text || '/' || id::text || '.gp'`, Postgres writes a uuid in lower case hex, and `isUuid` takes any version, so every `file_path` a row can have passes `isSongFilePath`.
+- A file under a day old, of unknown age or from the future: never `oldEnough`, at any `--older-than` away from the local stack (floor 24).
+- Another target: the local branch throws unless the shared URL is loopback; the explicit branch needs both variables, and `--delete` there needs the ref typed out. The name is derived from the URL the client is given, so the two can't disagree.
+- Outside `--user`: the list calls take only those folders and the removals only what was listed.
+- Storage refuses a double quote in a name ("Invalid key", Test's case), so the `in.(…)` quoting postgrest-js does (it doesn't escape an inner quote) can't be broken out of.
+
+**Findings**
+
+1. **Fixed. A URL with a username or password prints it, twice over** (trust boundaries; `scripts/sweep-orphan-files.ts:59` as it was, `sweepTargetFrom` in `orphan-files.ts`). The first line printed the URL as given. Printing the origin alone would not have closed it: Node's `fetch` refuses such a URL and repeats all of it in its error, so the run ended "Sweep stopped: Request cannot be constructed from a URL that includes credentials: http://user:password@…" (checked against supabase-js: PostgREST and Storage both hand that message back). So such a URL could never be read either. Now `sweepTargetFrom` refuses it by the variable's name, from either set of variables, before anything is printed or asked, and `sweepTargetLine` prints only the origin. Tests: `orphan-files.test.ts` "a target URL with a username or password in it" (6 refused spellings, the shared variables, the line for three URLs), `sweep-cli.test.ts` "refuses a URL with a username or password before asking anything" (exit 1, zero requests, the password on neither stream). Test's two "made to look local" rows (`https://localhost@<project>…`) moved from "NOT local" to refused, which is stricter, and its "local, with userinfo" row went.
+2. **Fixed, not accepted: Test's bug 1** (partial failure; `pathsWithSongRow` in `orphan-sweep.ts`). The orchestrator's call was to accept it as 20.10a and pin it. Overruled, for this reason: the fix is two lines and asks the database less than what it replaces. The re-check now asks only about paths of `songFilePath()`'s shape, which are the only ones a row can have (above) and are 76 characters each, so a batch always fits; a batch with none asks nothing. The `it.fails` is an ordinary passing test (49 long names and one song file whose row lands late: the 49 go, the one is kept, and the re-check's filter holds that one path). On the real stack too: `tests/db/orphan-sweep.test.ts` "removes a whole batch of strays with long names…", which got "URI too long" from the gateway with the filter taken out. `npm run check` has no expected failure.
+3. **Fixed. An entry the listing repeats** (pagination, "pages read by offset while rows are being added"; `listStoredObjects` in `orphan-sweep.ts`). A file uploaded between two pages that sorts earlier moves the next page back by one. The repeat was counted twice, printed twice and, when its two copies fell in different batches, asked of Storage twice, which stops the run with "Storage did not remove 1 file(s)" for a file it had just removed. Safe, but a false alarm on a script whose alarms should mean something. Objects are now joined by path. Test: `orphan-sweep.test.ts` "counts an entry the listing repeated once". The entry such a change makes the pages skip is 20.10a.
+4. **Fixed. `npm run db:sweep --delete` reads as a delete that found nothing** (the orchestrator's item). npm keeps the flag; the run is a dry run. The last line now says "Dry run: nothing was removed; pass --delete to remove N file(s). Options go after "--": npm run db:sweep -- [options]", `--help` says why the `--` is needed, and `docs/release.md` section 7 writes the deleting command out in full with it (it said "the same command with `--delete …`", which invited exactly this). The hint doesn't print a ready-made command: one without the run's `--user` would widen its scope.
+
+**Looked at and left**
+
+- An error's `message` as the server sent it: the key is only ever two request headers (`createNodeClient`), and the CLI tests search both streams of every run for it. Left.
+- `removeUserFiles`' throw: "gp-files/<user id> has a subfolder; see npm run db:sweep". It names the user and the command, and is thrown before `deleteUser` in all three callers, so the user is left with the files, loudly. Not touched, so no e2e run was needed.
+- `127.0.0.2`, `localhost.` and `0.0.0.0` count as NOT LOCAL; `--older-than 0x18` is 24. The cautious side, or harmless.
+- `tests/db/seed.test.ts`, read against `seed.ts` and `seed-data.ts` as a fresh seed leaves them (not run): the embed from `songs` to `song_links` is the composite key `(song_id, user_id)`; `linksOf` sorts by kind descending, so Original then Drumless, as expected; both rows have `bar_one_seconds` null since `seedLinkRows` doesn't send it; Multi Track and Tempo Change have no `links`, so `[]`; the other user's one song has none. `song_links` in the leftovers check is read without its `error`, like the four tables before it: a failed read gives `null`, which is not `[]`, so it fails loudly. `toSorted` needs Node 20; `.nvmrc` is 22. CI's `db` job runs it.
+- The fake server against the real services (a stub that says more than the real thing): it lists a folder with a null id, removes by `prefixes` and leaves out what wasn't there, and answers 414 over 8,192 characters; each of those is also asserted on the real stack by a db case. It doesn't model Storage's "Invalid key".
+- Teardown in the db tests: nested `finally`, each step's error thrown, the out-of-reach files removed by exact path.
+
+**Plan upkeep**
+
+- `docs/plan.md`: the 13.10 and 14.5 Carried forward lines deleted (Unit 13's and Unit 14's lists still hold other batches' lines); batch 10 marked done; Accepted **20.10a** added. It is not bug 1, which is fixed: it is what the sweep lives with (an orphan a page skipped waits for the next run; the gap between a batch's re-check and its removal is covered by the day's age; a `--user` list too long for one URL; no look for a row whose file is gone; a custom domain's name; unscoped `--delete` never run). The standing-exceptions line says Shane said yes to the `--delete` flag on 2026-11-28, and that a run with it on the hosted project is still his alone.
+- `docs/loose-ends.md`: Batch 10 marked done, with what differs as built.
+- `docs/review-checklist.md`, section 7: two rows, "A value printed, or sent, as it was given" and "A request built from every stored name".
+- `AGENTS.md`: the sweep's bullet (origin only, userinfo refused, the re-check's filter, the `--`), and the fake server's bullet: a known bug left open is an ordinary test of today's behaviour by the end of Review, not `it.fails`.
+
+**What ran**
+
+- `npm run check`: green, 161 files passed and 1 skipped (real fixtures, as before), 6,844 tests passed, 2 skipped as before, no expected failure.
+- `npx vitest run --config vitest.db.config.ts tests/db/orphan-sweep.test.ts tests/db/seed-links.test.ts`: 19 of 19 on the worktree's stack (API 54421), every deleting run scoped to the files' own users.
+- Proved red first: the 11 new unit cases before the fixes; the real-stack long-names case with the filter taken out ("URI too long").
+- After the last run: `npm run db:sweep` unscoped (a dry run) says "4 file(s) read, 0 orphan(s)", and the stack's users are the three that were there before. `npm run db:sweep --delete`, without the `--`, was run once to see the mistake as a user would: "Mode: dry run", nothing removed (the bucket had no orphans either way).
+- Not run, by the batch's rule: `db:seed`, `db:reset`, `tests/db/seed.test.ts`, the whole `test:db`, e2e, anything on port 54321 or a hosted project.
+
+**Open issues**
+
+None beyond 20.10a. The seed's own run is still proved only by CI's `db` job.
+
+### Copilot review (PR #44)
+
+Three comments, all confirmed, each with a test that was red first. No app code, no migration.
+
+**Comment A (`scripts/orphan-files.ts`, `--user`): an upper-case uuid reads nothing. Confirmed.**
+
+- `isUuid` takes either case, the scope kept the case typed, and `listStoredObjects` sends it to Storage as a folder prefix. The folders are named as Postgres writes a uuid, in lower case, and prefixes are case-sensitive, so the run said "0 file(s) read, 0 orphan(s)" and exited 0.
+- Tests first: `orphan-files.test.ts`, "takes a user id in upper case as the lower-case folder Storage has, once" (upper equals lower; upper and lower of one id are one user); `sweep-cli.test.ts`, "reads a --user typed in upper case from that user's folder, which is lower case" (the real command on the fake server: 2 files read, 1 orphan, and every list call and songs read asked by the lower-case id). The second failed with "Scope: AAAAAAAA-…, 0 file(s) read".
+- Fix: `parseSweepArgs` lower-cases the ids before it deduplicates and stores them. The `Scope:` line prints the folder really read.
+
+**Comment B (`scripts/orphan-sweep.ts`, the two merges): a large listing overflows the call. Confirmed.**
+
+- `objects.push(...(await listFolder(…)))` and `listed.push(...(await listFolder(…)))` pass an argument an object. Node 22 here throws "RangeError: Maximum call stack size exceeded" at 200,000.
+- Tests first (`orphan-sweep.test.ts`, "of a bucket with more files than a function takes arguments"): 200,000 files at the root (the top-level merge), and in a folder, unscoped and scoped (the recursive merge). The fake answers the one big page from `intercept`, so both cases take under a second together. Both threw at the lines named.
+- Fix: `listFolder` takes the array to fill (`into`) and returns nothing, so there is no merge at either place. The spreads left in the file are of one remove batch (at most `REMOVE_BATCH_SIZE`, 50).
+
+**Comment C (`tests/db/orphan-sweep.test.ts`, `sweepCli`): the shell's sweep target outranks the test's. Confirmed.**
+
+- The child's environment was `process.env` plus the stack's three shared variables. `sweepTargetFrom` prefers `SWEEP_SUPABASE_URL` / `SWEEP_SUPABASE_SECRET_KEY`, so a pair left exported aimed every CLI run in the file, the `--delete` ones too, at that project. (Away from the local stack `--delete` without `--yes-delete-on` is refused, and a loopback target is "local", so the runs that would have deleted are those with the pair naming another local stack; the reads went anywhere.)
+- Test first: "the command reads the local stack whatever sweep target this shell has exported" sets the pair in `process.env` to a `.invalid` host (restored in a `finally`) and asserts the child's first line. Red: "Target: left-in-the-shell.invalid (NOT LOCAL)".
+- Fix: `envWithoutSupabase()` in `tests/unit/fakeSupabaseServer.ts` (the cleaning `runSweepCli` already did, now exported and used by both), and the db test's child starts from it.
+- Every other place that starts the sweep or builds its environment: `runSweepCli` (already clean), `package.json`'s `db:sweep` (the user's own shell, which is the point of the variables), no workflow, no other `spawn` in `tests/` or `scripts/`. The in-process `runSweep(admin, …)` calls take the client from `tests/db/helpers.ts` and never read the sweep's variables.
+
+**Files:** `scripts/orphan-files.ts`, `scripts/orphan-sweep.ts`, `tests/unit/fakeSupabaseServer.ts`, `tests/unit/orphan-files.test.ts`, `tests/unit/orphan-sweep.test.ts`, `tests/unit/sweep-cli.test.ts`, `tests/db/orphan-sweep.test.ts`, `docs/review-checklist.md` (section 7, three rows: a test that inherits the shell's environment for the thing it guards; a valid value in a spelling the store doesn't use; a collection spread into a call), `AGENTS.md` (the sweep's and the fake server's bullets).
+
+**Async windows and inputs:** none added.
+
+**Known gaps**
+
+- `runSweep` called from code with an upper-case id in `users` still reads nothing: the normalising is in the command line's parser, the only place a person types one. Its callers are the command and tests.
+- `findUserIdsByEmail` in `supabase-admin.ts` spreads one page of `listUsers` into `push`; a page is bounded by the API, so it is left.
+- The "GitGuardian Security Checks" failure on the PR is the made-up keys and passwords in these tests; fixtures not changed.
+
+**Verify:** `npm run check` green (166 files passed and 1 skipped, 7,047 tests passed, 2 skipped as before). `npx vitest run --config vitest.db.config.ts tests/db/orphan-sweep.test.ts`: 17 of 17 on the worktree's stack (API 54421), every deleting run scoped to the file's own users. Afterwards `npm run db:sweep --` (unscoped, a dry run): "4 file(s) read, 0 orphan(s)", as before the batch's Review. Not run: `db:reset`, `db:seed`, `tests/db/seed.test.ts`, the whole `test:db`, e2e, an unscoped `--delete`, anything on 54321 or a hosted project.
