@@ -30,7 +30,7 @@ Remove or rewrite what the instruction replaces, so no file is left saying the o
 - alphaTab (`@coderline/alphatab` 1.9) for parsing, rendering and playback, with its Vite plugin from the separate `@coderline/alphatab-vite` package (the old `@coderline/alphatab/vite` entry is deprecated). The plugin copies fonts and the soundfont into `public/font` and `public/soundfont` on every dev and build run; those folders are gitignored
 - Supabase (Postgres, auth, storage) from Unit 02
 - Vitest + Testing Library; Playwright for e2e
-- Hosting: Cloudflare Workers static assets via Workers Builds (`wrangler.jsonc`). Every branch and PR gets a preview URL. SPA routing is handled by `not_found_handling`, so don't add `_redirects`
+- Hosting: Cloudflare Workers static assets via Workers Builds (`wrangler.jsonc`). Production is `https://practicepal.app` (a custom domain in `routes`). Every branch and PR gets a preview URL on `workers.dev`. SPA routing is handled by `not_found_handling`, so don't add `_redirects`
 - CI (`.github/workflows/ci.yml`): the repo is public, so GitHub-hosted runners cost nothing. `check`, e2e and `db` run on PRs (a newer push cancels the PR's running run) and on "Run workflow", not on the merge to `main`, which runs only `migrate`. `main` is protected: changes land through a PR whose checks passed, never a direct push
 
 ## Commands
