@@ -8,6 +8,11 @@
     // Client-side routes (/library, /songs/:id) serve index.html instead of 404.
     "not_found_handling": "single-page-application",
   },
+  // Production. The practicepal.app zone must be on this Cloudflare account, or the deploy fails;
+  // Cloudflare makes the DNS record and the certificate itself.
+  "routes": [{ "pattern": "practicepal.app", "custom_domain": true }],
+  // Kept on with routes set: previews live on workers.dev, and so does the old production URL.
+  "workers_dev": true,
   // Required for `wrangler preview`, which Workers Builds runs on non-main branches.
   "previews": {},
 }
