@@ -123,4 +123,6 @@ Both commits (`7f6a7cf`, the slider, merged unreviewed as PR 47; `04a95cc`, e2e,
 
 **For Shane:** nothing new to decide beyond the two lines already carried forward (should the level hold for the sitting; a boost above 100%).
 
+**Shane's answers (2026-11-29):** it resets to 100% on each screen, as built, and no boost. Both lines are off the plan's Carried forward list; the scope says so.
+
 **Verify:** `npm run check` green; `player.spec.ts` green at phone and desktop (48 passed, 6 skipped).
