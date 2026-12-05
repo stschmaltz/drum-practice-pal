@@ -3225,6 +3225,130 @@ describe('SongPage recordings (Unit 14)', () => {
     });
   });
 
+  // Unit 21: a video played along to in the app is practice of the whole song on its source,
+  // timed from the video's own player. The tracker's rules are its own tests; these are the
+  // page feeding it the right player, and letting go of each one as it goes.
+  describe('practice time on a recording (21 Test)', () => {
+    const songSessionsSent = () =>
+      queryResult.mock.calls
+        .map(([call]) => call)
+        .filter((call) => call.table === 'song_sessions' && opArgs(call, 'upsert'))
+        .map((call) => opArgs(call, 'upsert')?.[0] as Record<string, unknown>);
+    const loopSessionsSent = () =>
+      queryResult.mock.calls.filter(
+        ([call]) => call.table === 'practice_sessions' && opArgs(call, 'upsert'),
+      );
+    const later = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-05T18:00:00.000Z'));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('a minute of the Original, mostly at half speed, is one original session at 50%, and says nothing', async () => {
+      await openSong({ query: '?source=original' });
+      await frameShown();
+      const video = currentRecordingPlayer();
+      act(() => video.playAt(0, 0.5));
+      later(40);
+      act(() => video.set({ rate: 1 }));
+      later(20);
+      act(() => video.pauseAt(60));
+
+      await waitFor(() => expect(songSessionsSent()).toHaveLength(1));
+      expect(songSessionsSent()[0]).toEqual(
+        expect.objectContaining({
+          user_id: USER,
+          song_id: SONG_A,
+          source: 'original',
+          started_at: '2026-12-05T18:00:00.000Z',
+          duration_seconds: 60,
+          speed_ratio: 0.5,
+        }),
+      );
+      await settle();
+      expect(screen.queryByTestId('session-logged')).not.toBeInTheDocument();
+      expect(loopSessionsSent()).toEqual([]);
+    });
+
+    it('a video that was only made ready, or played for less than the minimum, logs nothing', async () => {
+      await openSong({ query: '?source=original' });
+      await frameShown();
+      const video = currentRecordingPlayer();
+      act(() => video.becomeReady());
+      later(120);
+      act(() => video.playAt(0));
+      later(10);
+      act(() => video.pauseAt(10));
+      await settle();
+      expect(songSessionsSent()).toEqual([]);
+    });
+
+    it('a switch to Drumless ends the Original’s session, and the old player’s late events change nothing', async () => {
+      const { user } = await openSong({
+        links: [original, drumlessVideo],
+        query: '?source=original',
+      });
+      await frameShown();
+      const first = currentRecordingPlayer();
+      act(() => first.playAt(0));
+      later(45);
+      await choose(user, 'Drumless');
+      await waitFor(() => expect(songSessionsSent()).toHaveLength(1));
+      expect(songSessionsSent()[0]).toEqual(
+        expect.objectContaining({ source: 'original', duration_seconds: 45 }),
+      );
+      expect(first.disposed).toBe(true);
+      expect(first.listenerCount()).toBe(0);
+
+      // The old frame's player goes on talking, as a message already on its way would.
+      act(() => first.playAt(45));
+      later(60);
+      act(() => first.pauseAt(105));
+      // The Drumless was never played.
+      await settle();
+      expect(songSessionsSent()).toHaveLength(1);
+
+      // Its own time is its own.
+      const second = currentRecordingPlayer();
+      expect(second).not.toBe(first);
+      act(() => second.playAt(30));
+      later(40);
+      act(() => second.pauseAt(70));
+      await waitFor(() => expect(songSessionsSent()).toHaveLength(2));
+      expect(songSessionsSent()[1]).toEqual(
+        expect.objectContaining({ source: 'drumless', duration_seconds: 40 }),
+      );
+    });
+
+    it('leaving the screen with the video playing logs it once, and its player’s late events after that log nothing', async () => {
+      const { user } = await openSong({ query: '?source=original' });
+      await frameShown();
+      const video = currentRecordingPlayer();
+      act(() => video.playAt(0));
+      later(50);
+      await user.click(screen.getByRole('link', { name: 'Groove 120' }));
+      await screen.findByText('At song overview');
+      await waitFor(() => expect(songSessionsSent()).toHaveLength(1));
+      expect(songSessionsSent()[0]).toEqual(
+        expect.objectContaining({ source: 'original', duration_seconds: 50 }),
+      );
+
+      act(() => video.pauseAt(50));
+      act(() => video.playAt(50));
+      later(60);
+      act(() => video.pauseAt(110));
+      await settle();
+      expect(songSessionsSent()).toHaveLength(1);
+    });
+
+    // StrictMode: this file's engine mock doesn't load under it, and the tracker sits with the
+    // tab's player, so the double mount is usePracticeTracker.test.tsx's (21 Test).
+  });
+
   describe('offline', () => {
     it('shows no frame and says why, writes nothing, and the tab under it still reads', async () => {
       const queryClient = testQueryClient();

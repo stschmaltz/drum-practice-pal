@@ -73,3 +73,37 @@
 3. Play a loop for 40 s, Exit loop, let the song play 40 s more, pause: one `practice_sessions` row and one `song_sessions` row.
 4. Groove 120, Original: play the video a minute, switch the browser to another tab for a minute while it plays, pause it from the other tab's audio control or come back and pause: one `original` row of about two minutes (sent with keepalive if paused while hidden).
 5. DevTools offline, play the tab's whole song 40 s, pause: "Practice saved on this device"; back online, one row.
+
+## Test
+
+### Added
+
+- **`tests/db/song-sessions.test.ts`** (new, 32 tests): the app's upsert for each source with `created_at` from the server; a retry under one id adds nothing; the keepalive request as `keepaliveInsert` builds it logs once and moves the song; a deleted song answers 23503 (upsert, and in the keepalive response's body). Grants: `created_at` refused (42501), server clock for the service role too, no update, no delete, `anon` gets nothing. RLS: another user reads nothing and no error says the song exists; logging to another user's song is refused as yourself (the `(song_id, user_id)` key) and as its owner (the policy); another user's session id changes nothing of theirs. Checks: a day exactly and a second more, a negative duration, speed 0.25 / 2 / 0.24 / 2.01, a source that isn't one of the three (`spotify`, 22P02), 23 hours ahead and long past accepted, more than a day ahead refused for the user and the service role. The `last_played_at` trigger: an unplayed song moves to the start; an older session logged later (a replay) never moves it back; an "opened the recording" stamp later than the session is kept; a later session moves on from an earlier stamp; a start ahead of the clock moves it to now at most; only the session's own song moves. The cascade with the song (and nobody else's), and Stats' read (`SONG_SESSION_WITH_SONG_SELECT`) with the song's title, owner only, in start order.
+- **`tests/e2e/song-practice.spec.ts`** (new, 3 tests x phone, tablet, desktop):
+  - The tab's whole song with a one-bar count-in: 3 s logs nothing (minimum lowered to 5 s), 3 s more logs one `tab` session of the two together at 100%, with no count-in time in it; no loop session, no "Practice logged"; `last_played_at` is the session's start, while opening the tab moved nothing; the overview says "Whole song · N s" and "Streak: 1 day"; the Songs list has the song first, also after a reload.
+  - Loop to whole song and back while playing (Exit loop with the song playing on; "Play loop" over the whole song): one session of each kind at each switch, the whole song's starting where the loop's ended; the overview has "Verse: …" and "Whole song · …" lines; "Show whole song" on the loop's practice screen counts to the loop only.
+  - Against the stub YouTube page: a half-speed play paused on the video's own control is one `original` session at 0.5; played on with the page hidden, hiding logs nothing and the pause logs the whole stretch (hidden time in it) with `keepalive`; a switch to Drumless while the Original plays ends the Original's; the Drumless's own time ends at the switch to Tab; the tab's whole song keeps the hidden-page rule (hiding logs it with `keepalive`, five seconds hidden count nothing, the time after coming back is its own); the overview has a line per source in order. `recordSentSessions(page, table)` in `practicePage.ts` now takes the table (`song_sessions` here; loops' by default).
+- **`tests/e2e/offline.spec.ts`** (1 test x 3): offline, the tab's whole song is "saved on this device" with one outbox entry, survives a reload offline, and reaches the server once on reconnect as one `tab` session; a reload online sends nothing again.
+- `practicePage.ts`: `songSessionsOf(user)`, `songSessionCount(user)`.
+- **`SongPage.test.tsx`**, "practice time on a recording (21 Test)" (4): a minute of the Original through `FakeRecordingPlayer`, 40 s at half speed then 20 s at full, is one `original` session at 50% and shows no notice; a video only made ready, or played under the minimum, logs nothing; a switch to Drumless ends the Original's session, the old player is let go of (no listeners), its late play and pause log nothing, and the Drumless's time is its own; leaving the screen with the video playing logs it once and the player's later events log nothing.
+- **`usePracticeTracker.test.tsx`**, "the whole song (Unit 21)" (+6): under StrictMode a minute of the tab and of a video are each one session sent once; a video playing through hidden and shown again is one session sent by the page (no keepalive); `pagehide` while a video plays hidden sends it with keepalive, once, and the unmount after sends nothing; a loop left set up on the tab under a playing video counts nothing to the loop; the tab playing on as the switch goes to a video ends the tab's session there.
+- **`useSessions.test.tsx`**, "a whole song's session (Unit 21)" (7): `sessionLogged` adds it to every session once, named by the cached song row (or `song: null` with none cached), refreshes the songs and leaves the loops and loop histories alone, and leaves the songs alone while a song write or a "recording opened" write is pending; `sessionLoopGone` for a song reads the songs again, not the loops; `useLogSession` sends it to `song_sessions` and takes 23503 as "gone" with nothing added.
+- `practice.spec.ts`: "a short go is not logged, and jam mode never is" renamed "… on a loop or on the whole song" (the play screen's whole song is logged now; the test still holds, 3 s being under 30).
+
+### Each fails without its code
+
+Broken briefly and restored: dropping both `song_sessions` triggers (7 db tests fail: last_played_at, created_at, the start-time check); a recording's phase following the hidden page (the e2e recording test, 3 hook tests); `practiceTargetOf` with no tab target (the three e2e tests about the whole song, the offline one included); a loop put before a recording in `practiceTargetOf` (the hook test for a loop under a video); `useRecordingValue` not unsubscribing (the page's switch test); `sessionLogged` / `sessionLoopGone` without the song's title and the songs refresh (3 `useSessions` tests).
+
+### Checklist rows covered
+
+- Interleavings: a source switch, Exit loop, "Play loop", leaving the screen and `pagehide` each during an open session; late events from a disposed recording player after a switch and after unmount; StrictMode's double mount; a song write or a "recording opened" write pending as a session is logged; a song deleted with its session in flight (`loopGone`, db and hook).
+- Gates: the unit adds no control. Round trips: the video's rate is stored as sent (0.5, 0.75) and the tab's as its ratio.
+- Not tested at page level under StrictMode: `SongPage.test.tsx`'s engine mock doesn't load under it (noted there before), and the tracker lives with the tab's player; the hook's StrictMode tests stand for it.
+
+### Bugs found
+
+None.
+
+### Results
+
+`npm run check` green (174 files, 7310 tests). `npm run test:db` green (345). `npm run e2e` green: 714 passed, 75 skipped (the specs' own size-bound skips), 0 failed.

@@ -6,7 +6,8 @@ import { queryResult, resetFakeSupabase, type FakeResult } from '@/test/fakeSupa
 import { signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import { sessionKeys } from './sessionKeys';
 import type { PracticeSession } from './sessions';
-import type { SessionRecord } from './sessionTracker';
+import type { SessionRecord, SongSessionRecord } from './sessionTracker';
+import type { AnySession } from './songSessions';
 import {
   logSessionUnobserved,
   sessionLogged,
@@ -175,6 +176,113 @@ describe('sessionLoopGone', () => {
     sessionLoopGone(queryClient, USER, record);
 
     expect(isInvalidated(queryClient, practiceKey)).toBe(false);
+  });
+});
+
+// 21 Test: a whole song's session goes through the same calls.
+describe('a whole song’s session (Unit 21)', () => {
+  const SONG = 'song-1';
+  const songRecord: SongSessionRecord = {
+    kind: 'song',
+    id: 'song-session-new',
+    songId: SONG,
+    source: 'original',
+    startedAt: '2026-12-05T18:00:00.000Z',
+    durationSeconds: 95,
+    speedRatio: 0.75,
+  };
+  const everyKey = sessionKeys.every(USER);
+
+  /** `cachedClient`, with every session cached (one of a loop's) and, if given, the song's row. */
+  function songClient({ title }: { title?: string } = {}) {
+    const queryClient = cachedClient();
+    queryClient.setQueryData<AnySession[]>(everyKey, [earlier]);
+    if (title !== undefined) {
+      queryClient.setQueryData(songKeys.detail(USER, SONG), { id: SONG, title });
+    }
+    return queryClient;
+  }
+
+  it('joins every session at once, named by the cached song, as the row will read back', () => {
+    const queryClient = songClient({ title: 'Groove 120' });
+
+    sessionLogged(queryClient, USER, songRecord);
+    sessionLogged(queryClient, USER, songRecord);
+
+    expect(queryClient.getQueryData<AnySession[]>(everyKey)).toEqual([
+      earlier,
+      {
+        kind: 'song',
+        song: { title: 'Groove 120' },
+        id: 'song-session-new',
+        song_id: SONG,
+        source: 'original',
+        started_at: '2026-12-05T18:00:00.000Z',
+        duration_seconds: 95,
+        speed_ratio: 0.75,
+      },
+    ]);
+    expect(isInvalidated(queryClient, everyKey)).toBe(true);
+  });
+
+  it('with no cached song row it has no name until the list is read again', () => {
+    const queryClient = songClient();
+
+    sessionLogged(queryClient, USER, songRecord);
+
+    expect(queryClient.getQueryData<AnySession[]>(everyKey)?.at(-1)).toMatchObject({
+      kind: 'song',
+      song: null,
+    });
+  });
+
+  it("refreshes the songs (recently practised) and leaves the loops and every loop's history alone", () => {
+    const queryClient = songClient({ title: 'Groove 120' });
+
+    sessionLogged(queryClient, USER, songRecord);
+
+    expect(isInvalidated(queryClient, songsKey)).toBe(true);
+    expect(isInvalidated(queryClient, practiceKey)).toBe(false);
+    expect(isInvalidated(queryClient, historyKey)).toBe(false);
+    expect(queryClient.getQueryData<PracticeSession[]>(historyKey)).toEqual([earlier]);
+  });
+
+  it.each([
+    ['a song write', songKeys.writes(USER)],
+    ['a "recording opened" write', songKeys.plays(USER)],
+  ])('leaves the songs alone while %s is pending', (_, mutationKey) => {
+    const queryClient = songClient({ title: 'Groove 120' });
+    pendingWrite(queryClient, mutationKey);
+    expect(queryClient.isMutating({ mutationKey })).toBe(1);
+
+    sessionLogged(queryClient, USER, songRecord);
+
+    expect(isInvalidated(queryClient, songsKey)).toBe(false);
+    // The session still counts at once.
+    expect(queryClient.getQueryData<AnySession[]>(everyKey)).toHaveLength(2);
+  });
+
+  it('refused because the song was deleted, reads the songs again and not the loops', () => {
+    const queryClient = songClient({ title: 'Groove 120' });
+
+    sessionLoopGone(queryClient, USER, songRecord);
+
+    expect(isInvalidated(queryClient, songsKey)).toBe(true);
+    expect(isInvalidated(queryClient, practiceKey)).toBe(false);
+  });
+
+  it('logs through the mutation to song_sessions, and a deleted song is "gone", not a failure', async () => {
+    queryResult.mockResolvedValueOnce(fail('song gone', '23503'));
+    const queryClient = songClient({ title: 'Groove 120' });
+    const { result } = renderHook(() => useLogSession(), {
+      wrapper: wrapperFor(queryClient, signedInAs(USER)),
+    });
+
+    await expect(result.current.mutateAsync(songRecord)).resolves.toBe('loopGone');
+    expect(queryResult.mock.calls.at(-1)?.[0].table).toBe('song_sessions');
+    // Nothing was logged, so nothing joined the list of every session.
+    await waitFor(() => expect(isInvalidated(queryClient, songsKey)).toBe(true));
+    expect(queryClient.getQueryData<AnySession[]>(everyKey)).toEqual([earlier]);
   });
 });
 

@@ -28,6 +28,21 @@ export async function sessionsOf(user: E2eUser) {
 export const sessionCount = (user: E2eUser, options?: { timeout?: number }) =>
   expect.poll(async () => (await sessionsOf(user)).length, options);
 
+/** The user's whole-song sessions (Unit 21: the tab with no loop set, or a recording), oldest first. */
+export async function songSessionsOf(user: E2eUser) {
+  const { data, error } = await admin
+    .from('song_sessions')
+    .select('id, song_id, source, started_at, duration_seconds, speed_ratio')
+    .eq('user_id', user.id)
+    .order('started_at');
+  if (error) throw error;
+  return data;
+}
+
+/** Polls the database for how many whole-song sessions the user has. */
+export const songSessionCount = (user: E2eUser, options?: { timeout?: number }) =>
+  expect.poll(async () => (await songSessionsOf(user)).length, options);
+
 export async function loopsOf(user: E2eUser) {
   const { data, error } = await admin
     .from('loops')
@@ -228,17 +243,21 @@ interface SentSessionsWindow {
 /**
  * Records every session insert the page sends from its next load on, by
  * wrapping `fetch`: Playwright's own request events don't say whether a
- * request was sent with `keepalive`.
+ * request was sent with `keepalive`. A loop's sessions by default; a whole
+ * song's (Unit 21) with `table: 'song_sessions'`.
  */
-export async function recordSentSessions(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+export async function recordSentSessions(
+  page: Page,
+  table: 'practice_sessions' | 'song_sessions' = 'practice_sessions',
+): Promise<void> {
+  await page.addInitScript((path) => {
     const sent: SentSession[] = [];
     (window as unknown as SentSessionsWindow).__sentSessions = sent;
     const realFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
-      if (url.includes('/rest/v1/practice_sessions') && method === 'POST') {
+      if (url.includes(path) && method === 'POST') {
         const body = typeof init?.body === 'string' ? init.body : '{}';
         const row = JSON.parse(body) as { id?: string } | { id?: string }[];
         const id = (Array.isArray(row) ? row[0]?.id : row.id) ?? 'unknown';
@@ -246,7 +265,7 @@ export async function recordSentSessions(page: Page): Promise<void> {
       }
       return realFetch(input, init);
     };
-  });
+  }, `/rest/v1/${table}?`);
 }
 
 export const sentSessions = (page: Page) =>

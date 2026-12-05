@@ -1548,13 +1548,17 @@ describe('the whole song (Unit 21)', () => {
   type Props = { loopId: string | null; wholeSong: WholeSong | null };
 
   /** The tracker as the play screen wires it: the loop and the whole song are props. */
-  function renderPlayScreen(initial: Props) {
+  function renderPlayScreen(initial: Props, { strict = false }: { strict?: boolean } = {}) {
     const { engine, player } = loopPlayer();
     const queryClient = testQueryClient();
     const hook = renderHook(
       ({ loopId, wholeSong }: Props) =>
         usePracticeTracker(player, usePlayerSnapshot(player), loopId, wholeSong),
-      { wrapper: wrapperFor(queryClient, signedInAs(USER)), initialProps: initial },
+      {
+        wrapper: wrapperFor(queryClient, signedInAs(USER)),
+        initialProps: initial,
+        reactStrictMode: strict,
+      },
     );
     const seconds = (count: number) => vi.setSystemTime(Date.now() + count * 1000);
     const play = () =>
@@ -1656,6 +1660,86 @@ describe('the whole song (Unit 21)', () => {
     expect(songLogged().map((row) => [row.source, row.duration_seconds])).toEqual([
       ['original', 50],
       ['drumless', 35],
+    ]);
+  });
+
+  // 21 Test from here on.
+
+  it.each(['the tab', 'a video'] as const)(
+    'under StrictMode, a minute of %s is one session, sent once',
+    async (what) => {
+      const onTab = what === 'the tab';
+      const view = renderPlayScreen(
+        { loopId: null, wholeSong: onTab ? TAB : original(false) },
+        { strict: true },
+      );
+      if (onTab) view.play();
+      else view.hook.rerender({ loopId: null, wholeSong: original(true) });
+      view.seconds(60);
+      if (onTab) view.pause();
+      else view.hook.rerender({ loopId: null, wholeSong: original(false) });
+
+      await waitFor(() => expect(songLogged()).toHaveLength(1));
+      await settle();
+      expect(songLogged()).toHaveLength(1);
+      expect(songLogged()[0]).toMatchObject({ duration_seconds: 60 });
+    },
+  );
+
+  it('a video playing through hidden and shown again is one session, sent by the page when it pauses on show', async () => {
+    const view = renderPlayScreen({ loopId: null, wholeSong: original(true) });
+    view.seconds(30);
+    setVisibility('hidden');
+    view.seconds(30);
+    setVisibility('visible');
+    view.seconds(30);
+    view.hook.rerender({ loopId: null, wholeSong: original(false) });
+
+    await waitFor(() => expect(songLogged()).toHaveLength(1));
+    expect(songLogged()[0]).toMatchObject({ source: 'original', duration_seconds: 90 });
+    expect(keptAlive()).toEqual([]);
+  });
+
+  it('a page left while its video plays hidden sends the session with keepalive, once', async () => {
+    const view = renderPlayScreen({ loopId: null, wholeSong: original(true) });
+    view.seconds(40);
+    setVisibility('hidden');
+    view.seconds(20);
+    firePageEvent('pagehide');
+
+    await waitFor(() => expect(keptAlive()).toHaveLength(1));
+    expect(keptAlive()[0]).toMatchObject({ source: 'original', duration_seconds: 60 });
+    // The screen then goes: nothing is left to send.
+    view.hook.unmount();
+    await settle();
+    expect(keptAlive()).toHaveLength(1);
+    expect(songLogged()).toEqual([]);
+  });
+
+  it('a loop left set up on the tab under a playing video counts nothing to the loop', async () => {
+    const view = renderPlayScreen({ loopId: 'loop-a', wholeSong: original(true) });
+    view.seconds(60);
+    view.hook.rerender({ loopId: 'loop-a', wholeSong: original(false) });
+
+    await waitFor(() => expect(songLogged()).toHaveLength(1));
+    expect(songLogged()[0]).toMatchObject({ source: 'original', duration_seconds: 60 });
+    await settle();
+    expect(logged()).toEqual([]);
+  });
+
+  it('the tab playing on while the source switch goes to a video ends the tab’s session there', async () => {
+    const view = renderPlayScreen({ loopId: null, wholeSong: TAB });
+    view.play();
+    view.seconds(45);
+    // The page stops the tab as the switch draws the video; the tracker hears both at once.
+    view.hook.rerender({ loopId: null, wholeSong: original(false) });
+    view.seconds(30);
+    view.pause();
+
+    await waitFor(() => expect(songLogged()).toHaveLength(1));
+    await settle();
+    expect(songLogged()).toEqual([
+      expect.objectContaining({ source: 'tab', duration_seconds: 45 }),
     ]);
   });
 
