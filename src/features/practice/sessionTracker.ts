@@ -133,6 +133,11 @@ export function recordTarget(record: TrackedRecord): PracticeTarget {
     : loopTarget(record.loopId);
 }
 
+/** The loop passes a finished session counted: a whole song has none. */
+export function recordRepeats(record: TrackedRecord): number {
+  return isSongSessionRecord(record) ? 0 : record.repeats;
+}
+
 /**
  * What is sounding. `sounding`: playing (for the tab and loops, with the page
  * on show). `countingIn`: a count-in is clicking (before the start or before a

@@ -7,8 +7,15 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { sessionMinPlaySeconds } from './debugPractice';
-import { loopTarget, targetKey, type PracticeTarget } from './sessionTracker';
+import {
+  loopTarget,
+  targetKey,
+  wholeSongTarget,
+  type PracticeTarget,
+  type SongSource,
+} from './sessionTracker';
 import type { SittingProgress } from './sittings';
+import { songSourceName } from './songSessions';
 import {
   clearVisitSittingsOf,
   keepVisitSittingsOf,
@@ -27,6 +34,11 @@ export interface Practised {
 /** A loop as what is practised: the loop's practice screen, and a loop set on the play screen. */
 export function loopPractised(loop: { id: string; name: string } | null): Practised | null {
   return loop === null ? null : { target: loopTarget(loop.id), name: loop.name };
+}
+
+/** The whole song from one source as what is practised (Unit 21), named as its source. */
+export function songPractised(songId: string, source: SongSource): Practised {
+  return { target: wholeSongTarget(songId, source), name: songSourceName(source) };
 }
 
 /**
@@ -48,7 +60,7 @@ export function useSittingRecorder(
   const key = practised === null ? null : targetKey(practised.target);
   // What is practised as last drawn. Set after the cleanup below has run (effects of one
   // component clean up before any of them runs again), so the cleanup reads the name of
-  // the loop being left, not of the one arriving.
+  // what is being left, not of what is arriving.
   const last = useRef(practised);
   useLayoutEffect(() => {
     if (key === null) return;

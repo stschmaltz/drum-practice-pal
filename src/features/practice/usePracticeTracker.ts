@@ -17,7 +17,7 @@ import {
   logSessionUnobserved,
   queueSession,
   sessionLogged,
-  sessionLoopGone,
+  sessionTargetGone,
   useLogSession,
 } from './useSessions';
 
@@ -163,7 +163,7 @@ export function usePracticeTracker(
             sessionLogged(queryClient, userId, record);
             setLastLogged(record);
           } else {
-            sessionLoopGone(queryClient, userId, record);
+            sessionTargetGone(queryClient, userId, record);
           }
         } finally {
           // After the fallback has started: it is pending in the mutation cache from its
@@ -236,7 +236,8 @@ export function usePracticeTracker(
 
   // Every change the tracker cares about. The loop and the speed arrive in one
   // render when "Play loop" switches loops, so the tracker sees them together;
-  // so do a source switch and the video's state.
+  // so do a source switch and the video's state. `wholeSong` is a new object at every
+  // render of the screen, so the effect depends on its fields and builds it again.
   const songId = wholeSong?.songId ?? null;
   const recording = wholeSong?.recording ?? null;
   const recordingSource = recording?.source ?? null;

@@ -33,7 +33,8 @@ export type StatsSession = LoopStatsSession | SongStatsSession;
 
 /** A session as a loop-only reader needs it: a whole song's is told apart and skipped. */
 export type LoopDated =
-  { kind?: 'loop'; loop_id: string; started_at: string } | { kind: 'song'; started_at: string };
+  | Pick<LoopStatsSession, 'kind' | 'loop_id' | 'started_at'>
+  | Pick<SongStatsSession, 'kind' | 'started_at'>;
 export type StatsLoop = Pick<Loop, 'id' | 'song_id' | 'status' | 'finished_at'>;
 
 export const STATS_RANGES = ['week', 'month', 'all'] as const;

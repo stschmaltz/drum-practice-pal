@@ -11,7 +11,7 @@ import type { AnySession } from './songSessions';
 import {
   logSessionUnobserved,
   sessionLogged,
-  sessionLoopGone,
+  sessionTargetGone,
   useLogSession,
   useLoopSessions,
 } from './useSessions';
@@ -154,13 +154,13 @@ describe('sessionLogged', () => {
   });
 });
 
-describe('sessionLoopGone', () => {
+describe('sessionTargetGone', () => {
   it('reads every loop list again, and nothing else', () => {
     const queryClient = cachedClient();
     const forSong = loopKeys.forSong(USER, 'song-1');
     queryClient.setQueryData(forSong, []);
 
-    sessionLoopGone(queryClient, USER, record);
+    sessionTargetGone(queryClient, USER, record);
 
     expect(isInvalidated(queryClient, practiceKey)).toBe(true);
     expect(isInvalidated(queryClient, forSong)).toBe(true);
@@ -173,7 +173,7 @@ describe('sessionLoopGone', () => {
     pendingWrite(queryClient, loopKeys.writes(USER));
     expect(queryClient.isMutating({ mutationKey: loopKeys.writes(USER) })).toBe(1);
 
-    sessionLoopGone(queryClient, USER, record);
+    sessionTargetGone(queryClient, USER, record);
 
     expect(isInvalidated(queryClient, practiceKey)).toBe(false);
   });
@@ -265,7 +265,7 @@ describe('a whole song’s session (Unit 21)', () => {
   it('refused because the song was deleted, reads the songs again and not the loops', () => {
     const queryClient = songClient({ title: 'Groove 120' });
 
-    sessionLoopGone(queryClient, USER, songRecord);
+    sessionTargetGone(queryClient, USER, songRecord);
 
     expect(isInvalidated(queryClient, songsKey)).toBe(true);
     expect(isInvalidated(queryClient, practiceKey)).toBe(false);

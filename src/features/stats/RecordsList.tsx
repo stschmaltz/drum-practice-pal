@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { smallHeadingClass, statValueClass } from '@/components/styles';
-import { dateSpan, shortDate, weekdayDate } from './dateLabels';
 import { songSourceName } from '@/features/practice/songSessions';
+import { dateSpan, shortDate, weekdayDate } from './dateLabels';
 import { practiceRecords, type LongestSessionOf } from './records';
 import { daysLabel, minutesLabel } from './statLabels';
 import type { StatsData } from './statsData';

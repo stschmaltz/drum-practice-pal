@@ -23,11 +23,11 @@ import { ratioToPercent } from '@/features/player/speed';
 import { bpmAtSpeed } from '@/features/player/tempo';
 import { usePlayer } from '@/features/player/usePlayer';
 import { useAppBannerLayout } from '@/features/offline/useAppBannerLayout';
-import { songSourceName } from '@/features/practice/songSessions';
 import { practiceTargetOf, type WholeSong } from '@/features/practice/trackerFeed';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import {
   loopPractised,
+  songPractised,
   useSittingRecorder,
   type Practised,
 } from '@/features/practice/useVisitSittings';
@@ -419,7 +419,7 @@ function practisedOn(
   const target = practiceTargetOf(loop?.id ?? null, wholeSong);
   if (target === null) return null;
   if (target.kind === 'loop') return loopPractised(loop);
-  return { target, name: songSourceName(target.source) };
+  return songPractised(target.songId, target.source);
 }
 
 /**

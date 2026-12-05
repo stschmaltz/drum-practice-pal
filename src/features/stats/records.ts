@@ -73,15 +73,13 @@ export function practiceRecords(sessions: readonly StatsSession[]): PracticeReco
         : {
             startedAt: new Date(longest.started_at),
             seconds: longest.duration_seconds,
-            of:
-              longest.kind === 'song'
-                ? {
-                    kind: 'song',
-                    songId: longest.song_id,
-                    source: longest.source,
-                    title: longest.song?.title ?? null,
-                  }
-                : { kind: 'loop', loopId: longest.loop_id },
+            of: sessionOf(longest),
           },
   };
+}
+
+function sessionOf(session: StatsSession): LongestSessionOf {
+  if (session.kind !== 'song') return { kind: 'loop', loopId: session.loop_id };
+  const { song_id: songId, source, song } = session;
+  return { kind: 'song', songId, source, title: song?.title ?? null };
 }

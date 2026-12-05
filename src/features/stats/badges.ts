@@ -7,7 +7,7 @@
 import { songMastery } from '@/features/loops/mastery';
 import { countLabel } from './statLabels';
 import { longestStreak } from './streak';
-import type { SongStatsSession, StatsLoop } from './totals';
+import type { LoopStatsSession, SongStatsSession, StatsLoop } from './totals';
 
 export type BadgeId =
   | 'streak-3'
@@ -62,7 +62,7 @@ export interface BadgeInput {
    * passes count loops' alone, which are the only ones with passes.
    */
   sessions: readonly (
-    | { kind?: 'loop'; started_at: string; duration_seconds: number; repeats: number }
+    | Pick<LoopStatsSession, 'kind' | 'started_at' | 'duration_seconds' | 'repeats'>
     | Pick<SongStatsSession, 'kind' | 'started_at' | 'duration_seconds'>
   )[];
   loops: readonly Pick<StatsLoop, 'song_id' | 'status'>[];

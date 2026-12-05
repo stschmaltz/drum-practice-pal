@@ -99,7 +99,7 @@ function refreshSongsWhenIdle(queryClient: QueryClient, userId: string) {
  * another device: nothing to log, but the lists still show it, and the song
  * page would go on looping it. Read them again.
  */
-export function sessionLoopGone(queryClient: QueryClient, userId: string, record: TrackedRecord) {
+export function sessionTargetGone(queryClient: QueryClient, userId: string, record: TrackedRecord) {
   if (isSongSessionRecord(record)) refreshSongsWhenIdle(queryClient, userId);
   else refetchLoopsWhenIdle(queryClient, userId);
 }
@@ -160,7 +160,7 @@ function logSessionOptions(queryClient: QueryClient, userId: string, signedInAt:
     ...queuedWriteRetry,
     onSuccess: (result: LogSessionResult, record: TrackedRecord) => {
       if (result === 'logged') sessionLogged(queryClient, userId, record);
-      else sessionLoopGone(queryClient, userId, record);
+      else sessionTargetGone(queryClient, userId, record);
     },
     // Answered either way: logged, its loop gone, or refused (it would be refused again).
     // Not answered at all with nobody signed in to send it: then the row stays (`settleHold`).

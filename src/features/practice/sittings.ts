@@ -11,6 +11,7 @@ import { ratioToPercent } from '@/features/player/speed';
 import { durationLabel } from './sessions';
 import {
   playedMsAt,
+  recordRepeats,
   recordTarget,
   sameTarget,
   targetKey,
@@ -65,7 +66,7 @@ export function tallySitting(
     ...tally,
     speedRatio: input.speedRatio,
     loggedSeconds: tally.loggedSeconds + (mine?.durationSeconds ?? 0),
-    loggedRepeats: tally.loggedRepeats + (mine !== null && 'repeats' in mine ? mine.repeats : 0),
+    loggedRepeats: tally.loggedRepeats + (mine === null ? 0 : recordRepeats(mine)),
   };
 }
 

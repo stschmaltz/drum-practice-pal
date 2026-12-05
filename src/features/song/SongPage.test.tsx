@@ -1980,7 +1980,7 @@ describe('SongPage practice sessions', () => {
   });
 
   // Unit 13 Test: a loop deleted on another device. Its next session is refused (23503),
-  // which reads the loops again (sessionLoopGone): the page stops looping it, and the
+  // which reads the loops again (sessionTargetGone): the page stops looping it, and the
   // notice about its earlier session goes with it (09 QA issues 4 and 7).
   it('a loop deleted on another device: its refused session reads the loops again, and the page lets it go', async () => {
     const { pause, resume } = await playVerseFor(45);
