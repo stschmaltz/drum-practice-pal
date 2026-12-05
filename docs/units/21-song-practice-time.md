@@ -107,3 +107,54 @@ None.
 ### Results
 
 `npm run check` green (174 files, 7310 tests). `npm run test:db` green (345). `npm run e2e` green: 714 passed, 75 skipped (the specs' own size-bound skips), 0 failed.
+
+## QA
+
+Run against local Supabase (`db:reset`, seed) and a `--mode development` build on 4173, at 390x844, 820x1180 and 1440x900 (Chromium). The Unit 21 specs (`song-practice.spec.ts`, `stats.spec.ts`) were run first, 48 passed. Then a temporary QA spec (deleted afterwards) ran seven scenarios at each size, 21 passed. Recordings used the stub YouTube page and player API from `recordingsPage.ts`. Screenshots are in `docs/units/21-shots/` (`<scene>-<phone|tablet|desktop>.png`).
+
+### Acceptance criteria
+
+| Criterion | Result | Evidence |
+| --- | --- | --- |
+| The tab's whole song for a minute logs one `tab` session of the right duration and speed. A short go is kept and added to. A count-in adds no time | Pass | Q3 used the real 30 s minimum: Groove 120 played to its end logged one `tab` row of 32 to 33 s at 1.0, and a second run-through logged a second row. The overview read "Whole song · 1 min 4 s" (phone 1 min 5 s). The short-go and count-in cases are in `song-practice.spec.ts`, green at all three sizes |
+| A YouTube Original or Drumless logs its source. A pause or a source switch stops its time. A hidden page doesn't stop it. A Spotify or other link logs nothing | Pass | The spec covers rate, pause, switch and hidden page. QA added two cases. An ended video (state 0) logged its 3 s and nothing more, even though the stub kept posting "playing" ticks with no event. A Spotify Original opened `open.spotify.com` in a new tab and logged no row |
+| A loop and the whole song each log under their own kind. "Show whole song" counts to the loop | Pass | Spec, plus Q7: Verse 3 s as a loop row, then Exit loop and 3 s more as a `tab` row starting after it, then an `original` row |
+| Offline, a session queues and reaches the server once, also after the page was closed offline | Pass | Q6: offline, play, pause showed "Practice saved on this device. It's logged when you're back online." The page was then closed, the connection came back and a new page opened: exactly one row arrived, and nothing more after 3 s |
+| Stats, the streak and the overview count whole-song time. Loop-only sections are unchanged. Every number checks against the seed rows | Pass | I totalled the demo user's rows independently (a script over both tables, local days). All time: 2 h 47 min, 23 days, Groove 120 2 h 2 min, Multi Track 23 min, Tempo Change 22 min. The last two weeks' daily minutes match. Most in one day is Dec 1, 14 min, which is a whole-song-only day. Longest session is "Multi Track · Whole song, Dec 1" at 14 min. The 7-day streak Nov 29 to Dec 5 runs through Dec 1, a day with only whole-song play. Loop progress and "Not practised lately" list loops only. All of it agrees with the page |
+| Logging a whole-song session moves the song up "recently practised" | Pass | Spec, plus the seed: Multi Track's `last_played_at` is its Dec 1 session, and the list order (Groove 120, Tempo Change, Multi Track) matches the latest times |
+| The migration is additive | Pass (by reading) | A new enum and a new table only. Nothing existing is altered |
+
+### QA focus
+
+- **A video played on with the tab in the background, then paused or ended:** the spec covers a pause while hidden, which sends with keepalive and includes the hidden time. An ended video stops time (Q2).
+- **The switches:** Q4 switched rapidly between Original, Drumless and Tab, seven switches 250 ms apart with the video playing. No stray rows were logged (all were under the minimum) and the console stayed clean. The tab's time ended cleanly at a switch to Original. Space with the Original on show left the tab's player `ready`: it didn't start the synth under the video.
+- **A long run-through:** Q3 above, at the real minimum.
+- **A phone locked mid-song:** this is the spec's hidden-page case. Tab time stops and is sent with keepalive. A video's time stops only on its pause, which iOS makes at lock.
+- **Offline then online:** Q6. Also a slow network: song_sessions POSTs were delayed 4 s and Back was pressed straight after the pause. The overview summary still showed the sitting, and exactly one row landed.
+- **The song deleted on another device mid-session:** Q5. The insert was refused (409/23503, one console line for the failed resource), and the page then showed "Song not found … Go to Songs". The outbox was empty and Sign out stayed enabled. Nothing is left hanging, and the session is lost along with its song, which is right.
+
+### Product walk
+
+- Day one, a tab and no loops: Songs, the song, Tab, Play, the same 3 taps as before. Coming back shows "Whole song · …" and the streak (shot `overview-after-two-run-throughs`). Nothing appears while playing. No chore was added.
+- A song with only a Spotify link: it opens Spotify, nothing is recorded and nothing on screen claims otherwise (`overview-spotify-original`).
+- Twenty songs kept and no loops: the seed's Multi Track (no loops) shows in "Where the time went" and "Longest session". Its Songs card still says "No loops yet", and its overview says nothing about the 23 min it was played. That matches the plan (question 3: Stats answers it), so it is not logged as an issue.
+- The overview summary covers the last play-screen visit only. After a loop and the whole song, and then a separate visit to the Original, it shows just "Original · 3 s". This is Unit 16's per-visit rule, and the earlier visit's lines were shown when the user came back from it.
+
+### Issues
+
+1. **Minor: "Whole song" is now two different things.** Users can name a loop "Whole song", and the seed has one on Groove 120, marked mastered. Unit 21 uses the same words for the tab's whole-song sessions. On Stats, Loop progress lists the loop "Whole song" (Groove 120, mastered) while Records says "Multi Track · Whole song" for a whole-song session. On an overview, a sitting with both would show "Whole song: 21 min, 100%" for the loop and "Whole song · 7 min" for the tab. Repro: seed, Stats, All time; then on Groove 120, play its "Whole song" loop and then the tab with no loop, and press Back. Suggestion: a distinct label for the tab's time (for example "Tab · whole song" or "Played through"), or rename the seed loop. This is a naming decision for Build/Shane rather than a cosmetic fix, so I left it.
+2. **Minor: a video that buffers splits the session.** Buffering (state 3) is "not playing", so a stall after 30 s or more of play logs the stretch so far, and the rest becomes a new row. Repro: Original, play, post state 3 for 2 s mid-play, then state 1, then pause. This gives two rows where there was one sitting (Q2 at every size). The time is right, since buffering isn't counted. Only the row count and "Longest session" are affected, and on flaky jam-space Wi-Fi a 4-minute song can become several rows. It follows the tracker's rule that a stop logs, as a loop's Pause does (the 09 open question on grouping sittings). Possible fix: treat buffering as a gap, like a count-in, rather than a stop.
+
+No blockers, no majors, no cosmetic fixes made.
+
+### Human check (from the plan)
+
+- At the kit: play a song through on the tab and along to its Original, then check that the overview and Stats read right.
+- On an iPhone: lock the phone with the video playing. The video should stop, and one session should be logged with no time after the lock.
+- On a laptop: a real YouTube video in a background tab, then paused from the browser's media control or left to end. One `original` row should include the background time (only stubbed here). Also whether an advert reports "playing".
+
+### Results
+
+`npm run check` green (174 files, 7310 tests). The temporary QA spec was removed. Nothing committed.
+
+**Verdict: PASS.**
