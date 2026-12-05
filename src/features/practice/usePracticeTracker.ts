@@ -242,6 +242,7 @@ export function usePracticeTracker(
   const recording = wholeSong?.recording ?? null;
   const recordingSource = recording?.source ?? null;
   const recordingPlaying = recording?.playing ?? false;
+  const recordingBuffering = recording?.buffering ?? false;
   const recordingRate = recording?.rate ?? 1;
   useEffect(() => {
     latest.current = {
@@ -256,7 +257,12 @@ export function usePracticeTracker(
               recording:
                 recordingSource === null
                   ? null
-                  : { source: recordingSource, playing: recordingPlaying, rate: recordingRate },
+                  : {
+                      source: recordingSource,
+                      playing: recordingPlaying,
+                      buffering: recordingBuffering,
+                      rate: recordingRate,
+                    },
             },
     };
     sync(STAYING);
@@ -267,6 +273,7 @@ export function usePracticeTracker(
     songId,
     recordingSource,
     recordingPlaying,
+    recordingBuffering,
     recordingRate,
     sync,
   ]);

@@ -261,7 +261,12 @@ function SongPlayer({
     recording:
       playAlong === null || !onRecording
         ? null
-        : { source: playAlong, playing: video.playing, rate: video.rate },
+        : {
+            source: playAlong,
+            playing: video.playing,
+            buffering: video.buffering,
+            rate: video.rate,
+          },
   };
   const tracker = usePracticeTracker(player, snapshot, practice.activeLoop?.id ?? null, wholeSong);
   // A loop practised from the panel, and the whole song, are summed up on the song's overview.

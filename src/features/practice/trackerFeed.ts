@@ -20,6 +20,8 @@ export interface RecordingPlayback {
   source: 'original' | 'drumless';
   /** The video's own state (`RecordingPlayer`), so an advert before it starts doesn't count. */
   playing: boolean;
+  /** Stalled to load more, meaning to play on: a gap in the session, not its end (`recordingPhase`). */
+  buffering: boolean;
   /** The video's rate, which is its speed: 1 is as recorded. */
   rate: number;
 }
@@ -89,7 +91,7 @@ export function trackerFeed({
   if (recording !== null) {
     return {
       target,
-      phase: recordingPhase(recording.playing),
+      phase: recordingPhase(recording.playing, recording.buffering),
       speedRatio: clampSpeedRatio(recording.rate),
     };
   }

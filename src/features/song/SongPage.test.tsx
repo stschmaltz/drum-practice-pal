@@ -3287,6 +3287,46 @@ describe('SongPage recordings (Unit 14)', () => {
       expect(songSessionsSent()).toEqual([]);
     });
 
+    // 21 QA issue 2: buffering (a stall, or a seek while playing) used to read as a stop, so a
+    // stall after 30 s logged the stretch so far and the rest became a session of its own.
+    it('a video that stalls to buffer and plays on is one session, its buffering not counted (21 Review)', async () => {
+      await openSong({ query: '?source=original' });
+      await frameShown();
+      const video = currentRecordingPlayer();
+      act(() => video.playAt(0));
+      later(40);
+      act(() => video.bufferAt(40));
+      later(5);
+      act(() => video.playAt(40));
+      later(20);
+      await settle();
+      expect(songSessionsSent()).toEqual([]);
+      act(() => video.pauseAt(60));
+
+      await waitFor(() => expect(songSessionsSent()).toHaveLength(1));
+      expect(songSessionsSent()[0]).toEqual(
+        expect.objectContaining({
+          source: 'original',
+          started_at: '2026-12-05T18:00:00.000Z',
+          duration_seconds: 60,
+        }),
+      );
+    });
+
+    it('a video that buffers and then pauses ends its session there', async () => {
+      await openSong({ query: '?source=original' });
+      await frameShown();
+      const video = currentRecordingPlayer();
+      act(() => video.playAt(0));
+      later(40);
+      act(() => video.bufferAt(40));
+      later(5);
+      act(() => video.pauseAt(40));
+
+      await waitFor(() => expect(songSessionsSent()).toHaveLength(1));
+      expect(songSessionsSent()[0]).toEqual(expect.objectContaining({ duration_seconds: 40 }));
+    });
+
     it('a switch to Drumless ends the Original’s session, and the old player’s late events change nothing', async () => {
       const { user } = await openSong({
         links: [original, drumlessVideo],

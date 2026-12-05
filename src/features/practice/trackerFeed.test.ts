@@ -8,9 +8,9 @@ import {
 } from './trackerFeed';
 
 const TAB: WholeSong = { songId: 'song-1', recording: null };
-const original = (playing: boolean, rate = 1): WholeSong => ({
+const original = (playing: boolean, rate = 1, buffering = false): WholeSong => ({
   songId: 'song-1',
-  recording: { source: 'original', playing, rate },
+  recording: { source: 'original', playing, buffering, rate },
 });
 
 const feed = (input: Partial<TrackerFeedInput>) =>
@@ -64,6 +64,13 @@ describe('trackerFeed', () => {
     });
     expect(feed({ wholeSong: original(true), pageHidden: true }).phase).toBe('sounding');
     expect(feed({ wholeSong: original(false) }).phase).toBe('stopped');
+  });
+
+  it('a recording buffering is a gap in its session, hidden page or not (21 Review)', () => {
+    expect(feed({ wholeSong: original(false, 1, true) }).phase).toBe('countingIn');
+    expect(feed({ wholeSong: original(false, 1, true), pageHidden: true }).phase).toBe(
+      'countingIn',
+    );
   });
 
   it('a recording ignores the tab’s player, which sits silent under it', () => {

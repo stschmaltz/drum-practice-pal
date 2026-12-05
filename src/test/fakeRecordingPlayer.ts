@@ -26,8 +26,10 @@ export class FakeRecordingPlayer implements RecordingPlayer {
 
   // A seek shows at once, as the real player's does.
   seekTo = vi.fn<RecordingPlayer['seekTo']>((seconds) => this.set({ seconds }));
-  play = vi.fn<RecordingPlayer['play']>(() => this.set({ playing: true, started: true }));
-  pause = vi.fn<RecordingPlayer['pause']>(() => this.set({ playing: false }));
+  play = vi.fn<RecordingPlayer['play']>(() =>
+    this.set({ playing: true, buffering: false, started: true }),
+  );
+  pause = vi.fn<RecordingPlayer['pause']>(() => this.set({ playing: false, buffering: false }));
   dispose = vi.fn<RecordingPlayer['dispose']>(() => {
     this.disposed = true;
   });
@@ -63,7 +65,12 @@ export class FakeRecordingPlayer implements RecordingPlayer {
 
   /** The video plays (after the user's tap on it), its clock at `seconds`. */
   playAt(seconds: number, rate = this.state.rate): void {
-    this.set({ status: 'ready', started: true, playing: true, seconds, rate });
+    this.set({ status: 'ready', started: true, playing: true, buffering: false, seconds, rate });
+  }
+
+  /** The video stalls to load more of itself (YouTube's state 3), meaning to play on. */
+  bufferAt(seconds = this.state.seconds): void {
+    this.set({ playing: false, buffering: true, seconds });
   }
 
   /** The clock moves on, as a poll reports it. */
@@ -73,7 +80,7 @@ export class FakeRecordingPlayer implements RecordingPlayer {
 
   /** The user pauses in the video's own controls. */
   pauseAt(seconds = this.state.seconds): void {
-    this.set({ playing: false, seconds });
+    this.set({ playing: false, buffering: false, seconds });
   }
 }
 

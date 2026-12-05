@@ -183,3 +183,52 @@ No behaviour change. The unit's code already followed the loop-session code it e
 ### Results
 
 `npm run check` green before (after formatting this note) and after: 174 files, 7310 tests. `npm run e2e` after, on a fresh build (`E2E_PORT=4183`, since a preview server from an earlier session was up on 4173): 711 passed, 75 skipped, 3 failed in specs this stage doesn't touch (`count-in.spec.ts` twice, `auth.spec.ts` once, one an `AuthRetryableFetchError` creating the test user under load); `count-in.spec.ts` and `auth.spec.ts` run again alone: 77 passed, 4 skipped, 0 failed.
+
+## Review
+
+Read AGENTS.md, `docs/review-checklist.md`, the Unit 21 section of `docs/plan.md`, this note, and every line of `git diff main...HEAD` (migration, seed, tests, e2e helpers and docs included).
+
+### Inventory
+
+- **Migration** `20261205000000_song_sessions.sql`: enum, table, `(song_id, user_id)` key to songs with cascade, the before-insert trigger (start no more than a day ahead, `created_at` from the server), the `security definer` after-insert trigger moving `songs.last_played_at`, RLS select/insert own, column insert grant.
+- **Tracker** (`sessionTracker.ts`): `PracticeTarget` as the key, `TrackedRecord`, `countRepeat` / `recordRepeats` loops only, `recordingPhase`.
+- **Feed** (`trackerFeed.ts`): `practiceTargetOf`, `trackerFeed`.
+- **Hook** `usePracticeTracker` (the effect on the target's fields, `visibilitychange` / `pagehide` / `pageshow`, unmount, keepalive, retry, outbox).
+- **Writes and caches** (`sessionsApi.ts`, `useSessions.ts`): `logSession` / `logSessionOnExit` dispatch, `fetchAllSessions` over both tables, `sessionLogged`, `sessionTargetGone`, `refreshSongsWhenIdle`; `useDeleteLoop`'s cache filter; `QueuedSession.record` in the outbox and its replay.
+- **Screens**: `SongPage` (`wholeSong` from `useRecordingStatus` and the source switch, `practisedOn`), `LoopPracticePage`, `useSittingRecorder` / `sittings.ts` / `VisitSummary`, `sessionNoticeKind` and the notice line.
+- **Stats**: `totals.ts` (types, `latestSessionTimes`), `songTime.ts`, `records.ts` / `RecordsList.tsx`, `badges.ts`, `loopProgress.ts`, `neglected.ts`, `statsData.ts`, the empty state.
+- **Recording player** (touched by this review): `RecordingState`, `youTubePlayer.ts`, `FakeRecordingPlayer`.
+- **Seed and tests**: `scripts/seed.ts` / `seed-data.ts`, `tests/db/song-sessions.test.ts`, `tests/e2e/song-practice.spec.ts`, `offline.spec.ts`, `stats.spec.ts`, `practicePage.ts`.
+
+### Behaviour pass
+
+- **Interleavings.** The target changes in the same render as the speed for Exit loop and "Play loop" (one effect, deps on the target's fields); a source switch ends one session in the render the switch draws, and the tab is paused by `useTabSetAside` a render later, after the tracker has already moved on; the disposed player's late events reach nobody (`useRecordingValue` unsubscribes, tested). A hidden page: the tab stops and sends with `keepalive`; a recording carries on, and its pause or end while hidden sends with `keepalive` (`sync` reads `visibilityState` at the step); `pagehide` ends either. A whole song's session in flight with its song deleted: 23503 is `loopGone`, the songs are read again. A song session logged while a song write or a "recording opened" write is pending leaves the Songs list alone. StrictMode: the hook's tests. All tested by Build and Test; I found no case without a test except buffering (finding 1).
+- **Every tab hears it / old entries.** Outbox entries from earlier builds have no `kind` and read as loops' (`isSongSessionRecord` asks for `'song'`); loop records still carry no `kind`, so nothing new is ever sent in a loop's insert. The other direction (finding 2) is accepted.
+- **Gates.** No control added. **Gestures.** None. **Round trips.** The video's rate is stored as sent (clamped to the DB bounds, never rounded); the tab's ratio as is.
+- **Validated paths.** The source is the enum; RLS and the composite key keep a session on one's own song (db tests). The new build on the old schema: every-sessions read fails whole until the migration is in, and a whole song's session sent meanwhile is refused (PGRST205) and dropped; `docs/release.md` says to push the migration first. Checked that the build before it is untouched: nothing it reads or writes changes (the trigger only updates `songs.last_played_at` through Unit 14's `songs_keep_last_played`, which caps before it compares, and `updated_at`, which no client reads).
+- **Stats counting the right kinds.** Read each module: time, days, streak, heatmap, best week, where the time went, records and hours badges count both; `dailySpeeds`, `latestSessionTimes` (so "not practised lately"), passes and the mastered badges skip `kind === 'song'`; `hasPracticeHistory` counts both, so a user with only whole-song play sees the page, not the empty state. Each has its test.
+
+### Hygiene pass
+
+- Every `{ data, error }` in the diff is checked (seed, e2e helpers, db tests, `fetchAllSongSessions` through `unwrap`). Both tables are read to the end with `fetchAllPages` and a total order, deduplicated by id. `Promise.all` in `fetchAllSessions` fails the query whole if either read fails, which keeps cached rows (`isLoadingError`). db test setup inserts throw on refusal; teardown deletes both users. No new listener, timer or DOM. No bar numbers. No secrets.
+
+### Findings
+
+1. **Fixed: a video that buffers split its session in two** (QA issue 2; checklist 1, new row "'Not doing X' read as 'stopped'"). `RecordingState` had only `playing`, so YouTube's state 3 (a stall, or a seek while playing, which a tap on a bar does) read as a pause: after 30 s a stall logged the stretch so far and the rest became a second row, or was dropped when under the minimum. Now `RecordingState.buffering` (`recordingPlayer.ts`, set from state 3 in `youTubePlayer.ts` on events and on the first answer, cleared on `unavailable`), part of `sameButForClock` (without it a stall that ends in a pause re-renders nothing and the session never ends), carried in `RecordingPlayback.buffering` (`trackerFeed.ts`), and `recordingPhase(playing, buffering)` (`sessionTracker.ts`) gives `countingIn`, the tracker's gap: no time, no end. Tests written first: `SongPage.test.tsx` "a video that stalls to buffer and plays on is one session…" (failed before: a 40 s row, then nothing) and "a video that buffers and then pauses ends its session there" (fails with `buffering` taken out of `sameButForClock`); `youTubePlayer.test.ts` "a stall that ends in a pause is heard as a change…" (fails the same way) and "a player that answers while buffering says so"; `sessionTracker.test.ts` and `trackerFeed.test.ts` cases. `FakeRecordingPlayer.bufferAt`. AGENTS.md (Recordings and Whole-song practice) and the plan's scope say so.
+2. **Accepted (21.1 in the plan): a whole-song entry replayed by an older build.** The record shares the `session` outbox kind, which keeps the unsent counting, replay and sign-out paths whole, but a page of a build before Unit 21 reads every `session` entry as a loop's, sends it with no `loop_id`, gets 23502 and drops it. Prompt-mode updates and replay-at-start mean only a rollback past Unit 21 with a whole song's session queued can reach it.
+3. **QA issue 1, "Whole song" for two things: left for Shane** (below). Not changed.
+
+No other finding. The known gaps Build listed stand: video time before the tab's file is in isn't counted (Unit 18's carried line), an advert may count (now in the Open human checks row for 21).
+
+### Carried forward lists
+
+Read every list in `docs/plan.md`. Only two units had lines: Unit 18's (one line, from 21 Build, first carried) and "After 20: song volume" (two lines, passed over by Unit 20's last batches and by this unit). Settled the second: the shared drum channel's mute is Accepted as SV.1 (no file with two percussion tracks has turned up); the slider's sound is the existing "Song volume" row of Open human checks, and "tablet not run in e2e" is no longer true (`player.spec.ts` runs the song volume test at every size), so the line is gone. Added a row for Unit 21 to Open human checks (Build hadn't): the kit, the locked iPhone, a background tab, a real stall, an advert.
+
+### Questions for Shane
+
+- **"Whole song" means two things** (QA issue 1). A loop can be named "Whole song" (the seed has one on Groove 120), and the tab's whole-song time is now also called "Whole song" on the overview ("Whole song · 7 min") and in Records ("Multi Track · Whole song"). Options: (a) call the tab's time "Tab" ("Tab · 7 min", "Multi Track · Tab"), matching the source switch's own word; (b) "Played through" for the tab; (c) keep "Whole song" and rename the seed's loop, accepting that a user's loop can still share it (the line's " · " after a source and ": " after a loop tell them apart). Recommendation: (a), since the source switch already says Tab, Original, Drumless and these lines name the source; it is one entry in `SOURCE_NAMES` (`songSessions.ts`) plus the tests that spell it.
+- **Should a buffered stretch count as practice time?** Built as a gap (not counted, session kept), like a count-in, which is how the drummer experiences it (waiting, sticks up). Say if a stall should count.
+
+### Results
+
+`npm run check` green: 174 files, 7316 tests (7310 before, plus the review's six). `npm run test:db` green: 10 files, 345 tests. `npm run e2e` on a fresh build (`E2E_PORT=4193`, a stale preview server holding 4173), after `npm run db:seed`: 714 passed, 75 skipped (the specs' own size-bound skips), 0 failed. `count-in.spec.ts` and `auth.spec.ts` passed in the full run, so Readability's three failures were flakes under load (one was the local auth server's `AuthRetryableFetchError` creating a test user), not this branch: neither spec reads anything this unit changed beyond the Tab page now logging a whole song's session, which says nothing on screen. Nothing committed.

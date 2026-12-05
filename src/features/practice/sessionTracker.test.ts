@@ -760,8 +760,20 @@ describe('trackerPhase', () => {
 
 describe('recordingPhase (Unit 21)', () => {
   it('is the video’s own playing, with no count-in and no say for the page', () => {
-    expect(recordingPhase(true)).toBe('sounding');
-    expect(recordingPhase(false)).toBe('stopped');
+    expect(recordingPhase(true, false)).toBe('sounding');
+    expect(recordingPhase(false, false)).toBe('stopped');
+  });
+
+  it('buffering is a gap, like a count-in: neither time nor a stop (21 Review)', () => {
+    expect(recordingPhase(false, true)).toBe('countingIn');
+    const t = tracking();
+    t.at(0, { target: wholeSongTarget('song-1', 'original'), phase: recordingPhase(true, false) });
+    expect(t.at(40, { phase: recordingPhase(false, true) })).toBeNull();
+    t.at(45, { phase: recordingPhase(true, false) });
+    expect(t.at(65, { phase: recordingPhase(false, false) })).toMatchObject({
+      source: 'original',
+      durationSeconds: 60,
+    });
   });
 });
 
@@ -847,9 +859,9 @@ describe('the whole song (Unit 21)', () => {
 
   it("a video's rate is its speed, the one most of it was played at", () => {
     const t = tracking();
-    t.at(0, { target: ORIGINAL, phase: recordingPhase(true), speedRatio: 0.75 });
+    t.at(0, { target: ORIGINAL, phase: recordingPhase(true, false), speedRatio: 0.75 });
     t.at(200, { speedRatio: 1 });
-    expect(t.at(260, { phase: recordingPhase(false) })).toMatchObject({ speedRatio: 0.75 });
+    expect(t.at(260, { phase: recordingPhase(false, false) })).toMatchObject({ speedRatio: 0.75 });
   });
 
   it('countRepeat counts nothing on a whole song', () => {

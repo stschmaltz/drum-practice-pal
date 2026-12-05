@@ -1577,7 +1577,7 @@ describe('the whole song (Unit 21)', () => {
   const TAB: WholeSong = { songId: 'song-1', recording: null };
   const original = (playing: boolean, rate = 1): WholeSong => ({
     songId: 'song-1',
-    recording: { source: 'original', playing, rate },
+    recording: { source: 'original', playing, buffering: false, rate },
   });
 
   it('a minute of the tab with no loop set logs one tab session of the song', async () => {
@@ -1651,7 +1651,10 @@ describe('the whole song (Unit 21)', () => {
     view.seconds(50);
     view.hook.rerender({
       loopId: null,
-      wholeSong: { songId: 'song-1', recording: { source: 'drumless', playing: true, rate: 1 } },
+      wholeSong: {
+        songId: 'song-1',
+        recording: { source: 'drumless', playing: true, buffering: false, rate: 1 },
+      },
     });
     view.seconds(35);
     view.hook.rerender({ loopId: null, wholeSong: TAB });

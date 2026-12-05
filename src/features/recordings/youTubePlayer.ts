@@ -40,6 +40,7 @@ export const PAUSED_CLOCK_POLL_MS = 1000;
 
 /** `YT.PlayerState`, written out: the API's object isn't there until its script is. */
 const YT_PLAYING = 1;
+const YT_BUFFERING = 3;
 /** The states of a video nobody has played yet: unstarted, and cued. */
 const YT_NOT_STARTED: readonly number[] = [-1, 5];
 /** Every state the API has, written out: anything else it answers isn't one. */
@@ -198,6 +199,7 @@ export function createYouTubePlayer(frame: HTMLIFrameElement): RecordingPlayer {
       state = {
         ...state,
         playing,
+        buffering: playerState === YT_BUFFERING,
         started: state.started || playing || !YT_NOT_STARTED.includes(playerState),
       };
     } catch {
@@ -245,7 +247,7 @@ export function createYouTubePlayer(frame: HTMLIFrameElement): RecordingPlayer {
     // The player's events can still be on their way after the screen has let go of it.
     if (disposed) return;
     if (event.type === 'unavailable') {
-      state = { ...state, status: 'unavailable', playing: false };
+      state = { ...state, status: 'unavailable', playing: false, buffering: false };
     } else if (state.status === 'unavailable') {
       // Said to be out of reach for good: a "playing" that follows an error must not set
       // the clock's poll going under a video the screen has stopped following (19 Test).
@@ -258,7 +260,8 @@ export function createYouTubePlayer(frame: HTMLIFrameElement): RecordingPlayer {
     } else if (event.type === 'state') {
       // Buffering, paused, ended, cued, unstarted: the clock stands still in all of them.
       const playing = event.data === YT_PLAYING;
-      state = { ...state, playing, started: state.started || playing };
+      const buffering = event.data === YT_BUFFERING;
+      state = { ...state, playing, buffering, started: state.started || playing };
       readClock();
     } else {
       readClock();

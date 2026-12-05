@@ -140,9 +140,10 @@ export function recordRepeats(record: TrackedRecord): number {
 
 /**
  * What is sounding. `sounding`: playing (for the tab and loops, with the page
- * on show). `countingIn`: a count-in is clicking (before the start or before a
- * repeat); its time isn't practice, but it doesn't end the session either.
- * `stopped`: paused, stopped, not loaded, or (the tab) the page is hidden.
+ * on show). `countingIn`: a gap, a count-in clicking (before the start or
+ * before a repeat) or a video buffering; its time isn't practice, but it
+ * doesn't end the session either. `stopped`: paused, stopped, not loaded, or
+ * (the tab) the page is hidden.
  */
 export type TrackerPhase = 'sounding' | 'countingIn' | 'stopped';
 
@@ -327,8 +328,11 @@ export function trackerPhase(status: PlayerStatus, pageHidden: boolean): Tracker
  * `playing`, with the page on show or hidden. On a laptop the app's tab can
  * be in the background while its video plays on, and that is still practice
  * (Shane, 2026-12-05). A phone that locks stops the video (iOS), so its time
- * stops with it. A recording has no count-in.
+ * stops with it. A recording has no count-in; buffering (a stall, or a seek
+ * while playing) is its gap, so a stall mid-song neither counts nor splits the
+ * session in two (21 QA issue 2).
  */
-export function recordingPhase(playing: boolean): TrackerPhase {
-  return playing ? 'sounding' : 'stopped';
+export function recordingPhase(playing: boolean, buffering: boolean): TrackerPhase {
+  if (playing) return 'sounding';
+  return buffering ? 'countingIn' : 'stopped';
 }

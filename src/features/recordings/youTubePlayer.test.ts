@@ -1,4 +1,4 @@
-import type { RecordingPlayer, RecordingState } from './recordingPlayer';
+import { sameButForClock, type RecordingPlayer, type RecordingState } from './recordingPlayer';
 
 /** YouTube's `YT.Player` for one frame: records what it is told, and fires its events on demand. */
 class StubYtPlayer {
@@ -207,6 +207,7 @@ describe('the player’s state', () => {
       status: 'ready',
       started: false,
       playing: false,
+      buffering: false,
       seconds: 12,
       rate: 1,
     });
@@ -221,14 +222,37 @@ describe('the player’s state', () => {
 
     yt.time = 40;
     yt.state(BUFFERING);
-    expect(heard.at(-1)).toMatchObject({ playing: false, started: true, seconds: 40 });
+    expect(heard.at(-1)).toMatchObject({
+      playing: false,
+      buffering: true,
+      started: true,
+      seconds: 40,
+    });
     yt.state(PLAYING);
-    expect(heard.at(-1)).toMatchObject({ playing: true, seconds: 40 });
+    expect(heard.at(-1)).toMatchObject({ playing: true, buffering: false, seconds: 40 });
 
     yt.state(PAUSED);
-    expect(heard.at(-1)).toMatchObject({ playing: false, started: true });
+    expect(heard.at(-1)).toMatchObject({ playing: false, buffering: false, started: true });
     yt.state(0);
-    expect(heard.at(-1)).toMatchObject({ playing: false, started: true });
+    expect(heard.at(-1)).toMatchObject({ playing: false, buffering: false, started: true });
+  });
+
+  it('a stall that ends in a pause is heard as a change: buffering is part of the state (21 Review)', async () => {
+    const { heard, yt } = await setup();
+    yt.ready();
+    yt.state(PLAYING);
+    yt.state(BUFFERING);
+    yt.state(PAUSED);
+    const last = heard.at(-1)!;
+    expect(last).toMatchObject({ playing: false, buffering: false });
+    expect(sameButForClock(heard.at(-2)!, last)).toBe(false);
+  });
+
+  it('a player that answers while buffering says so', async () => {
+    const { heard, yt } = await setup();
+    yt.playerState = BUFFERING;
+    yt.ready();
+    expect(heard.at(-1)).toMatchObject({ playing: false, buffering: true, started: true });
   });
 
   it.each([
@@ -841,6 +865,7 @@ describe('a video already going when its player first answers (19 QA issue 3)', 
       status: 'ready',
       started: true,
       playing: true,
+      buffering: false,
       seconds: 9,
       rate: 1.5,
     });
