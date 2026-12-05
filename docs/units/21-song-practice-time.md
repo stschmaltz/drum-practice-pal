@@ -232,3 +232,38 @@ Read every list in `docs/plan.md`. Only two units had lines: Unit 18's (one line
 ### Results
 
 `npm run check` green: 174 files, 7316 tests (7310 before, plus the review's six). `npm run test:db` green: 10 files, 345 tests. `npm run e2e` on a fresh build (`E2E_PORT=4193`, a stale preview server holding 4173), after `npm run db:seed`: 714 passed, 75 skipped (the specs' own size-bound skips), 0 failed. `count-in.spec.ts` and `auth.spec.ts` passed in the full run, so Readability's three failures were flakes under load (one was the local auth server's `AuthRetryableFetchError` creating a test user), not this branch: neither spec reads anything this unit changed beyond the Tab page now logging a whole song's session, which says nothing on screen. Nothing committed.
+
+## Build (Copilot review)
+
+### The comment, verified
+
+Copilot on #53 (`SongPage.tsx:271`): recording tracking was mounted in `SongPlayer`, inside `SongFileGate`, while `RecordingBar` sits outside the gate and can play while the tab's file or settings load, or after the download failed. Confirmed, and it was Build's own Gaps 1 and 2 (the Unit 18 Carried forward line). Three page tests written first all failed for that reason (no session sent; in the third, the 10 s the late tracker saw was under the minimum and dropped).
+
+### Fix
+
+- `usePracticeTracker` and `useSittingRecorder` moved from `SongPlayer` up to `SongScreen`, above `SongFileGate`, with `wholeSong` (the source switch and `useRecordingStatus`) built there. One tracker for the tab, its loops and the recordings, as before.
+- `SongPlayer` reports the tab to it: `useReportTabPractice` sends `{ player, status, speedRatio, loop: { id, name } }` in one layout effect (one value, so a loop and its speed that change in one render still reach the tracker together, before paint and before any passive effect) and `null` as it unmounts. `useTabPractice` in `SongScreen` holds it, `NO_TAB` (no player, `loading`) until then, so the tab counts nothing while it isn't there.
+- `SongScreen` is keyed by song id (`SongPage`), so moving to another song ends the open session as leaving the route does (`unobserved`), as when the tracker went with the keyed `SongPlayer`.
+- With no `SongPlayer` on the page (file loading or failed), `SongScreen` draws `SessionNotice` itself, so a recording's session that waits offline or fails to save still says so. Once the player is there the notice is its, under the score, as before.
+- `SongPlayer` no longer takes `playAlong`; it takes `tracker` and `onTabPractice`.
+
+### Tests
+
+`SongPage.test.tsx`, "practice time on a recording (21 Test)" › "before the tab's file is in (Copilot review on #53)":
+
+- "a video played while the tab's file is still downloading logs its session" (download held; one `original` session of 40 s, no engine made).
+- "a video played after the tab's file failed to download logs its session" (45 s).
+- "the tab arriving under a playing video is still one tracker: one session of the video, then the tab's own" (35 s before the file, the player loads, 10 s more: nothing sent at the load; Tab ends one `original` session of 45 s from the start; then 40 s of the tab is one `tab` session; two in all, no loop session).
+
+### Async windows and inputs
+
+- **The tab's file or settings loading, or failed.** Inputs: the video plays, pauses, buffers, changes rate (timed as on any recording); a source switch (ends the recording's session; on Tab nothing counts until the player is there); leaving the screen (`unobserved`); a hidden page (the recording's rule). The file arriving mid-video: the player's first report changes no target (the recording wins in `practiceTargetOf`), so the session runs on.
+- **The report's one-commit lag.** The tracker hears the tab a layout pass after `SongPlayer` renders, before paint; status, speed and loop arrive in one value, so nothing is seen half-changed.
+
+### Checklist
+
+New row in section 2, "Mounted inside a gate it doesn't need", beside "Listening while a stand-in for the state says so" (its structural cousin: a mount standing in for the state). No existing row covered work that belongs to the whole screen placed under a gate because its inputs were there.
+
+### Gaps closed
+
+Known gaps 1 and 2 above; the Unit 18 Carried forward line is gone.

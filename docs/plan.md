@@ -630,7 +630,7 @@ Split from Unit 14 when it was re-walked (2026-11-27). Planned in outline; detai
 
 **Carried forward**
 
-- From 21 Build: the session tracker lives in `SongPlayer`, inside `SongFileGate`, so a recording's play time is only timed once the tab's file and settings are in. Every song has a tab today; a link-only song has no `SongPlayer`, so its recording would log nothing. Move the tracker (with `wholeSong`) up to `SongScreen` when songs can lack a tab. (docs/units/21-song-practice-time.md, Build)
+None yet.
 
 ### 16 Songs first and practice progress
 

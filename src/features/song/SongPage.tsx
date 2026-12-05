@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
@@ -18,13 +26,14 @@ import {
   isRunning,
   type PlayerService,
   type PlayerSnapshot,
+  type PlayerStatus,
 } from '@/features/player/PlayerService';
 import { ratioToPercent } from '@/features/player/speed';
 import { bpmAtSpeed } from '@/features/player/tempo';
 import { usePlayer } from '@/features/player/usePlayer';
 import { useAppBannerLayout } from '@/features/offline/useAppBannerLayout';
 import { practiceTargetOf, type WholeSong } from '@/features/practice/trackerFeed';
-import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
+import { usePracticeTracker, type PracticeTracker } from '@/features/practice/usePracticeTracker';
 import {
   loopPractised,
   songPractised,
@@ -99,14 +108,60 @@ import {
  */
 export function SongPage() {
   const { id = '' } = useParams();
-  return <SongGate songId={id}>{(song) => <SongScreen song={song} />}</SongGate>;
+  // Keyed by song: another song is another screen, so the session open on this one ends as
+  // the screen goes, as it does when the route is left.
+  return <SongGate songId={id}>{(song) => <SongScreen key={song.id} song={song} />}</SongGate>;
 }
+
+/**
+ * What the tab's player tells the screen, for the practice tracker that sits
+ * above the file gate. Reported as one value, so a loop and its speed that
+ * change in one render ("Play loop" on another loop) reach the tracker together.
+ */
+interface TabPractice {
+  player: PlayerService | null;
+  status: PlayerStatus;
+  speedRatio: number;
+  loop: { id: string; name: string } | null;
+}
+
+/** No tab's player on the page: its file or settings still on their way, or failed. */
+const NO_TAB: TabPractice = { player: null, status: 'loading', speedRatio: 1, loop: null };
 
 function SongScreen({ song }: { song: Song }) {
   const sources = useSongSources(song.id);
   const video = sources.choice.state === 'recording' ? sources.choice.video : null;
   const onRecording = sources.choice.state !== 'tab';
   const recording = useRecordingSession(onRecording, video?.link.barOneSeconds ?? null);
+  // What the switch is on, a video still waited for included: its time is that source's.
+  const playAlong = sources.shown === 'tab' ? null : sources.shown;
+  const tab = useTabPractice();
+  const videoStatus = useRecordingStatus(recording.session?.player ?? null);
+  // With no loop set, the tab is the whole song; on a recording, the video is (Unit 21).
+  const wholeSong: WholeSong = {
+    songId: song.id,
+    recording:
+      playAlong === null || recording.session === null
+        ? null
+        : {
+            source: playAlong,
+            playing: videoStatus.playing,
+            buffering: videoStatus.buffering,
+            rate: videoStatus.rate,
+          },
+  };
+  // Here, not with the tab's player: the video plays while the tab's file is still on its way,
+  // or after it failed, and that is practice too (Copilot review on #53). One tracker for the
+  // tab, its loops and the recordings, so a switch between them ends one session and opens
+  // the next, and nothing is counted twice.
+  const tracker = usePracticeTracker(
+    tab.value.player,
+    tab.value,
+    tab.value.loop?.id ?? null,
+    wholeSong,
+  );
+  // A loop practised from the panel, and the whole song, are summed up on the song's overview.
+  useSittingRecorder(song.id, practisedOn(tab.value.loop, wholeSong), tracker.sitting);
   return (
     <div className="flex flex-col gap-4">
       <BackLink to={songPath(song.id)}>{song.title}</BackLink>
@@ -134,11 +189,13 @@ function SongScreen({ song }: { song: Song }) {
             drumTrackIndex={song.drum_track_index}
             initialOptions={initialOptions}
             recording={recording.session}
-            // What the switch is on, a video still waited for included: its time is that source's.
-            playAlong={sources.shown === 'tab' ? null : sources.shown}
+            tracker={tracker}
+            onTabPractice={tab.report}
           />
         )}
       </SongFileGate>
+      {/* With no tab's player on the page, a recording's session still says how its save went. */}
+      {!tab.mounted && <SessionNotice tracker={tracker} loops={undefined} />}
     </div>
   );
 }
@@ -198,7 +255,8 @@ function SongPlayer({
   drumTrackIndex,
   initialOptions,
   recording,
-  playAlong,
+  tracker,
+  onTabPractice,
 }: {
   songId: string;
   fileBytes: Uint8Array;
@@ -212,8 +270,10 @@ function SongPlayer({
    * there, and Space plays and pauses it. Null on the tab.
    */
   recording: RecordingSession | null;
-  /** The recording the source switch is on, whose play time is practice of it; null on the tab. */
-  playAlong: 'original' | 'drumless' | null;
+  /** The screen's practice tracker (it outlives this player: `SongScreen`). */
+  tracker: PracticeTracker;
+  /** Tells the screen's tracker where the tab stands. */
+  onTabPractice: (tab: TabPractice | null) => void;
 }) {
   const onRecording = recording !== null;
   const { scoreRef, scrollRef, player, snapshot } = usePlayer({
@@ -254,23 +314,7 @@ function SongPlayer({
   // Under a recording the loop form is put away, unless one is still saving (hidden): until
   // it has closed, taps are its own.
   useTapSeeksVideo(player, recording, followed.barTimes, practice.editor === null);
-  // With no loop set, the tab is the whole song; on a recording, the video is (Unit 21).
-  const video = useRecordingStatus(recording?.player ?? null);
-  const wholeSong: WholeSong = {
-    songId,
-    recording:
-      playAlong === null || !onRecording
-        ? null
-        : {
-            source: playAlong,
-            playing: video.playing,
-            buffering: video.buffering,
-            rate: video.rate,
-          },
-  };
-  const tracker = usePracticeTracker(player, snapshot, practice.activeLoop?.id ?? null, wholeSong);
-  // A loop practised from the panel, and the whole song, are summed up on the song's overview.
-  useSittingRecorder(songId, practisedOn(practice.activeLoop, wholeSong), tracker.sitting);
+  useReportTabPractice(onTabPractice, player, snapshot, practice.activeLoop);
   // Every change of the playing loop's speed is saved as it is made (no "Save speed").
   useSaveLoopSpeed(songId, practice.activeLoop, snapshot.speedRatio);
   const linkedForm = useLinkedLoopForm(songId, snapshot, practice, loops.data);
@@ -414,6 +458,40 @@ function SongPlayer({
       </p>
     </div>
   );
+}
+
+/**
+ * The tab's state as `SongPlayer` last reported it (`report`), `NO_TAB` while
+ * no player is on the page; `mounted` once one is.
+ */
+function useTabPractice() {
+  const [reported, report] = useState<TabPractice | null>(null);
+  return { value: reported ?? NO_TAB, mounted: reported !== null, report };
+}
+
+/**
+ * Reports the tab's player, status, speed and loop to the screen's tracker in
+ * a layout effect, so the screen renders with them before the browser paints
+ * (and before any passive effect, the tracker's included), and takes the
+ * report back as the player goes.
+ */
+function useReportTabPractice(
+  report: (tab: TabPractice | null) => void,
+  player: PlayerService | null,
+  { status, speedRatio }: PlayerSnapshot,
+  loop: { id: string; name: string } | null,
+) {
+  const loopId = loop?.id ?? null;
+  const loopName = loop?.name ?? '';
+  useLayoutEffect(() => {
+    report({
+      player,
+      status,
+      speedRatio,
+      loop: loopId === null ? null : { id: loopId, name: loopName },
+    });
+  }, [report, player, status, speedRatio, loopId, loopName]);
+  useLayoutEffect(() => () => report(null), [report]);
 }
 
 /** What the play screen is practising, named as the overview's summary names it. */

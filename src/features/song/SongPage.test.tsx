@@ -3385,8 +3385,104 @@ describe('SongPage recordings (Unit 14)', () => {
       expect(songSessionsSent()).toHaveLength(1);
     });
 
-    // StrictMode: this file's engine mock doesn't load under it, and the tracker sits with the
-    // tab's player, so the double mount is usePracticeTracker.test.tsx's (21 Test).
+    // Copilot review on #53: the tracker lived with the tab's player, inside the gate that
+    // waits for the tab's file, while the video above it could already play.
+    describe('before the tab’s file is in (Copilot review on #53)', () => {
+      /** Holds the tab's file download until `release` is called. */
+      const holdFileDownload = () => {
+        const served = storageResult.getMockImplementation();
+        let release = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        storageResult.mockImplementation(async (call: StorageCall) => {
+          await held;
+          return served!(call);
+        });
+        return () => release();
+      };
+
+      it('a video played while the tab’s file is still downloading logs its session', async () => {
+        serve({ links: [original] });
+        holdFileDownload();
+        renderSong(`${SONG_A}?source=original`);
+        await frameShown();
+        expect(screen.getByText('Downloading the song…')).toBeInTheDocument();
+        const video = currentRecordingPlayer();
+        act(() => video.playAt(0));
+        later(40);
+        act(() => video.pauseAt(40));
+
+        await waitFor(() => expect(songSessionsSent()).toHaveLength(1));
+        expect(songSessionsSent()[0]).toEqual(
+          expect.objectContaining({ source: 'original', duration_seconds: 40, speed_ratio: 1 }),
+        );
+        expect(engines).toHaveLength(0);
+      });
+
+      it('a video played after the tab’s file failed to download logs its session', async () => {
+        serve({ links: [original] });
+        storageResult.mockResolvedValue(fail('Object not found'));
+        renderSong(`${SONG_A}?source=original`);
+        await frameShown();
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          "Couldn't download this song's file.",
+        );
+        const video = currentRecordingPlayer();
+        act(() => video.playAt(0));
+        later(45);
+        act(() => video.pauseAt(45));
+
+        await waitFor(() => expect(songSessionsSent()).toHaveLength(1));
+        expect(songSessionsSent()[0]).toEqual(
+          expect.objectContaining({ source: 'original', duration_seconds: 45 }),
+        );
+      });
+
+      it('the tab arriving under a playing video is still one tracker: one session of the video, then the tab’s own', async () => {
+        serve({ links: [original] });
+        const releaseFile = holdFileDownload();
+        const user = renderSong(`${SONG_A}?source=original`);
+        await frameShown();
+        const video = currentRecordingPlayer();
+        act(() => video.playAt(0));
+        later(35);
+        releaseFile();
+        await waitFor(() => expect(engines[0]?.loadScore).toHaveBeenCalled());
+        const engine = engines[0]!;
+        act(() => engine.finishLoading({ barCount: 16, trackCount: 3 }));
+        later(10);
+        await settle();
+        // The tab's player opening under the video ends nothing and starts nothing.
+        expect(songSessionsSent()).toEqual([]);
+
+        await user.click(await screen.findByRole('radio', { name: 'Tab' }));
+        await waitFor(() => expect(songSessionsSent()).toHaveLength(1));
+        expect(songSessionsSent()[0]).toEqual(
+          expect.objectContaining({
+            source: 'original',
+            started_at: '2026-12-05T18:00:00.000Z',
+            duration_seconds: 45,
+          }),
+        );
+
+        await user.click(playButton());
+        act(() => engine.fire('stateChanged', { playing: true }));
+        later(40);
+        await user.click(playButton());
+        act(() => engine.fire('stateChanged', { playing: false }));
+        await waitFor(() => expect(songSessionsSent()).toHaveLength(2));
+        expect(songSessionsSent()[1]).toEqual(
+          expect.objectContaining({ source: 'tab', duration_seconds: 40 }),
+        );
+        await settle();
+        expect(songSessionsSent()).toHaveLength(2);
+        expect(loopSessionsSent()).toEqual([]);
+      });
+    });
+
+    // StrictMode: this file's engine mock doesn't load under it, so the double mount is
+    // usePracticeTracker.test.tsx's (21 Test).
   });
 
   describe('offline', () => {
