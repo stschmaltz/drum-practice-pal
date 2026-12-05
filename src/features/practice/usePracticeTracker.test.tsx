@@ -21,6 +21,7 @@ import { loopPlayer, usePlayerSnapshot } from '@/test/loopPlayer';
 import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import { sessionKeys } from './sessionKeys';
 import type { PracticeSession } from './sessions';
+import type { WholeSong } from './trackerFeed';
 import { usePracticeTracker } from './usePracticeTracker';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
@@ -1533,5 +1534,137 @@ describe('a sign-out the server forces while a loop plays (Unit 20 batch 6, QA i
 
     expect(logged()).toEqual([]);
     expect((await offlineDb.outbox.toArray()).map((entry) => entry.userId)).toEqual([USER]);
+  });
+});
+
+describe('the whole song (Unit 21)', () => {
+  /** Every song_sessions row sent through supabase-js so far. */
+  const songLogged = () =>
+    queryResult.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.table === 'song_sessions' && opArgs(call, 'upsert'))
+      .map((call) => opArgs(call, 'upsert')?.[0] as Record<string, unknown>);
+
+  type Props = { loopId: string | null; wholeSong: WholeSong | null };
+
+  /** The tracker as the play screen wires it: the loop and the whole song are props. */
+  function renderPlayScreen(initial: Props) {
+    const { engine, player } = loopPlayer();
+    const queryClient = testQueryClient();
+    const hook = renderHook(
+      ({ loopId, wholeSong }: Props) =>
+        usePracticeTracker(player, usePlayerSnapshot(player), loopId, wholeSong),
+      { wrapper: wrapperFor(queryClient, signedInAs(USER)), initialProps: initial },
+    );
+    const seconds = (count: number) => vi.setSystemTime(Date.now() + count * 1000);
+    const play = () =>
+      act(() => {
+        player.play();
+        engine.fire('stateChanged', { playing: true });
+      });
+    const pause = () =>
+      act(() => {
+        player.pause();
+        engine.fire('stateChanged', { playing: false });
+      });
+    return { hook, player, seconds, play, pause, queryClient };
+  }
+
+  const TAB: WholeSong = { songId: 'song-1', recording: null };
+  const original = (playing: boolean, rate = 1): WholeSong => ({
+    songId: 'song-1',
+    recording: { source: 'original', playing, rate },
+  });
+
+  it('a minute of the tab with no loop set logs one tab session of the song', async () => {
+    const view = renderPlayScreen({ loopId: null, wholeSong: TAB });
+    view.play();
+    view.seconds(60);
+    view.pause();
+
+    await waitFor(() => expect(songLogged()).toHaveLength(1));
+    expect(songLogged()[0]).toEqual({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
+      user_id: USER,
+      song_id: 'song-1',
+      source: 'tab',
+      started_at: '2026-11-23T18:00:00.000Z',
+      duration_seconds: 60,
+      speed_ratio: 1,
+    });
+    expect(logged()).toEqual([]);
+  });
+
+  it('a loop, then the whole song: each logged under its own kind', async () => {
+    const view = renderPlayScreen({ loopId: 'loop-a', wholeSong: TAB });
+    view.play();
+    view.seconds(45);
+    // Exit loop mid-play: the whole song plays on.
+    view.hook.rerender({ loopId: null, wholeSong: TAB });
+    view.seconds(40);
+    view.pause();
+
+    await waitFor(() => expect(songLogged()).toHaveLength(1));
+    expect(logged()).toEqual([
+      expect.objectContaining({ loop_id: 'loop-a', duration_seconds: 45 }),
+    ]);
+    expect(songLogged()[0]).toMatchObject({ source: 'tab', duration_seconds: 40 });
+  });
+
+  it("a video's time counts while the page is hidden, and ends with keepalive when it pauses there", async () => {
+    const view = renderPlayScreen({ loopId: null, wholeSong: original(false) });
+    view.hook.rerender({ loopId: null, wholeSong: original(true, 0.75) });
+    view.seconds(60);
+    setVisibility('hidden');
+    view.seconds(60);
+    expect(keptAlive()).toEqual([]);
+
+    view.hook.rerender({ loopId: null, wholeSong: original(false, 0.75) });
+
+    await waitFor(() => expect(keptAlive()).toHaveLength(1));
+    expect(keptAlive()[0]).toMatchObject({
+      song_id: 'song-1',
+      source: 'original',
+      duration_seconds: 120,
+      speed_ratio: 0.75,
+    });
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('/rest/v1/song_sessions');
+    expect(songLogged()).toEqual([]);
+  });
+
+  it('the tab keeps the hidden-page rule: hiding the page ends its session', async () => {
+    const view = renderPlayScreen({ loopId: null, wholeSong: TAB });
+    view.play();
+    view.seconds(40);
+    setVisibility('hidden');
+
+    await waitFor(() => expect(keptAlive()).toHaveLength(1));
+    expect(keptAlive()[0]).toMatchObject({ source: 'tab', duration_seconds: 40 });
+  });
+
+  it('switching source ends one session and opens the next; the tab under a video never counts', async () => {
+    const view = renderPlayScreen({ loopId: null, wholeSong: original(true) });
+    view.seconds(50);
+    view.hook.rerender({
+      loopId: null,
+      wholeSong: { songId: 'song-1', recording: { source: 'drumless', playing: true, rate: 1 } },
+    });
+    view.seconds(35);
+    view.hook.rerender({ loopId: null, wholeSong: TAB });
+
+    await waitFor(() => expect(songLogged()).toHaveLength(2));
+    expect(songLogged().map((row) => [row.source, row.duration_seconds])).toEqual([
+      ['original', 50],
+      ['drumless', 35],
+    ]);
+  });
+
+  it('a video playing as the screen goes is logged as it goes', async () => {
+    const view = renderPlayScreen({ loopId: null, wholeSong: original(true) });
+    view.seconds(45);
+    view.hook.unmount();
+
+    await waitFor(() => expect(songLogged()).toHaveLength(1));
+    expect(songLogged()[0]).toMatchObject({ source: 'original', duration_seconds: 45 });
   });
 });

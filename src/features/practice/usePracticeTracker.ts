@@ -9,14 +9,9 @@ import { randomUuid } from '@/lib/randomUuid';
 import { sessionMinPlaySeconds } from './debugPractice';
 import { startKeepaliveSend } from './keepaliveSends';
 import { logSessionOnExit } from './sessionsApi';
-import {
-  countRepeat,
-  observe,
-  trackerPhase,
-  type SessionRecord,
-  type TrackerState,
-} from './sessionTracker';
+import { countRepeat, observe, type TrackedRecord, type TrackerState } from './sessionTracker';
 import { sittingProgress, tallySitting, type SittingProgress, type SittingTally } from './sittings';
+import { trackerFeed, type WholeSong } from './trackerFeed';
 import {
   keepSessionForNextSignIn,
   logSessionUnobserved,
@@ -43,9 +38,15 @@ interface Departure {
 const STAYING: Departure = { leaving: false, via: 'mutation' };
 
 /**
- * Logs loop practice for the song page: feeds the player's status, the loop
- * being practiced and the speed to the session tracker (sessionTracker.ts has
- * the rules), and sends each session that ends.
+ * Logs practice for a player screen: feeds what is being practised (the loop,
+ * or on the play screen the whole song from the tab or a recording: Unit 21),
+ * whether it sounds and its speed to the session tracker (sessionTracker.ts
+ * has the rules, trackerFeed.ts the choice), and sends each session that ends.
+ *
+ * `wholeSong` is the play screen's: with no loop set its tab is the whole
+ * song, and a recording on show is that source, timed from the video's own
+ * `playing` (hidden page or not) at its rate. A loop's practice screen leaves
+ * it out: "Show whole song" there is still the loop's time.
  *
  * - While the page is on show a session goes through the usual mutation.
  * - From a hidden page or `pagehide` it goes with `keepalive`, which the
@@ -63,14 +64,15 @@ const STAYING: Departure = { leaving: false, via: 'mutation' };
  *   in the outbox under the user it was practised by and not sent: the replay
  *   logs it when that user signs in here again (`signedOutSince`).
  *
- * It also keeps the sitting on the loop that is open (sittings.ts): every
- * session since the loop was opened, added up. `sitting()` reads it; nothing
+ * It also keeps the sitting on the loop or source that is open (sittings.ts):
+ * every session since it was opened, added up. `sitting()` reads it; nothing
  * is said when a session is logged (no Session complete: Shane, 2026-11-27).
  */
 export function usePracticeTracker(
   player: PlayerService | null,
   snapshot: Pick<PlayerSnapshot, 'status' | 'speedRatio'>,
   activeLoopId: string | null,
+  wholeSong: WholeSong | null = null,
 ) {
   const auth = useAuth();
   const user = useSignedInUser();
@@ -78,17 +80,17 @@ export function usePracticeTracker(
   const { mutateAsync: logSession } = useLogSession();
 
   const tracker = useRef<TrackerState>(null);
-  const [lastLogged, setLastLogged] = useState<SessionRecord | null>(null);
-  const [unsaved, setUnsaved] = useState<SessionRecord[]>([]);
+  const [lastLogged, setLastLogged] = useState<TrackedRecord | null>(null);
+  const [unsaved, setUnsaved] = useState<TrackedRecord[]>([]);
   // Sent through the mutation and not answered yet: offline, these are waiting for the connection.
-  const [waiting, setWaiting] = useState<SessionRecord[]>([]);
+  const [waiting, setWaiting] = useState<TrackedRecord[]>([]);
   // The sitting on the loop open now, less the session still open in `tracker`.
   const sittingTally = useRef<SittingTally | null>(null);
 
   const { status, speedRatio } = snapshot;
   const userId = user.id;
   // What the page-level listeners read: they outlive the render that set them up.
-  const latest = useRef({ loopId: activeLoopId, status, speedRatio });
+  const latest = useRef({ loopId: activeLoopId, status, speedRatio, wholeSong });
   // Held here because `pagehide` can't wait for anything, the session included.
   const accessToken = useRef(auth.session?.access_token ?? null);
   useEffect(() => {
@@ -109,7 +111,7 @@ export function usePracticeTracker(
    * mutation takes a hold of its own a moment after it starts), then let go.
    */
   const sendNow = useCallback(
-    (record: SessionRecord, queued?: OutboxHold) => {
+    (record: TrackedRecord, queued?: OutboxHold) => {
       setWaiting((records) => withRecord(records, record));
       // The promise, not mutate()'s callbacks: those only run for the latest call,
       // and two sessions can be on their way at once (a retry of several, say).
@@ -132,7 +134,7 @@ export function usePracticeTracker(
 
   /** With `keepalive`, for a page that is hidden or going away. */
   const sendOnExit = useCallback(
-    (record: SessionRecord, token: string, queued: OutboxHold) => {
+    (record: TrackedRecord, token: string, queued: OutboxHold) => {
       // Counted as on its way until its answer is dealt with (keepaliveSends.ts).
       const answered = startKeepaliveSend(userId);
       void logSessionOnExit(token, userId, record).then((result) => {
@@ -161,7 +163,7 @@ export function usePracticeTracker(
             sessionLogged(queryClient, userId, record);
             setLastLogged(record);
           } else {
-            sessionLoopGone(queryClient, userId);
+            sessionLoopGone(queryClient, userId, record);
           }
         } finally {
           // After the fallback has started: it is pending in the mutation cache from its
@@ -174,7 +176,7 @@ export function usePracticeTracker(
   );
 
   const send = useCallback(
-    (record: SessionRecord, via: SendVia) => {
+    (record: TrackedRecord, via: SendVia) => {
       // The user was signed out before this session ended (the screen is unmounting for
       // it): kept under their id for their next sign-in, and sent by nobody until then.
       if (signedOutSince()) {
@@ -206,22 +208,23 @@ export function usePracticeTracker(
     ({ leaving, via }: Departure) => {
       const hidden = document.visibilityState === 'hidden';
       const now = Date.now();
+      const feed = trackerFeed({ ...latest.current, pageHidden: hidden });
       const step = observe(
         tracker.current,
         {
           now,
-          loopId: leaving ? null : latest.current.loopId,
-          phase: trackerPhase(latest.current.status, hidden),
-          speedRatio: latest.current.speedRatio,
+          target: leaving ? null : feed.target,
+          phase: feed.phase,
+          speedRatio: feed.speedRatio,
         },
         { newId: randomUuid, minPlaySeconds: sessionMinPlaySeconds() },
       );
       tracker.current = step.state;
-      // The loop really open, also as the page is left: a page that comes back from the
+      // What is really open, also as the page is left: a page that comes back from the
       // back/forward cache carries its sitting on, though its session ended.
       sittingTally.current = tallySitting(
         sittingTally.current,
-        { now, loopId: latest.current.loopId, speedRatio: latest.current.speedRatio },
+        { now, target: feed.target, speedRatio: feed.speedRatio },
         step.ended,
       );
       if (!step.ended) return;
@@ -232,11 +235,40 @@ export function usePracticeTracker(
   );
 
   // Every change the tracker cares about. The loop and the speed arrive in one
-  // render when "Play loop" switches loops, so the tracker sees them together.
+  // render when "Play loop" switches loops, so the tracker sees them together;
+  // so do a source switch and the video's state.
+  const songId = wholeSong?.songId ?? null;
+  const recording = wholeSong?.recording ?? null;
+  const recordingSource = recording?.source ?? null;
+  const recordingPlaying = recording?.playing ?? false;
+  const recordingRate = recording?.rate ?? 1;
   useEffect(() => {
-    latest.current = { loopId: activeLoopId, status, speedRatio };
+    latest.current = {
+      loopId: activeLoopId,
+      status,
+      speedRatio,
+      wholeSong:
+        songId === null
+          ? null
+          : {
+              songId,
+              recording:
+                recordingSource === null
+                  ? null
+                  : { source: recordingSource, playing: recordingPlaying, rate: recordingRate },
+            },
+    };
     sync(STAYING);
-  }, [activeLoopId, status, speedRatio, sync]);
+  }, [
+    activeLoopId,
+    status,
+    speedRatio,
+    songId,
+    recordingSource,
+    recordingPlaying,
+    recordingRate,
+    sync,
+  ]);
 
   useEffect(() => {
     if (!player) return;
@@ -280,8 +312,9 @@ export function usePracticeTracker(
   }, [sendNow, unsaved]);
 
   /**
-   * The sitting on the loop open now, read at the call: a screen that shows it
-   * re-renders on a timer. Null in jam mode and before the loop has been heard of.
+   * The sitting on the loop or source open now, read at the call: a screen
+   * that shows it re-renders on a timer. Null with nothing practised, and
+   * before it has been heard of.
    */
   const sitting = useCallback(
     (): SittingProgress | null =>
@@ -299,11 +332,11 @@ export function usePracticeTracker(
 }
 
 // Both give back the same array when nothing changes, so the state update renders nothing.
-function withRecord(records: SessionRecord[], record: SessionRecord): SessionRecord[] {
+function withRecord(records: TrackedRecord[], record: TrackedRecord): TrackedRecord[] {
   return records.some((kept) => kept.id === record.id) ? records : [...records, record];
 }
 
-function withoutRecord(records: SessionRecord[], record: SessionRecord): SessionRecord[] {
+function withoutRecord(records: TrackedRecord[], record: TrackedRecord): TrackedRecord[] {
   return records.some((kept) => kept.id === record.id)
     ? records.filter((kept) => kept.id !== record.id)
     : records;

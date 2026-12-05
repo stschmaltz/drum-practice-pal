@@ -517,6 +517,21 @@ describe('the poll, through every way a video stops and goes on (19 Test)', () =
     expect(heard.at(-1)).toMatchObject({ seconds: 12.25 });
   });
 
+  // Unit 21: a recording's practice time counts while the page is hidden and the video plays
+  // on, so its pause and its end must still be heard there: they end the session.
+  it('hears the video pause, and end, while the page is hidden', async () => {
+    const { heard, yt } = await setup();
+    yt.ready();
+    yt.state(PLAYING);
+    setVisibility('hidden');
+    yt.state(PAUSED);
+    expect(heard.at(-1)).toMatchObject({ playing: false, started: true });
+    yt.state(PLAYING);
+    expect(heard.at(-1)).toMatchObject({ playing: true });
+    yt.state(0);
+    expect(heard.at(-1)).toMatchObject({ playing: false });
+  });
+
   it('a page that comes back to a paused video says where it is once, and nothing more while it stands still', async () => {
     const { heard, yt, PAUSED_CLOCK_POLL_MS } = await setup();
     yt.ready();

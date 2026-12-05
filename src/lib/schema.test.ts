@@ -12,6 +12,7 @@ import {
   SESSION_MAX_DURATION_SECONDS,
   BAR_ONE_SECONDS_MAX,
   SONG_LINK_KINDS,
+  SONG_SESSION_SOURCES,
   SONG_LINK_URL_MAX_LENGTH,
   SONG_TEMPO_MAX,
   SONG_TEXT_MAX_LENGTH,
@@ -140,6 +141,18 @@ describe('matches the migrations', () => {
   it('session duration bound', () => {
     expect(readMigration('20261123010000_session_sanity.sql')).toContain(
       `check (duration_seconds <= ${SESSION_MAX_DURATION_SECONDS})`,
+    );
+  });
+
+  it('whole-song sessions: sources, duration and speed bounds', () => {
+    const songSessions = readMigration('20261205000000_song_sessions.sql');
+    const sources = SONG_SESSION_SOURCES.map((source) => `'${source}'`).join(', ');
+    expect(songSessions).toContain(`create type public.song_session_source as enum (${sources})`);
+    expect(songSessions).toContain(
+      `check (duration_seconds >= 0 and duration_seconds <= ${SESSION_MAX_DURATION_SECONDS})`,
+    );
+    expect(songSessions).toContain(
+      `speed_ratio between ${SPEED_RATIO_MIN} and ${SPEED_RATIO_MAX.toFixed(1)}`,
     );
   });
 

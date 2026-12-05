@@ -144,6 +144,48 @@ export type Database = {
           },
         ];
       };
+      song_sessions: {
+        Row: {
+          created_at: string;
+          duration_seconds: number;
+          id: string;
+          song_id: string;
+          source: Database['public']['Enums']['song_session_source'];
+          speed_ratio: number;
+          started_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          duration_seconds: number;
+          id?: string;
+          song_id: string;
+          source: Database['public']['Enums']['song_session_source'];
+          speed_ratio: number;
+          started_at: string;
+          user_id?: string;
+        };
+        Update: {
+          created_at?: string;
+          duration_seconds?: number;
+          id?: string;
+          song_id?: string;
+          source?: Database['public']['Enums']['song_session_source'];
+          speed_ratio?: number;
+          started_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'song_sessions_song_fkey';
+            columns: ['song_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'songs';
+            referencedColumns: ['id', 'user_id'];
+          },
+        ];
+      };
       songs: {
         Row: {
           artist: string;
@@ -256,6 +298,7 @@ export type Database = {
         | 'woodblock_low';
       song_link_kind: 'original' | 'drumless' | 'other';
       song_link_provider: 'youtube' | 'spotify' | 'web';
+      song_session_source: 'tab' | 'original' | 'drumless';
     };
     CompositeTypes: {
       [_ in never]: never;
@@ -380,6 +423,7 @@ export const Constants = {
       ],
       song_link_kind: ['original', 'drumless', 'other'],
       song_link_provider: ['youtube', 'spotify', 'web'],
+      song_session_source: ['tab', 'original', 'drumless'],
     },
   },
 } as const;

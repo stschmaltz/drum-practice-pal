@@ -159,7 +159,7 @@ describe('sessionLoopGone', () => {
     const forSong = loopKeys.forSong(USER, 'song-1');
     queryClient.setQueryData(forSong, []);
 
-    sessionLoopGone(queryClient, USER);
+    sessionLoopGone(queryClient, USER, record);
 
     expect(isInvalidated(queryClient, practiceKey)).toBe(true);
     expect(isInvalidated(queryClient, forSong)).toBe(true);
@@ -172,7 +172,7 @@ describe('sessionLoopGone', () => {
     pendingWrite(queryClient, loopKeys.writes(USER));
     expect(queryClient.isMutating({ mutationKey: loopKeys.writes(USER) })).toBe(1);
 
-    sessionLoopGone(queryClient, USER);
+    sessionLoopGone(queryClient, USER, record);
 
     expect(isInvalidated(queryClient, practiceKey)).toBe(false);
   });

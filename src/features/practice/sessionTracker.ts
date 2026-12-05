@@ -3,21 +3,55 @@
  * function takes the tracker's state and the time, and returns the next state
  * plus the session that ended, if one did. usePracticeTracker.ts feeds it.
  *
- * The rules (docs/plan.md, Unit 09):
- * - Only loop practice counts, and only time the loop is sounding: count-ins,
- *   pauses and time the page is hidden are left out.
+ * The rules (docs/plan.md, Units 09 and 21):
+ * - What is practised is a loop, or the whole song from one source (the tab
+ *   with no loop set, or a YouTube recording playing in the app): a
+ *   `PracticeTarget`. Only time it is sounding counts: count-ins, pauses and
+ *   (for the tab and loops) time the page is hidden are left out.
  * - A session is logged when playback stops with at least SESSION_MIN_PLAY_SECONDS
  *   of play time. A shorter stretch is kept and added to when playback carries
  *   on, so three 15-second goes at a fill are one session.
- * - Leaving the loop (another loop, back to the whole song, the loop deleted,
- *   the page left) ends the session: it is logged if long enough, dropped if not.
+ * - Changing what is practised (another loop, back to the whole song, another
+ *   source, the loop deleted, the page left) ends the session: it is logged if
+ *   long enough, dropped if not.
  * - A session's speed is the speed most of it was played at (the later one on
  *   a tie), not the speed it ended on: ten minutes at 80% and a last minute's
  *   try at 100% is practice at 80% (Unit 17).
  */
 import type { PlayerStatus } from '@/features/player/PlayerService';
 import { ratioToPercent } from '@/features/player/speed';
+import type { Database } from '@/lib/database.types';
 import { SESSION_MAX_DURATION_SECONDS } from '@/lib/schema';
+
+/** What a whole-song session was played along to (Unit 21): the tab's synth, or a YouTube recording. */
+export type SongSource = Database['public']['Enums']['song_session_source'];
+
+/**
+ * What is being practised: a loop, or the whole song from one source. The
+ * tracker's key: a change of it ends the session under way.
+ */
+export type PracticeTarget =
+  { kind: 'loop'; loopId: string } | { kind: 'song'; songId: string; source: SongSource };
+
+export function loopTarget(loopId: string): PracticeTarget {
+  return { kind: 'loop', loopId };
+}
+
+export function wholeSongTarget(songId: string, source: SongSource): PracticeTarget {
+  return { kind: 'song', songId, source };
+}
+
+/** One string per target, for a dependency list or a map: equal exactly when `sameTarget` is. */
+export function targetKey(target: PracticeTarget): string {
+  return target.kind === 'loop'
+    ? `loop:${target.loopId}`
+    : `song:${target.songId}:${target.source}`;
+}
+
+export function sameTarget(a: PracticeTarget | null, b: PracticeTarget | null): boolean {
+  if (a === null || b === null) return a === b;
+  return targetKey(a) === targetKey(b);
+}
 
 /** Play time a session needs before it is worth logging. Tunable. */
 export const SESSION_MIN_PLAY_SECONDS = 30;
@@ -29,11 +63,11 @@ export interface SpeedTime {
   playedMs: number;
 }
 
-/** A session under way: one loop, from the first moment it sounded. */
+/** A session under way: one loop or whole song, from the first moment it sounded. */
 export interface OpenSession {
   /** Chosen when the session opens and kept through every retry, so it can't be logged twice. */
   id: string;
-  loopId: string;
+  target: PracticeTarget;
   /** Wall-clock ms when the loop first sounded. */
   startedAt: number;
   /** Play time banked from stretches that have ended, in ms. */
@@ -46,10 +80,10 @@ export interface OpenSession {
   speedTimes: readonly SpeedTime[];
   /** When the stretch sounding now began; null while paused, counting in or hidden. */
   playingSince: number | null;
-  /** Loop passes completed. */
+  /** Loop passes completed. Always 0 for a whole song, which has no passes. */
   repeats: number;
   /**
-   * The speed last seen while this loop was the one being practiced: what the
+   * The speed last seen while this was what was being practiced: what the
    * stretch sounding now is played at, or the next one will be.
    */
   speedRatio: number;
@@ -57,8 +91,13 @@ export interface OpenSession {
 
 export type TrackerState = OpenSession | null;
 
-/** A finished session, ready to send: the practice_sessions columns in the app's terms. */
+/**
+ * A finished loop session, ready to send: the practice_sessions columns in the
+ * app's terms. No `kind` is ever set on it: records queued by builds before
+ * Unit 21 have none, and the outbox still holds them.
+ */
 export interface SessionRecord {
+  kind?: 'loop';
   id: string;
   loopId: string;
   /** ISO timestamp. */
@@ -68,11 +107,37 @@ export interface SessionRecord {
   repeats: number;
 }
 
+/** A finished whole-song session (Unit 21): the song_sessions columns in the app's terms. */
+export interface SongSessionRecord {
+  kind: 'song';
+  id: string;
+  songId: string;
+  source: SongSource;
+  /** ISO timestamp. */
+  startedAt: string;
+  durationSeconds: number;
+  speedRatio: number;
+}
+
+/** Any session the tracker ends: a loop's or a whole song's. Everything that sends one takes this. */
+export type TrackedRecord = SessionRecord | SongSessionRecord;
+
+export function isSongSessionRecord(record: TrackedRecord): record is SongSessionRecord {
+  return record.kind === 'song';
+}
+
+/** What a finished session was practice of. */
+export function recordTarget(record: TrackedRecord): PracticeTarget {
+  return isSongSessionRecord(record)
+    ? wholeSongTarget(record.songId, record.source)
+    : loopTarget(record.loopId);
+}
+
 /**
- * What the loop is doing. `sounding`: playing, with the page on show.
- * `countingIn`: a count-in is clicking (before the start or before a repeat);
- * its time isn't practice, but it doesn't end the session either. `stopped`:
- * paused, stopped, not loaded, or the page is hidden.
+ * What is sounding. `sounding`: playing (for the tab and loops, with the page
+ * on show). `countingIn`: a count-in is clicking (before the start or before a
+ * repeat); its time isn't practice, but it doesn't end the session either.
+ * `stopped`: paused, stopped, not loaded, or (the tab) the page is hidden.
  */
 export type TrackerPhase = 'sounding' | 'countingIn' | 'stopped';
 
@@ -80,8 +145,8 @@ export type TrackerPhase = 'sounding' | 'countingIn' | 'stopped';
 export interface TrackerInput {
   /** Wall-clock ms (Date.now()). */
   now: number;
-  /** The loop being practiced; null in jam mode, and when the page is being left. */
-  loopId: string | null;
+  /** What is being practised; null when nothing is (a screen with no loop), and when the page is being left. */
+  target: PracticeTarget | null;
   phase: TrackerPhase;
   speedRatio: number;
 }
@@ -89,7 +154,7 @@ export interface TrackerInput {
 export interface TrackerStep {
   state: TrackerState;
   /** The session this step ended, to be logged; null when none ended or it was too short. */
-  ended: SessionRecord | null;
+  ended: TrackedRecord | null;
 }
 
 export interface TrackerOptions {
@@ -145,30 +210,37 @@ function mainSpeedRatio(session: OpenSession): number {
 }
 
 /** A session with nothing still sounding (withStretchBanked), as the record to log. */
-function recordOf(session: OpenSession): SessionRecord {
-  const { playedMs } = session;
+function recordOf(session: OpenSession): TrackedRecord {
+  const { playedMs, target } = session;
+  const startedAt = new Date(session.startedAt).toISOString();
+  // The database refuses longer; a clock that jumped ahead mid-session is the only way there.
+  const durationSeconds = Math.min(Math.round(playedMs / 1000), SESSION_MAX_DURATION_SECONDS);
+  const speedRatio = mainSpeedRatio(session);
+  if (target.kind === 'song') {
+    const { songId, source } = target;
+    return { kind: 'song', id: session.id, songId, source, startedAt, durationSeconds, speedRatio };
+  }
   return {
     id: session.id,
-    loopId: session.loopId,
-    startedAt: new Date(session.startedAt).toISOString(),
-    // The database refuses longer; a clock that jumped ahead mid-session is the only way there.
-    durationSeconds: Math.min(Math.round(playedMs / 1000), SESSION_MAX_DURATION_SECONDS),
-    speedRatio: mainSpeedRatio(session),
+    loopId: target.loopId,
+    startedAt,
+    durationSeconds,
+    speedRatio,
     repeats: session.repeats,
   };
 }
 
 /** The session, nothing still sounding, as a record if it has enough play time to be logged, else null. */
-function recordIfLongEnough(session: OpenSession, minPlayMs: number): SessionRecord | null {
+function recordIfLongEnough(session: OpenSession, minPlayMs: number): TrackedRecord | null {
   return session.playedMs >= minPlayMs ? recordOf(session) : null;
 }
 
-/** A session opens the moment a loop sounds; in jam mode, or before that moment, there is none. */
+/** A session opens the moment what is practised sounds; with nothing practised, or before that moment, there is none. */
 function sessionOpenedBy(input: TrackerInput, newId: () => string): TrackerState {
-  if (input.loopId === null || input.phase !== 'sounding') return null;
+  if (input.target === null || input.phase !== 'sounding') return null;
   return {
     id: newId(),
-    loopId: input.loopId,
+    target: input.target,
     startedAt: input.now,
     playedMs: 0,
     speedTimes: [],
@@ -179,8 +251,9 @@ function sessionOpenedBy(input: TrackerInput, newId: () => string): TrackerState
 }
 
 /**
- * Takes in the page's state after any change to it (the loop, the player's
- * status, the speed, the page's visibility) and says which session ended.
+ * Takes in the page's state after any change to it (what is practised, the
+ * player's status, the speed, the page's visibility) and says which session
+ * ended.
  */
 export function observe(
   state: TrackerState,
@@ -189,9 +262,9 @@ export function observe(
 ): TrackerStep {
   const minPlayMs = minPlaySeconds * 1000;
 
-  if (state && state.loopId !== input.loopId) {
-    // Left the loop. Only its own speeds count, never the input's: "Play loop"
-    // on another loop sets that loop's saved speed in the same step.
+  if (state && !sameTarget(state.target, input.target)) {
+    // Left the loop or the source. Only its own speeds count, never the input's:
+    // "Play loop" on another loop sets that loop's saved speed in the same step.
     const ended = recordIfLongEnough(withStretchBanked(state, input.now), minPlayMs);
     return { state: sessionOpenedBy(input, newId), ended };
   }
@@ -224,9 +297,13 @@ export function observe(
   return { state: { ...banked, speedRatio: input.speedRatio }, ended: null };
 }
 
-/** A loop pass ended (the player's `loopWrapped`). Nothing to count outside a session. */
+/**
+ * A loop pass ended (the player's `loopWrapped`). Nothing to count outside a
+ * loop's session: a whole song has no passes (and none is played with a range
+ * set, so none should arrive).
+ */
 export function countRepeat(state: TrackerState): TrackerState {
-  return state ? { ...state, repeats: state.repeats + 1 } : state;
+  return state?.target.kind === 'loop' ? { ...state, repeats: state.repeats + 1 } : state;
 }
 
 /**
@@ -238,4 +315,15 @@ export function trackerPhase(status: PlayerStatus, pageHidden: boolean): Tracker
   if (pageHidden) return 'stopped';
   if (status === 'playing') return 'sounding';
   return status === 'countingIn' ? 'countingIn' : 'stopped';
+}
+
+/**
+ * The tracker's phase for a YouTube recording (Unit 21): the video's own
+ * `playing`, with the page on show or hidden. On a laptop the app's tab can
+ * be in the background while its video plays on, and that is still practice
+ * (Shane, 2026-12-05). A phone that locks stops the video (iOS), so its time
+ * stops with it. A recording has no count-in.
+ */
+export function recordingPhase(playing: boolean): TrackerPhase {
+  return playing ? 'sounding' : 'stopped';
 }

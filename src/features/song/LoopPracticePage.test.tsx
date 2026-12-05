@@ -28,6 +28,7 @@ import { historyBack, renderRoutes, RouteMarker, settle, testQueryClient } from 
 import { LoopPracticePage } from './LoopPracticePage';
 import { SongOverviewPage } from './SongOverviewPage';
 import { FRESH_READ_WAIT_MS } from './useGaveUpWaiting';
+import { loopTarget } from '@/features/practice/sessionTracker';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
 
@@ -85,7 +86,7 @@ function serve(saved: Loop[] = [chorus, verse]) {
   queryResult.mockImplementation(async (call) => {
     if (call.table === 'user_settings') return ok(settingsRow);
     if (call.table === 'loops') return loops.answer(call);
-    if (call.table === 'practice_sessions') return ok([]);
+    if (call.table === 'practice_sessions' || call.table === 'song_sessions') return ok([]);
     return ok(song);
   });
   storageResult.mockImplementation(async ({ method, args }: StorageCall) =>
@@ -1080,8 +1081,8 @@ describe('LoopPracticePage', () => {
         expect(readVisitSittings()).toEqual([
           {
             songId: SONG,
-            loopId: CHORUS_ID,
-            loopName: 'Chorus fill',
+            target: loopTarget(CHORUS_ID),
+            name: 'Chorus fill',
             beganAt: expect.any(Number) as number,
             playedSeconds: 85,
             repeats: 3,
@@ -1101,7 +1102,9 @@ describe('LoopPracticePage', () => {
         await playing.user.click(screen.getByRole('link', { name: 'Tempo Change' }));
         expect(await screen.findByText('At song overview')).toBeInTheDocument();
 
-        expect(readVisitSittings()).toMatchObject([{ loopId: CHORUS_ID, playedSeconds: 50 }]);
+        expect(readVisitSittings()).toMatchObject([
+          { target: loopTarget(CHORUS_ID), playedSeconds: 50 },
+        ]);
         // And the session is logged as it always was, by the screen's unmount.
         await waitFor(() => expect(sessionLogs()).toHaveLength(1));
       });
@@ -1121,7 +1124,7 @@ describe('LoopPracticePage', () => {
         await screen.findByRole('heading', { level: 1, name: 'Verse' });
 
         expect(readVisitSittings()).toMatchObject([
-          { loopId: CHORUS_ID, loopName: 'Chorus fill', playedSeconds: 45 },
+          { target: loopTarget(CHORUS_ID), name: 'Chorus fill', playedSeconds: 45 },
         ]);
 
         await waitFor(() => expect(speed()).toHaveTextContent('100%'));
@@ -1131,8 +1134,8 @@ describe('LoopPracticePage', () => {
         expect(await screen.findByText('At song overview')).toBeInTheDocument();
 
         expect(readVisitSittings()).toMatchObject([
-          { loopId: CHORUS_ID, playedSeconds: 45, startSpeedRatio: 0.708333 },
-          { loopId: VERSE_ID, loopName: 'Verse', playedSeconds: 40, startSpeedRatio: 1 },
+          { target: loopTarget(CHORUS_ID), playedSeconds: 45, startSpeedRatio: 0.708333 },
+          { target: loopTarget(VERSE_ID), name: 'Verse', playedSeconds: 40, startSpeedRatio: 1 },
         ]);
       });
 

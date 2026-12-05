@@ -1,6 +1,7 @@
 /**
  * "Where the time went": play time per song in the chosen period (Unit 17).
- * Pure. A session belongs to its loop's song.
+ * Pure. A loop's session belongs to its loop's song, and a whole song's
+ * (Unit 21) to its song, named by the title read with it.
  */
 import { inRange, rangeStart, type StatsRange, type StatsSession } from './totals';
 
@@ -35,9 +36,9 @@ export const SONG_TIME_SHOWN = 5;
 
 /**
  * Play time per song in the range, most first (then by title, so equal times
- * keep their order between renders). A session whose loop isn't in the list
- * (deleted on another device, the cache not caught up) counts towards "Other"
- * rather than vanishing, so the rows still add up to the period's total.
+ * keep their order between renders). A session whose song can't be named (a
+ * loop deleted on another device, the cache not caught up) counts towards
+ * "Other" rather than vanishing, so the rows still add up to the period's total.
  */
 export function timeBySong(
   sessions: readonly StatsSession[],
@@ -54,18 +55,14 @@ export function timeBySong(
   for (const session of sessions) {
     if (!inRange(session.started_at, start)) continue;
     totalSeconds += session.duration_seconds;
-    const loop = loopsById.get(session.loop_id);
-    if (!loop) {
+    const of = songOf(session, loopsById);
+    if (!of) {
       unknownSeconds += session.duration_seconds;
       continue;
     }
-    const song = bySong.get(loop.song_id) ?? {
-      songId: loop.song_id,
-      title: loop.song.title,
-      seconds: 0,
-    };
+    const song = bySong.get(of.songId) ?? { ...of, seconds: 0 };
     song.seconds += session.duration_seconds;
-    bySong.set(loop.song_id, song);
+    bySong.set(of.songId, song);
   }
   const ranked = [...bySong.values()].sort(
     (a, b) =>
@@ -82,6 +79,25 @@ export function timeBySong(
       rest.length > 0 || unknownSeconds > 0 ? { songs: rest.length, seconds: otherSeconds } : null,
     totalSeconds,
   };
+}
+
+/**
+ * The song a session's time goes to, with its name; null when it can't be
+ * named: a loop not in the list, or a whole song just logged whose name isn't
+ * cached and which no loop names either.
+ */
+function songOf(
+  session: StatsSession,
+  loopsById: ReadonlyMap<string, SongTimeLoop>,
+): { songId: string; title: string } | null {
+  if (session.kind === 'song') {
+    const title =
+      session.song?.title ??
+      [...loopsById.values()].find((loop) => loop.song_id === session.song_id)?.song.title;
+    return title === undefined ? null : { songId: session.song_id, title };
+  }
+  const loop = loopsById.get(session.loop_id);
+  return loop ? { songId: loop.song_id, title: loop.song.title } : null;
 }
 
 /**

@@ -74,6 +74,7 @@ import {
 import { readVisitSittings } from '@/features/practice/visitSittings';
 import { SongPage } from './SongPage';
 import { FRESH_READ_WAIT_MS } from './useGaveUpWaiting';
+import { loopTarget } from '@/features/practice/sessionTracker';
 
 /** Unfolds the controls bar, which folds to a strip while playback runs. */
 async function showControls(user: ReturnType<typeof userEvent.setup>) {
@@ -1820,7 +1821,7 @@ describe('SongPage practice sessions', () => {
     await waitFor(() => expect(screen.getByTestId('active-loop')).toHaveTextContent('Chorus'));
 
     expect(readVisitSittings()).toMatchObject([
-      { loopId: 'verse', loopName: 'Verse', playedSeconds: 40, endSpeedRatio: 0.8 },
+      { target: loopTarget('verse'), name: 'Verse', playedSeconds: 40, endSpeedRatio: 0.8 },
     ]);
   });
 

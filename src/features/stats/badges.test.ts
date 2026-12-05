@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { BADGES, badgeProgress, newlyEarned, nextUpBadges, type BadgeInput } from './badges';
 
@@ -307,5 +308,31 @@ describe('nextUpBadges, edges', () => {
     expect([...nextUp, ...rest].every((badge) => !badge.earned)).toBe(true);
     expect(ids([...nextUp, ...rest]).sort()).toEqual(ids(unearned).sort());
     expect(nextUp).toHaveLength(3);
+  });
+});
+
+describe('badgeProgress, whole-song sessions (Unit 21)', () => {
+  it('counts their time towards the hours, and no passes', () => {
+    const badges = byId({
+      sessions: [
+        session(day(1), 1800, 50),
+        songStatsSession(new Date(day(2)), { duration_seconds: 1800 }),
+      ],
+      loops: [],
+    });
+    expect(badges['hours-1']).toMatchObject({ earned: true });
+    expect(badges['passes-100']).toMatchObject({ current: 50, earned: false });
+  });
+
+  it('counts their days towards a streak', () => {
+    const badges = byId({
+      sessions: [
+        session(day(1)),
+        songStatsSession(new Date(day(2))),
+        songStatsSession(new Date(day(3))),
+      ],
+      loops: [],
+    });
+    expect(badges['streak-3']).toMatchObject({ earned: true });
   });
 });

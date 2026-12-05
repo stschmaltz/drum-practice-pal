@@ -1,6 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
+import { loopTarget, wholeSongTarget } from './sessionTracker';
 import type { Sitting, SittingProgress } from './sittings';
-import { useSittingRecorder, useVisitSittings } from './useVisitSittings';
+import {
+  loopPractised,
+  useSittingRecorder,
+  useVisitSittings,
+  type Practised,
+} from './useVisitSittings';
 import {
   clearVisitSittings,
   clearVisitSittingsOf,
@@ -15,8 +21,8 @@ const T0 = new Date(2026, 10, 27, 18).getTime();
 function sitting(overrides: Partial<Sitting> = {}): Sitting {
   return {
     songId: 'song-1',
-    loopId: 'loop-a',
-    loopName: 'Verse fill',
+    target: loopTarget('loop-a'),
+    name: 'Verse fill',
     beganAt: T0,
     playedSeconds: 720,
     repeats: 20,
@@ -68,7 +74,7 @@ describe('the store of the visit’s sittings', () => {
 
   it('empties one song, or all but one', () => {
     recordVisitSitting(sitting(), 30);
-    recordVisitSitting(sitting({ songId: 'song-2', loopId: 'loop-x' }), 30);
+    recordVisitSitting(sitting({ songId: 'song-2', target: loopTarget('loop-x') }), 30);
     keepVisitSittingsOf('song-2');
     expect(readVisitSittings().map((kept) => kept.songId)).toEqual(['song-2']);
     clearVisitSittingsOf('song-2');
@@ -131,7 +137,7 @@ describe('useVisitSittings', () => {
 
 describe('useSittingRecorder', () => {
   const progress = (loopId: string, playedSeconds = 60): SittingProgress => ({
-    loopId,
+    target: loopTarget(loopId),
     beganAt: T0,
     playedSeconds,
     repeats: 4,
@@ -144,10 +150,13 @@ describe('useSittingRecorder', () => {
     // What the tracker would say: it still holds the loop being left when it is read.
     const current = { sitting: null as SittingProgress | null };
     const read = () => current.sitting;
-    const view = renderHook(({ loop }: Props) => useSittingRecorder('song-1', loop, read), {
-      initialProps: { loop },
-      reactStrictMode: strict,
-    });
+    const view = renderHook(
+      ({ loop }: Props) => useSittingRecorder('song-1', loopPractised(loop), read),
+      {
+        initialProps: { loop },
+        reactStrictMode: strict,
+      },
+    );
     return { ...view, current };
   }
 
@@ -163,7 +172,7 @@ describe('useSittingRecorder', () => {
     view.current.sitting = progress('loop-a');
     view.rerender({ loop: { id: 'loop-b', name: 'Chorus' } });
     expect(readVisitSittings()).toEqual([
-      { ...progress('loop-a'), songId: 'song-1', loopName: 'Verse fill' },
+      { ...progress('loop-a'), songId: 'song-1', name: 'Verse fill' },
     ]);
   });
 
@@ -187,7 +196,7 @@ describe('useSittingRecorder', () => {
     view.rerender({ loop: { id: 'loop-a', name: 'Verse fill (hard)' } });
     expect(readVisitSittings()).toEqual([]);
     view.unmount();
-    expect(readVisitSittings()[0]).toMatchObject({ loopName: 'Verse fill (hard)' });
+    expect(readVisitSittings()[0]).toMatchObject({ name: 'Verse fill (hard)' });
   });
 
   it('keeps no sitting the tracker has for another loop', () => {
@@ -210,5 +219,48 @@ describe('useSittingRecorder', () => {
     view.current.sitting = progress('loop-a');
     view.unmount();
     expect(readVisitSittings()).toHaveLength(1);
+  });
+});
+
+describe('useSittingRecorder, the whole song (Unit 21)', () => {
+  const WHOLE_SONG = wholeSongTarget('song-1', 'tab');
+  const ORIGINAL = wholeSongTarget('song-1', 'original');
+  const progress = (target: Practised['target']): SittingProgress => ({
+    target,
+    beganAt: T0,
+    playedSeconds: 90,
+    repeats: 0,
+    startSpeedRatio: 1,
+    endSpeedRatio: 1,
+  });
+
+  it('keeps the tab’s sitting under "Whole song" when the switch goes to the Original', () => {
+    const current = { sitting: progress(WHOLE_SONG) as SittingProgress | null };
+    const view = renderHook(
+      ({ practised }: { practised: Practised | null }) =>
+        useSittingRecorder('song-1', practised, () => current.sitting),
+      { initialProps: { practised: { target: WHOLE_SONG, name: 'Whole song' } } },
+    );
+    view.rerender({ practised: { target: ORIGINAL, name: 'Original' } });
+    expect(readVisitSittings()).toEqual([
+      { ...progress(WHOLE_SONG), songId: 'song-1', name: 'Whole song' },
+    ]);
+  });
+
+  it('keeps the whole song’s sitting when a loop is set, and the loop’s when it is left again', () => {
+    const current = { sitting: progress(WHOLE_SONG) as SittingProgress | null };
+    const view = renderHook(
+      ({ practised }: { practised: Practised | null }) =>
+        useSittingRecorder('song-1', practised, () => current.sitting),
+      {
+        initialProps: { practised: { target: WHOLE_SONG, name: 'Whole song' } } as {
+          practised: Practised | null;
+        },
+      },
+    );
+    view.rerender({ practised: loopPractised({ id: 'loop-a', name: 'Verse fill' }) });
+    current.sitting = progress(loopTarget('loop-a'));
+    view.rerender({ practised: { target: WHOLE_SONG, name: 'Whole song' } });
+    expect(readVisitSittings().map((kept) => kept.name)).toEqual(['Whole song', 'Verse fill']);
   });
 });

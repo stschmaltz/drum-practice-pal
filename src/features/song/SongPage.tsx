@@ -23,8 +23,15 @@ import { ratioToPercent } from '@/features/player/speed';
 import { bpmAtSpeed } from '@/features/player/tempo';
 import { usePlayer } from '@/features/player/usePlayer';
 import { useAppBannerLayout } from '@/features/offline/useAppBannerLayout';
+import { songSourceName } from '@/features/practice/songSessions';
+import { practiceTargetOf, type WholeSong } from '@/features/practice/trackerFeed';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
-import { useSittingRecorder } from '@/features/practice/useVisitSittings';
+import {
+  loopPractised,
+  useSittingRecorder,
+  type Practised,
+} from '@/features/practice/useVisitSittings';
+import { useRecordingStatus } from '@/features/recordings/useRecordingPlayer';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { announcementText } from '@/lib/announcement';
 import { songPath } from '@/lib/routes';
@@ -79,6 +86,11 @@ import {
  * then in page layout at every width (`readAlong`), so a phone shows lines
  * down the page that scroll with the window under the video.
  *
+ * Playing the whole song counts as practice (Unit 21): the tab with no loop
+ * set, or a recording on show while its video plays (hidden page or not), is
+ * logged as a whole-song session of that source, as a loop's time is logged
+ * as the loop's (usePracticeTracker).
+ *
  * Once a video has been lined up with the tab (Unit 19: "Bar 1 starts now",
  * under the video, saved with the link) the bar the video is on is marked on
  * the score and kept on show, from the video's own clock; a tap on a bar
@@ -122,6 +134,8 @@ function SongScreen({ song }: { song: Song }) {
             drumTrackIndex={song.drum_track_index}
             initialOptions={initialOptions}
             recording={recording.session}
+            // What the switch is on, a video still waited for included: its time is that source's.
+            playAlong={sources.shown === 'tab' ? null : sources.shown}
           />
         )}
       </SongFileGate>
@@ -184,6 +198,7 @@ function SongPlayer({
   drumTrackIndex,
   initialOptions,
   recording,
+  playAlong,
 }: {
   songId: string;
   fileBytes: Uint8Array;
@@ -197,6 +212,8 @@ function SongPlayer({
    * there, and Space plays and pauses it. Null on the tab.
    */
   recording: RecordingSession | null;
+  /** The recording the source switch is on, whose play time is practice of it; null on the tab. */
+  playAlong: 'original' | 'drumless' | null;
 }) {
   const onRecording = recording !== null;
   const { scoreRef, scrollRef, player, snapshot } = usePlayer({
@@ -237,9 +254,18 @@ function SongPlayer({
   // Under a recording the loop form is put away, unless one is still saving (hidden): until
   // it has closed, taps are its own.
   useTapSeeksVideo(player, recording, followed.barTimes, practice.editor === null);
-  const tracker = usePracticeTracker(player, snapshot, practice.activeLoop?.id ?? null);
-  // A loop practised from the panel is summed up on the song's overview like any other.
-  useSittingRecorder(songId, practice.activeLoop, tracker.sitting);
+  // With no loop set, the tab is the whole song; on a recording, the video is (Unit 21).
+  const video = useRecordingStatus(recording?.player ?? null);
+  const wholeSong: WholeSong = {
+    songId,
+    recording:
+      playAlong === null || !onRecording
+        ? null
+        : { source: playAlong, playing: video.playing, rate: video.rate },
+  };
+  const tracker = usePracticeTracker(player, snapshot, practice.activeLoop?.id ?? null, wholeSong);
+  // A loop practised from the panel, and the whole song, are summed up on the song's overview.
+  useSittingRecorder(songId, practisedOn(practice.activeLoop, wholeSong), tracker.sitting);
   // Every change of the playing loop's speed is saved as it is made (no "Save speed").
   useSaveLoopSpeed(songId, practice.activeLoop, snapshot.speedRatio);
   const linkedForm = useLinkedLoopForm(songId, snapshot, practice, loops.data);
@@ -383,6 +409,17 @@ function SongPlayer({
       </p>
     </div>
   );
+}
+
+/** What the play screen is practising, named as the overview's summary names it. */
+function practisedOn(
+  loop: { id: string; name: string } | null,
+  wholeSong: WholeSong,
+): Practised | null {
+  const target = practiceTargetOf(loop?.id ?? null, wholeSong);
+  if (target === null) return null;
+  if (target.kind === 'loop') return loopPractised(loop);
+  return { target, name: songSourceName(target.source) };
 }
 
 /**

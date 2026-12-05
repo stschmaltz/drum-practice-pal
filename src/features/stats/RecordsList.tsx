@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { smallHeadingClass, statValueClass } from '@/components/styles';
 import { dateSpan, shortDate, weekdayDate } from './dateLabels';
-import { practiceRecords } from './records';
+import { songSourceName } from '@/features/practice/songSessions';
+import { practiceRecords, type LongestSessionOf } from './records';
 import { daysLabel, minutesLabel } from './statLabels';
 import type { StatsData } from './statsData';
 
@@ -13,7 +14,7 @@ import type { StatsData } from './statsData';
 export function RecordsList({ sessions, loops, now }: StatsData & { now: Date }) {
   const { longestStreak: streak, bestDay, longestSession } = practiceRecords(sessions);
   if (!streak || !bestDay || !longestSession) return null;
-  const loopName = loops.find((loop) => loop.id === longestSession.loopId)?.name;
+  const what = longestSessionName(longestSession.of, loops);
   const sessionDay = shortDate(longestSession.startedAt, now);
   return (
     <dl className="grid grid-cols-1 divide-y divide-line border-y border-line">
@@ -28,10 +29,22 @@ export function RecordsList({ sessions, loops, now }: StatsData & { now: Date })
         value={minutesLabel(longestSession.seconds)}
         testId="record-session"
       >
-        {loopName ? `${loopName}, ${sessionDay}` : sessionDay}
+        {what ? `${what}, ${sessionDay}` : sessionDay}
       </Record>
     </dl>
   );
+}
+
+/**
+ * What the longest session was of: the loop's name, or the song's and the
+ * source's ("Back in Black · Original"); null when neither is known (a loop
+ * deleted since).
+ */
+function longestSessionName(of: LongestSessionOf, loops: StatsData['loops']): string | null {
+  if (of.kind === 'loop') return loops.find((loop) => loop.id === of.loopId)?.name ?? null;
+  return of.title === null
+    ? songSourceName(of.source)
+    : `${of.title} · ${songSourceName(of.source)}`;
 }
 
 function Record({

@@ -5,7 +5,13 @@ import {
   playedMsAt,
   SESSION_MIN_PLAY_SECONDS,
   trackerPhase,
-  type SessionRecord,
+  loopTarget,
+  recordingPhase,
+  recordTarget,
+  sameTarget,
+  targetKey,
+  wholeSongTarget,
+  type TrackedRecord,
   type TrackerInput,
   type TrackerPhase,
   type TrackerState,
@@ -18,14 +24,18 @@ const SECOND = 1000;
  * Drives the tracker the way the page does: one call per change, at a time
  * given in seconds from T0. Collects every session that ended.
  */
+/** A change of the page: `loopId` is short for the loop as the target, as most cases have it. */
+type Change = Partial<Omit<TrackerInput, 'now'>> & { loopId?: string | null };
+
 function tracking({ minPlaySeconds }: { minPlaySeconds?: number } = {}) {
   let state: TrackerState = null;
   let nextId = 1;
-  const ended: SessionRecord[] = [];
-  const input: Omit<TrackerInput, 'now'> = { loopId: null, phase: 'stopped', speedRatio: 1 };
+  const ended: TrackedRecord[] = [];
+  const input: Omit<TrackerInput, 'now'> = { target: null, phase: 'stopped', speedRatio: 1 };
 
-  const at = (seconds: number, change: Partial<Omit<TrackerInput, 'now'>>) => {
+  const at = (seconds: number, { loopId, ...change }: Change) => {
     Object.assign(input, change);
+    if (loopId !== undefined) input.target = loopId === null ? null : loopTarget(loopId);
     const step = observe(
       state,
       { ...input, now: T0 + seconds * SECOND },
@@ -582,7 +592,7 @@ describe('the speed of a session, window by window', () => {
     const t = tracking();
     t.at(0, { loopId: 'loop-a', phase: 'sounding', speedRatio: 0.6 });
     t.at(300, { loopId: 'loop-b', speedRatio: 0.6 });
-    expect(t.state()).toMatchObject({ loopId: 'loop-b', playedMs: 0, speedTimes: [] });
+    expect(t.state()).toMatchObject({ target: loopTarget('loop-b'), playedMs: 0, speedTimes: [] });
     t.at(310, { speedRatio: 0.9 });
 
     // On loop B: 10 s at 60%, 25 at 90%. Loop A's five minutes at 60% don't count here.
@@ -646,7 +656,7 @@ describe('leaving the loop', () => {
     });
     expect(t.state()).toMatchObject({
       id: 'session-2',
-      loopId: 'loop-b',
+      target: loopTarget('loop-b'),
       startedAt: T0 + 45 * SECOND,
       repeats: 0,
       speedRatio: 1.1,
@@ -745,5 +755,133 @@ describe('trackerPhase', () => {
     ['ready', true, 'stopped'],
   ])('%s with the page hidden=%s is %s', (status, hidden, phase) => {
     expect(trackerPhase(status, hidden)).toBe(phase);
+  });
+});
+
+describe('recordingPhase (Unit 21)', () => {
+  it('is the video’s own playing, with no count-in and no say for the page', () => {
+    expect(recordingPhase(true)).toBe('sounding');
+    expect(recordingPhase(false)).toBe('stopped');
+  });
+});
+
+describe('the whole song (Unit 21)', () => {
+  const WHOLE_SONG = wholeSongTarget('song-1', 'tab');
+  const ORIGINAL = wholeSongTarget('song-1', 'original');
+  const DRUMLESS = wholeSongTarget('song-1', 'drumless');
+
+  it('a minute of the tab with no loop set is one tab session of the song, with no passes', () => {
+    const t = tracking();
+    t.at(0, { target: WHOLE_SONG, phase: 'sounding', speedRatio: 0.9 });
+    t.wrap();
+
+    expect(t.at(60, { phase: 'stopped' })).toEqual({
+      kind: 'song',
+      id: 'session-1',
+      songId: 'song-1',
+      source: 'tab',
+      startedAt: '2026-11-23T18:00:00.000Z',
+      durationSeconds: 60,
+      speedRatio: 0.9,
+    });
+  });
+
+  it('a 20-second go logs nothing until it is added to', () => {
+    const t = tracking();
+    t.at(0, { target: WHOLE_SONG, phase: 'sounding' });
+    expect(t.at(20, { phase: 'stopped' })).toBeNull();
+    t.at(100, { phase: 'sounding' });
+    expect(t.at(115, { phase: 'stopped' })).toMatchObject({ kind: 'song', durationSeconds: 35 });
+  });
+
+  it('a count-in adds no time', () => {
+    const t = tracking();
+    t.at(0, { target: WHOLE_SONG, phase: 'countingIn' });
+    t.at(4, { phase: 'sounding' });
+    expect(t.at(64, { phase: 'stopped' })).toMatchObject({ durationSeconds: 60 });
+  });
+
+  it('a loop then the whole song then the loop: each logged under its own kind', () => {
+    const t = tracking();
+    t.at(0, { loopId: 'loop-a', phase: 'sounding', speedRatio: 0.7 });
+    // Exit loop mid-play: the whole song plays on from there.
+    const loop = t.at(600, { target: WHOLE_SONG, speedRatio: 1 });
+    const whole = t.at(720, { loopId: 'loop-a', speedRatio: 0.7 });
+    t.at(780, { phase: 'stopped' });
+
+    expect(loop).toMatchObject({ loopId: 'loop-a', durationSeconds: 600, speedRatio: 0.7 });
+    expect(whole).toMatchObject({
+      kind: 'song',
+      source: 'tab',
+      durationSeconds: 120,
+      speedRatio: 1,
+    });
+    expect(t.ended).toHaveLength(3);
+    expect(t.ended[2]).toMatchObject({ loopId: 'loop-a', durationSeconds: 60 });
+  });
+
+  it('a switch of source ends one session and opens the next', () => {
+    const t = tracking();
+    t.at(0, { target: ORIGINAL, phase: 'sounding' });
+    const original = t.at(300, { target: DRUMLESS });
+    t.at(400, { phase: 'stopped' });
+
+    expect(original).toMatchObject({ source: 'original', durationSeconds: 300 });
+    expect(t.ended[1]).toMatchObject({ source: 'drumless', durationSeconds: 100 });
+  });
+
+  it('a switch of source drops a stretch too short to log', () => {
+    const t = tracking();
+    t.at(0, { target: ORIGINAL, phase: 'sounding' });
+    expect(t.at(10, { target: WHOLE_SONG, phase: 'stopped' })).toBeNull();
+    expect(t.state()).toBeNull();
+  });
+
+  it('two songs on the same source are two things practised', () => {
+    const t = tracking();
+    t.at(0, { target: WHOLE_SONG, phase: 'sounding' });
+    const first = t.at(60, { target: wholeSongTarget('song-2', 'tab') });
+    expect(first).toMatchObject({ songId: 'song-1', durationSeconds: 60 });
+    expect(t.state()).toMatchObject({ target: wholeSongTarget('song-2', 'tab') });
+  });
+
+  it("a video's rate is its speed, the one most of it was played at", () => {
+    const t = tracking();
+    t.at(0, { target: ORIGINAL, phase: recordingPhase(true), speedRatio: 0.75 });
+    t.at(200, { speedRatio: 1 });
+    expect(t.at(260, { phase: recordingPhase(false) })).toMatchObject({ speedRatio: 0.75 });
+  });
+
+  it('countRepeat counts nothing on a whole song', () => {
+    const t = tracking();
+    t.at(0, { target: WHOLE_SONG, phase: 'sounding' });
+    t.wrap();
+    expect(t.state()).toMatchObject({ repeats: 0 });
+  });
+});
+
+describe('targets', () => {
+  it('are the same exactly when their key is', () => {
+    expect(sameTarget(loopTarget('a'), loopTarget('a'))).toBe(true);
+    expect(sameTarget(loopTarget('a'), loopTarget('b'))).toBe(false);
+    expect(sameTarget(wholeSongTarget('s', 'tab'), wholeSongTarget('s', 'tab'))).toBe(true);
+    expect(sameTarget(wholeSongTarget('s', 'tab'), wholeSongTarget('s', 'original'))).toBe(false);
+    expect(sameTarget(loopTarget('s'), wholeSongTarget('s', 'tab'))).toBe(false);
+    expect(sameTarget(null, null)).toBe(true);
+    expect(sameTarget(null, loopTarget('a'))).toBe(false);
+    expect(targetKey(wholeSongTarget('s', 'drumless'))).toBe('song:s:drumless');
+  });
+
+  it('a record says what it was practice of', () => {
+    expect(
+      recordTarget({
+        id: 'x',
+        loopId: 'a',
+        startedAt: '',
+        durationSeconds: 1,
+        speedRatio: 1,
+        repeats: 0,
+      }),
+    ).toEqual(loopTarget('a'));
   });
 });

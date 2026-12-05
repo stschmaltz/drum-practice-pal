@@ -14,6 +14,7 @@ import { PLAYER_ERROR_MESSAGES } from '@/features/player/playerMessages';
 import type { PlayerSnapshot } from '@/features/player/PlayerService';
 import { ratioToPercent } from '@/features/player/speed';
 import { durationLabel } from '@/features/practice/sessions';
+import { isSongSessionRecord } from '@/features/practice/sessionTracker';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useOnline } from '@/lib/network';
 import { sessionNoticeKind } from './sessionNotice';
@@ -230,7 +231,7 @@ function useSessionNoticeLine({
       </p>
     );
   }
-  if (kind !== 'logged' || !lastLogged) return null;
+  if (kind !== 'logged' || !lastLogged || isSongSessionRecord(lastLogged)) return null;
   const loopName = loops?.find((loop) => loop.id === lastLogged.loopId)?.name;
   return (
     <p role="status" className="text-sm text-ink-muted" data-testid="session-logged">

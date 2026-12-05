@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type { Song } from '@/features/library/songForm';
 import { songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
 import type { OutboxEntry } from '@/features/offline/offlineDb';
@@ -20,7 +21,8 @@ import {
   type LogSessionResult,
 } from './sessionsApi';
 import { sessionFromRecord, type PracticeSession } from './sessions';
-import type { SessionRecord } from './sessionTracker';
+import { isSongSessionRecord, type SessionRecord, type TrackedRecord } from './sessionTracker';
+import { songSessionFromRecord, type AnySession } from './songSessions';
 
 /** One loop's practice history, newest first. */
 export function useLoopSessions(loopId: string) {
@@ -31,7 +33,7 @@ export function useLoopSessions(loopId: string) {
   });
 }
 
-/** Every session of the user, oldest first: the streak, the Stats page and the badges. */
+/** Every session of the user, loops' and whole songs', oldest first: the streak, the Stats page and the badges. */
 export function useAllSessions() {
   const user = useSignedInUser();
   return useQuery({
@@ -43,11 +45,34 @@ export function useAllSessions() {
 /**
  * Brings the caches in line with a session that is now in the database,
  * however it got there (the mutation below, or the tracker's keepalive
- * request). The session joins its loop's history if that is cached. The
- * server alone knows what else moved: the loop's last_practiced_at, and with
- * it the order of On the go and of the library's "recently practiced".
+ * request). A loop's session joins its loop's history if that is cached, and
+ * any session joins the list of every session. The server alone knows what
+ * else moved: the loop's last_practiced_at or the song's last_played_at, and
+ * with them the order of the Songs list's "recently practised".
  */
-export function sessionLogged(queryClient: QueryClient, userId: string, record: SessionRecord) {
+export function sessionLogged(queryClient: QueryClient, userId: string, record: TrackedRecord) {
+  // The streak and the totals count it at once, as the song overview's practice summary does.
+  const everyKey = sessionKeys.every(userId);
+  const logged: AnySession = isSongSessionRecord(record)
+    ? songSessionFromRecord(record, cachedSongTitle(queryClient, userId, record.songId))
+    : sessionFromRecord(record);
+  queryClient.setQueryData<AnySession[]>(everyKey, (sessions) =>
+    sessions && !sessions.some((session) => session.id === record.id)
+      ? [...sessions, logged]
+      : sessions,
+  );
+  void queryClient.invalidateQueries({ queryKey: everyKey });
+  if (!isSongSessionRecord(record)) loopSessionLogged(queryClient, userId, record);
+  refreshSongsWhenIdle(queryClient, userId);
+}
+
+/** The song's name from its row, cached by the screen it was played on; null if it isn't. */
+function cachedSongTitle(queryClient: QueryClient, userId: string, songId: string): string | null {
+  return queryClient.getQueryData<Song | null>(songKeys.detail(userId, songId))?.title ?? null;
+}
+
+/** A loop's session also joins its history, and moves its loop in the lists. */
+function loopSessionLogged(queryClient: QueryClient, userId: string, record: SessionRecord) {
   const historyKey = sessionKeys.forLoop(userId, record.loopId);
   queryClient.setQueryData<PracticeSession[]>(historyKey, (sessions) =>
     sessions && !sessions.some((session) => session.id === record.id)
@@ -55,27 +80,28 @@ export function sessionLogged(queryClient: QueryClient, userId: string, record: 
       : sessions,
   );
   void queryClient.invalidateQueries({ queryKey: historyKey });
-  // The streak and the totals count it at once, as the song overview's practice summary does.
-  const everyKey = sessionKeys.every(userId);
-  queryClient.setQueryData<PracticeSession[]>(everyKey, (sessions) =>
-    sessions && !sessions.some((session) => session.id === record.id)
-      ? [...sessions, sessionFromRecord(record)]
-      : sessions,
-  );
-  void queryClient.invalidateQueries({ queryKey: everyKey });
   refetchLoopsWhenIdle(queryClient, userId);
-  if (queryClient.isMutating({ mutationKey: songKeys.writes(userId) }) === 0) {
+}
+
+// The Songs list's "recently practised" order moved with the session. Left to a song write
+// or a "recording opened" write still pending, which reads the list once it settles.
+function refreshSongsWhenIdle(queryClient: QueryClient, userId: string) {
+  const pending =
+    queryClient.isMutating({ mutationKey: songKeys.writes(userId) }) +
+    queryClient.isMutating({ mutationKey: songKeys.plays(userId) });
+  if (pending === 0) {
     void queryClient.invalidateQueries({ queryKey: songKeys.forUser(userId) });
   }
 }
 
 /**
- * A session refused because its loop is gone (deleted on another device):
- * nothing to log, but the lists still show the loop, and the song page would
- * go on looping it. Read them again.
+ * A session refused because its loop (or its song) is gone, deleted on
+ * another device: nothing to log, but the lists still show it, and the song
+ * page would go on looping it. Read them again.
  */
-export function sessionLoopGone(queryClient: QueryClient, userId: string) {
-  refetchLoopsWhenIdle(queryClient, userId);
+export function sessionLoopGone(queryClient: QueryClient, userId: string, record: TrackedRecord) {
+  if (isSongSessionRecord(record)) refreshSongsWhenIdle(queryClient, userId);
+  else refetchLoopsWhenIdle(queryClient, userId);
 }
 
 // A refetch while a write is pending would put the old row over its optimistic
@@ -95,7 +121,7 @@ function refetchLoopsWhenIdle(queryClient: QueryClient, userId: string) {
  */
 export function queueSession(
   userId: string,
-  record: SessionRecord,
+  record: TrackedRecord,
   signedInAt: number,
 ): OutboxHold {
   return putOutboxEntry(sessionEntry(userId, record), signedInAt);
@@ -107,11 +133,11 @@ export function queueSession(
  * mid-loop). It waits in the outbox under that user and is logged by the
  * replay when they sign in here again; sent now it could only go as nobody.
  */
-export function keepSessionForNextSignIn(userId: string, record: SessionRecord): Promise<void> {
+export function keepSessionForNextSignIn(userId: string, record: TrackedRecord): Promise<void> {
   return keepOutboxEntry(sessionEntry(userId, record));
 }
 
-function sessionEntry(userId: string, record: SessionRecord): OutboxEntry {
+function sessionEntry(userId: string, record: TrackedRecord): OutboxEntry {
   return { kind: 'session', id: record.id, userId, queuedAt: Date.now(), record };
 }
 
@@ -125,16 +151,16 @@ function sessionEntry(userId: string, record: SessionRecord): OutboxEntry {
 function logSessionOptions(queryClient: QueryClient, userId: string, signedInAt: number) {
   return {
     mutationKey: sessionKeys.logs(userId),
-    mutationFn: (record: SessionRecord) => sendRefreshingToken(() => logSession(userId, record)),
-    onMutate: async (record: SessionRecord): Promise<OutboxHold> => {
+    mutationFn: (record: TrackedRecord) => sendRefreshingToken(() => logSession(userId, record)),
+    onMutate: async (record: TrackedRecord): Promise<OutboxHold> => {
       const queued = queueSession(userId, record, signedInAt);
       await queued.stored;
       return queued;
     },
     ...queuedWriteRetry,
-    onSuccess: (result: LogSessionResult, record: SessionRecord) => {
+    onSuccess: (result: LogSessionResult, record: TrackedRecord) => {
       if (result === 'logged') sessionLogged(queryClient, userId, record);
-      else sessionLoopGone(queryClient, userId);
+      else sessionLoopGone(queryClient, userId, record);
     },
     // Answered either way: logged, its loop gone, or refused (it would be refused again).
     // Not answered at all with nobody signed in to send it: then the row stays (`settleHold`).
@@ -143,7 +169,7 @@ function logSessionOptions(queryClient: QueryClient, userId: string, signedInAt:
     onSettled: (
       _result: LogSessionResult | undefined,
       error: Error | null,
-      _record: SessionRecord,
+      _record: TrackedRecord,
       queued: OutboxHold | undefined,
     ) => queued && settleHold(queued, error),
   };
@@ -171,7 +197,7 @@ export function useLogSession() {
 export async function logSessionUnobserved(
   queryClient: QueryClient,
   userId: string,
-  record: SessionRecord,
+  record: TrackedRecord,
   signedInAt: number,
 ): Promise<boolean> {
   const mutation = queryClient

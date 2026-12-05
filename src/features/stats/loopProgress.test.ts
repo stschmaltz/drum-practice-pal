@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { songStatsSession } from '@/test/songStatsSession';
 import { hoursInLocalDay, inTimeZone } from '@/test/timeZone';
 import { dailySpeeds, loopProgress, speedChange } from './loopProgress';
-import type { StatsSession } from './totals';
+import type { LoopStatsSession, StatsSession } from './totals';
 
 const at = (year: number, month: number, day: number, hour = 12, minute = 0) =>
   new Date(year, month - 1, day, hour, minute);
 
 let nextId = 0;
-function session(date: Date, overrides: Partial<StatsSession> = {}): StatsSession {
+function session(date: Date, overrides: Partial<LoopStatsSession> = {}): LoopStatsSession {
   nextId += 1;
   return {
     id: `s${nextId}`,
@@ -357,4 +358,16 @@ describe.each([
       ]);
     },
   );
+});
+
+describe('whole-song sessions (Unit 21)', () => {
+  it('say nothing of a loop’s speed', () => {
+    const sessions: StatsSession[] = [
+      session(at(2026, 11, 20), { speed_ratio: 0.7 }),
+      songStatsSession(at(2026, 11, 20), { duration_seconds: 3600, speed_ratio: 1 }),
+    ];
+    expect(speeds(sessions)).toEqual([['2026-11-20', 70, 60]]);
+    const [progress] = loopProgress(sessions, [{ id: 'a', status: 'active' as const }]);
+    expect(progress).toMatchObject({ startPercent: 70, nowPercent: 70, seconds: 60 });
+  });
 });

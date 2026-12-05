@@ -14,7 +14,7 @@
  */
 import Dexie, { type Table } from 'dexie';
 import type { LoopEdit } from '@/features/loops/loopForm';
-import type { SessionRecord } from '@/features/practice/sessionTracker';
+import type { TrackedRecord } from '@/features/practice/sessionTracker';
 
 export interface StoredSongFile {
   userId: string;
@@ -22,14 +22,14 @@ export interface StoredSongFile {
   bytes: Uint8Array;
 }
 
-/** A practice session to log, by the tracker's record (its id is the row's). */
+/** A practice session to log, a loop's or a whole song's, by the tracker's record (its id is the row's). */
 export interface QueuedSession {
   kind: 'session';
   /** The session's own id, so queueing it twice keeps one entry. */
   id: string;
   userId: string;
   queuedAt: number;
-  record: SessionRecord;
+  record: TrackedRecord;
 }
 
 /** A change to a loop's fields (a saved speed, finish or reopen, an edit). */
