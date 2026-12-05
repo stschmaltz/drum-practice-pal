@@ -6,6 +6,7 @@ import type { Song } from '@/features/library/songForm';
 import { songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
 import { offlineDb } from '@/features/offline/offlineDb';
+import { loopTarget, wholeSongTarget } from '@/features/practice/sessionTracker';
 import type { Sitting } from '@/features/practice/sittings';
 import { readVisitSittings, recordVisitSitting } from '@/features/practice/visitSittings';
 import type { SongLinkRow } from '@/features/recordings/songLinkForm';
@@ -99,7 +100,7 @@ function serve(
   queryResult.mockImplementation(async (call) => {
     if (call.table === 'loops') return loops.answer(call);
     if (call.table === 'song_links') return links.answer(call);
-    if (call.table === 'practice_sessions') return ok([]);
+    if (call.table === 'practice_sessions' || call.table === 'song_sessions') return ok([]);
     // "A recording was opened": the database answers with the time it kept.
     const played = opArgs(call, 'update')?.[0] as { last_played_at?: string } | undefined;
     if (played?.last_played_at) return ok({ last_played_at: played.last_played_at });
@@ -530,8 +531,8 @@ describe('SongOverviewPage', () => {
       recordVisitSitting(
         {
           songId: SONG,
-          loopId: LOOP_B,
-          loopName: 'Chorus fill',
+          target: loopTarget(LOOP_B),
+          name: 'Chorus fill',
           beganAt: BEGAN,
           playedSeconds: 720,
           repeats: 20,
@@ -584,8 +585,8 @@ describe('SongOverviewPage', () => {
     it('has one line per loop practised', async () => {
       practised();
       practised({
-        loopId: LOOP_A,
-        loopName: 'Intro',
+        target: loopTarget(LOOP_A),
+        name: 'Intro',
         beganAt: BEGAN + 60_000,
         playedSeconds: 45,
         startSpeedRatio: 0.92,
@@ -599,6 +600,31 @@ describe('SongOverviewPage', () => {
           .getAllByRole('listitem')
           .map((item) => item.textContent),
       ).toEqual(['Chorus fill: 12 min, 80% → 90%', 'Intro: 45 s, 92% → 100%']);
+    });
+
+    it('has a line per source of the whole song played, beside the loops (Unit 21)', async () => {
+      practised({
+        target: wholeSongTarget(SONG, 'tab'),
+        name: 'Whole song',
+        playedSeconds: 420,
+        repeats: 0,
+      });
+      practised();
+      practised({
+        target: wholeSongTarget(SONG, 'original'),
+        name: 'Original',
+        beganAt: BEGAN + 120_000,
+        playedSeconds: 480,
+        repeats: 0,
+      });
+      serve();
+      renderOverview();
+      await screen.findByRole('heading', { level: 1, name: 'Groove 120' });
+      expect(
+        within(summary())
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Whole song · 7 min', 'Chorus fill: 12 min, 80% → 90%', 'Original · 8 min']);
     });
 
     it('shows nothing with no sitting, and nothing for one too short to be a session', async () => {

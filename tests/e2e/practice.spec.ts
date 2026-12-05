@@ -96,7 +96,7 @@ test('a minute of loop practice is logged as one session with its speed and dura
   expect(await sessionsOf(user)).toHaveLength(1);
 });
 
-test('a short go is not logged, and jam mode never is', async ({ page, user }) => {
+test('a short go is not logged, on a loop or on the whole song', async ({ page, user }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await saveNewLoop(page, { name: 'Short', firstBar: 1, lastBar: 2 });
 

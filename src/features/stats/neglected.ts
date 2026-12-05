@@ -6,7 +6,7 @@
  */
 import { daysBetween } from './days';
 import { countLabel } from './statLabels';
-import { latestSessionTimes, type StatsLoop, type StatsSession } from './totals';
+import { latestSessionTimes, type LoopDated, type StatsLoop } from './totals';
 
 /** Calendar days without a session before a loop is named. */
 export const NEGLECTED_AFTER_DAYS = 7;
@@ -35,7 +35,8 @@ export interface NeglectedLoop<L> {
  * recently saved first.
  */
 export function neglectedLoops<L extends NeglectedInput>(
-  sessions: readonly Pick<StatsSession, 'loop_id' | 'started_at'>[],
+  /** Loops' sessions count; a whole song's is skipped. */
+  sessions: readonly LoopDated[],
   loops: readonly L[],
   now: Date,
 ): NeglectedLoop<L>[] {

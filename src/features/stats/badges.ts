@@ -7,7 +7,7 @@
 import { songMastery } from '@/features/loops/mastery';
 import { countLabel } from './statLabels';
 import { longestStreak } from './streak';
-import type { StatsLoop, StatsSession } from './totals';
+import type { LoopStatsSession, SongStatsSession, StatsLoop } from './totals';
 
 export type BadgeId =
   | 'streak-3'
@@ -57,7 +57,14 @@ export interface BadgeProgress {
 }
 
 export interface BadgeInput {
-  sessions: readonly Pick<StatsSession, 'started_at' | 'duration_seconds' | 'repeats'>[];
+  /**
+   * Both kinds: streaks and hours count a whole song's sessions (Unit 21);
+   * passes count loops' alone, which are the only ones with passes.
+   */
+  sessions: readonly (
+    | Pick<LoopStatsSession, 'kind' | 'started_at' | 'duration_seconds' | 'repeats'>
+    | Pick<SongStatsSession, 'kind' | 'started_at' | 'duration_seconds'>
+  )[];
   loops: readonly Pick<StatsLoop, 'song_id' | 'status'>[];
 }
 
@@ -68,7 +75,10 @@ function measures(input: BadgeInput): Record<Measure, number> {
     // Longest, not current: a badge once earned isn't lost by a day off.
     streakDays: longestStreak(input.sessions),
     hours: seconds / 3600,
-    passes: input.sessions.reduce((total, session) => total + session.repeats, 0),
+    passes: input.sessions.reduce(
+      (total, session) => total + (session.kind === 'song' ? 0 : session.repeats),
+      0,
+    ),
     loopsMastered: input.loops.filter((loop) => loop.status === 'finished').length,
     songsMastered: songs.filter((song) => song.total > 0 && song.finished === song.total).length,
   };

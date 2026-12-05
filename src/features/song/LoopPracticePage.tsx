@@ -49,7 +49,7 @@ import { usePlayer } from '@/features/player/usePlayer';
 import { useAppBannerLayout } from '@/features/offline/useAppBannerLayout';
 import { repeatsLabel } from '@/features/practice/sessions';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
-import { useSittingRecorder } from '@/features/practice/useVisitSittings';
+import { loopPractised, useSittingRecorder } from '@/features/practice/useVisitSittings';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { clockLabel } from '@/features/stats/statLabels';
 import { useOnline, waitsForNetwork } from '@/lib/network';
@@ -267,7 +267,7 @@ function PracticePlayer({
   const wholeSong = practice.editor !== null;
   const tracker = usePracticeTracker(player, snapshot, practice.activeLoop?.id ?? null);
   // Leaving the loop, for another or for the song, ends its sitting.
-  useSittingRecorder(song.id, practice.activeLoop, tracker.sitting);
+  useSittingRecorder(song.id, loopPractised(practice.activeLoop), tracker.sitting);
   // Every change of the loop's speed is saved as it is made (no "Save speed").
   useSaveLoopSpeed(song.id, practice.activeLoop, snapshot.speedRatio);
   const speedMoved = useSpeedMovedSinceChosen(practice.activeLoop);

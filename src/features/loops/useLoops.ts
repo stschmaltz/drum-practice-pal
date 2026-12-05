@@ -11,7 +11,7 @@ import { songKeys } from '@/features/library/useSongs';
 import { putOutboxEntry, settleHold, type OutboxHold } from '@/features/offline/outbox';
 import { useSignedInAt } from '@/features/offline/useSignedInAt';
 import { sessionKeys } from '@/features/practice/sessionKeys';
-import type { PracticeSession } from '@/features/practice/sessions';
+import type { AnySession } from '@/features/practice/songSessions';
 import { useSignedInUser } from '@/lib/auth';
 import { queuedWriteRetry } from '@/lib/network';
 import { sendRefreshingToken } from '@/lib/tokenRefresh';
@@ -534,8 +534,8 @@ export function useDeleteLoop(songId: string) {
       // already on its way is from before the delete, so it is cancelled first.
       const everyKey = sessionKeys.every(user.id);
       void queryClient.cancelQueries({ queryKey: everyKey });
-      queryClient.setQueryData<PracticeSession[]>(everyKey, (sessions) =>
-        sessions?.filter((session) => session.loop_id !== loopId),
+      queryClient.setQueryData<AnySession[]>(everyKey, (sessions) =>
+        sessions?.filter((session) => session.kind === 'song' || session.loop_id !== loopId),
       );
       void queryClient.invalidateQueries({ queryKey: everyKey });
     },

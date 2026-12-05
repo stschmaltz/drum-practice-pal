@@ -7,6 +7,7 @@ import {
   type QueryCall,
 } from '@/test/fakeSupabase';
 import { SESSION_SELECT, type PracticeSession } from './sessions';
+import { SONG_SESSION_WITH_SONG_SELECT } from './songSessions';
 import {
   fetchAllSessions,
   fetchLoopSessions,
@@ -14,7 +15,7 @@ import {
   logSessionOnExit,
   uniqueById,
 } from './sessionsApi';
-import type { SessionRecord } from './sessionTracker';
+import type { SessionRecord, SongSessionRecord } from './sessionTracker';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
 
@@ -78,15 +79,45 @@ describe('fetchAllSessions', () => {
   it('keeps one copy of a session that two pages both returned', async () => {
     const firstPage = Array.from({ length: PAGE_SIZE }, (_, i) => session(`p1-${i}`));
     const repeated = firstPage[PAGE_SIZE - 1]!;
-    queryResult
-      .mockResolvedValueOnce(ok(firstPage))
-      .mockResolvedValueOnce(ok([repeated, session('last')]));
+    const pages = [ok(firstPage), ok([repeated, session('last')])];
+    queryResult.mockImplementation(async (call) =>
+      call.table === 'song_sessions' ? ok([]) : pages.shift()!,
+    );
 
     const sessions = await fetchAllSessions(USER);
 
     expect(sessions).toHaveLength(PAGE_SIZE + 1);
     expect(sessions.filter((each) => each.id === repeated.id)).toHaveLength(1);
     expect(sessions.at(-1)?.id).toBe('last');
+  });
+
+  it("reads every whole song's session too, marked as such, into one list by start (Unit 21)", async () => {
+    const songRow = {
+      id: 'song-session-1',
+      song_id: 'song-1',
+      source: 'original',
+      started_at: '2026-11-22T18:00:00.000Z',
+      duration_seconds: 300,
+      speed_ratio: 0.75,
+      song: { title: 'Back in Black' },
+    };
+    queryResult.mockImplementation(async (call) =>
+      call.table === 'song_sessions' ? ok([songRow]) : ok([session('loop-session')]),
+    );
+
+    const sessions = await fetchAllSessions(USER);
+
+    expect(sessions).toEqual([{ ...songRow, kind: 'song' }, session('loop-session')]);
+    const songCall = calls().find((call) => call.table === 'song_sessions')!;
+    expect(eqs(songCall)).toEqual([['user_id', USER]]);
+    expect(opArgs(songCall, 'select')).toEqual([SONG_SESSION_WITH_SONG_SELECT]);
+  });
+
+  it('fails whole when either table fails', async () => {
+    queryResult.mockImplementation(async (call) =>
+      call.table === 'song_sessions' ? fail('boom') : ok([session('a')]),
+    );
+    await expect(fetchAllSessions(USER)).rejects.toMatchObject({ message: 'boom' });
   });
 
   it('uniqueById keeps the first copy and the order', () => {
@@ -214,5 +245,55 @@ describe('logSessionOnExit', () => {
 
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     expect(await logSessionOnExit('the-token', USER, record)).toBe('failed');
+  });
+});
+
+describe('a whole song’s session (Unit 21)', () => {
+  const songRecord: SongSessionRecord = {
+    kind: 'song',
+    id: 'song-session-1',
+    songId: 'song-1',
+    source: 'drumless',
+    startedAt: '2026-11-23T18:00:00.000Z',
+    durationSeconds: 90,
+    speedRatio: 0.75,
+  };
+  const songRow = {
+    id: 'song-session-1',
+    user_id: USER,
+    song_id: 'song-1',
+    source: 'drumless',
+    started_at: '2026-11-23T18:00:00.000Z',
+    duration_seconds: 90,
+    speed_ratio: 0.75,
+  };
+
+  it('goes to song_sessions under its own id, leaving a row that already has it alone', async () => {
+    queryResult.mockResolvedValueOnce(ok(null));
+
+    expect(await logSession(USER, songRecord)).toBe('logged');
+
+    const [call] = calls();
+    expect(call!.table).toBe('song_sessions');
+    expect(opArgs(call!, 'upsert')).toEqual([
+      songRow,
+      { onConflict: 'id', ignoreDuplicates: true },
+    ]);
+  });
+
+  it('says it is gone, without throwing, when the song was deleted', async () => {
+    queryResult.mockResolvedValueOnce(fail('violates foreign key constraint', '23503'));
+    expect(await logSession(USER, songRecord)).toBe('loopGone');
+  });
+
+  it('goes with keepalive to song_sessions from a page on its way out', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 201 }));
+
+    expect(await logSessionOnExit('the-token', USER, songRecord)).toBe('logged');
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toContain('/rest/v1/song_sessions?on_conflict=id');
+    expect(init).toMatchObject({ keepalive: true });
+    expect(JSON.parse(init?.body as string)).toEqual(songRow);
   });
 });

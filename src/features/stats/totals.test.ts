@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { nextDayKey } from './days';
 import { practiceHeatmap } from './heatmap';
@@ -16,6 +17,7 @@ import {
   statsTotals,
   totalChange,
   type StatsLoop,
+  type LoopStatsSession,
   type StatsSession,
 } from './totals';
 
@@ -25,7 +27,7 @@ const at = (year: number, month: number, day: number, hour = 12) =>
 const now = at(2026, 11, 26, 18);
 
 let nextId = 0;
-function session(date: Date, overrides: Partial<StatsSession> = {}): StatsSession {
+function session(date: Date, overrides: Partial<LoopStatsSession> = {}): LoopStatsSession {
   nextId += 1;
   return {
     id: `s${nextId}`,
@@ -539,5 +541,35 @@ describe('the change across a year’s end, in words', () => {
     const current = statsTotals(sessions, loops, range, january);
     const before = previousTotals(sessions, loops, range, january)!;
     expect(totalChange(kind, current, before, range)?.label).toBe(label);
+  });
+});
+
+describe('whole-song sessions (Unit 21)', () => {
+  it('count towards the time and the days practised', () => {
+    const sessions: StatsSession[] = [
+      session(at(2026, 11, 25), { duration_seconds: 60 }),
+      songStatsSession(at(2026, 11, 26), { duration_seconds: 600 }),
+    ];
+    expect(statsTotals(sessions, [], 'week', now)).toEqual({ seconds: 660, days: 2, mastered: 0 });
+  });
+
+  it('count in the last two weeks', () => {
+    const days = dailyPractice(
+      [songStatsSession(at(2026, 11, 26), { duration_seconds: 300 })],
+      now,
+    );
+    expect(days.at(-1)).toMatchObject({ seconds: 300, today: true });
+  });
+
+  it('are practice history on their own', () => {
+    expect(hasPracticeHistory([songStatsSession(at(2026, 11, 26))], [])).toBe(true);
+  });
+
+  it('are no loop’s latest session', () => {
+    const latest = latestSessionTimes([
+      session(at(2026, 11, 20), { loop_id: 'loop-a' }),
+      songStatsSession(at(2026, 11, 26)),
+    ]);
+    expect([...latest]).toEqual([['loop-a', at(2026, 11, 20).getTime()]]);
   });
 });

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { OpenSession, SessionRecord } from './sessionTracker';
+import {
+  loopTarget,
+  wholeSongTarget,
+  type OpenSession,
+  type SessionRecord,
+  type SongSessionRecord,
+} from './sessionTracker';
 import {
   keepsSitting,
   sittingLineText,
@@ -12,6 +18,10 @@ import {
 } from './sittings';
 
 const T0 = new Date(2026, 10, 27, 18, 0).getTime();
+const LOOP_A = loopTarget('loop-a');
+const LOOP_B = loopTarget('loop-b');
+const WHOLE_SONG = wholeSongTarget('song-1', 'tab');
+const ORIGINAL = wholeSongTarget('song-1', 'original');
 
 function record(overrides: Partial<SessionRecord> = {}): SessionRecord {
   return {
@@ -25,10 +35,23 @@ function record(overrides: Partial<SessionRecord> = {}): SessionRecord {
   };
 }
 
+function songRecord(overrides: Partial<SongSessionRecord> = {}): SongSessionRecord {
+  return {
+    kind: 'song',
+    id: 'song-session-1',
+    songId: 'song-1',
+    source: 'tab',
+    startedAt: new Date(T0).toISOString(),
+    durationSeconds: 50,
+    speedRatio: 1,
+    ...overrides,
+  };
+}
+
 function openSession(overrides: Partial<OpenSession> = {}): OpenSession {
   return {
     id: 'session-2',
-    loopId: 'loop-a',
+    target: LOOP_A,
     startedAt: T0,
     playedMs: 0,
     speedTimes: [],
@@ -42,8 +65,8 @@ function openSession(overrides: Partial<OpenSession> = {}): OpenSession {
 function sitting(overrides: Partial<Sitting> = {}): Sitting {
   return {
     songId: 'song-1',
-    loopId: 'loop-a',
-    loopName: 'Verse fill',
+    target: LOOP_A,
+    name: 'Verse fill',
     beganAt: T0,
     playedSeconds: 720,
     repeats: 20,
@@ -53,12 +76,16 @@ function sitting(overrides: Partial<Sitting> = {}): Sitting {
   };
 }
 
-const opened = (loopId: string | null, speedRatio = 0.8, now = T0) => ({ now, loopId, speedRatio });
+const opened = (loopId: string | null, speedRatio = 0.8, now = T0) => ({
+  now,
+  target: loopId === null ? null : loopTarget(loopId),
+  speedRatio,
+});
 
 describe('tallySitting', () => {
   it('begins when a loop is opened, at the speed it was opened at', () => {
     expect(tallySitting(null, opened('loop-a', 0.8), null)).toEqual<SittingTally>({
-      loopId: 'loop-a',
+      target: LOOP_A,
       beganAt: T0,
       startSpeedRatio: 0.8,
       speedRatio: 0.8,
@@ -93,7 +120,7 @@ describe('tallySitting', () => {
     const onA = tallySitting(null, opened('loop-a', 0.8), null);
     const onB = tallySitting(onA, opened('loop-b', 0.6, T0 + 60_000), record({ loopId: 'loop-a' }));
     expect(onB).toEqual<SittingTally>({
-      loopId: 'loop-b',
+      target: LOOP_B,
       beganAt: T0 + 60_000,
       startSpeedRatio: 0.6,
       speedRatio: 0.6,
@@ -103,9 +130,40 @@ describe('tallySitting', () => {
   });
 });
 
+describe('tallySitting, the whole song (Unit 21)', () => {
+  const on = (target: typeof WHOLE_SONG | null, now = T0, speedRatio = 1) => ({
+    now,
+    target,
+    speedRatio,
+  });
+
+  it("adds the whole song's sessions on its source, with no passes", () => {
+    let tally = tallySitting(null, on(WHOLE_SONG), null);
+    tally = tallySitting(tally, on(WHOLE_SONG), songRecord({ durationSeconds: 50 }));
+    expect(tally).toMatchObject({ target: WHOLE_SONG, loggedSeconds: 50, loggedRepeats: 0 });
+  });
+
+  it("leaves out another source's session: Original after the tab starts from nothing", () => {
+    const onTab = tallySitting(null, on(WHOLE_SONG), null);
+    const onOriginal = tallySitting(onTab, on(ORIGINAL, T0 + 60_000), songRecord());
+    expect(onOriginal).toMatchObject({ target: ORIGINAL, beganAt: T0 + 60_000, loggedSeconds: 0 });
+    const more = tallySitting(onOriginal, on(ORIGINAL), songRecord({ source: 'tab' }));
+    expect(more).toMatchObject({ loggedSeconds: 0 });
+  });
+
+  it("leaves a loop's session out of the whole song's tally, and the other way round", () => {
+    const whole = tallySitting(null, on(WHOLE_SONG), null);
+    expect(tallySitting(whole, on(WHOLE_SONG), record())).toMatchObject({ loggedSeconds: 0 });
+    const loop = tallySitting(null, opened('loop-a'), null);
+    expect(tallySitting(loop, opened('loop-a'), songRecord())).toMatchObject({
+      loggedSeconds: 0,
+    });
+  });
+});
+
 describe('sittingProgress', () => {
   const tally: SittingTally = {
-    loopId: 'loop-a',
+    target: LOOP_A,
     beganAt: T0,
     startSpeedRatio: 0.8,
     speedRatio: 0.9,
@@ -119,7 +177,7 @@ describe('sittingProgress', () => {
 
   it('is the logged sessions alone while nothing is open', () => {
     expect(sittingProgress(tally, null, T0 + 90_000)).toEqual({
-      loopId: 'loop-a',
+      target: LOOP_A,
       beganAt: T0,
       startSpeedRatio: 0.8,
       endSpeedRatio: 0.9,
@@ -137,7 +195,7 @@ describe('sittingProgress', () => {
   });
 
   it("leaves out another loop's open session", () => {
-    const open = openSession({ loopId: 'loop-b', playedMs: 10_000 });
+    const open = openSession({ target: LOOP_B, playedMs: 10_000 });
     expect(sittingProgress(tally, open, T0)).toMatchObject({ playedSeconds: 40, repeats: 3 });
   });
 });
@@ -156,7 +214,7 @@ describe('keepsSitting', () => {
 describe('withSitting', () => {
   it('adds a sitting after the others', () => {
     const first = sitting();
-    const second = sitting({ loopId: 'loop-b', beganAt: T0 + 1 });
+    const second = sitting({ target: LOOP_B, beganAt: T0 + 1 });
     expect(withSitting([first], second)).toEqual([first, second]);
   });
 
@@ -170,16 +228,16 @@ describe('withSitting', () => {
 describe('sittingLines', () => {
   it('is one line per loop, in the order first practised', () => {
     const lines = sittingLines([
-      sitting({ loopId: 'loop-a', loopName: 'Verse fill' }),
-      sitting({ loopId: 'loop-b', loopName: 'Chorus', beganAt: T0 + 1 }),
+      sitting({ target: LOOP_A, name: 'Verse fill' }),
+      sitting({ target: LOOP_B, name: 'Chorus', beganAt: T0 + 1 }),
     ]);
-    expect(lines.map((line) => line.loopName)).toEqual(['Verse fill', 'Chorus']);
+    expect(lines.map((line) => line.name)).toEqual(['Verse fill', 'Chorus']);
   });
 
   it('adds up a loop gone back to, from its first speed to its last', () => {
     const lines = sittingLines([
       sitting({ playedSeconds: 60, repeats: 4, startSpeedRatio: 0.7, endSpeedRatio: 0.8 }),
-      sitting({ loopId: 'loop-b', loopName: 'Chorus', beganAt: T0 + 1 }),
+      sitting({ target: LOOP_B, name: 'Chorus', beganAt: T0 + 1 }),
       sitting({
         beganAt: T0 + 2,
         playedSeconds: 90,
@@ -190,12 +248,28 @@ describe('sittingLines', () => {
     ]);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatchObject({
-      loopId: 'loop-a',
+      target: LOOP_A,
       playedSeconds: 150,
       repeats: 9,
       startSpeedRatio: 0.7,
       endSpeedRatio: 0.9,
     });
+  });
+});
+
+describe('sittingLines, the whole song (Unit 21)', () => {
+  it('is one line per source beside the loops, each added up', () => {
+    const lines = sittingLines([
+      sitting({ target: WHOLE_SONG, name: 'Whole song', playedSeconds: 300 }),
+      sitting({ target: LOOP_A, name: 'Verse fill', beganAt: T0 + 1 }),
+      sitting({ target: ORIGINAL, name: 'Original', beganAt: T0 + 2, playedSeconds: 480 }),
+      sitting({ target: WHOLE_SONG, name: 'Whole song', beganAt: T0 + 3, playedSeconds: 120 }),
+    ]);
+    expect(lines.map((line) => [line.name, line.playedSeconds])).toEqual([
+      ['Whole song', 420],
+      ['Verse fill', 720],
+      ['Original', 480],
+    ]);
   });
 });
 
@@ -220,5 +294,16 @@ describe('sittingLineText', () => {
     expect(sittingLineText(line({ playedSeconds: 45, endSpeedRatio: 0.8 }))).toBe(
       'Verse fill: 45 s, 80%',
     );
+  });
+});
+
+describe('sittingLineText, the whole song (Unit 21)', () => {
+  it('says the time alone, after the source', () => {
+    const [whole, original] = sittingLines([
+      sitting({ target: WHOLE_SONG, name: 'Whole song', playedSeconds: 720 }),
+      sitting({ target: ORIGINAL, name: 'Original', beganAt: T0 + 1, playedSeconds: 480 }),
+    ]);
+    expect(sittingLineText(whole!)).toBe('Whole song · 12 min');
+    expect(sittingLineText(original!)).toBe('Original · 8 min');
   });
 });

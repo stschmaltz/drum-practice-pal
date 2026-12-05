@@ -37,8 +37,10 @@ export const SONG_LINK_URL_MAX_LENGTH = 2048;
 export const BAR_ONE_SECONDS_MAX = 43200;
 export const SONG_LINK_KINDS = Constants.public.Enums.song_link_kind;
 
-/** practice_sessions.duration_seconds can't be longer: no sitting lasts a day. */
+/** practice_sessions and song_sessions.duration_seconds can't be longer: no sitting lasts a day. */
 export const SESSION_MAX_DURATION_SECONDS = 24 * 60 * 60;
+/** What a whole-song session was played along to (Unit 21): the tab, or a YouTube recording. */
+export const SONG_SESSION_SOURCES = Constants.public.Enums.song_session_source;
 
 /** Object path inside the gp-files bucket. Storage policies only accept this shape. */
 export function songFilePath(userId: string, songId: string): string {

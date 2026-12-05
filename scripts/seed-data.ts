@@ -1,6 +1,6 @@
 /**
  * What the seed script writes: two users, their songs (by fixture name), each song's
- * recordings, loops and practice sessions. Data only, with no client, so a unit test
+ * recordings, loops and practice sessions, and its whole-song sessions (Unit 21). Data only, with no client, so a unit test
  * can check it without the local stack (src/features/recordings/seedData.test.ts).
  */
 import type { Database, TablesInsert } from '../src/lib/database.types.ts';
@@ -19,6 +19,14 @@ export interface SeedLoop {
   speedRatio: number;
   finished?: boolean;
   sessions?: SeedSession[];
+}
+
+/** A whole song played through (Unit 21): on the tab, or along to one of its YouTube recordings. */
+export interface SeedSongSession {
+  source: Database['public']['Enums']['song_session_source'];
+  daysAgo: number;
+  minutes: number;
+  speedRatio: number;
 }
 
 /** A recording as the app would have saved it: `url` is `parseSongLink`'s own form. */
@@ -51,6 +59,8 @@ export interface SeedSong {
   fixture: string;
   loops: SeedLoop[];
   links?: SeedLink[];
+  /** Whole-song sessions (Unit 21). Their days stay clear of the 7, 14 and 30-day edges stats.spec.ts counts. */
+  songSessions?: SeedSongSession[];
 }
 
 export interface SeedUser {
@@ -79,6 +89,11 @@ export const seedUsers: SeedUser[] = [
             provider: 'spotify',
             url: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC',
           },
+        ],
+        // Played along to its YouTube Original twice (the Spotify Drumless is never timed).
+        songSessions: [
+          { source: 'original', daysAgo: 5, minutes: 8, speedRatio: 1.0 },
+          { source: 'original', daysAgo: 11, minutes: 4, speedRatio: 0.75 },
         ],
         loops: [
           {
@@ -144,7 +159,16 @@ export const seedUsers: SeedUser[] = [
           },
         ],
       },
-      { fixture: 'multi-track', loops: [] },
+      {
+        // A song kept and played through with no loop of its own: Stats' "Where the time
+        // went" and the streak count it, and its 14 minutes are the longest session.
+        fixture: 'multi-track',
+        loops: [],
+        songSessions: [
+          { source: 'tab', daysAgo: 4, minutes: 14, speedRatio: 1.0 },
+          { source: 'tab', daysAgo: 16, minutes: 9, speedRatio: 0.9 },
+        ],
+      },
     ],
   },
   {

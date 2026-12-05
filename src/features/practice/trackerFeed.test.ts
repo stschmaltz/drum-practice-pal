@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { loopTarget, wholeSongTarget } from './sessionTracker';
+import {
+  practiceTargetOf,
+  trackerFeed,
+  type TrackerFeedInput,
+  type WholeSong,
+} from './trackerFeed';
+
+const TAB: WholeSong = { songId: 'song-1', recording: null };
+const original = (playing: boolean, rate = 1, buffering = false): WholeSong => ({
+  songId: 'song-1',
+  recording: { source: 'original', playing, buffering, rate },
+});
+
+const feed = (input: Partial<TrackerFeedInput>) =>
+  trackerFeed({
+    loopId: null,
+    status: 'ready',
+    speedRatio: 1,
+    wholeSong: null,
+    pageHidden: false,
+    ...input,
+  });
+
+describe('practiceTargetOf', () => {
+  it.each<[string, string | null, WholeSong | null, ReturnType<typeof practiceTargetOf>]>([
+    ['a loop on its practice screen', 'loop-a', null, loopTarget('loop-a')],
+    ['nothing on a screen with no loop and no whole song', null, null, null],
+    ['the tab with no loop set, on the play screen', null, TAB, wholeSongTarget('song-1', 'tab')],
+    ['a loop set on the play screen', 'loop-a', TAB, loopTarget('loop-a')],
+    ['a recording on show', null, original(false), wholeSongTarget('song-1', 'original')],
+    [
+      'a recording on show over a loop left set up on the tab',
+      'loop-a',
+      original(true),
+      wholeSongTarget('song-1', 'original'),
+    ],
+  ])('%s', (_what, loopId, wholeSong, target) => {
+    expect(practiceTargetOf(loopId, wholeSong)).toEqual(target);
+  });
+});
+
+describe('trackerFeed', () => {
+  it('the tab and loops: the player’s status, with a hidden page stopped', () => {
+    expect(feed({ wholeSong: TAB, status: 'playing' })).toEqual({
+      target: wholeSongTarget('song-1', 'tab'),
+      phase: 'sounding',
+      speedRatio: 1,
+    });
+    expect(feed({ wholeSong: TAB, status: 'playing', pageHidden: true }).phase).toBe('stopped');
+    expect(feed({ loopId: 'loop-a', status: 'countingIn', speedRatio: 0.8 })).toEqual({
+      target: loopTarget('loop-a'),
+      phase: 'countingIn',
+      speedRatio: 0.8,
+    });
+  });
+
+  it('a recording: the video’s playing, hidden page or not, at the video’s rate', () => {
+    expect(feed({ wholeSong: original(true, 0.75) })).toEqual({
+      target: wholeSongTarget('song-1', 'original'),
+      phase: 'sounding',
+      speedRatio: 0.75,
+    });
+    expect(feed({ wholeSong: original(true), pageHidden: true }).phase).toBe('sounding');
+    expect(feed({ wholeSong: original(false) }).phase).toBe('stopped');
+  });
+
+  it('a recording buffering is a gap in its session, hidden page or not (21 Review)', () => {
+    expect(feed({ wholeSong: original(false, 1, true) }).phase).toBe('countingIn');
+    expect(feed({ wholeSong: original(false, 1, true), pageHidden: true }).phase).toBe(
+      'countingIn',
+    );
+  });
+
+  it('a recording ignores the tab’s player, which sits silent under it', () => {
+    expect(feed({ wholeSong: original(false), status: 'playing', speedRatio: 0.5 })).toMatchObject({
+      phase: 'stopped',
+      speedRatio: 1,
+    });
+  });
+
+  it('keeps a rate within the bounds a session can be saved with', () => {
+    expect(feed({ wholeSong: original(true, 4) }).speedRatio).toBe(2);
+    expect(feed({ wholeSong: original(true, 0.1) }).speedRatio).toBe(0.25);
+    expect(feed({ wholeSong: original(true, Number.NaN) }).speedRatio).toBe(1);
+  });
+});
