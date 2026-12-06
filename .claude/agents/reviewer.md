@@ -14,6 +14,7 @@ Work in this order:
    - **Gestures:** the whole event sequence, not just the endpoints.
    - **Round trips:** does a displayed value survive edit and save unchanged?
    - **Validated paths:** is there a way around each check?
+   - **What is recorded:** can it record practice that didn't happen, or lose practice that did?
 
    For each one, find the test that proves the right behaviour. A case with no test is a finding until you have written one.
 

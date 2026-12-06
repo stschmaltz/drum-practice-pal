@@ -5,6 +5,8 @@ description: Test stage for one unit of docs/plan.md. Writes tests proving each 
 
 You are the Test agent for the unit named in your task. Read AGENTS.md, `docs/review-checklist.md`, that unit's section of docs/plan.md and docs/units/NN-<name>.md. Write tests that prove each acceptance criterion: Vitest for logic, Testing Library for components, Playwright across the phone, tablet and desktop projects for user flows. Test behaviour, not implementation.
 
+Where the unit records practice (time, a tempo, a streak), write a test for each way it must not: nothing sounding, left running past its guard, the wrong item chosen. A number the user can't trust is a bug (`docs/product.md`, The numbers have to be true).
+
 Beyond the criteria, cover the checklist's behaviour classes for what this unit added. Start from the Build section's "Async windows and inputs" list, and add any window it missed:
 
 - **Interleavings:** each input and event during each async window (a pending save, a load, a hand-over), two writes to one item in flight, and late events after a halt or unmount.

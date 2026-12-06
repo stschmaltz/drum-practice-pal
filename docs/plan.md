@@ -171,6 +171,7 @@ If QA finds a real bug, a Build agent fixes it from QA's notes, then Test and QA
 - Every stage ends green: `npm run check`, and `npm run e2e` once e2e covers real flows.
 - An open issue that a stage hands to a later unit gets a line in that unit's **Carried forward** list below, with the note it came from. Handoff notes are long; a later agent shouldn't have to find the issue by rereading all of them. The unit that picks an item up deletes its line.
 - Carried forward lists are kept short (AGENTS.md, Stage workflow): a question for Shane is asked in the unit's report with a recommendation, never parked as a line; nothing is carried a third time (the next Review fixes it, moves it to the Accepted section with its reason, moves it to Open human checks, or deletes it); a unit that changes a screen rewrites the lines about that screen.
+- Every unit's section says what it does for a drummer and what it can't, and lists what the agent decided without asking (`docs/product.md`: What the app is for; What a unit's section says).
 - **Human check** items are for Shane on a real device (mostly iOS audio). Agents can't hear playback.
 
 **Prompt templates** (swap in the unit number and name)
@@ -876,6 +877,8 @@ Shane (2026-12-06): "I want to be able to add time manually for when I practice 
 
 **For whom and when:** none of the six jobs in `docs/product.md` as written; it serves the question Stats answers first, "am I showing up". A drummer who has used the app a while, after practising elsewhere, usually the same evening on the laptop or phone. Today that day leaves no trace: the streak breaks and the week's minutes read low, so the app punishes practice it can't see. That is the reason to break "don't invent chores": Shane asked for the record, and it is only ever added by choice; nothing prompts for it.
 
+**What it does for a drummer, and what it can't.** Practice is seen to work: a day spent on a lesson elsewhere no longer breaks the streak or reads as a day off, so the numbers stay worth looking at. It adds nothing to the practice itself. And it is the one place the app records what it didn't see: an entry is the user's word, which is why it is typed by choice, shown as "Outside the app" wherever a single entry is named, and counts toward nothing about loops or tempo.
+
 **What the platforms allow:** from memory, unchecked: Drumeo has no public API to import lessons from, nor does anything else used for practice. Entries are typed; nothing here depends on an outside service.
 
 **Scope**
@@ -1018,6 +1021,8 @@ Shane (2026-12-06): "We probably need some way to save or keep track of practice
 
 **For whom and when** (job 7, and job 6, pick up where they left off): someone months in who rolls up and carries on with "Double strokes" where yesterday ended. This is the unit that helps a drummer get better rather than only show up: a sitting with a named aim is more focused than noodling, and "100 → 112 BPM over a fortnight" is the reason to come back to a dull exercise.
 
+**What it does for a drummer, and what it can't.** Practice is deliberate (a name chosen before Play) and seen to work (the tempo over days). Over a free metronome it adds memory: the tempo comes back and its history is kept. It can't tell clean doubles from sloppy ones: the tempo shown is the tempo the click was set to, and a drummer who pushes the click faster than their hands is told nothing by the app.
+
 **Scope**
 
 - **"Working on", the first thing on the Free practice page:** a row of the practices practised most recently (as many as fit one line: about three on a phone), the chosen one marked (the `selected` tokens), then "Just practising", "All" when there are more than fit, and "New". One tap switches. It is on the page, not behind a menu, so what the time is about to be counted under is read before Play is pressed. The page opens on the practice practised last, or "Just practising"
@@ -1070,6 +1075,8 @@ Part of Shane's free practice request (2026-12-06): "with this metronome I'd lov
 **Goal:** on the Free practice page, a band to play over: pick a groove ("Funk in E", "12-bar shuffle") and bass, keys and guitar loop under the metronome, with the groove's drum part on screen to read and, if wanted, to hear.
 
 **For whom and when** (job 7, and job 4, read along): jamming in a style, working a feel, or keeping time with something musical rather than a click. This is the fun in the zone, and time at the kit is what it buys; it also gives what a click can't: a form to keep (twelve bars, a turnaround to set up with a fill) and a part to lock in with.
+
+**What it does for a drummer, and what it can't.** Practice is fun, and it starts: a band in two or three taps with no tab to find. Over a jam track on YouTube it adds the tempo under the drummer's hand, the drum part to read, a click locked to the band, and time that counts. It can't say whether the playing sat in the pocket, and a synth band is not a real one: whether a groove is worth playing over is the Human check's to say, not a test's.
 
 **Where the grooves come from** (searched 2026-12-06): no library of drumless backing tracks in a format alphaTab reads (Guitar Pro, MusicXML, alphaTex) under a licence that allows bundling was found. Drumeo, Buster Birch, Karaoke-Version and Bandcamp's drumless packs are MP3s for personal practice. MMA (Musical MIDI Accompaniment) generates MIDI from chord charts, but it is GPL with no word on its output's licence, and alphaTab doesn't import MIDI. Google's Groove MIDI Dataset is CC BY 4.0 but drums only. So **the app's grooves are written for it, in alphaTex**: chord progressions and generic grooves are not anyone's (from memory, not legal advice), and a groove written here is ours to commit. Real songs stay out, as the fixtures do.
 
