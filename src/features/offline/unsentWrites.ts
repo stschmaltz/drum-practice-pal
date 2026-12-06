@@ -22,6 +22,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useIsMutating, type QueryClient } from '@tanstack/react-query';
 import { songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
+import { outsideKeys } from '@/features/outside/outsideKeys';
 import { keepaliveSendsPending, subscribeKeepaliveSends } from '@/features/practice/keepaliveSends';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import { songLinkKeys } from '@/features/recordings/songLinkKeys';
@@ -37,6 +38,7 @@ const unsentFilters = (userId: string) => [
   { mutationKey: settingsKeys.writes(userId) },
   { mutationKey: songLinkKeys.writes(userId) },
   { mutationKey: songKeys.plays(userId) },
+  { mutationKey: outsideKeys.writes(userId) },
 ];
 
 /** Whether a mutation's key is one of the user's writes above (TanStack's prefix match). */
@@ -93,12 +95,13 @@ function useOutboxHasEntries(userId: string): boolean {
 /**
  * The writes above that have no outbox entry to count: sent at once and never
  * queued (an upload, a song edit or delete, a settings save, a save of a
- * song's recordings).
+ * song's recordings, practice added by hand or deleted).
  */
 const unqueuedFilters = (userId: string) => [
   { mutationKey: songKeys.writes(userId) },
   { mutationKey: settingsKeys.writes(userId) },
   { mutationKey: songLinkKeys.writes(userId) },
+  { mutationKey: outsideKeys.writes(userId) },
 ];
 
 function isUnqueuedWriteKey(key: readonly unknown[] | undefined, userId: string): boolean {

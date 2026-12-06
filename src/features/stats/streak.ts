@@ -4,13 +4,15 @@
  * yesterday: a drummer who practised every day up to yesterday still has
  * their streak this morning, and loses it only once today has passed too.
  */
-import { addDays, dayKeyOf, dayKeyOfIso, nextDayKey, type DayKey } from './days';
+import { addDays, dayKeyOf, nextDayKey, type DayKey } from './days';
+import { sessionDay, type PracticeDated } from './sessionDay';
 
-type Dated = { started_at: string };
+/** Every kind counts: a day of practice added by hand (Unit 22) keeps a streak like any other. */
+type Dated = PracticeDated;
 
-/** Every local day with a session. */
+/** Every local day with a session, or with practice added by hand. */
 export function practiceDayKeys(sessions: readonly Dated[]): Set<DayKey> {
-  return new Set(sessions.map((session) => dayKeyOfIso(session.started_at)));
+  return new Set(sessions.map(sessionDay));
 }
 
 /** Days in the streak running now: 0 when neither today nor yesterday has a session. */

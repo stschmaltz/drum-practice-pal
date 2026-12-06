@@ -336,3 +336,21 @@ describe('badgeProgress, whole-song sessions (Unit 21)', () => {
     expect(badges['streak-3']).toMatchObject({ earned: true });
   });
 });
+
+describe('practice added by hand (Unit 22)', () => {
+  const entry = (practised_on: string, minutes: number) => ({
+    kind: 'outside' as const,
+    practised_on,
+    duration_seconds: minutes * 60,
+  });
+
+  it('counts towards the hours and the streaks, never the passes', () => {
+    const badges = byId({
+      sessions: [entry('2026-11-24', 30), entry('2026-11-25', 30), session(day(26), 60, 5)],
+      loops: [],
+    });
+    expect(badges['hours-1']?.earned).toBe(true);
+    expect(badges['streak-3']?.earned).toBe(true);
+    expect(badges['passes-100']?.current).toBe(5);
+  });
+});

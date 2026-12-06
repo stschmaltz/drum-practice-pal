@@ -1,10 +1,12 @@
 /**
  * Records: the bests the Stats page lists (Unit 17). Pure, all time. A record
  * stands until it is beaten, so a tie stays with the earlier day or session.
- * Every record counts whole-song sessions as well as loops' (Unit 21).
+ * Every record counts every kind: loops', whole songs' (Unit 21) and practice
+ * added by hand (Unit 22), whose longest is named "Outside the app".
  */
 import type { SongSource } from '@/features/practice/sessionTracker';
 import { dateOfDayKey } from './days';
+import { compareSessions, sessionDay, type PracticeDated } from './sessionDay';
 import { longestStreakRun, practiceDayKeys } from './streak';
 import { secondsByDay, type StatsSession } from './totals';
 
@@ -16,7 +18,7 @@ const RECORDS_FROM_DAYS = 2;
  * every record is that day, said three times; from the second there is
  * something one day can beat.
  */
-export function hasRecords(sessions: readonly Pick<StatsSession, 'started_at'>[]): boolean {
+export function hasRecords(sessions: readonly PracticeDated[]): boolean {
   return practiceDayKeys(sessions).size >= RECORDS_FROM_DAYS;
 }
 
@@ -25,14 +27,22 @@ export interface PracticeRecords {
   longestStreak: { days: number; start: Date; end: Date } | null;
   /** The local day with the most play time. */
   bestDay: { date: Date; seconds: number } | null;
-  /** The longest single session of either kind, and what it was: a loop, or a whole song from a source. */
-  longestSession: { startedAt: Date; seconds: number; of: LongestSessionOf } | null;
+  /**
+   * The longest single session of any kind, the day it was on (midnight,
+   * local time), and what it was: a loop, a whole song from a source, or
+   * practice added by hand.
+   */
+  longestSession: { day: Date; seconds: number; of: LongestSessionOf } | null;
 }
 
-/** What the longest session was practice of: a loop by its id, or a whole song by its id, source and name. */
+/**
+ * What the longest session was practice of: a loop by its id, a whole song by
+ * its id, source and name, or practice outside the app with its note.
+ */
 export type LongestSessionOf =
   | { kind: 'loop'; loopId: string }
-  | { kind: 'song'; songId: string; source: SongSource; title: string | null };
+  | { kind: 'song'; songId: string; source: SongSource; title: string | null }
+  | { kind: 'outside'; note: string | null };
 
 export function practiceRecords(sessions: readonly StatsSession[]): PracticeRecords {
   const run = longestStreakRun(sessions);
@@ -48,10 +58,9 @@ export function practiceRecords(sessions: readonly StatsSession[]): PracticeReco
   let longest: StatsSession | null = null;
   for (const session of sessions) {
     if (session.duration_seconds <= 0) continue;
-    const earlier =
-      longest !== null &&
-      (Date.parse(session.started_at) < Date.parse(longest.started_at) ||
-        (session.started_at === longest.started_at && session.id < longest.id));
+    // By day, then start (one added by hand has none, and comes first in its day), then id.
+    const order = longest === null ? 0 : compareSessions(session, longest);
+    const earlier = longest !== null && (order < 0 || (order === 0 && session.id < longest.id));
     if (
       longest === null ||
       session.duration_seconds > longest.duration_seconds ||
@@ -71,7 +80,7 @@ export function practiceRecords(sessions: readonly StatsSession[]): PracticeReco
       longest === null
         ? null
         : {
-            startedAt: new Date(longest.started_at),
+            day: dateOfDayKey(sessionDay(longest)),
             seconds: longest.duration_seconds,
             of: sessionOf(longest),
           },
@@ -79,6 +88,7 @@ export function practiceRecords(sessions: readonly StatsSession[]): PracticeReco
 }
 
 function sessionOf(session: StatsSession): LongestSessionOf {
+  if (session.kind === 'outside') return { kind: 'outside', note: session.note };
   if (session.kind !== 'song') return { kind: 'loop', loopId: session.loop_id };
   const { song_id: songId, source, song } = session;
   return { kind: 'song', songId, source, title: song?.title ?? null };

@@ -5,10 +5,12 @@
  * The practice-day map is heatmap.ts; how a time or a count is written,
  * statLabels.ts.
  */
+import type { OutsideSession } from '@/features/outside/outsideForm';
 import type { PracticeSession } from '@/features/practice/sessions';
 import type { SongSession } from '@/features/practice/songSessions';
 import type { Loop } from '@/features/loops/loopForm';
-import { addDays, dayKeyOf, dayKeyOfIso, type DayKey } from './days';
+import { addDays, dayKeyOf, type DayKey } from './days';
+import { isLoopPractice, sessionDay, type PracticeDated } from './sessionDay';
 import { countLabel, minutesLabel, wholeMinutes } from './statLabels';
 
 /** A loop's session. Unmarked: rows read from practice_sessions carry no `kind`. */
@@ -24,17 +26,27 @@ export type SongStatsSession = Pick<
 >;
 
 /**
+ * Practice added by hand (Unit 22): a day and a length, with no loop, song,
+ * speed or start. Its day is `practised_on` (`sessionDay`), never an instant.
+ */
+export type OutsideStatsSession = Pick<
+  OutsideSession,
+  'kind' | 'id' | 'practised_on' | 'duration_seconds' | 'note' | 'created_at'
+>;
+
+/**
  * Every session the page counts. Time, days, the streak, the heatmap, where
- * the time went, the records and the hours badges count both kinds; loop
+ * the time went, the records and the hours badges count every kind; loop
  * progress, "not practised lately", passes and the mastered badges read
  * loops' alone (each module says which it counts).
  */
-export type StatsSession = LoopStatsSession | SongStatsSession;
+export type StatsSession = LoopStatsSession | SongStatsSession | OutsideStatsSession;
 
-/** A session as a loop-only reader needs it: a whole song's is told apart and skipped. */
+/** A session as a loop-only reader needs it: a whole song's and one added by hand are told apart and skipped. */
 export type LoopDated =
   | Pick<LoopStatsSession, 'kind' | 'loop_id' | 'started_at'>
-  | Pick<SongStatsSession, 'kind' | 'started_at'>;
+  | Pick<SongStatsSession, 'kind' | 'started_at'>
+  | Pick<OutsideStatsSession, 'kind' | 'practised_on'>;
 export type StatsLoop = Pick<Loop, 'id' | 'song_id' | 'status' | 'finished_at'>;
 
 export const STATS_RANGES = ['week', 'month', 'all'] as const;
@@ -90,6 +102,21 @@ export function inRange(iso: string, start: Date | null, end: Date | null = null
   return (start === null || time >= start.getTime()) && (end === null || time < end.getTime());
 }
 
+/**
+ * Whether practice falls in a range, by its day (`sessionDay`): a range starts
+ * and ends at local midnights, so a timed session is in it exactly when its
+ * day is, and practice added by hand, which has only a day, is counted the
+ * same way.
+ */
+export function practiceInRange(
+  session: PracticeDated,
+  start: Date | null,
+  end: Date | null = null,
+): boolean {
+  const day = sessionDay(session);
+  return (start === null || day >= dayKeyOf(start)) && (end === null || day < dayKeyOf(end));
+}
+
 export interface StatsTotals {
   /** Play time, in seconds. */
   seconds: number;
@@ -106,10 +133,11 @@ function totalsBetween(
   end: Date | null,
   now: Date,
 ): StatsTotals {
-  const counted = sessions.filter((session) => inRange(session.started_at, start, end));
+  // Every kind: practice added by hand is time and a day like any other.
+  const counted = sessions.filter((session) => practiceInRange(session, start, end));
   return {
     seconds: counted.reduce((total, session) => total + session.duration_seconds, 0),
-    days: new Set(counted.map((session) => dayKeyOfIso(session.started_at))).size,
+    days: new Set(counted.map(sessionDay)).size,
     mastered: loops.filter(
       (loop) =>
         loop.status === 'finished' &&
@@ -211,24 +239,27 @@ export function hasPracticeHistory(
   return sessions.length > 0 || loops.some((loop) => loop.status === 'finished');
 }
 
-/** When each loop's latest session began, in epoch ms, by loop id. Whole-song sessions have no loop. */
+/**
+ * When each loop's latest session began, in epoch ms, by loop id. Loops' only:
+ * a whole song's session and practice added by hand have no loop.
+ */
 export function latestSessionTimes(sessions: readonly LoopDated[]): Map<string, number> {
   const latest = new Map<string, number>();
   for (const session of sessions) {
-    if (session.kind === 'song') continue;
+    if (!isLoopPractice(session)) continue;
     const time = Date.parse(session.started_at);
     latest.set(session.loop_id, Math.max(latest.get(session.loop_id) ?? -Infinity, time));
   }
   return latest;
 }
 
-/** Play time per local day. */
+/** Play time per local day, every kind (`sessionDay`). */
 export function secondsByDay(
-  sessions: readonly Pick<StatsSession, 'started_at' | 'duration_seconds'>[],
+  sessions: readonly (PracticeDated & { duration_seconds: number })[],
 ): Map<DayKey, number> {
   const byDay = new Map<DayKey, number>();
   for (const session of sessions) {
-    const key = dayKeyOfIso(session.started_at);
+    const key = sessionDay(session);
     byDay.set(key, (byDay.get(key) ?? 0) + session.duration_seconds);
   }
   return byDay;
@@ -263,4 +294,22 @@ export function dailySummary(days: readonly PracticeDay[]): { seconds: number; p
     seconds: days.reduce((total, day) => total + day.seconds, 0),
     practised: days.filter((day) => day.seconds > 0).length,
   };
+}
+
+/**
+ * The app's own play time on a day: loops' and whole songs' sessions, not
+ * practice added by hand. The "Add practice" form says it beside the day it
+ * names ("In the app that day: 23 min"), so the same time isn't added twice.
+ */
+export function appSecondsOnDay(
+  sessions: readonly (PracticeDated & { duration_seconds: number })[],
+  day: DayKey,
+): number {
+  return sessions.reduce(
+    (total, session) =>
+      session.kind !== 'outside' && sessionDay(session) === day
+        ? total + session.duration_seconds
+        : total,
+    0,
+  );
 }

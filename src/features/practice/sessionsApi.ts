@@ -2,6 +2,8 @@
  * Supabase calls for practice sessions. Plain async functions; the hooks in
  * useSessions.ts and the tracker (usePracticeTracker.ts) are the only callers.
  */
+import { fetchAllOutsidePractice } from '@/features/outside/outsideApi';
+import { compareSessions } from '@/features/stats/sessionDay';
 import { fetchAllPages } from '@/lib/fetchAllPages';
 import { keepaliveInsert } from '@/lib/keepaliveInsert';
 import { PG } from '@/lib/postgresCodes';
@@ -50,19 +52,20 @@ export async function fetchLoopSessions(
 }
 
 /**
- * Every session of the user, loops' and whole songs' (Unit 21) in one list,
- * oldest first: the Stats page, the streak and the overview's summary work
- * everything out from these. Both tables are read to the end.
+ * Every session of the user, loops', whole songs' (Unit 21) and practice
+ * added by hand (Unit 22) in one list, oldest first: the Stats page, the
+ * streak and the overview's summary work everything out from these. All three
+ * tables are read to the end.
  */
 export async function fetchAllSessions(userId: string): Promise<AnySession[]> {
-  const [loopSessions, songSessions] = await Promise.all([
+  const [loopSessions, songSessions, outside] = await Promise.all([
     fetchAllLoopSessions(userId),
     fetchAllSongSessions(userId),
+    fetchAllOutsidePractice(userId),
   ]);
-  // By start. A stable sort, so each table's own order (by start, then id) holds within an instant.
-  return [...loopSessions, ...songSessions].sort(
-    (a, b) => Date.parse(a.started_at) - Date.parse(b.started_at),
-  );
+  // By day, then start (an entry added by hand first in its day). A stable sort, so each
+  // table's own order (by start, then id) holds within an instant.
+  return [...loopSessions, ...songSessions, ...outside].sort(compareSessions);
 }
 
 async function fetchAllLoopSessions(userId: string): Promise<PracticeSession[]> {

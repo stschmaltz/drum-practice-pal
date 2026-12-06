@@ -18,9 +18,11 @@ import { GP_FILES_BUCKET, songFilePath } from '../src/lib/schema.ts';
 import { drumTrackIndex, loadScoreFile, tempoAtBar } from '../tests/unit/score-helpers.ts';
 import {
   seedLinkRows,
+  seedOutsideRows,
   seedUsers,
   type SeedLink,
   type SeedLoop,
+  type SeedOutside,
   type SeedSongSession,
 } from './seed-data.ts';
 import {
@@ -141,6 +143,13 @@ async function seedLinks(admin: DbClient, userId: string, songId: string, links:
   if (error) throw error;
 }
 
+/** The user's practice added by hand (Unit 22) in one insert. */
+async function seedOutside(admin: DbClient, userId: string, entries: SeedOutside[]) {
+  if (entries.length === 0) return;
+  const { error } = await admin.from('outside_practice').insert(seedOutsideRows(userId, entries));
+  if (error) throw error;
+}
+
 async function main() {
   const admin = createAdminClient();
   // Decided once, before any account is touched (see createSeedUser).
@@ -157,6 +166,7 @@ async function main() {
       for (const loop of song.loops) await seedLoop(admin, userId, songId, loop);
       titles.push(title);
     }
+    await seedOutside(admin, userId, user.outside ?? []);
     console.log(`seeded ${user.email}: ${titles.join(', ')}`);
   }
 }

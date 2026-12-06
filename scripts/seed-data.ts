@@ -1,6 +1,7 @@
 /**
  * What the seed script writes: two users, their songs (by fixture name), each song's
- * recordings, loops and practice sessions, and its whole-song sessions (Unit 21). Data only, with no client, so a unit test
+ * recordings, loops and practice sessions, and its whole-song sessions (Unit 21), and
+ * practice added by hand (Unit 22). Data only, with no client, so a unit test
  * can check it without the local stack (src/features/recordings/seedData.test.ts).
  */
 import type { Database, TablesInsert } from '../src/lib/database.types.ts';
@@ -63,9 +64,43 @@ export interface SeedSong {
   songSessions?: SeedSongSession[];
 }
 
+/**
+ * Practice added by hand (Unit 22): a day, counted back on the calendar from the
+ * seed's own today, and its minutes. Each is shorter than the seed's longest session
+ * (Multi Track's 14 minutes), which stats.spec.ts names, and its day stays clear of
+ * the 7, 14 and 30-day edges.
+ */
+export interface SeedOutside {
+  daysAgo: number;
+  minutes: number;
+  note: string | null;
+}
+
 export interface SeedUser {
   email: string;
   songs: SeedSong[];
+  outside?: SeedOutside[];
+}
+
+/**
+ * The `outside_practice` rows the seed inserts. The day is a local calendar day of the
+ * machine the seed runs on, written as Postgres writes a date: never an instant.
+ */
+export function seedOutsideRows(
+  userId: string,
+  entries: readonly SeedOutside[],
+  now = new Date(),
+): TablesInsert<'outside_practice'>[] {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return entries.map((entry) => {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - entry.daysAgo);
+    return {
+      user_id: userId,
+      practised_on: `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`,
+      minutes: entry.minutes,
+      note: entry.note,
+    };
+  });
 }
 
 // Magic-link sign-in for these addresses lands in Mailpit (http://127.0.0.1:54324); on the
@@ -73,6 +108,13 @@ export interface SeedUser {
 export const seedUsers: SeedUser[] = [
   {
     email: 'demo@drumpal.test',
+    // Practice away from the app (Unit 22): two days in the last month with nothing in the
+    // app on them, and one long before, which widens the practice-days map.
+    outside: [
+      { daysAgo: 18, minutes: 10, note: 'Practice pad' },
+      { daysAgo: 23, minutes: 12, note: 'Drumeo: paradiddles' },
+      { daysAgo: 45, minutes: 13, note: null },
+    ],
     songs: [
       {
         fixture: 'groove-120',

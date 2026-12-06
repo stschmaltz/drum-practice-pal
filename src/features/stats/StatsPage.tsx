@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { PageHeader } from '@/components/PageHeader';
@@ -6,11 +6,17 @@ import { SegmentedControl } from '@/components/SegmentedControl';
 import { EmptyState, LoadingLine } from '@/components/StatusMessages';
 import { linkClass, sectionHeadingClass } from '@/components/styles';
 import { usePracticeLoops } from '@/features/loops/useLoops';
+import { AddedByYou } from '@/features/outside/AddedByYou';
+import { AddPracticeButton } from '@/features/outside/AddPracticeButton';
+import { AddPracticeForm } from '@/features/outside/AddPracticeForm';
+import { findAddPractice } from '@/features/outside/outsideFocus';
+import { isOutsidePractice } from './sessionDay';
 import { DAY_SPEED_NOTE } from '@/features/practice/sessions';
 import { useAllSessions } from '@/features/practice/useSessions';
 import { failureCopy } from '@/lib/errorCopy';
 import { waitsForNetwork } from '@/lib/network';
 import { SONGS_PATH } from '@/lib/routes';
+import { useFocusWhenReady, type FocusWhenReady } from '@/lib/useFocusWhenReady';
 import { badgeProgress } from './badges';
 import { BadgeSection } from './BadgeSection';
 import { DailyMinutesChart } from './DailyMinutesChart';
@@ -49,6 +55,20 @@ const RANGE_PARAM = 'range';
 export function StatsPage() {
   const sessions = useAllSessions();
   const loops = usePracticeLoops();
+  const now = useToday();
+  // "Add practice" (Unit 22) is open here, above both the empty state and the full page, so
+  // the first entry a new user adds keeps the form's hand-over as the page fills in.
+  const [adding, setAdding] = useState(false);
+  const focusWhenReady = useFocusWhenReady();
+  const adder: Adder = {
+    adding,
+    open: () => setAdding(true),
+    done: () => {
+      setAdding(false);
+      focusWhenReady(findAddPractice);
+    },
+    focusWhenReady,
+  };
 
   let body: ReactNode;
   if (waitsForNetwork(sessions) || waitsForNetwork(loops)) {
@@ -75,22 +95,28 @@ export function StatsPage() {
   } else if (!sessions.data || !loops.data) {
     body = <LoadingLine>Loading your stats…</LoadingLine>;
   } else if (!hasPracticeHistory(sessions.data, loops.data)) {
-    // 16 QA issue 5: not four zeros, empty charts and ten locked badges.
-    body = (
+    // 16 QA issue 5: not four zeros, empty charts and ten locked badges. Practice added by
+    // hand needs no song, so a new user's streak can start here (Unit 22).
+    body = adding ? (
+      <AddPracticeForm sessions={sessions.data} now={now} onDone={adder.done} />
+    ) : (
       <EmptyState
         icon="chart"
         action={
-          <Link to={SONGS_PATH} className={linkClass}>
-            Go to Songs
-          </Link>
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+            <AddPracticeButton onOpen={adder.open} />
+            <Link to={SONGS_PATH} className={linkClass}>
+              Go to Songs
+            </Link>
+          </div>
         }
       >
-        No practice yet. Your stats start with your first session: open a song and play it, or
-        practise a loop.
+        No practice yet. Your stats start with your first session: open a song and play it, practise
+        a loop, or add practice you did away from the app.
       </EmptyState>
     );
   } else {
-    body = <Stats sessions={sessions.data} loops={loops.data} />;
+    body = <Stats sessions={sessions.data} loops={loops.data} now={now} adder={adder} />;
   }
 
   return (
@@ -124,11 +150,18 @@ const pairClass = 'grid gap-8 lg:grid-cols-2 lg:gap-x-12';
 /** Beside the heading of a section that doesn't follow the Period choice (17 QA issue 5). */
 const ALL_TIME = STATS_RANGE_HEADINGS.all;
 
+/** "Add practice": whether its form is open, and the page's focus hand-over. */
+interface Adder {
+  adding: boolean;
+  open: () => void;
+  /** Saved or cancelled: the form closes and "Add practice" takes focus. */
+  done: () => void;
+  focusWhenReady: FocusWhenReady;
+}
+
 /** The page once both lists are in and there is practice to show: its sections, top to bottom. */
-function Stats({ sessions, loops }: StatsData) {
+function Stats({ sessions, loops, now, adder }: StatsData & { now: Date; adder: Adder }) {
   const [range, setRange] = useStatsRange();
-  // Drawn again when the local day changes, so a page left open has the right "today".
-  const now = useToday();
   const heatmapWeeks = practiceHeatmap(sessions, now);
 
   return (
@@ -138,15 +171,24 @@ function Stats({ sessions, loops }: StatsData) {
           <h2 id="totals-heading" className={sectionHeadingClass}>
             {STATS_RANGE_HEADINGS[range]}
           </h2>
-          <SegmentedControl
-            label="Period"
-            options={STATS_RANGES.map((value) => ({ value, label: STATS_RANGE_LABELS[value] }))}
-            value={range}
-            onChange={setRange}
-          />
+          <div className="flex flex-wrap items-start gap-3">
+            <SegmentedControl
+              label="Period"
+              options={STATS_RANGES.map((value) => ({ value, label: STATS_RANGE_LABELS[value] }))}
+              value={range}
+              onChange={setRange}
+            />
+            {!adder.adding && <AddPracticeButton onOpen={adder.open} />}
+          </div>
         </div>
+        {adder.adding && <AddPracticeForm sessions={sessions} now={now} onDone={adder.done} />}
         <PeriodTotals sessions={sessions} loops={loops} range={range} now={now} />
         <StreakLine sessions={sessions} now={now} />
+        <AddedByYou
+          entries={sessions.filter(isOutsidePractice)}
+          now={now}
+          focusWhenReady={adder.focusWhenReady}
+        />
       </section>
 
       <div className={pairClass}>

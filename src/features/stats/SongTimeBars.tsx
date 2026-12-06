@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { nameLinkClass } from '@/components/styles';
 import { songPath } from '@/lib/routes';
 import { barShare, otherSongsLabel, songBarScale, timeBySong } from './songTime';
+import { OUTSIDE_NAME } from '@/features/outside/outsideForm';
 import { minutesLabel } from './statLabels';
 import type { StatsData } from './statsData';
 import type { StatsRange } from './totals';
@@ -15,7 +16,7 @@ export function SongTimeBars({
   now,
 }: StatsData & { range: StatsRange; now: Date }) {
   const time = timeBySong(sessions, loops, range, now);
-  const { songs, other } = time;
+  const { songs, other, outside } = time;
   // The longest named song's time, never Other's (17 QA issue 9).
   const scale = songBarScale(time);
   if (scale === 0) {
@@ -37,6 +38,12 @@ export function SongTimeBars({
           </span>
         </SongTimeRow>
       )}
+      {/* Practice added by hand: its own muted row, so the rows add up to the total (Unit 22). */}
+      {outside && (
+        <SongTimeRow seconds={outside.seconds} scale={scale} muted>
+          <span className="inline-flex min-h-touch items-center text-ink-soft">{OUTSIDE_NAME}</span>
+        </SongTimeRow>
+      )}
     </ol>
   );
 }
@@ -50,7 +57,7 @@ function SongTimeRow({
   seconds: number;
   /** The play time a full-width bar stands for. */
   scale: number;
-  /** "Other": several songs together, drawn apart from the songs and never wider than the widest. */
+  /** "Other" or "Outside the app": drawn apart from the songs and never wider than the widest. */
   muted?: boolean;
   children: ReactNode;
 }) {

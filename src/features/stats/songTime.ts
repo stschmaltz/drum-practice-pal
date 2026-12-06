@@ -1,9 +1,11 @@
 /**
  * "Where the time went": play time per song in the chosen period (Unit 17).
  * Pure. A loop's session belongs to its loop's song, and a whole song's
- * (Unit 21) to its song, named by the title read with it.
+ * (Unit 21) to its song, named by the title read with it. Practice added by
+ * hand (Unit 22) belongs to no song: it is a row of its own, "Outside the
+ * app", never folded into "Other", so the rows still add up to the total.
  */
-import { inRange, rangeStart, type StatsRange, type StatsSession } from './totals';
+import { practiceInRange, rangeStart, type StatsRange, type StatsSession } from './totals';
 
 /** A loop as this needs it: which song it is in, and the song's name. */
 export interface SongTimeLoop {
@@ -27,6 +29,8 @@ export interface TimeBySong {
    * is listed and every session's loop is known.
    */
   other: { songs: number; seconds: number } | null;
+  /** Practice added by hand in the period, as one row; null when there is none. */
+  outside: { seconds: number } | null;
   /** All play time in the period: the rows and "Other" add up to it. */
   totalSeconds: number;
 }
@@ -51,10 +55,15 @@ export function timeBySong(
   const loopsById = new Map(loops.map((loop) => [loop.id, loop]));
   const bySong = new Map<string, SongTime>();
   let unknownSeconds = 0;
+  let outsideSeconds = 0;
   let totalSeconds = 0;
   for (const session of sessions) {
-    if (!inRange(session.started_at, start)) continue;
+    if (!practiceInRange(session, start)) continue;
     totalSeconds += session.duration_seconds;
+    if (session.kind === 'outside') {
+      outsideSeconds += session.duration_seconds;
+      continue;
+    }
     const of = songOf(session, loopsById);
     if (!of) {
       unknownSeconds += session.duration_seconds;
@@ -77,6 +86,7 @@ export function timeBySong(
     songs: ranked.slice(0, named),
     other:
       rest.length > 0 || unknownSeconds > 0 ? { songs: rest.length, seconds: otherSeconds } : null,
+    outside: outsideSeconds > 0 ? { seconds: outsideSeconds } : null,
     totalSeconds,
   };
 }
@@ -87,7 +97,7 @@ export function timeBySong(
  * cached and which no loop names either.
  */
 function songOf(
-  session: StatsSession,
+  session: Exclude<StatsSession, { kind: 'outside' }>,
   loopsById: ReadonlyMap<string, SongTimeLoop>,
 ): { songId: string; title: string } | null {
   if (session.kind === 'song') {
@@ -103,10 +113,11 @@ function songOf(
 /**
  * The play time a full-width bar stands for: the named song with the most.
  * Never "Other" (17 QA issue 9: seven songs' time together made the five
- * named bars slivers), unless no song is named at all.
+ * named bars slivers), nor "Outside the app", unless no song is named at all:
+ * then the larger of the two.
  */
-export function songBarScale({ songs, other }: TimeBySong): number {
-  return songs[0]?.seconds ?? other?.seconds ?? 0;
+export function songBarScale({ songs, other, outside }: TimeBySong): number {
+  return songs[0]?.seconds ?? Math.max(other?.seconds ?? 0, outside?.seconds ?? 0);
 }
 
 /** A bar's share of the full width, 0 to 1: "Other" past the scale is capped at it. */

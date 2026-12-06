@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import { Route } from 'react-router';
@@ -55,14 +55,21 @@ const loops = [
 
 /** The user's rows by table; whole-song sessions (Unit 21) none unless a test gives some. */
 function serve(
-  served: { sessions: unknown[]; loops: unknown[]; songSessions?: unknown[] } = { sessions, loops },
+  served: {
+    sessions: unknown[];
+    loops: unknown[];
+    songSessions?: unknown[];
+    outside?: unknown[];
+  } = { sessions, loops },
 ) {
   queryResult.mockImplementation(async (call) =>
-    call.table === 'song_sessions'
-      ? ok(served.songSessions ?? [])
-      : call.table === 'practice_sessions'
-        ? ok(served.sessions)
-        : ok(served.loops),
+    call.table === 'outside_practice'
+      ? ok(served.outside ?? [])
+      : call.table === 'song_sessions'
+        ? ok(served.songSessions ?? [])
+        : call.table === 'practice_sessions'
+          ? ok(served.sessions)
+          : ok(served.loops),
   );
 }
 
@@ -944,7 +951,7 @@ describe('StatsPage, edges', () => {
 
     it('says in fixed copy when the first read fails, and "Try again" reads only what failed', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
+        call.table === 'song_sessions' || call.table === 'outside_practice'
           ? ok([])
           : call.table === 'practice_sessions'
             ? lost
@@ -1409,7 +1416,7 @@ describe('StatsPage, copy and locale', () => {
     const everyDay = Array.from({ length: DAYS }, (_, index) => session(daysAgo(index), 3600, 0.8));
     // More rows than one page of the read: answer each page with its own rows.
     queryResult.mockImplementation(async (call) => {
-      if (call.table === 'song_sessions') return ok([]);
+      if (call.table === 'song_sessions' || call.table === 'outside_practice') return ok([]);
       if (call.table !== 'practice_sessions') return ok([activeGroove]);
       const [from, to] = (opArgs(call, 'range') ?? [0, DAYS]) as [number, number];
       return ok(everyDay.slice(from, to + 1));
@@ -1453,7 +1460,7 @@ describe('StatsPage, copy and locale', () => {
       const cache = testQueryClient();
       cache.setQueryData(sessionKeys.every('user-1'), sessions);
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
+        call.table === 'song_sessions' || call.table === 'outside_practice'
           ? ok([])
           : call.table === 'practice_sessions'
             ? lost
@@ -1477,7 +1484,7 @@ describe('StatsPage, copy and locale', () => {
 
     it('gives the loops read’s reason when only it failed', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
+        call.table === 'song_sessions' || call.table === 'outside_practice'
           ? ok([])
           : call.table === 'practice_sessions'
             ? ok(sessions)
@@ -1491,7 +1498,7 @@ describe('StatsPage, copy and locale', () => {
 
     it('gives the sessions read’s reason when both failed to load', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
+        call.table === 'song_sessions' || call.table === 'outside_practice'
           ? ok([])
           : call.table === 'practice_sessions'
             ? refused
@@ -1512,7 +1519,7 @@ describe('StatsPage, copy and locale', () => {
 
       beforeEach(() => {
         queryResult.mockImplementation(async (call) =>
-          call.table === 'song_sessions'
+          call.table === 'song_sessions' || call.table === 'outside_practice'
             ? ok([])
             : call.table === 'practice_sessions'
               ? answers.sessions
@@ -2041,7 +2048,7 @@ describe('StatsPage, copy and locale', () => {
         session(daysAgo(index), 3600, 0.8),
       );
       queryResult.mockImplementation(async (call) => {
-        if (call.table === 'song_sessions') return ok([]);
+        if (call.table === 'song_sessions' || call.table === 'outside_practice') return ok([]);
         if (call.table !== 'practice_sessions') return ok([activeGroove]);
         const [from, to] = (opArgs(call, 'range') ?? [0, DAYS]) as [number, number];
         return ok(everyDay.slice(from, to + 1));
@@ -2106,5 +2113,240 @@ describe('BadgeSection', () => {
         .getAllByRole('listitem')
         .map((item) => (item.textContent ?? '').replace(/, not earned yet.*/, '')),
     ).toEqual(['3-day streak', '7-day streak', '30-day streak']);
+  });
+});
+
+describe('practice outside the app (Unit 22)', () => {
+  const localDay = (daysBack: number) => {
+    const now = new Date();
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack);
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  };
+  const outsideRow = (
+    id: string,
+    practised_on: string,
+    minutes: number,
+    note: string | null = null,
+  ) => ({
+    id,
+    practised_on,
+    minutes,
+    note,
+    created_at: new Date().toISOString(),
+  });
+
+  type OutsideRow = ReturnType<typeof outsideRow>;
+
+  /**
+   * The user's rows, with outside_practice as a small table: an insert answers
+   * the row it made (23505 on an id it has), a delete takes the row away, and
+   * a select lists what is there now.
+   */
+  function serveWithOutside(
+    rows: OutsideRow[],
+    served: { sessions: unknown[]; loops: unknown[] } = { sessions, loops },
+  ) {
+    const table = { rows: [...rows] };
+    queryResult.mockImplementation(async (call) => {
+      if (call.table === 'outside_practice') {
+        const inserted = opArgs(call, 'insert')?.[0] as Record<string, unknown> | undefined;
+        if (inserted) {
+          if (table.rows.some((row) => row.id === inserted.id)) {
+            return { data: null, error: { message: 'duplicate key', code: '23505' } };
+          }
+          const fields = inserted as Omit<OutsideRow, 'created_at'>;
+          const row: OutsideRow = {
+            id: fields.id,
+            practised_on: fields.practised_on,
+            minutes: fields.minutes,
+            note: fields.note,
+            created_at: new Date().toISOString(),
+          };
+          table.rows = [...table.rows, row];
+          return ok(row);
+        }
+        if (call.ops.some((op) => op.method === 'delete')) {
+          const id = call.ops.find((op) => op.method === 'eq' && op.args[0] === 'id')?.args[1];
+          table.rows = table.rows.filter((row) => row.id !== id);
+          return ok(null);
+        }
+        return ok(table.rows);
+      }
+      if (call.table === 'song_sessions') return ok([]);
+      return ok(call.table === 'practice_sessions' ? served.sessions : served.loops);
+    });
+    return table;
+  }
+
+  const inserts = () =>
+    queryResult.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.table === 'outside_practice' && opArgs(call, 'insert'));
+
+  it('adds 30 minutes for today: the form closes, the totals move and the entry is listed', async () => {
+    const table = serveWithOutside([]);
+    const { user } = await openStats();
+    expect(text('total-time')).toBe('15 min');
+
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    const form = screen.getByRole('form', { name: 'Add practice' });
+    expect(form).toHaveFocus();
+    // The app's own ten minutes this morning, so they aren't added twice.
+    expect(within(form).getByTestId('in-app-that-day')).toHaveTextContent(
+      'In the app that day: 10 min',
+    );
+    await user.click(within(form).getByRole('radio', { name: '30 min' }));
+    await user.type(within(form).getByRole('textbox', { name: 'What (optional)' }), 'Drumeo');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+    expect(text('total-time')).toBe('45 min');
+    expect(within(screen.getByTestId('added-by-you')).getByTestId('added-entry')).toHaveTextContent(
+      'Today · 30 min · Drumeo',
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus());
+    expect(inserts()).toHaveLength(1);
+    expect(opArgs(inserts()[0]!, 'insert')).toEqual([
+      {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
+        user_id: 'user-1',
+        practised_on: localDay(0),
+        minutes: 30,
+        note: 'Drumeo',
+      },
+    ]);
+    expect(table.rows).toHaveLength(1);
+  });
+
+  it('counts it in "Where the time went" as a row of its own', async () => {
+    serveWithOutside([outsideRow('o1', localDay(1), 20)]);
+    await openStats();
+    const rows = within(screen.getByRole('list', { name: 'Practice time by song' })).getAllByTestId(
+      'song-time',
+    );
+    expect(rows.at(-1)).toHaveTextContent('Outside the app20 min');
+  });
+
+  it.each([
+    ['text that is no time', 'a while', 'Type a time like 90, 1h 30 or 1:30.'],
+    ['no time at all', '0', 'Add a minute or more.'],
+    ['more than a day', '25h', 'Add a day or less (24 h at most).'],
+  ])('refuses %s in fixed copy and sends nothing', async (_name, typed, copy) => {
+    serveWithOutside([]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    await user.type(screen.getByRole('textbox', { name: 'Or type a time' }), typed);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(copy)).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Or type a time' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await settle();
+    expect(inserts()).toHaveLength(0);
+  });
+
+  it('refuses a day after today', async () => {
+    serveWithOutside([]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    await user.click(screen.getByRole('radio', { name: '15 min' }));
+    await user.click(screen.getByRole('radio', { name: 'Another day' }));
+    const day = screen.getByLabelText('Day');
+    await user.clear(day);
+    await user.type(day, localDay(-1));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Pick today or an earlier day.')).toBeVisible();
+    await settle();
+    expect(inserts()).toHaveLength(0);
+  });
+
+  it('adds one entry for a save pressed twice', async () => {
+    serveWithOutside([]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    await user.click(screen.getByRole('radio', { name: '45 min' }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    act(() => {
+      save.click();
+      save.click();
+    });
+    await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+    await settle();
+    expect(inserts()).toHaveLength(1);
+    expect(screen.getAllByTestId('added-entry')).toHaveLength(1);
+  });
+
+  it('deletes an entry after asking, every number back as it was, focus on "Add practice"', async () => {
+    serveWithOutside([outsideRow('o1', localDay(0), 60, 'Pad')]);
+    const { user } = await openStats();
+    expect(text('total-time')).toBe('1 h 15 min');
+
+    await user.click(screen.getByRole('button', { name: /^Delete Today · 1 h · Pad/ }));
+    const question = screen.getByRole('group', { name: 'Delete Today · 1 h · Pad' });
+    expect(question).toHaveFocus();
+    await user.click(within(question).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen.queryByTestId('added-by-you')).not.toBeInTheDocument());
+    expect(text('total-time')).toBe('15 min');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus());
+  });
+
+  it('"Keep it" keeps the entry and hands focus back to its Delete', async () => {
+    serveWithOutside([outsideRow('o1', localDay(1), 20)]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+    await user.click(screen.getByRole('button', { name: 'Keep it' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^Delete Yesterday/ })).toHaveFocus(),
+    );
+    expect(screen.getAllByTestId('added-entry')).toHaveLength(1);
+  });
+
+  it('lists three, then "Show all"', async () => {
+    serveWithOutside([1, 2, 3, 4].map((n) => outsideRow(`o${n}`, localDay(n), 10 * n)));
+    const { user } = await openStats();
+    expect(screen.getAllByTestId('added-entry')).toHaveLength(3);
+    expect(screen.getAllByTestId('added-entry')[0]).toHaveTextContent('Yesterday · 10 min');
+    await user.click(screen.getByRole('button', { name: 'Show all 4 entries' }));
+    expect(screen.getAllByTestId('added-entry')).toHaveLength(4);
+  });
+
+  it('is off offline, with its note, and the handler refuses too', async () => {
+    serveWithOutside([]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    await user.click(screen.getByRole('radio', { name: '15 min' }));
+    act(() => onlineManager.setOnline(false));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByText(/Practice can be added once you're back online/)).toBeVisible();
+    // Enter in a field: the disabled Save submits nothing, so reach the handler round it.
+    fireEvent.submit(screen.getByRole('form', { name: 'Add practice' }));
+    await settle();
+    expect(inserts()).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Add practice' })).toBeDisabled();
+    expect(screen.getByText('Adding practice needs a connection.')).toBeVisible();
+
+    act(() => onlineManager.setOnline(true));
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    await user.click(screen.getByRole('radio', { name: '15 min' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+  });
+
+  it('starts a new user’s stats from the empty state, before any song', async () => {
+    serveWithOutside([], { sessions: [], loops: [] });
+    const { user } = renderStats();
+    await user.click(await screen.findByRole('button', { name: 'Add practice' }));
+    await user.click(screen.getByRole('radio', { name: '30 min' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await screen.findByTestId('stats-totals');
+    expect(text('total-time')).toBe('30 min');
+    expect(screen.getByTestId('streak-line')).toHaveTextContent('On a 1-day streak.');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus());
   });
 });
