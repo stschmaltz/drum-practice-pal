@@ -53,9 +53,16 @@ const loops = [
   },
 ];
 
-function serve(served: { sessions: unknown[]; loops: unknown[] } = { sessions, loops }) {
+/** The user's rows by table; whole-song sessions (Unit 21) none unless a test gives some. */
+function serve(
+  served: { sessions: unknown[]; loops: unknown[]; songSessions?: unknown[] } = { sessions, loops },
+) {
   queryResult.mockImplementation(async (call) =>
-    call.table === 'practice_sessions' ? ok(served.sessions) : ok(served.loops),
+    call.table === 'song_sessions'
+      ? ok(served.songSessions ?? [])
+      : call.table === 'practice_sessions'
+        ? ok(served.sessions)
+        : ok(served.loops),
   );
 }
 
@@ -937,7 +944,11 @@ describe('StatsPage, edges', () => {
 
     it('says in fixed copy when the first read fails, and "Try again" reads only what failed', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'practice_sessions' ? lost : ok(loops),
+        call.table === 'song_sessions'
+          ? ok([])
+          : call.table === 'practice_sessions'
+            ? lost
+            : ok(loops),
       );
       const { user } = renderStats();
       const alert = await screen.findByRole('alert');
@@ -1356,7 +1367,17 @@ describe('StatsPage, copy and locale', () => {
       expect(text('record-session-when')).toBe(`Groove, ${short(tuesday)}`);
       const months = screen.getAllByTestId('heatmap-month').map((month) => month.textContent);
       for (const month of months) expect(month).toMatch(/^[A-Z][a-z]{2}$/);
-      expect(months).toContain(english(new Date(), { month: 'short' }));
+      // The heatmap names a month at the first week that starts in it: the month this week's
+      // Monday is in, which in a month's first days is still the month before (a test that
+      // named today's month failed from the 1st to the first Monday).
+      const now = new Date();
+      const thisMonday = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() - ((now.getDay() + 6) % 7),
+        12,
+      );
+      expect(months).toContain(english(thisMonday, { month: 'short' }));
       // The weekdays under the fourteen bars: German has a "D" (Dienstag, Donnerstag).
       const letters = Array.from(
         screen.getByTestId('daily-minutes-chart').querySelectorAll('[data-testid="daily-bar"]'),
@@ -1388,6 +1409,7 @@ describe('StatsPage, copy and locale', () => {
     const everyDay = Array.from({ length: DAYS }, (_, index) => session(daysAgo(index), 3600, 0.8));
     // More rows than one page of the read: answer each page with its own rows.
     queryResult.mockImplementation(async (call) => {
+      if (call.table === 'song_sessions') return ok([]);
       if (call.table !== 'practice_sessions') return ok([activeGroove]);
       const [from, to] = (opArgs(call, 'range') ?? [0, DAYS]) as [number, number];
       return ok(everyDay.slice(from, to + 1));
@@ -1431,7 +1453,11 @@ describe('StatsPage, copy and locale', () => {
       const cache = testQueryClient();
       cache.setQueryData(sessionKeys.every('user-1'), sessions);
       queryResult.mockImplementation(async (call) =>
-        call.table === 'practice_sessions' ? lost : refused,
+        call.table === 'song_sessions'
+          ? ok([])
+          : call.table === 'practice_sessions'
+            ? lost
+            : refused,
       );
       renderStats('/stats', cache);
       const alert = await screen.findByRole('alert');
@@ -1451,7 +1477,11 @@ describe('StatsPage, copy and locale', () => {
 
     it('gives the loops read’s reason when only it failed', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'practice_sessions' ? ok(sessions) : lost,
+        call.table === 'song_sessions'
+          ? ok([])
+          : call.table === 'practice_sessions'
+            ? ok(sessions)
+            : lost,
       );
       renderStats();
       expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -1461,7 +1491,11 @@ describe('StatsPage, copy and locale', () => {
 
     it('gives the sessions read’s reason when both failed to load', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'practice_sessions' ? refused : lost,
+        call.table === 'song_sessions'
+          ? ok([])
+          : call.table === 'practice_sessions'
+            ? refused
+            : lost,
       );
       renderStats();
       const alert = await screen.findByRole('alert');
@@ -1478,7 +1512,11 @@ describe('StatsPage, copy and locale', () => {
 
       beforeEach(() => {
         queryResult.mockImplementation(async (call) =>
-          call.table === 'practice_sessions' ? answers.sessions : answers.loops,
+          call.table === 'song_sessions'
+            ? ok([])
+            : call.table === 'practice_sessions'
+              ? answers.sessions
+              : answers.loops,
         );
       });
 
@@ -2003,6 +2041,7 @@ describe('StatsPage, copy and locale', () => {
         session(daysAgo(index), 3600, 0.8),
       );
       queryResult.mockImplementation(async (call) => {
+        if (call.table === 'song_sessions') return ok([]);
         if (call.table !== 'practice_sessions') return ok([activeGroove]);
         const [from, to] = (opArgs(call, 'range') ?? [0, DAYS]) as [number, number];
         return ok(everyDay.slice(from, to + 1));

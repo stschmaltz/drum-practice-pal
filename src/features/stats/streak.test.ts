@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { songStatsSession } from '@/test/songStatsSession';
 import { addDays, dateOfDayKey, dayKeyOf, nextDayKey } from './days';
 import { currentStreak, longestStreak, longestStreakRun, practiceDayKeys } from './streak';
 import { hoursInLocalDay, inTimeZone } from '@/test/timeZone';
@@ -164,5 +165,17 @@ describe.each([
     const days = [at(y, m, d - 1, 23, 50), at(y, m, d + 1, 0, 10)];
     expect(currentStreak(days.map(session), at(y, m, d + 1, 9))).toBe(1);
     expect(longestStreak(days.map(session))).toBe(1);
+  });
+});
+
+describe('whole-song sessions (Unit 21)', () => {
+  it('a day of only whole-song play keeps the streak', () => {
+    const sessions = [
+      session(at(2026, 11, 24)),
+      songStatsSession(at(2026, 11, 25)),
+      session(at(2026, 11, 26)),
+    ];
+    expect(currentStreak(sessions, at(2026, 11, 26, 18))).toBe(3);
+    expect(longestStreak(sessions)).toBe(3);
   });
 });

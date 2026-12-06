@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import {
   heatLevel,
@@ -11,7 +12,7 @@ import {
   HEATMAP_MAX_WEEKS,
   HEATMAP_MIN_WEEKS,
 } from './heatmap';
-import type { StatsSession } from './totals';
+import type { LoopStatsSession, StatsSession } from './totals';
 
 const at = (year: number, month: number, day: number, hour = 12) =>
   new Date(year, month - 1, day, hour);
@@ -19,7 +20,7 @@ const at = (year: number, month: number, day: number, hour = 12) =>
 const now = at(2026, 11, 26, 18);
 
 let nextId = 0;
-function session(date: Date, overrides: Partial<StatsSession> = {}): StatsSession {
+function session(date: Date, overrides: Partial<LoopStatsSession> = {}): LoopStatsSession {
   nextId += 1;
   return {
     id: `s${nextId}`,
@@ -254,5 +255,17 @@ describe('heatmapMonths', () => {
     // With three columns from its own to the edge it starts at its column, as the others do.
     expect(anchors(at(2026, 11, 19)).at(-1)).toEqual([23, 'start']);
     expect(anchors(now).every(([, anchor]) => anchor === 'start')).toBe(true);
+  });
+});
+
+describe('practiceHeatmap, whole-song sessions (Unit 21)', () => {
+  it('marks a day of only whole-song play as practised', () => {
+    const sessions: StatsSession[] = [
+      songStatsSession(at(2026, 11, 26), { duration_seconds: 900 }),
+    ];
+    const today = practiceHeatmap(sessions, now)
+      .flat()
+      .find((day) => day?.today);
+    expect(today).toMatchObject({ seconds: 900 });
   });
 });

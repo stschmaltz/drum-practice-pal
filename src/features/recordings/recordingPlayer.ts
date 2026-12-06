@@ -29,6 +29,13 @@ export interface RecordingState {
   /** The video's playback rate (1 is as recorded). The clock already runs at it. */
   rate: number;
   playing: boolean;
+  /**
+   * The video has stopped to load more of itself (YouTube's state 3), meaning
+   * to play on: a stall, or the moment after a seek while playing. Not
+   * `playing`, but not a pause either: practice time treats it as a gap
+   * (21 Review).
+   */
+  buffering: boolean;
 }
 
 export const RECORDING_NOT_READY: RecordingState = {
@@ -37,6 +44,7 @@ export const RECORDING_NOT_READY: RecordingState = {
   seconds: 0,
   rate: 1,
   playing: false,
+  buffering: false,
 };
 
 export interface RecordingPlayer {
@@ -83,6 +91,10 @@ export function canLineUp(state: RecordingState): boolean {
 /** Whether two states are the same in everything but the clock's reading. */
 export function sameButForClock(a: RecordingState, b: RecordingState): boolean {
   return (
-    a.status === b.status && a.started === b.started && a.playing === b.playing && a.rate === b.rate
+    a.status === b.status &&
+    a.started === b.started &&
+    a.playing === b.playing &&
+    a.buffering === b.buffering &&
+    a.rate === b.rate
   );
 }

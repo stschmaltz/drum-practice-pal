@@ -1,7 +1,9 @@
 /**
  * Records: the bests the Stats page lists (Unit 17). Pure, all time. A record
  * stands until it is beaten, so a tie stays with the earlier day or session.
+ * Every record counts whole-song sessions as well as loops' (Unit 21).
  */
+import type { SongSource } from '@/features/practice/sessionTracker';
 import { dateOfDayKey } from './days';
 import { longestStreakRun, practiceDayKeys } from './streak';
 import { secondsByDay, type StatsSession } from './totals';
@@ -23,9 +25,14 @@ export interface PracticeRecords {
   longestStreak: { days: number; start: Date; end: Date } | null;
   /** The local day with the most play time. */
   bestDay: { date: Date; seconds: number } | null;
-  /** The longest single session, and the loop it was on. */
-  longestSession: { startedAt: Date; seconds: number; loopId: string } | null;
+  /** The longest single session of either kind, and what it was: a loop, or a whole song from a source. */
+  longestSession: { startedAt: Date; seconds: number; of: LongestSessionOf } | null;
 }
+
+/** What the longest session was practice of: a loop by its id, or a whole song by its id, source and name. */
+export type LongestSessionOf =
+  | { kind: 'loop'; loopId: string }
+  | { kind: 'song'; songId: string; source: SongSource; title: string | null };
 
 export function practiceRecords(sessions: readonly StatsSession[]): PracticeRecords {
   const run = longestStreakRun(sessions);
@@ -66,7 +73,13 @@ export function practiceRecords(sessions: readonly StatsSession[]): PracticeReco
         : {
             startedAt: new Date(longest.started_at),
             seconds: longest.duration_seconds,
-            loopId: longest.loop_id,
+            of: sessionOf(longest),
           },
   };
+}
+
+function sessionOf(session: StatsSession): LongestSessionOf {
+  if (session.kind !== 'song') return { kind: 'loop', loopId: session.loop_id };
+  const { song_id: songId, source, song } = session;
+  return { kind: 'song', songId, source, title: song?.title ?? null };
 }

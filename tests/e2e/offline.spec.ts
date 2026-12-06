@@ -26,6 +26,8 @@ import {
   sessionCount,
   sessionsOf,
   shortSessions,
+  songSessionCount,
+  songSessionsOf,
 } from './practicePage';
 
 // Unit 11: PWA and offline. The service worker is blocked for every other spec
@@ -161,6 +163,50 @@ test('offline, a song opened before plays its loops, and the practice syncs once
   const sessions = await sessionsOf(user);
   expect(sessions).toHaveLength(1);
   expect(sessions[0]).toMatchObject({ speed_ratio: 1 });
+});
+
+test('offline, the tab’s whole song is kept on the device and reaches the server once, also after the page was closed offline', async ({
+  page,
+  context,
+  user,
+}) => {
+  test.setTimeout(120_000);
+  await shortSessions(page, 2);
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  await serviceWorkerReady(page);
+  await persistedCacheHolds(page, 'Groove 120');
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Groove 120' })).toBeVisible();
+  await expect(banner(page)).toContainText("You're offline.");
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+
+  // Played through with no loop set: a whole song's session, saved on the device.
+  await playButton(page).click();
+  const playedMs = await playFor(page, 3_000);
+  await expect(page.getByTestId('session-waiting')).toContainText('saved on this device');
+  await expect.poll(() => outboxCount(page)).toBe(1);
+  expect(await songSessionsOf(user)).toEqual([]);
+
+  // Closed and opened again before the connection is back: the device kept it.
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Groove 120' })).toBeVisible();
+  await expect.poll(() => outboxCount(page)).toBe(1);
+
+  await context.setOffline(false);
+  await songSessionCount(user).toBe(1);
+  await expect.poll(() => outboxCount(page)).toBe(0);
+
+  // Opened again online: nothing is sent twice, and it was never a loop's.
+  await page.reload();
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await page.waitForTimeout(2_000);
+  const sessions = await songSessionsOf(user);
+  expect(sessions).toHaveLength(1);
+  expect(sessions[0]).toMatchObject({ source: 'tab', speed_ratio: 1 });
+  expect(Math.abs(sessions[0]!.duration_seconds - playedMs / 1000)).toBeLessThanOrEqual(1.5);
+  expect(await sessionsOf(user)).toEqual([]);
 });
 
 test('offline, the library is readable and uploads are off, and the app opens on any route', async ({

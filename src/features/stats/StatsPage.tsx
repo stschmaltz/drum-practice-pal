@@ -85,7 +85,8 @@ export function StatsPage() {
           </Link>
         }
       >
-        No practice yet. Your stats start with your first session: open a song and practise a loop.
+        No practice yet. Your stats start with your first session: open a song and play it, or
+        practise a loop.
       </EmptyState>
     );
   } else {

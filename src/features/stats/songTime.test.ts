@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { songStatsSession } from '@/test/songStatsSession';
 import { barShare, otherSongsLabel, songBarScale, timeBySong, type SongTimeLoop } from './songTime';
 import type { StatsSession } from './totals';
 
@@ -361,5 +362,43 @@ describe('timeBySong, the sixth song and the period', () => {
       ],
       totalSeconds: 1110,
     });
+  });
+});
+
+describe('timeBySong, whole-song sessions (Unit 21)', () => {
+  it('gives a whole song’s time to its song, a song with no loops included', () => {
+    const time = timeBySong(
+      [
+        session('verse', at(2026, 11, 25), 300),
+        songStatsSession(at(2026, 11, 26), { song_id: 'x', duration_seconds: 600 }),
+        songStatsSession(at(2026, 11, 26), {
+          song_id: 'q',
+          song: { title: 'No loops yet' },
+          duration_seconds: 120,
+        }),
+      ],
+      [loop('verse', 'x', 'Song x')],
+      'week',
+      now,
+    );
+    expect(time.songs).toEqual([
+      { songId: 'x', title: 'Song x', seconds: 900 },
+      { songId: 'q', title: 'No loops yet', seconds: 120 },
+    ]);
+    expect(time.totalSeconds).toBe(1020);
+  });
+
+  it('names one just logged from a loop of its song, and puts it in Other with none', () => {
+    const time = timeBySong(
+      [
+        songStatsSession(at(2026, 11, 26), { song_id: 'x', song: null, duration_seconds: 60 }),
+        songStatsSession(at(2026, 11, 26), { song_id: 'gone', song: null, duration_seconds: 30 }),
+      ],
+      [loop('verse', 'x', 'Song x')],
+      'week',
+      now,
+    );
+    expect(time.songs).toEqual([{ songId: 'x', title: 'Song x', seconds: 60 }]);
+    expect(time.other).toEqual({ songs: 0, seconds: 30 });
   });
 });

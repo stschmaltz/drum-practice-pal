@@ -47,7 +47,7 @@ A tab-first drum practice tool: upload a Songsterr Guitar Pro export once, then 
 
 ## Data model
 
-Four tables, all owned by `user_id` with row-level security. Files live in Storage at `gp-files/{user_id}/{song_id}.gp`.
+Five tables, all owned by `user_id` with row-level security (`song_sessions` from Unit 21; `song_links` from Unit 14 is described in its unit). Files live in Storage at `gp-files/{user_id}/{song_id}.gp`.
 
 **songs**
 
@@ -88,6 +88,17 @@ Four tables, all owned by `user_id` with row-level security. Files live in Stora
 | speed_ratio      | numeric     | The speed most of the session was played at (the later on a tie) |
 | repeats          | int         | Loop passes completed                                            |
 
+**song_sessions** (Unit 21: practice of the whole song, not a loop)
+
+| Field            | Type                                 | Notes                                                                     |
+| ---------------- | ------------------------------------ | ------------------------------------------------------------------------- |
+| id               | uuid                                 | PK, generated client-side so offline writes are idempotent                |
+| user_id, song_id | uuid                                 | FKs; delete song cascades                                                 |
+| source           | enum `tab` / `original` / `drumless` | What was sounding: the tab's synth, or a YouTube recording                |
+| started_at       | timestamptz                          |                                                                           |
+| duration_seconds | int                                  | Playback time only                                                        |
+| speed_ratio      | numeric                              | The tab's speed or the video's rate, most of the session (later on a tie) |
+
 **user_settings**
 
 | Field                          | Type                          | Notes     |
@@ -102,6 +113,7 @@ Four tables, all owned by `user_id` with row-level security. Files live in Stora
 
 - Displayed BPM = `speed_ratio` x tempo at `start_bar` (jam mode uses the current bar). Editing BPM writes back a ratio.
 - A session is logged when loop playback stops after at least 30 seconds of play time (tunable constant), at the speed most of it was played at (the later on a tie), not the speed it ended on.
+- The same rules log a whole-song session (Unit 21) for the tab played with no loop set, or a YouTube recording playing in the app; a recording's time counts while the page is hidden if the video plays on (a loop's and the tab's do not). Spotify and other links open outside the app and are never timed.
 - Reaching 100% prompts "Mark finished?"; it never finishes a loop automatically. A loop's speed is saved as it is played (no "Save speed").
 - A song is "in progress" when any of its loops is active; this is derived, not stored.
 
@@ -179,6 +191,7 @@ Handoff notes written before the Visual design unit was added call the release u
 | 16  | Songs first and practice progress           | 13         |
 | 17  | Stats that say something                    | 16         |
 | 20  | Loose ends                                  | 14, 17     |
+| 21  | Practice time for the whole song            | 17, 19     |
 
 ### 00 Scaffold, conventions, CI, preview deploys
 
@@ -515,7 +528,7 @@ Ids are from the Unit 20 triage (`docs/loose-ends.md`). Moved to Open human chec
 - **Mark this spot:** one big button, and one key, drops a marker at the current time while the song keeps playing. Markers list under the video; a tap jumps to a few seconds before one. A marker can be named later, never at the moment it is made
 - **Loop a marker:** a loop on a recording is a start and end time on a link (seconds, in place of bars), made from a marker with handles to adjust. It has a saved speed, goes from active to finished, logs sessions, and is listed on its song's overview and counted on the Stats page like any loop (there is no home page since Unit 16); its practice screen is the place to copy (`LoopPracticePage`). With no tempo there is no count-in: a lead-in of a few seconds before the start instead
 - On a song with a tab, a marker can become a bar loop instead: "Find it in the tab" opens the loop form with the score, and the marker is kept on the loop
-- Time played along is logged from the player's own states (the `sessionTracker` rules), per song and source, replacing Unit 14's bare timestamp
+- Time played along is logged by Unit 21 (`song_sessions`, source `original` or `drumless`); this unit adds only what its recording loops need, whose sessions are loop sessions
 - To check first: whether `setPlaybackRate` takes rates between the 0.25 steps (if not, a recording loop's speeds are 25, 50, 75, 100%, and the UI says so); how exact `seekTo` is at a loop's seam; whether any of it survives a locked iPhone
 
 **Later, undesigned:** a rough offset between a tab and a recording (bar 1 at 0:07) so a bar loop can jump the video to about the right place and a marker can suggest its bars; a "Down" mark and repertoire view if the Songs tab gets long; adding a song by sharing from the YouTube or Spotify app (`share_target`, Android only).
@@ -712,7 +725,7 @@ The triage is `docs/loose-ends.md` (2026-11-28): every Carried forward line chec
 
 - D1, whether the Tab page still plays loops. Default: keep the loop sheet and fix its faults (batch 4, built)
 - D2, unsent practice at a forced sign-out, and a Sign out that stays off (13.05a, 13.05b). Default: keep the outbox across a forced sign-out and offer "Sign out anyway" (batch 6, built; the second half after Shane's yes on 2026-11-28). Two choices inside it he can overrule: another user's unsent writes are left on the device unread, not dropped when someone else signs in; and "Sign out anyway" stays off while offline. The login notice after a forced sign-out keeps its words ("Practice and speed changes not yet sent are kept on this device…"): asked whether it should also name finished and reopened marks and last-played times, Shane left it to the agent (2026-11-29), and the short sentence stays, since those are kept and sent all the same and nobody is told anything untrue
-- D3, time with the page hidden on a laptop (13.18a). Default: keep it as it is, a hidden page ends the session; nothing to build
+- D3, time with the page hidden on a laptop (13.18a). Default: keep it as it is, a hidden page ends the session; nothing to build. A recording is the exception since Unit 21 (Shane, 2026-12-05): its time counts while the page is hidden if the video plays on
 - D4, a loop's History by day (13.18b). Default: one row per day (batch 5, built)
 - D5, short stretches on several loops adding up (13.20). Default: keep the 30 seconds per stretch; nothing to build. Look again after the pedal check (Open human checks, row 10)
 - D6, the notation's size (13.36). Default: leave `NOTATION_SCALE` at 1; nothing to build. It waits on Shane reading a loop from the throne ("The look at the kit" row); raising it is a unit of its own
@@ -756,8 +769,66 @@ Shane, 2026-11-28, while practising: "I also want the ability to control the glo
 
 **Carried forward**
 
-- A file with two percussion tracks has both on the drum channel (alphaTab puts every percussion track on channel 9), and alphaTab's track mute is a channel mute. So muting the second one, in the track mixer or by Drums only, mutes the drum track with it, and the last mute sent decides. Older than the slider (Unit 07, the mixer); the slider's own level on a shared channel is right since PR 47's review. No fixture has two percussion tracks: add one, then keep one mute per channel as `applyTrackVolumes` keeps one level. The cymbals' channel follows the first track on the drum channel, which is the song's drum track unless a track before it is on channel 9 without a percussion staff. (song volume Review)
-- The slider's sounds are proven as messages to the synth (which channels, what level), never as audio; the tablet size was not run in e2e for it. (song volume Build, Review)
+None left (21 Review): the shared drum channel's mute is Accepted (SV.1, under Playback and the score), and the slider by ear is the "Song volume" row of Open human checks; its e2e now runs at every size (`player.spec.ts`, "the song volume opens at 100%…").
+
+### 21 Practice time for the whole song
+
+Shane (2026-12-05): "I want to include tracking practice time when playing the full song or the original." Designed with `/design` the same day; his answers to the four questions are written in below. It takes Unit 15's "time played along is logged" out as its own slice and widens it to the tab's whole song.
+
+**Goal:** playing a whole song counts as practice, on the tab or along to its YouTube recording, recorded the way loop practice is, with nothing to press.
+
+**For whom and when** (jobs 1 and 5 in `docs/product.md`, play the song now and keep a song): a drummer who sits down and plays a song through rather than working a loop. On day one, a song bashed through twice before any loop exists. Months in, twenty songs played to keep them. Today none of that leaves a trace: the streak misses the day, Stats misses the minutes, and a song that is only ever played through never shows as practised.
+
+**What the platforms allow**
+
+- Checked in the code: Unit 19's `RecordingPlayer` reports `playing`, `started` and `rate` from YouTube's own player, at once on a change and a few times a second while playing with the page on show. It is the only clock the app has for a video
+- From memory, Build checks: whether YouTube's IFrame API reports "playing" while an ad plays. If it does, an ad's 15 to 30 seconds can count; say so in the note, filter it out only if the API says it is an ad
+- From memory (Unit 14): on iOS an embedded video stops when the screen locks, which ends the stretch like any pause. From memory, Build checks: an embedded video in a background tab of a desktop browser keeps playing and its player still posts state changes
+- Spotify and other links open outside the app, which can't see them play. Nothing is timed for them and nothing on screen claims otherwise
+
+**Scope**
+
+- **What counts.** The `sessionTracker` rules, unchanged, for a second kind of practice: what is being practised is a loop, or the whole song from one source (`tab`, `original`, `drumless`). Only sounding time counts (count-ins, and a video buffering, are gaps; a pause or a hidden page stops the stretch); at least `SESSION_MIN_PLAY_SECONDS` of play time to log, a shorter stretch kept and added to; changing what is being practised ends the session (logged if long enough, dropped if not); the speed is the one most of it was played at (later on a tie). The tracker's key widens from a loop id to that pair; new rules go in the reducer with a test, as AGENTS.md says
+  - **Tab:** the play screen (`/songs/:id/play`) playing with no loop set is the whole song on `tab`. Playing a loop there is loop practice; leaving the loop goes back to whole-song time, and the reverse. On a loop's practice screen, "Show whole song" stays that loop's time (Unit 16)
+  - **Recording:** a YouTube Original or Drumless playing in the play screen, with the page on show, is the whole song on that source, timed from the `RecordingPlayer`'s `playing`. The tab sits silent under a recording and never counts at the same time. Switching source ends one session and opens the next. Speed is the video's `rate`
+  - **A video keeps counting while the page is hidden** (Shane, question 2, 2026-12-05: "you're still practicing the song"): on a laptop the app's tab can be in the background while its video plays on, and that is still practice. So for a recording the phase comes from the video alone: `playing` counts with the page on show or hidden. The `RecordingPlayer` must keep reporting play and pause while hidden (its state-change events; a background tab's throttled timers are enough for the clock), and a session that ends while hidden is sent with `keepaliveInsert` as any hidden-page write is. A phone locked mid-song stops the video (iOS) and so its time. The tab and loops keep Unit 20 D3's rule, a hidden page stops time, because the synth would keep sounding in a pocket
+- **The record.** A new table `song_sessions` (Data model), written exactly as loop sessions are: a client id made when the session opens, "insert, on conflict do nothing", queued offline with an outbox entry, `keepaliveInsert` from a hidden or unloading page, counted by `useHasUnsentWrites`. A trigger (`security definer`, matching `user_id`) moves the song's `last_played_at` to the session's start when that is later, so playing a song through moves it up "recently practised"
+- **Where it shows.** Nothing appears while playing (Unit 16's rule)
+  - The song overview's summary when coming back from the play screen gains whole-song sittings beside the loops' ("Whole song · 12 min", "Original · 8 min"), through the visit sittings
+  - Stats: totals' practice time and days practised, the streak and its flame (Shane, question 1: a day of only whole-song play is a practice day), the last two weeks, the heatmap, "Where the time went" per song, "Most practice in one day", "Longest session" (named by song and source when it is a whole-song one), and the hours badges all count both kinds. Loop progress, "Not practised lately", passes and the mastered badges stay loops only
+  - Stats reads every row of both tables (`fetchAllPages`); the two kinds go through one shape (`StatsSession` grows a `kind`), so each pure module says which kinds it counts, with a test per module
+- **Unchanged:** opening a recording still moves `last_played_at` through Unit 14's queued write, played or not (Shane, question 4). No new screen, button or setting; taps to sound are as before
+
+**Walk-throughs**
+
+- _Day one, a tab and no loops:_ Songs, the song, Play whole song, Play (3 taps, as now). Two run-throughs and back: the overview says "Whole song · 7 min"; Stats has the day and the minutes
+- _A link-only song with a YouTube Original:_ the song, its Original, Play on the video (as now). Played along for ten minutes, it counts as `original`. The same song with only a Spotify link: it opens Spotify and nothing is recorded or claimed
+- _Months in, twenty songs kept and no loops open:_ each song played through counts; "Where the time went" shows which songs got the time, and the streak holds on days with no loop practice
+- _Mid-practice switch:_ ten minutes on a loop, then back to the whole song for two run-throughs: one loop session and one whole-song session, each with its own time
+- _Offline at the jam space:_ the tab's whole-song time is kept and sent once the connection returns, once. Videos don't play offline, so there is nothing to time
+
+**Acceptance:**
+
+- Playing the tab's whole song for a minute (no loop set) logs one `tab` session of the right duration and speed; a 20-second go logs nothing until it is added to; a count-in adds no time
+- Playing a YouTube Original or Drumless in the app for a minute logs one session of that source; pausing the video or switching source stops its time, and hiding the page does not while the video plays on; a Spotify or other link logs nothing
+- Moving between a loop and the whole song on the play screen logs each under its own kind; "Show whole song" on a loop's practice screen still counts to the loop
+- Offline, a whole-song session queues and reaches the server once after reconnecting, also after the page was closed offline
+- Stats, the streak and the song overview's summary count whole-song time as listed in Scope, and loop-only sections are unchanged; every number on Stats can still be checked against the seed user's rows (the seed gains whole-song sessions)
+- Logging a whole-song session moves the song up "recently practised"
+- The migration is additive: the build before it runs unchanged on the new schema
+
+**Test focus:** the tracker reducer with the new key (loop to whole song and back, source switches, a count-in, a hidden page stopping the tab but not a playing video, the minimum); a recording's play states through `FakeRecordingPlayer` (a late event after dispose, StrictMode); every stats module given both kinds; `tests/db` for RLS, the grants, checks, the cascade and the `last_played_at` trigger; e2e for a tab whole-song session and the overview's summary at each size, and a recording session against the stub YouTube page Unit 19's e2e uses. **QA focus:** a video played on with the app's tab in the background on a laptop, then paused from YouTube's own tab or ended; the switches (loop and whole song, tab and recording), a long run-through, a phone locked mid-song, offline then online, Stats with a month of mixed history. **Human check:** at the kit, play a song through on the tab and along to its Original, and check the overview and Stats read right; on an iPhone, lock the phone with the video playing.
+
+**Not in this unit, and why**
+
+- No timing for Spotify or other links, and no "I played it" button: the app can't see them, and a button whose only job is to tell the app what happened is a chore (`docs/product.md`)
+- No per-song history list and no "this week" line on the overview (Shane, question 3): Stats' "Where the time went" answers it; add a song's history if Stats turns out not to
+- No speed progress for whole songs: the tab's speed and the video's rate are stored, but nothing charts them yet
+- Opening a recording keeps moving `last_played_at` without play (question 4), so a link-out still counts as recently practised
+
+**Carried forward**
+
+None yet.
 
 ## Open human checks
 
@@ -787,6 +858,7 @@ Rewritten in the Unit 20 triage (2026-11-28) for the screens as they are now: th
 | 20           | **History by day.** After a real sitting that ends with a try at full speed, read the overview: the summary ("80% → 100%"), the loop's line (100%) and History's row for today (80%, with the line under the total saying a day counts at the speed most of it was played at). Does the 80% read as right, or as the 100% gone missing (D10)? Then with a week of rows on the phone, in the Tab page's loop sheet: can the speeds be read down the list at arm's length, though they don't line up and some rows wrap (20.5a)?                                                                                                                                                                                                                                                                                                                                                              |
 | 20           | **Sign out anyway.** Phone at the kit on a slow or captive connection: change a loop's speed, open Settings, press "Sign out anyway" and read the question cold: is it clear what goes ("The new speed of 1 loop")? With VoiceOver on the iPhone: open the question and listen for the warning and the list before the buttons; let the writes arrive and listen for "Everything has arrived now…"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 20           | **A stale token, and a forced sign-out.** On the live app, the first load after a token has gone stale: "Loading…" and then the list, with no red alert between (after 10 seconds the alert with "Try again" is right). After a sign-out nobody pressed, read the sign-in page's line cold: is "Anything not yet saved is kept on this device and is sent when you sign in again." enough to say the practice is safe?                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 21           | **Whole-song practice time.** At the kit: play a song through on the Tab page with no loop set, then along to its YouTube Original, and go back: the overview's summary ("Whole song · …", "Original · …") and Stats (the day, the minutes, "Where the time went", the streak) read right. iPhone: lock the phone with the video playing; the video stops and one session is logged with no time after the lock. Laptop: a real video in a background tab, paused from the browser's media control or left to end: one `original` row with the background time in it (only stubbed so far). A real stall on bad Wi-Fi: still one row. A video with an advert: does the advert's time count (YouTube's API doesn't say whether an advert reports "playing")                                                                                                                                  |
 | —            | Song volume, by ear at the kit with a YouTube video playing beside the app: at 50% the tab sits under the video and at 100% it is as loud as before; the metronome is exactly as loud at both, and the count-in's clicks too; moving the slider mid-play makes no click, gap or restart; a muted track stays silent as the slider moves. Phone: the two small sliders (speaker for the metronome, note for the song) can be told apart and grabbed                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Accepted
@@ -803,6 +875,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 - **13.15** A reload about a second after an upload, with every read failing, can show "No songs yet" from the cache written before the upload (13 QA issue 3). Seen once; it needs a reload inside the second before the cache is saved, with reads failing. Revisit if it is seen again; the fix is "Couldn't refresh" over cached data.
 - **13.22** Two tabs share one outbox: a tab opened while another has a loop edit queued replays that entry too, and the older value can land last (bug hunt D2). It needs two tabs and an edit queued offline, and the fix is entries claimed across tabs with Web Locks, a unit of its own. Revisit if the app is really used in two tabs at once.
 - **13.25** A loop deleted on another device: a speed change on it here fails as "deleted" and the loop leaves the list (the practice screen says "Loop not found", the Tab page's sheet drops it with no message), and its open edit form says so only after a refetch (08 Build, 08 QA). It needs two devices. Revisit if it confuses anyone practising on two.
+- **21.1** A whole-song session queued by the Unit 21 build and replayed by a page of an older build (it reads every `session` entry as a loop's) is sent with no loop and refused (23502), and its entry is dropped (21 Review). Updates wait for "Reload to update" and an older page replays only at its own start, so it needs a rollback past Unit 21 with a whole song's session still queued. Revisit before any rollback past Unit 21, or if a new kind of entry is ever added to an existing outbox kind again.
 
 **Slow connections** (from Unit 20, batch 1; evidence in `docs/units/20-loose-ends.md`, Batch 1)
 
@@ -845,6 +918,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 - **13.27b** After a rotation or a resize across 768 px the picked bars or the paused loop can be outside the score box (08 QA fix round 1, N5). alphaTab's own re-layout brought it back every time QA tried, but for one press inside about 150 ms, and the practice screen draws the loop's bars alone. Revisit if it is seen at the kit after batch 3's rotation fix (13.29).
 - **13.33a** On the Tab page a count-in leaves its bar where it is when the bar is already on show, and alphaTab slides it to the start of the box on the downbeat, up to 453 px on a tablet (08 QA fix round 1, N2). Tab page only: the practice screen draws the loop's bars alone. It is in the "Count-in on screen" row of Open human checks; revisit if the slide gets in the way there.
 - **13.33b** On the Tab page in page layout, a loop in the last lines of the song sits under the count-in number (08 QA fix round 1, N3). Tab page only; whether the number covers the bars on the practice screen is in the same row. Revisit if that check says it does.
+- **SV.1** A file with two percussion tracks has both on the drum channel (alphaTab puts every percussion track on channel 9), and alphaTab's track mute is a channel mute, so muting the second one (track mixer, Drums only) mutes the drum track too, the last mute sent deciding (song volume Review; older than the slider, from Unit 07's mixer). No fixture or real export so far has two percussion tracks. Revisit when one does: add it as a fixture, then keep one mute per channel as `applyTrackVolumes` keeps one level.
 
 **The score stays put** (from Unit 20, batch 3; evidence in `docs/units/20-loose-ends.md`, Batch 3. 20.3a and 20.3b are D11's built option, and go if Shane picks another)
 

@@ -14,7 +14,36 @@ const admin = createAdminClient();
 /** The seed user (`scripts/seed.ts`). Only read here, never changed. */
 const DEMO_EMAIL = 'demo@drumpal.test';
 
-type Session = Awaited<ReturnType<typeof sessionsOf>>[number];
+/**
+ * Every session of the user, loops' and whole songs' (Unit 21), read with the
+ * service role. A whole song's has no loop and no passes, and names its song.
+ */
+async function everySessionOf(user: E2eUser) {
+  const loopSessions = (await sessionsOf(user)).map((session) => ({
+    ...session,
+    song: null as { id: string; title: string } | null,
+  }));
+  const { data, error } = await admin
+    .from('song_sessions')
+    .select(
+      'id, song_id, source, started_at, duration_seconds, speed_ratio, song:songs!song_sessions_song_fkey(title)',
+    )
+    .eq('user_id', user.id)
+    .order('started_at');
+  if (error) throw error;
+  const songSessions = data.map((row) => ({
+    id: row.id,
+    loop_id: null as string | null,
+    started_at: row.started_at,
+    duration_seconds: row.duration_seconds,
+    speed_ratio: row.speed_ratio,
+    repeats: 0,
+    song: { id: row.song_id, title: row.song.title },
+  }));
+  return [...loopSessions, ...songSessions];
+}
+
+type Session = Awaited<ReturnType<typeof everySessionOf>>[number];
 
 /** The user's loops with their song, read with the service role. */
 async function loopsWithSongOf(user: E2eUser) {
@@ -265,11 +294,13 @@ async function expectSongTimes(
   const bySong = new Map<string, { title: string; seconds: number }>();
   for (const session of sessions) {
     if (start !== null && Date.parse(session.started_at) < start.getTime()) continue;
+    // A whole song's session names its song; a loop's goes to its loop's.
     const loop = loops.find((each) => each.id === session.loop_id);
-    if (!loop) throw new Error(`session ${session.id} has no loop`);
-    const song = bySong.get(loop.song_id) ?? { title: loop.song.title, seconds: 0 };
+    const of = session.song ?? (loop ? { id: loop.song_id, title: loop.song.title } : null);
+    if (!of) throw new Error(`session ${session.id} has no song`);
+    const song = bySong.get(of.id) ?? { title: of.title, seconds: 0 };
     song.seconds += session.duration_seconds;
-    bySong.set(loop.song_id, song);
+    bySong.set(of.id, song);
   }
   const expected = [...bySong.values()]
     .sort((a, b) => b.seconds - a.seconds || a.title.localeCompare(b.title))
@@ -503,9 +534,10 @@ test('every number on the seed user’s page is what their sessions in the datab
   const [id] = await findUserIdsByEmail(admin, DEMO_EMAIL);
   if (!id) throw new Error(`${DEMO_EMAIL} is missing: run npm run db:seed`);
   const demo = { id, email: DEMO_EMAIL };
-  const sessions = await sessionsOf(demo);
-  // The seed logs sessions; a test on none would pass on zeros.
-  expect(sessions.length).toBeGreaterThan(0);
+  const sessions = await everySessionOf(demo);
+  // The seed logs sessions of both kinds; a test on none would pass on zeros.
+  expect(sessions.filter((session) => session.loop_id !== null).length).toBeGreaterThan(0);
+  expect(sessions.filter((session) => session.song !== null).length).toBeGreaterThan(0);
   const loops = await loopsWithSongOf(demo);
 
   await signInAsSeedUser(page, demo, '/stats');
@@ -530,6 +562,13 @@ test('every number on the seed user’s page is what their sessions in the datab
     await expectChanges(page, changeTexts(totals, before, days === 7 ? 'week' : 'month'));
   }
   await expectWholePage(page, sessions, loops);
+  // The seed's longest session is Multi Track played through on the tab (Unit 21), named
+  // by its song and source.
+  const longest = sessions.reduce((top, each) =>
+    each.duration_seconds > top.duration_seconds ? each : top,
+  );
+  expect(longest.song?.title).toBe('Multi Track');
+  await expect(page.getByTestId('record-session-when')).toHaveText(/^Multi Track · Whole song, /);
   // The seed leaves "Single bar" alone for 19 days, so the page names it.
   // (`expectNeglected` has checked its days against the rows.)
   await expect(
@@ -626,7 +665,7 @@ test('a try at full speed is not a day at full speed, and nothing overflows', as
   await navLink(page, 'Stats').click();
   await choosePeriod(page, 'All time');
   await expect(page).toHaveURL(/\/stats\?range=all$/);
-  const sessions = await sessionsOf(user);
+  const sessions = await everySessionOf(user);
   const loops = await loopsWithSongOf(user);
   await expectTotals(page, totalsBetween(sessions, loops, null, null));
   await expectSongTimes(page, sessions, loops, null);
@@ -778,7 +817,7 @@ test('after one session ever, every section speaks from that session', async ({ 
   const loop = await addLoop(user, await addSong(user, 'First Song'), 'First Loop');
   // Today's first instant: never after now, which the server would refuse.
   await addSession(user, loop, midnight(0), 300, 0.8, 12);
-  const sessions = await sessionsOf(user);
+  const sessions = await everySessionOf(user);
   expect(sessions).toHaveLength(1);
   const loops = await loopsWithSongOf(user);
 
@@ -948,7 +987,7 @@ test('the loop that slipped last week is named before ones dropped months ago, t
   for (const [name, daysBack] of left) {
     await addSession(user, await addLoop(user, song, name), noonOf(daysBack), 300, 0.7, 5);
   }
-  const sessions = await sessionsOf(user);
+  const sessions = await everySessionOf(user);
   expect(sessions).toHaveLength(left.length);
 
   await signIn(page, user, '/stats');
@@ -1025,7 +1064,7 @@ test('a year of practice days on one loop draws a line with three days marked an
     })),
   );
   if (inserted.error) throw inserted.error;
-  const sessions = await sessionsOf(user);
+  const sessions = await everySessionOf(user);
   expect(sessions).toHaveLength(DAYS);
   const loops = await loopsWithSongOf(user);
 
@@ -1300,15 +1339,18 @@ async function addYearsOfPractice(user: E2eUser): Promise<Session[]> {
   const songId = await addSong(user, 'Long Haul');
   const groove = await addLoop(user, songId, 'Groove');
   const left = await addLoop(user, songId, 'Left Behind');
-  const rows: Session[] = Array.from({ length: DAYS }, (_, daysBack) => ({
-    id: crypto.randomUUID(),
-    loop_id: groove,
-    // Today's at the day's first instant: never ahead of the clock.
-    started_at: (daysBack === 0 ? midnight(0) : noonOf(daysBack)).toISOString(),
-    duration_seconds: 3600,
-    speed_ratio: daysBack < 400 ? 0.8 : 0.6,
-    repeats: 0,
-  }));
+  const rows: Awaited<ReturnType<typeof sessionsOf>> = Array.from(
+    { length: DAYS },
+    (_, daysBack) => ({
+      id: crypto.randomUUID(),
+      loop_id: groove,
+      // Today's at the day's first instant: never ahead of the clock.
+      started_at: (daysBack === 0 ? midnight(0) : noonOf(daysBack)).toISOString(),
+      duration_seconds: 3600,
+      speed_ratio: daysBack < 400 ? 0.8 : 0.6,
+      repeats: 0,
+    }),
+  );
   rows.push({
     id: crypto.randomUUID(),
     loop_id: left,
@@ -1323,7 +1365,9 @@ async function addYearsOfPractice(user: E2eUser): Promise<Session[]> {
       .insert(rows.slice(from, from + 500).map((row) => ({ ...row, user_id: user.id })));
     if (inserted.error) throw inserted.error;
   }
-  return rows.sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
+  return rows
+    .map((row): Session => ({ ...row, song: null }))
+    .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
 }
 
 /** Everything the page writes: each piece of text by itself, and each name or tooltip given in an attribute. */

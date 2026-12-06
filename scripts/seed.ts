@@ -16,7 +16,13 @@ import { isLocalSupabaseUrl } from '../src/lib/supabaseConfig.ts';
 import { localSupabaseEnv } from './local-supabase.ts';
 import { GP_FILES_BUCKET, songFilePath } from '../src/lib/schema.ts';
 import { drumTrackIndex, loadScoreFile, tempoAtBar } from '../tests/unit/score-helpers.ts';
-import { seedLinkRows, seedUsers, type SeedLink, type SeedLoop } from './seed-data.ts';
+import {
+  seedLinkRows,
+  seedUsers,
+  type SeedLink,
+  type SeedLoop,
+  type SeedSongSession,
+} from './seed-data.ts';
 import {
   createAdminClient,
   findUserIdsByEmail,
@@ -108,6 +114,26 @@ async function seedLoop(admin: DbClient, userId: string, songId: string, loop: S
   }
 }
 
+/** The song's whole-song sessions (Unit 21) in one insert; the trigger moves its last_played_at. */
+async function seedSongSessions(
+  admin: DbClient,
+  userId: string,
+  songId: string,
+  sessions: SeedSongSession[],
+) {
+  if (sessions.length === 0) return;
+  const rows = sessions.map((session): TablesInsert<'song_sessions'> => ({
+    user_id: userId,
+    song_id: songId,
+    source: session.source,
+    started_at: new Date(Date.now() - session.daysAgo * DAY_MS).toISOString(),
+    duration_seconds: session.minutes * 60,
+    speed_ratio: session.speedRatio,
+  }));
+  const { error } = await admin.from('song_sessions').insert(rows);
+  if (error) throw error;
+}
+
 /** The song's recordings in one insert; bar one (Unit 19) keeps its default, unset. */
 async function seedLinks(admin: DbClient, userId: string, songId: string, links: SeedLink[]) {
   if (links.length === 0) return;
@@ -127,6 +153,7 @@ async function main() {
     for (const song of user.songs) {
       const { songId, title } = await seedSong(admin, userId, song.fixture);
       await seedLinks(admin, userId, songId, song.links ?? []);
+      await seedSongSessions(admin, userId, songId, song.songSessions ?? []);
       for (const loop of song.loops) await seedLoop(admin, userId, songId, loop);
       titles.push(title);
     }

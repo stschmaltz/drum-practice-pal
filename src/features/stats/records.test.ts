@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { hasRecords, practiceRecords } from './records';
 import type { StatsSession } from './totals';
@@ -48,7 +49,11 @@ describe('practiceRecords', () => {
     expect(practiceRecords([session(at(2026, 11, 3, 18, 30), 400, 'verse')])).toEqual({
       longestStreak: { days: 1, start: new Date(2026, 10, 3), end: new Date(2026, 10, 3) },
       bestDay: { date: new Date(2026, 10, 3), seconds: 400 },
-      longestSession: { startedAt: at(2026, 11, 3, 18, 30), seconds: 400, loopId: 'verse' },
+      longestSession: {
+        startedAt: at(2026, 11, 3, 18, 30),
+        seconds: 400,
+        of: { kind: 'loop', loopId: 'verse' },
+      },
     });
   });
 
@@ -97,7 +102,10 @@ describe('practiceRecords', () => {
       session(at(2026, 11, 2), 600, 'earlier'),
     ]);
     expect(records.bestDay).toEqual({ date: new Date(2026, 10, 2), seconds: 600 });
-    expect(records.longestSession).toMatchObject({ loopId: 'earlier', seconds: 600 });
+    expect(records.longestSession).toMatchObject({
+      of: { kind: 'loop', loopId: 'earlier' },
+      seconds: 600,
+    });
   });
 
   it('takes the longest single session, not the day with the most', () => {
@@ -110,7 +118,7 @@ describe('practiceRecords', () => {
     expect(records.longestSession).toEqual({
       startedAt: at(2026, 11, 7),
       seconds: 700,
-      loopId: 'b',
+      of: { kind: 'loop', loopId: 'b' },
     });
   });
 });
@@ -131,7 +139,7 @@ describe('practiceRecords, ties and edges', () => {
     for (const sessions of [three, [...three].reverse()]) {
       const records = practiceRecords(sessions);
       expect(records.bestDay).toEqual({ date: new Date(2026, 10, 2), seconds: 600 });
-      expect(records.longestSession).toMatchObject({ loopId: 'first' });
+      expect(records.longestSession).toMatchObject({ of: { kind: 'loop', loopId: 'first' } });
     }
   });
 
@@ -140,9 +148,11 @@ describe('practiceRecords, ties and edges', () => {
       withId('b', at(2026, 11, 2), 600, 'loop-b'),
       withId('a', at(2026, 11, 2), 600, 'loop-a'),
     ];
-    expect(practiceRecords(pair).longestSession).toMatchObject({ loopId: 'loop-a' });
+    expect(practiceRecords(pair).longestSession).toMatchObject({
+      of: { kind: 'loop', loopId: 'loop-a' },
+    });
     expect(practiceRecords([...pair].reverse()).longestSession).toMatchObject({
-      loopId: 'loop-a',
+      of: { kind: 'loop', loopId: 'loop-a' },
     });
   });
 
@@ -205,5 +215,33 @@ describe.each([
       start: new Date(y, m - 1, d - 1),
       end: new Date(y, m - 1, d + 1),
     });
+  });
+});
+
+describe('practiceRecords, whole-song sessions (Unit 21)', () => {
+  it('names a whole song’s longest session by its song and source', () => {
+    const { longestSession } = practiceRecords([
+      session(at(2026, 11, 3), 600),
+      songStatsSession(at(2026, 11, 4), {
+        duration_seconds: 900,
+        song_id: 'song-1',
+        source: 'original',
+        song: { title: 'Back in Black' },
+      }),
+    ]);
+    expect(longestSession).toEqual({
+      startedAt: at(2026, 11, 4),
+      seconds: 900,
+      of: { kind: 'song', songId: 'song-1', source: 'original', title: 'Back in Black' },
+    });
+  });
+
+  it('adds both kinds into the best day', () => {
+    const { bestDay } = practiceRecords([
+      session(at(2026, 11, 3), 600),
+      session(at(2026, 11, 4), 300),
+      songStatsSession(at(2026, 11, 4, 18), { duration_seconds: 400 }),
+    ]);
+    expect(bestDay?.seconds).toBe(700);
   });
 });

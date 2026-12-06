@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { StatsSession } from './totals';
+import { songStatsSession } from '@/test/songStatsSession';
+import type { LoopStatsSession, StatsSession } from './totals';
 import { visitSummaryExtras } from './visitSummary';
 
 const at = (day: number, hour = 18, minute = 0) => new Date(2026, 10, day, hour, minute);
 
 let nextId = 0;
-function session(started: Date, overrides: Partial<StatsSession> = {}): StatsSession {
+function session(started: Date, overrides: Partial<LoopStatsSession> = {}): LoopStatsSession {
   nextId += 1;
   return {
     id: `session-${nextId}`,
@@ -46,5 +47,14 @@ describe('visitSummaryExtras', () => {
   it('names nothing while the sitting has no session in the list yet', () => {
     const sessions = [session(at(25)), session(at(26))];
     expect(visitSummaryExtras(beganAt, sessions, [], now).earned).toEqual([]);
+  });
+});
+
+describe('visitSummaryExtras, whole-song sessions (Unit 21)', () => {
+  it('counts a day of only whole-song play in the streak', () => {
+    const sessions: StatsSession[] = [songStatsSession(at(25)), session(at(26))];
+    expect(visitSummaryExtras(at(27, 18).getTime(), sessions, [], at(27, 18, 30)).streakDays).toBe(
+      3,
+    );
   });
 });

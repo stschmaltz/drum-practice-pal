@@ -3,13 +3,14 @@ import { ghostButtonClass } from '@/components/styles';
 import { usePracticeLoops } from '@/features/loops/useLoops';
 import { daysLabel } from '@/features/stats/statLabels';
 import { visitSummaryExtras } from '@/features/stats/visitSummary';
-import { sittingFacts, sittingLines, type Sitting } from './sittings';
+import { sittingFacts, sittingLines, sittingSeparator, type Sitting } from './sittings';
 import { useAllSessions } from './useSessions';
 import { VISIT_SUMMARY_ATTRIBUTES } from './visitSummaryFocus';
 
 /**
  * What was practised on this song in this visit, on its overview: one line
- * per loop (time, and the speed it was opened at and left at), then the
+ * per loop (time, and the speed it was opened at and left at) and per source
+ * of the whole song played ("Whole song · 12 min", "Original · 8 min"), then the
  * streak and any badge earned since the first sitting began. It takes the
  * place of the Session complete sheet, which came up at every pause (Shane,
  * 2026-11-27): nothing is said while practising, this once on the way out.
@@ -65,10 +66,11 @@ function Summary({
       <div className="flex min-w-0 flex-1 flex-col gap-1 py-1 text-sm text-ink-soft">
         <ul className="flex flex-col gap-1">
           {sittingLines(sittings).map((line) => (
-            <li key={line.loopId} className="flex items-start gap-2">
+            <li key={line.key} className="flex items-start gap-2">
               <Icon name="check" className="mt-0.5 size-4 shrink-0 text-success" />
               <span className="min-w-0 wrap-anywhere">
-                <span className="font-semibold text-ink">{line.loopName}</span>:{' '}
+                <span className="font-semibold text-ink">{line.name}</span>
+                {sittingSeparator(line)}
                 <span className="tabular-nums">{sittingFacts(line)}</span>
               </span>
             </li>

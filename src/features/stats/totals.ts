@@ -6,14 +6,35 @@
  * statLabels.ts.
  */
 import type { PracticeSession } from '@/features/practice/sessions';
+import type { SongSession } from '@/features/practice/songSessions';
 import type { Loop } from '@/features/loops/loopForm';
 import { addDays, dayKeyOf, dayKeyOfIso, type DayKey } from './days';
 import { countLabel, minutesLabel, wholeMinutes } from './statLabels';
 
-export type StatsSession = Pick<
+/** A loop's session. Unmarked: rows read from practice_sessions carry no `kind`. */
+export type LoopStatsSession = Pick<
   PracticeSession,
   'id' | 'loop_id' | 'started_at' | 'duration_seconds' | 'speed_ratio' | 'repeats'
+> & { kind?: 'loop' };
+
+/** A whole song's session (Unit 21): the tab or a recording, with no loop and no passes. */
+export type SongStatsSession = Pick<
+  SongSession,
+  'kind' | 'id' | 'song_id' | 'source' | 'started_at' | 'duration_seconds' | 'speed_ratio' | 'song'
 >;
+
+/**
+ * Every session the page counts. Time, days, the streak, the heatmap, where
+ * the time went, the records and the hours badges count both kinds; loop
+ * progress, "not practised lately", passes and the mastered badges read
+ * loops' alone (each module says which it counts).
+ */
+export type StatsSession = LoopStatsSession | SongStatsSession;
+
+/** A session as a loop-only reader needs it: a whole song's is told apart and skipped. */
+export type LoopDated =
+  | Pick<LoopStatsSession, 'kind' | 'loop_id' | 'started_at'>
+  | Pick<SongStatsSession, 'kind' | 'started_at'>;
 export type StatsLoop = Pick<Loop, 'id' | 'song_id' | 'status' | 'finished_at'>;
 
 export const STATS_RANGES = ['week', 'month', 'all'] as const;
@@ -190,12 +211,11 @@ export function hasPracticeHistory(
   return sessions.length > 0 || loops.some((loop) => loop.status === 'finished');
 }
 
-/** When each loop's latest session began, in epoch ms, by loop id. */
-export function latestSessionTimes(
-  sessions: readonly Pick<StatsSession, 'loop_id' | 'started_at'>[],
-): Map<string, number> {
+/** When each loop's latest session began, in epoch ms, by loop id. Whole-song sessions have no loop. */
+export function latestSessionTimes(sessions: readonly LoopDated[]): Map<string, number> {
   const latest = new Map<string, number>();
   for (const session of sessions) {
+    if (session.kind === 'song') continue;
     const time = Date.parse(session.started_at);
     latest.set(session.loop_id, Math.max(latest.get(session.loop_id) ?? -Infinity, time));
   }
