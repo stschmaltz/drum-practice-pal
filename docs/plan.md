@@ -47,7 +47,7 @@ A tab-first drum practice tool: upload a Songsterr Guitar Pro export once, then 
 
 ## Data model
 
-Five tables, all owned by `user_id` with row-level security (`song_sessions` from Unit 21; `song_links` from Unit 14 is described in its unit). Files live in Storage at `gp-files/{user_id}/{song_id}.gp`.
+Six tables, all owned by `user_id` with row-level security (`song_sessions` from Unit 21, `outside_practice` from Unit 22; `song_links` from Unit 14 is described in its unit). Files live in Storage at `gp-files/{user_id}/{song_id}.gp`.
 
 **songs**
 
@@ -98,6 +98,17 @@ Five tables, all owned by `user_id` with row-level security (`song_sessions` fro
 | started_at       | timestamptz                          |                                                                           |
 | duration_seconds | int                                  | Playback time only                                                        |
 | speed_ratio      | numeric                              | The tab's speed or the video's rate, most of the session (later on a tie) |
+
+**outside_practice** (Unit 22: practice done away from the app, added by hand)
+
+| Field        | Type        | Notes                                                                   |
+| ------------ | ----------- | ----------------------------------------------------------------------- |
+| id           | uuid        | PK, generated client-side so a save pressed again can't add it twice    |
+| user_id      | uuid        | FK auth.users                                                           |
+| practised_on | date        | A local calendar day, not an instant, so a change of zone can't move it |
+| minutes      | int         | 1 to 1440                                                               |
+| note         | text, null  | Optional, short ("Drumeo: paradiddles")                                 |
+| created_at   | timestamptz |                                                                         |
 
 **user_settings**
 
@@ -192,6 +203,7 @@ Handoff notes written before the Visual design unit was added call the release u
 | 17  | Stats that say something                    | 16         |
 | 20  | Loose ends                                  | 14, 17     |
 | 21  | Practice time for the whole song            | 17, 19     |
+| 22  | Practice outside the app                    | 21         |
 
 ### 00 Scaffold, conventions, CI, preview deploys
 
@@ -825,6 +837,71 @@ Shane (2026-12-05): "I want to include tracking practice time when playing the f
 - No per-song history list and no "this week" line on the overview (Shane, question 3): Stats' "Where the time went" answers it; add a song's history if Stats turns out not to
 - No speed progress for whole songs: the tab's speed and the video's rate are stored, but nothing charts them yet
 - Opening a recording keeps moving `last_played_at` without play (question 4), so a link-out still counts as recently practised
+
+**Carried forward**
+
+None yet.
+
+### 22 Practice outside the app
+
+Shane (2026-12-06): "I want to be able to add time manually for when I practice outside of the app. like if i'm on drumeo." Designed with `/design` the same day; he agreed to the design with the defaults below.
+
+**Goal:** practice done somewhere else (a Drumeo lesson, a pad, a band rehearsal) can be added by hand in a few taps, and counts toward the streak and every time-based number on Stats.
+
+**For whom and when:** none of the six jobs in `docs/product.md` as written; it serves the question Stats answers first, "am I showing up". A drummer who has used the app a while, after practising elsewhere, usually the same evening on the laptop or phone. Today that day leaves no trace: the streak breaks and the week's minutes read low, so the app punishes practice it can't see. That is the reason to break "don't invent chores": Shane asked for the record, and it is only ever added by choice; nothing prompts for it.
+
+**What the platforms allow:** from memory, unchecked: Drumeo has no public API to import lessons from, nor does anything else used for practice. Entries are typed; nothing here depends on an outside service.
+
+**Scope**
+
+- **"Add practice"** on the Stats page, beside the Period choice, and in Stats' empty state too (a new user's streak can start before any tab is uploaded: this is the one feature that needs no tab, link or loop). Nowhere else; the streak flame on Songs doesn't link to it
+- **The form**, in the page (no modal), focusing itself as a group that replaces its opener does (AGENTS.md, focus):
+  - When: "Today", "Yesterday" (a `SegmentedControl`) or a date picked; never after today
+  - How long: 15, 30, 45, 60 min as choices, or a typed time ("90", "1h 30", "1h30m"; parsed by a pure function, refused in fixed copy and never clamped, at most a day). The field asks a phone for the whole keyboard where it takes letters, as "Type a time" does
+  - What (optional): a short note, its length in `src/lib/schema.ts`
+  - Beside the day: "In the app that day: 23 min" (from the sessions already read; nothing when there were none), so the same time isn't added twice
+  - Save. The form closes and the totals move
+- **Online only**, the four parts in AGENTS.md: disabled offline with an `OfflineNote`
+- **What it counts toward:** everything time-based: the period totals and their comparisons, days practised, the streak and its flame on Songs, the last two weeks, the practice-days heatmap, the hours badges, "Most practice in one day" and "Longest session" (named "Outside the app" and its note), and the streak line in the overview's summary. Drawn no differently from the app's own time on the heatmap and the daily bars. Not loop progress, "Not practised lately", passes or the mastered badges: an entry has no loop and no speed
+- **"Where the time went":** outside time is one muted row, "Outside the app", so the parts still add up to the total, never folded into "Other"
+- **Mistakes are put right by deleting:** under the totals, "Added by you" lists the latest entries (day, time, note), a few and then `ExpandButton`, each with Delete, confirmed inline as other deletes are. No edit: delete and add again. These are the one kind of practice a client may delete
+- **Data:** the `outside_practice` table (Data model): owner-only RLS, revokes and column grants per AGENTS.md (insert `id, user_id, practised_on, minutes, note`; delete; no update), a check that `practised_on` is no later than the server's today plus a day, `minutes` 1 to 1440. Additive; the build that ships with it reads the table on Stats, Songs (the streak) and the overview, so it is pushed by hand before that build is live (docs/release.md, as Unit 21). Types regenerated; `tests/db` covers RLS, the grants, the checks and the delete
+- **In code:** entries join `useAllSessions()`'s list as a third kind (`kind: 'outside'`), mapped to a `started_at` at local noon of `practised_on`, so the streak, Stats and the overview pick them up through the one list; each stats module states whether it counts the kind, with a test per module. A create takes its id from the form (`randomUuid()` once per form) and a 23505 on that id is "already saved", as `createLoop` does
+
+**Walk-throughs**
+
+- _A Drumeo lesson today, months in, a 40-day streak:_ Stats (1), Add practice (2), 30 min (3), Save (4). The streak holds
+- _Day one, no songs yet:_ Stats' empty state has "Add practice"; the streak starts from it
+- _A typo, "60" for "6":_ "Added by you", Delete, confirm
+- _Practised both in the app and on a pad today:_ the form says "In the app that day: 23 min"; add only the pad time
+- _Offline at the jam space:_ the button is off and says it needs a connection
+- _Never practises elsewhere:_ one quiet button; nothing else on any screen changes
+
+**Acceptance:**
+
+- An entry for today, yesterday or an earlier date saves and counts toward the streak, the totals, the heatmap, the daily bars, the hours badges and the records; it counts toward nothing about loops
+- "Where the time went" has an "Outside the app" row and its parts add up to the total
+- A date after today, a time of 0 or over a day, or text that isn't a time is refused with fixed copy and nothing is saved; a save pressed twice adds one entry
+- A deleted entry leaves every number as it was before it was added
+- Offline the button is off with its note; a user with no songs can add practice from Stats' empty state
+- Every number on Stats can still be checked against the seed user's rows (the seed gains outside entries)
+
+**Test focus:** the typed-time parser as a table; each stats module given the third kind; a local day across a time-zone change (the entry stays on its day); `tests/db` for RLS, grants, checks and delete; e2e for add, delete and the streak at each size. **QA focus:** the form on a phone in portrait with the keyboard up; adding then deleting at once; a year of entries; Stats with only outside time. **Human check:** add a real Drumeo session and read Stats and the Songs flame.
+
+**Not in this unit, and why**
+
+- No prompt or reminder to add outside time, and no offer when a streak is about to break: it would be a chore and a nag
+- No song on an entry (Shane, question 2): Drumeo lessons are rarely one of the user's songs. Add it if song names start appearing in notes
+- No adding offline (question 3): it would be a queued write with its own sign-out line; outside time is mostly added with a connection. Revisit if Shane adds time at the jam space
+- No speed or loop progress from outside practice: nothing to measure, and asking for it is a chore
+- No edit: delete and add again is two taps and keeps the write simple
+
+**Asked of Shane** (2026-12-06, defaults built)
+
+- _Does an outside entry count for "Longest session"?_ Yes, named "Outside the app" and its note: it is real practice
+- _Can an entry name one of the songs?_ Not yet
+- _Can it be added offline?_ Not yet: online only
+- _Does outside time look different on the heatmap or the daily bars?_ No: a practice day is a practice day
 
 **Carried forward**
 
