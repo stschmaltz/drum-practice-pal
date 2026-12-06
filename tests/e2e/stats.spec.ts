@@ -568,7 +568,9 @@ test('every number on the seed user’s page is what their sessions in the datab
     each.duration_seconds > top.duration_seconds ? each : top,
   );
   expect(longest.song?.title).toBe('Multi Track');
-  await expect(page.getByTestId('record-session-when')).toHaveText(/^Multi Track · Whole song, /);
+  await expect(page.getByTestId('record-session-when')).toHaveText(
+    /^Multi Track · Played through, /,
+  );
   // The seed leaves "Single bar" alone for 19 days, so the page names it.
   // (`expectNeglected` has checked its days against the rows.)
   await expect(

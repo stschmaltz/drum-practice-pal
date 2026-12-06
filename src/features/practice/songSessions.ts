@@ -94,7 +94,7 @@ export function songSessionFromRecord(
 }
 
 const SOURCE_NAMES: Record<SongSource, string> = {
-  tab: 'Whole song',
+  tab: 'Played through',
   original: 'Original',
   drumless: 'Drumless',
 };

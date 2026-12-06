@@ -260,13 +260,13 @@ describe('sittingLines', () => {
 describe('sittingLines, the whole song (Unit 21)', () => {
   it('is one line per source beside the loops, each added up', () => {
     const lines = sittingLines([
-      sitting({ target: WHOLE_SONG, name: 'Whole song', playedSeconds: 300 }),
+      sitting({ target: WHOLE_SONG, name: 'Played through', playedSeconds: 300 }),
       sitting({ target: LOOP_A, name: 'Verse fill', beganAt: T0 + 1 }),
       sitting({ target: ORIGINAL, name: 'Original', beganAt: T0 + 2, playedSeconds: 480 }),
-      sitting({ target: WHOLE_SONG, name: 'Whole song', beganAt: T0 + 3, playedSeconds: 120 }),
+      sitting({ target: WHOLE_SONG, name: 'Played through', beganAt: T0 + 3, playedSeconds: 120 }),
     ]);
     expect(lines.map((line) => [line.name, line.playedSeconds])).toEqual([
-      ['Whole song', 420],
+      ['Played through', 420],
       ['Verse fill', 720],
       ['Original', 480],
     ]);
@@ -300,10 +300,10 @@ describe('sittingLineText', () => {
 describe('sittingLineText, the whole song (Unit 21)', () => {
   it('says the time alone, after the source', () => {
     const [whole, original] = sittingLines([
-      sitting({ target: WHOLE_SONG, name: 'Whole song', playedSeconds: 720 }),
+      sitting({ target: WHOLE_SONG, name: 'Played through', playedSeconds: 720 }),
       sitting({ target: ORIGINAL, name: 'Original', beganAt: T0 + 1, playedSeconds: 480 }),
     ]);
-    expect(sittingLineText(whole!)).toBe('Whole song · 12 min');
+    expect(sittingLineText(whole!)).toBe('Played through · 12 min');
     expect(sittingLineText(original!)).toBe('Original · 8 min');
   });
 });

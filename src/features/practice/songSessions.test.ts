@@ -53,7 +53,7 @@ describe('song_sessions columns', () => {
 });
 
 it.each([
-  ['tab', 'Whole song'],
+  ['tab', 'Played through'],
   ['original', 'Original'],
   ['drumless', 'Drumless'],
 ] as const)('songSourceName(%s) is "%s"', (source, name) => {

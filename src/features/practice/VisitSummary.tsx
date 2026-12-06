@@ -10,7 +10,7 @@ import { VISIT_SUMMARY_ATTRIBUTES } from './visitSummaryFocus';
 /**
  * What was practised on this song in this visit, on its overview: one line
  * per loop (time, and the speed it was opened at and left at) and per source
- * of the whole song played ("Whole song · 12 min", "Original · 8 min"), then the
+ * of the whole song played ("Played through · 12 min", "Original · 8 min"), then the
  * streak and any badge earned since the first sitting began. It takes the
  * place of the Session complete sheet, which came up at every pause (Shane,
  * 2026-11-27): nothing is said while practising, this once on the way out.
