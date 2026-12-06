@@ -47,7 +47,7 @@ A tab-first drum practice tool: upload a Songsterr Guitar Pro export once, then 
 
 ## Data model
 
-Eight tables, all owned by `user_id` with row-level security (`song_sessions` from Unit 21, `outside_practice` from Unit 22, `free_practices` and `free_sessions` from Unit 23; `song_links` from Unit 14 is described in its unit). Files live in Storage at `gp-files/{user_id}/{song_id}.gp`.
+Eight tables, all owned by `user_id` with row-level security (`song_sessions` from Unit 21, `outside_practice` from Unit 22, `free_sessions` from Unit 23, `free_practices` from Unit 24; `song_links` from Unit 14 is described in its unit). Files live in Storage at `gp-files/{user_id}/{song_id}.gp`.
 
 **songs**
 
@@ -110,30 +110,28 @@ Eight tables, all owned by `user_id` with row-level security (`song_sessions` fr
 | note         | text, null  | Optional, short ("Drumeo: paradiddles")                                 |
 | created_at   | timestamptz |                                                                         |
 
-**free_practices** (Unit 23: something worked on in free practice, with no song)
+**free_sessions** (Unit 23: free practice time, with no song)
 
-| Field                    | Type                  | Notes                                                                  |
-| ------------------------ | --------------------- | ---------------------------------------------------------------------- |
-| id                       | uuid                  | PK, generated client-side so a save pressed again can't add it twice   |
-| user_id                  | uuid                  | FK auth.users                                                          |
-| name                     | text                  | "Doubles (Jon Wooten)", the only thing the user fills in               |
-| bpm                      | int                   | 30 to 240, as last played; stored, since there is no song to derive it |
-| beats_per_bar, beat_unit | int                   | The meter, as last played (4/4 by default)                             |
-| groove                   | text, null            | Unit 24: the backing groove's key, null for the click alone            |
-| last_practiced_at        | timestamptz, nullable | Set by a trigger from its sessions                                     |
-| created_at, updated_at   | timestamptz           |                                                                        |
+| Field                    | Type        | Notes                                                                                                            |
+| ------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------- |
+| id                       | uuid        | PK, generated client-side so offline writes are idempotent                                                       |
+| user_id                  | uuid        | FK auth.users                                                                                                    |
+| started_at               | timestamptz |                                                                                                                  |
+| duration_seconds         | int         | Sounding time only                                                                                               |
+| bpm                      | int         | The BPM most of the session was played at (the later on a tie); stored, since there is no song to derive it from |
+| beats_per_bar, beat_unit | int         | The meter most of it was played in                                                                               |
+| practice_id              | uuid, null  | Unit 24: FK; null for "Just practising", and set to null when the practice is deleted                            |
+| groove                   | text, null  | Unit 25: the groove most of it was played to; null for the click alone                                           |
 
-**free_sessions** (Unit 23: free practice time)
+**free_practices** (Unit 24: something worked on in free practice)
 
-| Field            | Type        | Notes                                                                        |
-| ---------------- | ----------- | ---------------------------------------------------------------------------- |
-| id               | uuid        | PK, generated client-side so offline writes are idempotent                   |
-| user_id          | uuid        | FK auth.users                                                                |
-| practice_id      | uuid, null  | FK; null for "Just practising", and set to null when the practice is deleted |
-| started_at       | timestamptz |                                                                              |
-| duration_seconds | int         | Sounding time only                                                           |
-| bpm              | int         | The BPM most of the session was played at (the later on a tie)               |
-| groove           | text, null  | Unit 24: the groove most of it was played to                                 |
+| Field                  | Type                  | Notes                                                                                                                        |
+| ---------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| id                     | uuid                  | PK, generated client-side so a save pressed again can't add it twice                                                         |
+| user_id                | uuid                  | FK auth.users                                                                                                                |
+| name                   | text                  | "Doubles (Jon Wooten)"; unique per user, case ignored. All a practice is: its tempo, meter and groove are its last session's |
+| last_practiced_at      | timestamptz, nullable | Set by a trigger from its sessions                                                                                           |
+| created_at, updated_at | timestamptz           |                                                                                                                              |
 
 **user_settings**
 
@@ -230,7 +228,8 @@ Handoff notes written before the Visual design unit was added call the release u
 | 21  | Practice time for the whole song            | 17, 19     |
 | 22  | Practice outside the app                    | 21         |
 | 23  | Free practice                               | 22         |
-| 24  | Backing grooves                             | 23         |
+| 24  | Named practices                             | 23         |
+| 25  | Backing grooves                             | 23         |
 
 ### 00 Scaffold, conventions, CI, preview deploys
 
@@ -937,112 +936,177 @@ None yet.
 
 ### 23 Free practice
 
-Shane (2026-12-06): "I want to be able to free practice to metronome and have that time recorded", then, on the first design: "make it 'free practice mode'. It's where you can work on different things, maybe rudiments, maybe jamming, maybe just time practice… We probably need some way to save or keep track of practices we're doing, like… I'm doing doubles with Jon Wooten or… funk style practice… make your own decisions but remember it's a practice tool to keep practice fun and easy and streamlined… I just want a dedicated free practice zone we can add stuff to for different types of practice." Designed with `/design` the same day; the decisions below are the agent's, at his word.
+Shane (2026-12-06): "I want to be able to free practice to metronome and have that time recorded", then: "make it 'free practice mode'. It's where you can work on different things, maybe rudiments, maybe jamming, maybe just time practice… I just want a dedicated free practice zone we can add stuff to for different types of practice… make your own decisions but remember it's a practice tool to keep practice fun and easy and streamlined." Designed with `/design` the same day, then given a product pass at his request ("Will it make users better drummers through enhancing practice?"), which split the first draft into Units 23, 24 and 25 and made the changes listed under "Decided by the agent".
 
-**Goal:** a place to practise with no song (rudiments, a lesson's exercise, time, jamming) with a metronome on it, where what is being worked on can be named in one line so the app remembers its tempo and shows it getting faster, and every minute counts like any other practice.
+**Goal:** a place to practise with no song, with a metronome on it, two taps from opening the app, where every minute counts like any other practice.
 
-**For whom and when** (job 7 in `docs/product.md`, practise without a song): a drummer at the start of a sitting warming up for five to fifteen minutes, or on a pad for a whole sitting where there is no kit, phone on a stand or laptop beside them. A user on day one with no songs uploaded, who has something to do at once. A user months in who rolls up and carries on with "Doubles (Jon Wooten)" at yesterday's tempo.
+**For whom and when** (job 7 in `docs/product.md`, practise without a song): a drummer warming up for five to fifteen minutes at the start of a sitting, or on a pad for a whole sitting where there is no kit, phone on a stand or laptop beside them. A user on day one with no songs uploaded, who has something to do at once.
+
+**What it does for a drummer, and what it can't.** Any phone has a metronome. This one is worth having because the time counts (a warm-up holds the streak and shows in Stats, so the unglamorous practice is rewarded like a song is), it is where the last sitting left it, and it is the base the next two units build on (a name for what is being worked on, a band to play over). It can't hear the playing: it records that the click ran, not how well it was played to, and nothing on screen claims more. The tools that train time rather than keep it (a click that drops out, a tempo that climbs) are named in the backlog as the next ones for this page.
 
 **What the platforms allow**
 
-- Checked in the code: the metronome is written into alphaTab's MIDI on each load (`writeMetronome`), so it needs a score; a score of rests gives the click with the count-in, subdivisions and the user's metronome sounds as they are. The speed is clamped to 0.25 to 2.0 (`SPEED_RATIO_MIN` in `src/lib/schema.ts`), so a click score written at 120 BPM covers 30 to 240 BPM with live speed changes and no reload
-- Checked in alphaTab's docs: a score can be built from alphaTex in the browser (`AlphaTabImporter`, `api.tex`) or at build time as `npm run fixtures` does. Build picks one and says why; either way it works offline (no file to fetch, the soundfont is precached)
-- From memory, Build checks: alphaTab's synth keeps sounding in a background tab of a desktop browser (its worklet isn't throttled like timers), and a locked iPhone stops it
+- Checked in the code: the metronome is written into alphaTab's MIDI on each load (`writeMetronome`), so it needs a score; a score of rests gives the click with the user's metronome sounds and subdivisions as they are. The speed is clamped to 0.25 to 2.0 (`SPEED_RATIO_MIN` in `src/lib/schema.ts`), so a click score written at 120 BPM covers 30 to 240 BPM with live changes and no reload
+- Checked in alphaTab's docs: a score can be built from alphaTex in the browser (`AlphaTabImporter`, `api.tex`) or at build time as `npm run fixtures` does. Build picks one and says why; either way it works offline
+- From memory, Build checks each: alphaTab's synth keeps sounding in a background tab of a desktop browser; a locked iPhone stops it; alphaTab plays a score whose element is off screen or visually hidden (the click's score of rests is never shown)
 
 **Scope**
 
-- **The page.** "Free practice" in the nav (Songs · Free practice · Stats · Settings; `navItems.ts`), at `/practice`, lazily loaded with the player like the other player screens. Built as a zone: what is being practised at the top, then the tools, each a panel of its own (`src/features/freePractice/`), so a later kind of practice is a new panel, not a new page. This unit's one tool is the metronome
-- **What you're working on.** A line at the top names the current practice, or "Just practising" when there is none. Tapping it opens the list of the user's practices (most recently practised first, each with its BPM and when it was last practised), "Just practising" and "New practice". A practice is a name and nothing else to fill in ("Doubles (Jon Wooten)", "Funk grooves", "Time: 60 BPM"); the form is one field and Save, online only like a new loop. Choosing one sets the tools to what it was left at. The page opens on the practice practised last (from the sessions, nothing stored), or "Just practising" when there are none
-  - A practice remembers its tool settings as they are played: changing the BPM or meter while it is chosen is a queued edit, as a loop's speed is (`useSaveLoopSpeed`'s rules: never on a change of practice, never from a refetch)
-  - Rename and delete are in the practice's More menu. Delete confirms inline and keeps the time: its sessions stay and count as "Free practice"
-  - Naming while practising: "New practice" while "Just practising" is playing makes the new practice current and carries the open session over to it (one rule in the tracker, with a test), so the minutes already played aren't dropped for being under 30 seconds or left unnamed
-- **The metronome.** One big Play/Pause (Space too, and the page's other keys where they apply: speed up and down move the BPM by 5, M the metronome, C the count-in), the BPM large with ±5 and ±1 steps and tap to type (`PracticeSpeed`'s stepper, in BPM), the meter (2/4, 3/4, 4/4, 5/4, 6/8, 7/8, a `SegmentedControl`), the count-in, the metronome's volume, and its sounds (the closed "Metronome sounds" disclosure, `MetronomeVoiceFields`). A big beat number, readable from the throne, with the bar's beats under it (the count-in's counter, reused). Under it, one muted line: today's time on this practice
-  - Under the hood it is `usePlayer` over a click score per meter, looping for ever (`setRange` over the whole score, `setLooping`); BPM is the speed ratio over the score's 120 (`bpmToRatio`), so a BPM change is live. A meter change while playing carries on in the new meter without a stop the user has to undo (as a metronome sound change does)
-  - Every control is on before the sounds are in only where it can act (`controlGates.ts`); a new screen that plays uses those gates
-- **What is recorded.** The tracker's rules, unchanged, for a third kind of target: free practice, with the practice's id or none (`PracticeTarget` grows a kind; changing practice ends the session). Only sounding time counts, at least `SESSION_MIN_PLAY_SECONDS`, the BPM most of it was played at. Unlike the tab, **free practice counts while the page is hidden** as long as it sounds, as a recording's does (Unit 21): on a laptop the exercise is often in another window. A session that ends hidden goes with `keepaliveInsert`. Queued offline with an outbox entry, sent once, counted by `useHasUnsentWrites` and the sign-out summary
-- **Where it shows.** Nothing appears while practising. Each practice in the list opens a History: one row per day with the time and the BPM most of the day was played at (`historyDays`' rule), so "Doubles: 100 → 120 BPM" over a fortnight is readable. Stats counts free time in everything time-based (totals, days, the streak and its flame, the last two weeks, the heatmap, the records, the hours badges); "Where the time went" has a row per practice by name and one "Free practice" for unnamed time, never folded into "Other"; loop-only sections are unchanged. Free sessions join `useAllSessions()` as a fourth kind, `kind: 'free'`, beside Unit 22's `outside`, and each stats module says whether it counts it, with a test
-- **Data** (Data model): `free_practices` and `free_sessions`, owner-only RLS, revokes and column grants per AGENTS.md. `free_sessions.practice_id` references `free_practices (id, user_id)` and is set to null on the practice's delete (`on delete set null (practice_id)`, so `user_id` stays); a trigger (`security definer`, matching `user_id`) moves the practice's `last_practiced_at`. `bpm` is stored, the one place it is (AGENTS.md, Conventions: there is no song to derive it from). Additive; Stats and the page read the new tables, so the migration is pushed by hand before the build is live (docs/release.md, as Unit 21). Types regenerated; `tests/db` covers RLS, grants, checks, the set-null and the trigger
+- **The page.** "Free practice" in the nav (Songs · Free practice · Stats · Settings), at `/practice`, lazily loaded with the player. A zone: each tool is a panel of its own in `src/features/freePractice/`, so a later kind of practice is a new panel, not a new page. This unit's one tool is the metronome
+- **One screen, nothing to scroll**, at 390 x 844 and in a `short` window: the beat display, the BPM, Play. Play and the BPM's steps are in the lower half of a phone, in reach at arm's length. No notation: a score of rests says nothing, so it is not drawn where anyone sees it
+- **The metronome:**
+  - One big Play/Pause; Space too
+  - The BPM in large type with ±5 and ±1 steps, tap to type (`PracticeSpeed`'s stepper, in BPM), and "Tap" for tap tempo (the mean gap of the last taps, a pure function: two taps or more, forgotten after two seconds without one). The up and down keys move it by 5
+  - The meter: 2/4, 3/4, 4/4, 5/4, 6/8, 7/8 (a `SegmentedControl`). A change while playing carries on in the new meter with no stop to undo
+  - The metronome's volume and its sounds (the closed "Metronome sounds" disclosure, `MetronomeVoiceFields`; the account's voice, as on songs)
+  - Not here, because with no band there is nothing for them to act on: a metronome on/off switch (off would be silence that still counts as practice), the count-in (it would be more of the same click), the drum toggles, the track mixer, the song volume. M and C do nothing on this page and the shortcut help lists only what works
+- **The beat display:** a mark per beat of the bar with the current one filled and beat one told apart by shape, not only colour, and the beat's number large enough to read from the throne. It changes on the beat and does not animate, so reduced motion needs nothing
+- **Where it was left:** the page opens at the BPM and meter of the last free session (120 in 4/4 the first time). Nothing new is stored for it
+- **Under the hood** it is `usePlayer` over a click score per meter, looping for ever (`setRange` over the whole score, `setLooping`); the BPM is the speed ratio over the score's 120 (`bpmToRatio`), so a change is live. Controls take their gates from `controlGates.ts`
+- **What is recorded.** The tracker's rules, unchanged, for a third kind of target (`PracticeTarget` grows a kind): only sounding time counts, at least `SESSION_MIN_PLAY_SECONDS`, at the BPM and meter most of it was played at (the later on a tie). **It counts while the page is hidden** as long as it sounds, as a recording's does (Unit 21): on a laptop the exercise is often in another window. A session that ends hidden goes with `keepaliveInsert`. Queued offline with an outbox entry, sent once, counted by `useHasUnsentWrites` and the sign-out summary
+- **It stops itself when left running.** A click loops for ever, where a song ends: left on by mistake it would record hours, and the wake lock would hold a phone's screen on to do it. After `FREE_PRACTICE_IDLE_MINUTES` (45, a constant) with no tap, key or pedal press it pauses, the session ends there, and a line says "Paused after 45 minutes. Press Play to carry on." Any press while playing starts the 45 minutes again
+- **Where it shows.** Nothing appears while practising. One muted line under the controls: "Today: 12 min of free practice". Stats counts free time in everything time-based (the totals, days practised, the streak and its flame on Songs, the last two weeks, the heatmap, the records, the hours badges), and "Where the time went" has a "Free practice" row, never folded into "Other"; loop-only sections are unchanged. Free sessions join `useAllSessions()` as a fourth kind, `kind: 'free'`, beside Unit 22's `outside`, and each stats module says whether it counts it, with a test
 - **Elsewhere:** the Songs page's empty state gains a quiet "Or start with free practice" link, so a new user has a way to sound before any upload
+- **Data** (Data model): `free_sessions`, owner-only RLS, revokes and insert grants per column per AGENTS.md, no update or delete, the session sanity checks. `bpm` is stored, the one place it is (AGENTS.md, Conventions). Additive; Stats and the page read the new table, so the migration is pushed by hand before the build is live (docs/release.md, as Unit 21). Types regenerated; `tests/db` covers RLS, grants and checks
 
 **Walk-throughs** (taps from the app open on Songs)
 
-- _Day one, no songs:_ Free practice (1), Play (2): a click at 120 BPM in 4/4, and the time counts toward the first day of a streak
-- _Months in, rolling up to doubles:_ Free practice (1), and "Doubles (Jon Wooten)" is already chosen if it was the last thing practised; Play (2), at yesterday's BPM. Otherwise its line (2), the practice (3), Play (4)
-- _Starting something new:_ Free practice (1), Play (2), five minutes in, the line (3), New practice (4), type "Funk 16ths", Save (5): the five minutes go with it
-- _Getting faster:_ the practice's History shows each day's BPM; Stats says where the week went
+- _Day one, no songs:_ Free practice (1), Play (2): a click at 120 in 4/4, and the first day of a streak
+- _Warming up, months in:_ Free practice (1), Play (2), at the BPM it was left at
+- _"What tempo is this?"_ Tap along four times: the BPM follows
 - _A laptop, a lesson open in another window:_ Play, switch windows; the click plays on and the time counts
-- _Offline at the jam space:_ the metronome and every saved practice work, time is queued; "New practice" is off with its note
+- _Left running, gone for dinner:_ it pauses at 45 minutes and that is where the session ends
+- _Offline at the jam space:_ everything works; the time is queued and sent once
 - _Never uses it:_ one more item in the nav; nothing else changes
 
 **Acceptance:**
 
-- From the nav, Play sounds a click at the shown BPM and meter at every size, with the count-in and the user's metronome sounds; the BPM changes live from 30 to 240 by ±5, ±1 and typing, and a meter change while playing carries on in the new meter
-- A minute of free practice logs one `free_sessions` row with the right duration and BPM (the BPM most of it was played at), under the chosen practice or none; 20 seconds logs nothing until added to; time keeps counting with the page hidden while it sounds
-- A practice is made with a name alone, remembers its BPM and meter on every device, and opens at them; naming while "Just practising" plays carries the open session over; deleting a practice keeps its time in Stats as "Free practice"
+- From the nav, Play sounds a click at the shown BPM and meter at every size with the user's metronome sounds; the BPM changes live from 30 to 240 by ±5, ±1, typing and tapping; a meter change while playing carries on in the new meter
+- The whole page fits a 390 x 844 window and a phone on its side without scrolling, every target 44 px
+- A minute of free practice logs one `free_sessions` row with the right duration, BPM and meter; 20 seconds logs nothing until added to; time keeps counting with the page hidden while it sounds
+- Untouched for 45 minutes, it pauses and says so, and the session's time ends there
 - Offline, the metronome plays and its session reaches the server once after reconnecting, also after the page was closed offline
-- Stats, the streak and the Songs flame count free time as listed in Scope; "Where the time went" adds up; every number can still be checked against the seed user's rows (the seed gains a practice and free sessions)
+- Stats, the streak and the Songs flame count free time as listed in Scope; "Where the time went" adds up; every number can still be checked against the seed user's rows (the seed gains free sessions)
 - The migration is additive: the build before it runs unchanged on the new schema
 
-**Test focus:** the tracker with the new target (switching practice, naming while playing, hidden and sounding, the minimum, the BPM most played); the BPM to ratio and back at 30, 120 and 240; each stats module given the fourth kind; the queued practice edit (two quick BPM changes, a refetch from another device); `tests/db` for RLS, grants, checks, set-null and the trigger; e2e for a free session and a named practice at each size, and offline. **QA focus:** a phone on a stand at arm's length (the BPM and beat readable, Play reachable); a laptop with the page in the background for ten minutes; switching practice mid-click; thirty practices; offline at start. **Human check:** at the kit and on a pad: does the click sit in time at 40 and 220 BPM, and is it loud enough over a kit; a week of warm-ups read back in History and Stats.
+**Test focus:** the tracker with the new target (hidden and sounding, the minimum, the BPM and meter most played, the idle stop); tap tempo and BPM to ratio as tables (30, 120, 240); each stats module given the fourth kind; `tests/db`; e2e for a free session at each size, and offline. **QA focus:** a phone on a stand at arm's length (the beat and BPM readable, Play reachable); a laptop with the page in the background for ten minutes; a meter change mid-click; offline at start. **Human check:** at the kit and on a pad: does the click sit in time at 40 and 220 BPM, is it loud enough over a kit, and is 45 minutes the right idle stop.
 
 **Not in this unit, and why**
 
-- Backing grooves: Unit 24, on this page and this player
-- A lesson's link or video on a practice ("Jon Wooten" is likely a YouTube or Drumeo lesson): useful, and the parser and `LinkOut` exist, but it is a tool of its own. Next after Unit 24 if Shane wants it
-- A speed trainer, a timer or intervals, a rudiment chart: later tools for this page (Post-MVP backlog)
-- Notes on a practice, tags or folders: the name is enough until thirty practices say otherwise
-- A practice tied to a song: songs have loops for that
+- Naming what is being worked on: Unit 24. Backing grooves: Unit 25
+- A click that drops out, a tempo that climbs, a timer: the backlog's "Time tools", the recommended next tools for this page
+- A subdivision of its own (triplets for one exercise, sixteenths for another): the account's metronome voice is used, as on songs. Revisit if changing it for a rudiment is seen to spoil it for songs
+- Deleting a free session: sessions are never deleted by a client; the idle stop is what keeps a forgotten click from being recorded
 
 **Decided by the agent** (Shane, 2026-12-06: "make your own decisions"; each can be overruled)
 
 - One nav item, "Free practice", rather than a card on Songs: two taps to sound, and it isn't a song
-- Hidden-page time counts, as a recording's does: a metronome that sounds is being played to
-- Named practices are optional; "Just practising" is a first-class choice and never prompts for a name
-- BPM is stored on free practice, an exception to "never store BPM" written into AGENTS.md
+- Hidden-page time counts, with the idle stop as its guard
+- No count-in and no metronome switch on the click alone; both come back with a groove (Unit 25)
+- Three units, not one: the metronome that counts is worth using alone and is the smallest thing that is
+- BPM is stored on free sessions, an exception to "never store BPM" written into AGENTS.md
 
 **Carried forward**
 
 None yet.
 
-### 24 Backing grooves
+### 24 Named practices
 
-Part of Shane's free practice request (2026-12-06): "with this metronome I'd love to include 'backing tracks' where you can choose something in the background… like 'basic funk backing'… with guitar pro tabs it sounds fun with the midi so we just need that… Whatever grooves you can get."
+Shane (2026-12-06): "We probably need some way to save or keep track of practices we're doing, like so I know to roll up and I'm doing oh doubles with Jon Wooten or oh I'm doing funk style practice."
 
-**Goal:** on the Free practice page, a band to play over: pick a groove ("Funk in E", "12-bar shuffle") and bass, keys and guitar loop under the metronome at the practice's BPM, with the groove's drum part on screen to read and, if wanted, to hear.
+**Goal:** what is being worked on in free practice has a name, chosen in one tap, so the app brings back the tempo it was worked at and shows that tempo changing over days.
 
-**For whom and when** (job 7, and job 4, read along): jamming in a style, working a groove, or keeping time with something musical rather than a click. Mid-sitting, after a warm-up, or a whole sitting with no song in mind.
-
-**Where the grooves come from** (searched 2026-12-06): no library of drumless backing tracks in a format alphaTab reads (Guitar Pro, MusicXML, alphaTex) under a licence that allows bundling was found. Drumeo, Buster Birch, Karaoke-Version and Bandcamp's drumless packs are MP3s for personal practice. MMA (Musical MIDI Accompaniment) generates MIDI from chord charts, but it is GPL with no word on its output's licence, and alphaTab doesn't import MIDI. Google's Groove MIDI Dataset is CC BY 4.0 but drums only. So **the app's grooves are written for it, in alphaTex**: chord progressions and generic grooves are not anyone's (from memory, not legal advice), and a groove written here is ours to commit. Real songs stay out, as the fixtures do.
+**For whom and when** (job 7, and job 6, pick up where they left off): someone months in who rolls up and carries on with "Double strokes" where yesterday ended. This is the unit that helps a drummer get better rather than only show up: a sitting with a named aim is more focused than noodling, and "100 → 112 BPM over a fortnight" is the reason to come back to a dull exercise.
 
 **Scope**
 
-- **A catalogue in code** (`src/features/freePractice/grooves/`, pure; each groove a name, a style, a meter, a length in bars and its alphaTex), at least twelve to start, each four to twelve bars that loop cleanly, written at 120 BPM: funk (a one-chord E9 vamp, a Dm7–G7 two-chord), rock eighths, a hard rock riff, a 12-bar shuffle, a slow 12/8 blues, pop (I–V–vi–IV), soul/Motown, a reggae one-drop, bossa nova, jazz swing over ii–V–I with a walking bass, a 3/4 waltz, a 6/8 ballad and a 7/8 vamp. Each has bass and one or two of keys, organ and guitar, and a reference drum part. More is a data change: a new entry, its test, nothing else. A test loads every groove through alphaTab and fails on any warning (as `npm run fixtures` does), on a groove whose length or meter differs from what its entry says, or on one with no drum track
-- **On the page:** a "Backing" panel beside the metronome: "None" (the click alone, as Unit 23) or a groove, chosen from a list grouped by style. Choosing loads that groove; while playing, it carries on from its first bar with no stop to undo. The meter follows the groove's (the meter control shows it and is off while a groove is chosen)
-- **The drum part:** drawn as the score (the groove's notation is what is on screen; a jam with nothing to read is the click page as before) and muted by default: you are the drummer. "Drums in" and "Drums only" are the controls bar's own Mute drums and Drums only. The song volume slider is the band against the click, and the metronome can be turned off for the band alone
-- **Remembered and recorded:** a practice remembers its groove with its BPM and meter (a queued edit, as before); a session records the groove most of it was played to (`free_sessions.groove`, null for the click alone; the same rule as the BPM). Additive columns, `free_practices.groove` and `free_sessions.groove`: text with a length check, not an enum, so a new groove needs no migration; a key the app no longer has is shown by its stored name and plays the click
-- Offline: the grooves ship with the app (precached if they are files), so all of them play at the jam space
+- **"Working on", the first thing on the Free practice page:** a row of the practices practised most recently (as many as fit one line: about three on a phone), the chosen one marked (the `selected` tokens), then "Just practising", "All" when there are more than fit, and "New". One tap switches. It is on the page, not behind a menu, so what the time is about to be counted under is read before Play is pressed. The page opens on the practice practised last, or "Just practising"
+- **A practice is a name and nothing else.** "New" opens a form in the page: one field, and a fixed list of suggestions as one-tap choices ("Single strokes", "Double strokes", "Paradiddles", "Flams", "Grooves", "Fills", "Time") that save at once, because typing with sticks in hand is the slowest step on the page. A name that matches an existing practice (case ignored) chooses that one. Online only, as a new loop is; the id comes from the form and a 23505 on it is "already saved"
+- **Its tempo comes back by itself.** Choosing a practice sets the BPM and meter to those of its last session, which are the ones most of that session was played at: tomorrow opens at the tempo that was worked at, not the one tried for ten seconds at the end. Nothing is stored on the practice for this and there is no settings write to queue. A practice with no session yet keeps what the page has
+- **"Last time"**, one line under the BPM for the chosen practice: "Last time: 100 BPM · 12 min · 3 days ago". Its History opens under it: one row per day with the time and the BPM most of the day was played at (`historyDays`' rule), ten rows and then "Show all"
+- **Naming after starting:** "New" while "Just practising" is playing makes the new practice current and carries the open session over to it (one rule in the tracker, with a test), so the minutes already played go with the name. Switching between two named practices ends one session and opens the next, as changing loop does; the click carries on at the new practice's tempo
+- **Recorded:** a session carries its practice (`free_sessions.practice_id`, null for "Just practising"); a trigger moves the practice's `last_practiced_at`
+- **Stats:** "Where the time went" has a row per practice by name and one "Free practice" for unnamed time. A "Practice tempo" section under Loop progress, in its shape: each practice with the BPM of its first and latest practice day ("100 → 112 BPM"), its time, days and a sparkline, six and then "Show all". Stated without judgement: a tempo that went down is written the same way, since slower is sometimes the exercise
+- **Rename and delete** in the chosen practice's More menu. Delete confirms inline and keeps the time: its sessions stay and count as "Free practice"
+- **Data:** `free_practices` (Data model), with a unique index on the user and the lower-cased name; `free_sessions.practice_id` references `free_practices (id, user_id)`, set to null on delete (`on delete set null (practice_id)`). RLS, revokes and column grants per AGENTS.md (insert `id, user_id, name`; update `name`; delete). Additive, pushed by hand before the build is live. Types regenerated; `tests/db` covers RLS, grants, the unique name, the set-null and the trigger
 
-**Walk-throughs**
+**Walk-throughs** (from the app open on Songs)
 
-- _"Funk grooves" practice:_ Free practice (1), its line already chosen with "Funk in E" at 96 BPM, Play (2)
-- _Trying styles:_ Backing (1), "Reggae one-drop" (2), and the band carries on in the new groove; the drum part on screen shows the one-drop
-- _Learning a groove first:_ Drums in (1) to hear it, then off to play it
-- _The click alone:_ Backing stays "None"; nothing about Unit 23 changes
+- _Rolling up to yesterday's doubles:_ Free practice (1), "Double strokes" is already chosen at 100 BPM with "Last time: 100 BPM · 12 min · yesterday", Play (2)
+- _Something else today:_ Free practice (1), "Funk grooves" in the row (2), Play (3)
+- _A first practice, sticks in hand:_ New (1), "Paradiddles" (2): saved and chosen, no typing. Play (3)
+- _Started without thinking, five minutes in:_ New, "Fills": the five minutes go with it
+- _A lesson's own name:_ New, type "Doubles (Jon Wooten)", Save
+- _Offline:_ every saved practice is in the row and plays; "New" is off with its note, and time played meanwhile counts as free practice
+- _Never names anything:_ "Just practising" is a whole way to use the page, and nothing ever asks for a name
 
 **Acceptance:**
 
-- Every groove in the catalogue loads, loops without a gap or a stray bar and plays at 30 to 240 BPM with the metronome over it, at every size
-- The groove's drums are muted on open and Mute drums, Drums only and the song volume act on it as on a song
-- A practice keeps its groove on every device; a session records the groove most played
-- Switching groove while playing carries on in the new one; with "None" the page is Unit 23's
+- A practice is made in two taps from a suggestion, or by a typed name, and is in the row on every device; the same name twice chooses the first
+- Choosing a practice sets the BPM and meter of its last session; after a session of 8 minutes at 100 and 1 minute at 130, it next opens at 100
+- A session is logged under the chosen practice; naming while "Just practising" plays carries the open session over; deleting a practice keeps its time in Stats as "Free practice"
+- "Last time", History and Stats' "Practice tempo" agree with the practice's sessions in the database (the seed gains practices)
+- "Just practising" works exactly as Unit 23 and nothing prompts for a name
 
-**Test focus:** the catalogue test above; the tracker's groove rule (two grooves, a tie); the practice edit carrying a groove. **QA focus:** every groove at 60, 120 and 200 BPM; switching groove fast; a phone in portrait reading the drum part. **Human check:** by ear, the grooves at the kit: do they sit right, are any cheesy enough to drop, which styles are missing.
+**Test focus:** the tracker (switching practice, naming while playing); which settings a practice opens at (ties, one short session, none); the name match; each stats module; `tests/db`; e2e for make, choose, practise and read back at each size. **QA focus:** thirty practices; a 60-character name in the row on a phone; switching mid-click; two devices. **Human check:** a fortnight of warm-ups: is the row's order right, does opening at the most-played tempo feel right, are the suggestions the right ones.
 
 **Not in this unit, and why**
 
-- Audio backing tracks (an MP3, a YouTube jam track): Shane asked for the synth, and none found can be bundled. A YouTube jam track with a link on a practice is the lesson-link tool's job, later
-- User-made grooves, chord charts or a key change: write more grooves first; a chord-chart tool is a unit of its own if wanted
-- Human-played drum parts from the Groove MIDI Dataset: alphaTab doesn't import MIDI, and written drum parts read cleaner
+- A lesson's link or video on a practice ("Jon Wooten" is likely a YouTube or Drumeo lesson): useful, and the parser and `LinkOut` exist, but it is a tool of its own (backlog)
+- Notes, tags or folders on a practice: the name is enough until thirty practices say otherwise
+- A target tempo, or "Mark finished": a rudiment is never finished, and a goal to set is a chore until someone asks for it
+- "Not practised lately" for practices: a rudiment dropped on purpose would nag
+- Making a practice offline: its sessions reference it, so the two queued writes would need an order; time played offline counts unnamed. Revisit if Shane names things at the jam space
+- A practice tied to a song: songs have loops for that
+
+**Carried forward**
+
+None yet.
+
+### 25 Backing grooves
+
+Part of Shane's free practice request (2026-12-06): "with this metronome I'd love to include 'backing tracks' where you can choose something in the background… like 'basic funk backing'… with guitar pro tabs it sounds fun with the midi so we just need that… Whatever grooves you can get."
+
+**Goal:** on the Free practice page, a band to play over: pick a groove ("Funk in E", "12-bar shuffle") and bass, keys and guitar loop under the metronome, with the groove's drum part on screen to read and, if wanted, to hear.
+
+**For whom and when** (job 7, and job 4, read along): jamming in a style, working a feel, or keeping time with something musical rather than a click. This is the fun in the zone, and time at the kit is what it buys; it also gives what a click can't: a form to keep (twelve bars, a turnaround to set up with a fill) and a part to lock in with.
+
+**Where the grooves come from** (searched 2026-12-06): no library of drumless backing tracks in a format alphaTab reads (Guitar Pro, MusicXML, alphaTex) under a licence that allows bundling was found. Drumeo, Buster Birch, Karaoke-Version and Bandcamp's drumless packs are MP3s for personal practice. MMA (Musical MIDI Accompaniment) generates MIDI from chord charts, but it is GPL with no word on its output's licence, and alphaTab doesn't import MIDI. Google's Groove MIDI Dataset is CC BY 4.0 but drums only. So **the app's grooves are written for it, in alphaTex**: chord progressions and generic grooves are not anyone's (from memory, not legal advice), and a groove written here is ours to commit. Real songs stay out, as the fixtures do.
+
+**The limit, in the open:** agents can't hear. A test can prove a groove loads, loops and has the bars it says; only Shane's ear can say whether it grooves. So the first set is small and each has to earn its place in the Human check; a groove that sounds cheesy is deleted, not tuned for ever.
+
+**Scope**
+
+- **A catalogue in code** (`src/features/freePractice/grooves/`, pure; each groove a name, a style, a meter, its home tempo, its length in bars and its alphaTex). Eight to start, one per feel a drummer practises: straight-eighths rock, sixteenth-note funk (a one-chord vamp), a 12-bar shuffle, a slow 12/8 blues, pop (I–V–vi–IV), a reggae one-drop, a bossa nova, jazz swing with a walking bass. Each has a form, not one bar repeated: eight to sixteen bars with a change and a turnaround in the last bar, so there is somewhere to put a fill. Each has bass and one or two of keys, organ and guitar, and a reference drum part. More is a data change: a new entry and nothing else. A test loads every groove through alphaTab and fails on any warning (as `npm run fixtures` does), on a length or meter that differs from its entry, or on one with no drum track
+- **On the page:** a "Backing" panel under the metronome: "None" (the click alone, Unit 23's page exactly) or a groove from a list grouped by style. Choosing one while playing carries on from its first bar with no stop to undo
+- **Tempo:** a groove is written at its home tempo (a slow blues at 60, swing at 140) and plays from a quarter to twice that; choosing a groove with "Just practising", or on a practice that has never used it, sets the BPM to its home tempo. The meter is the groove's: the meter control shows it and is off
+- **What a band brings back:** the count-in (so the band comes in on one), the metronome's on/off switch and M (the band alone is still sound), and the controls bar's Mute drums, Drums only and Song volume, which is the band against the click
+- **The drum part** is drawn as the score, in the layout for the width, and muted on open: you are the drummer. "Drums in" to hear it first is Mute drums off
+- **Remembered and recorded:** a session records the groove most of it was played to (`free_sessions.groove`, null for the click alone; the BPM's rule), and a practice opens with its last session's groove as it does its tempo (Unit 24). An additive text column with a length check, not an enum, so a new groove needs no migration; a key the app no longer has plays the click
+- Offline: the grooves ship with the app, so all of them play at the jam space
+
+**Walk-throughs**
+
+- _"Funk grooves", months in:_ Free practice (1), the practice already chosen with the funk vamp at 96, Play (2)
+- _Trying styles:_ Backing (1), "Reggae one-drop" (2): the band carries on in the new groove and the drum part on screen shows the one-drop
+- _Learning a groove first:_ Mute drums off to hear it, then on to play it
+- _The click alone:_ Backing stays "None"; nothing about Unit 23 changes
+- _Day one:_ Free practice, Backing, "Straight-eighths rock", Play: a band, before any tab is uploaded
+
+**Acceptance:**
+
+- Every groove in the catalogue loads, loops without a gap or a stray bar, and plays from a quarter to twice its home tempo with the metronome over it, at every size
+- The groove's drums are muted on open, and Mute drums, Drums only, Song volume, the count-in and the metronome switch act on it as on a song
+- A session records the groove most played; a practice opens with its last session's groove and tempo
+- Switching groove while playing carries on in the new one; with "None" the page is Unit 23's
+
+**Test focus:** the catalogue test above; the tracker's groove rule (two grooves, a tie); the settings a practice opens at. **QA focus:** every groove at half, home and double tempo; switching groove fast; a phone in portrait reading the drum part. **Human check:** by ear at the kit, each groove: does it sit right, which are dropped, which styles are missing.
+
+**Not in this unit, and why**
+
+- Audio backing tracks (an MP3, a YouTube jam track): Shane asked for the synth, and none found can be bundled. A YouTube jam track as a link on a practice is the lesson-link tool's job (backlog)
+- User-made grooves, chord charts or a change of key: write more grooves first
+- Human-played drum parts from the Groove MIDI Dataset: alphaTab doesn't import MIDI, and written parts read cleaner
 
 **Carried forward**
 
@@ -1229,7 +1293,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 
 - Organising a song's loops. A song with seven loops (Cowboys From Hell: "Pre-chorus" inside "prechorus with verse lead up", "Guitar Solo first 4", "second 4" and "Full") is already a long flat list in practice order, and "gets out of control sort of quick". Undesigned; first thoughts were song order by bar, loops that sit inside another loop shown under it, and loops at 100% folded away
 
-- Auto speed trainer (a tool for the Free practice page, Unit 23, as well as for loops)
+- Time tools for the Free practice page (Unit 23), the recommended next tools there because they train time where a plain click only keeps it: a click that drops out (two bars on, two bars silent, to find out whether the time was the drummer's or the click's) and a tempo that climbs by itself (the auto speed trainer, for loops too). Both are patterns in the metronome the app already writes
 - More Free practice tools: a lesson link or video on a practice, a timer or intervals, a rudiment chart
 - Practice routines (sequence of loops)
 - ~~Stats: speed over time, weekly practice time, streaks~~ (shipped in Units 16 and 17)
