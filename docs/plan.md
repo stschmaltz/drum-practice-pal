@@ -866,7 +866,7 @@ Shane (2026-12-06): "I want to be able to add time manually for when I practice 
 - **"Where the time went":** outside time is one muted row, "Outside the app", so the parts still add up to the total, never folded into "Other"
 - **Mistakes are put right by deleting:** under the totals, "Added by you" lists the latest entries (day, time, note), a few and then `ExpandButton`, each with Delete, confirmed inline as other deletes are. No edit: delete and add again. These are the one kind of practice a client may delete
 - **Data:** the `outside_practice` table (Data model): owner-only RLS, revokes and column grants per AGENTS.md (insert `id, user_id, practised_on, minutes, note`; delete; no update), a check that `practised_on` is no later than the server's today plus a day, `minutes` 1 to 1440. Additive; the build that ships with it reads the table on Stats, Songs (the streak) and the overview, so it is pushed by hand before that build is live (docs/release.md, as Unit 21). Types regenerated; `tests/db` covers RLS, the grants, the checks and the delete
-- **In code:** entries join `useAllSessions()`'s list as a third kind (`kind: 'outside'`), mapped to a `started_at` at local noon of `practised_on`, so the streak, Stats and the overview pick them up through the one list; each stats module states whether it counts the kind, with a test per module. A create takes its id from the form (`randomUuid()` once per form) and a 23505 on that id is "already saved", as `createLoop` does
+- **In code:** entries join `useAllSessions()`'s list as a third kind (`kind: 'outside'`) carrying `practised_on` as it is, so the streak, Stats and the overview pick them up through the one list. An entry's day is `practised_on` itself, never an instant made from it: every day and range helper in `src/features/stats/` (`practiceDayKeys`, `secondsByDay`, the ranges, the heatmap, the records) asks one function for a session's day (a loop's or a song's from `started_at` in the device's zone, an outside entry's from `practised_on`). A timestamp made from the date and kept in the persisted cache would move the entry to another day after a change of zone (Copilot on #54); each stats module states whether it counts the kind, with a test per module. A create takes its id from the form (`randomUuid()` once per form) and a 23505 on that id is "already saved", as `createLoop` does
 
 **Walk-throughs**
 
@@ -883,6 +883,7 @@ Shane (2026-12-06): "I want to be able to add time manually for when I practice 
 - "Where the time went" has an "Outside the app" row and its parts add up to the total
 - A date after today, a time of 0 or over a day, or text that isn't a time is refused with fixed copy and nothing is saved; a save pressed twice adds one entry
 - A deleted entry leaves every number as it was before it was added
+- An entry stays on its day after the device's time zone changes, from a fresh read and from the cache restored offline
 - Offline the button is off with its note; a user with no songs can add practice from Stats' empty state
 - Every number on Stats can still be checked against the seed user's rows (the seed gains outside entries)
 
