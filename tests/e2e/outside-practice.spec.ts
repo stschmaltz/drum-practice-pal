@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
-import { expect, signIn, test, type E2eUser } from './auth';
+import { appUrl, expect, signIn, test, type E2eUser } from './auth';
+import { persistedCacheHolds } from './deviceCache';
 import { navLink } from './practicePage';
 
 // Unit 22: practice done away from the app, added by hand on the Stats page,
@@ -117,4 +118,94 @@ test('offline, "Add practice" is off and says why', async ({ page, user, context
     await context.setOffline(false);
   }
   await expect(addPracticeButton(page)).toBeEnabled();
+});
+
+// Unit 22 acceptance (Test stage): an entry stays on its day after the device's zone changes,
+// from a fresh read and from the cache restored with every read refused. Fixed offsets, far
+// apart (POSIX signs: Etc/GMT-14 is UTC+14, Etc/GMT+12 is UTC-12), so the two devices' days
+// differ at any hour; nothing here depends on the window's size.
+test('an entry stays on its day in another time zone, read fresh and from the cache', async ({
+  browser,
+  user,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'nothing here depends on the size');
+  // Four days before UTC's today: in the past in both zones, and shown as a date in both.
+  const now = new Date();
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 4));
+  const practisedOn = day.toISOString().slice(0, 10);
+  const label = day.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+  const { error } = await admin.from('outside_practice').insert({
+    user_id: user.id,
+    practised_on: practisedOn,
+    minutes: 17,
+    note: 'Pad in another zone',
+  });
+  if (error) throw error;
+
+  /** The day the entry is listed on, and the daily bars' minutes on that day. */
+  async function whereItIs(page: Page) {
+    await expect(page.getByTestId('added-entry')).toHaveCount(1);
+    const entry = await page.getByTestId('added-entry').textContent();
+    const minutesThatDay = await page
+      .getByRole('table', { name: 'Minutes practised per day' })
+      .evaluate(
+        (table, wanted) =>
+          Array.from(table.querySelectorAll('tr'))
+            .map((row) =>
+              Array.from(row.querySelectorAll('th, td')).map((cell) => cell.textContent),
+            )
+            .find((cells) => cells[0] === wanted)?.[1] ?? null,
+        label,
+      );
+    return { entry, minutesThatDay };
+  }
+  const onItsDay = {
+    entry: `${label} · 17 min · Pad in another zoneDelete`,
+    minutesThatDay: '17 min',
+  };
+
+  const east = await browser.newContext({ timezoneId: 'Etc/GMT-14' });
+  const west = await browser.newContext({ timezoneId: 'Etc/GMT+12' });
+  let restored: Awaited<ReturnType<typeof browser.newContext>> | null = null;
+  try {
+    const eastPage = await east.newPage();
+    await signIn(eastPage, user, '/stats');
+    expect(await eastPage.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(
+      'Etc/GMT-14',
+    );
+    expect(await whereItIs(eastPage)).toEqual(onItsDay);
+
+    // Another device, fourteen hours behind UTC, reads it fresh.
+    const westPage = await west.newPage();
+    await signIn(westPage, user, '/stats');
+    expect(await westPage.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(
+      'Etc/GMT+12',
+    );
+    expect(await whereItIs(westPage)).toEqual(onItsDay);
+
+    // The east device's own cache, carried to the west zone, with no read answered.
+    await persistedCacheHolds(eastPage, 'Pad in another zone');
+    restored = await browser.newContext({
+      timezoneId: 'Etc/GMT+12',
+      storageState: await east.storageState({ indexedDB: true }),
+    });
+    let refused = 0;
+    await restored.route('**/rest/v1/**', (route) => {
+      refused += 1;
+      return route.abort('connectionfailed');
+    });
+    const restoredPage = await restored.newPage();
+    await restoredPage.goto(appUrl('/stats'));
+    expect(await whereItIs(restoredPage)).toEqual(onItsDay);
+    // What is drawn is the cache: the page did ask, and every read was refused.
+    expect(refused).toBeGreaterThan(0);
+  } finally {
+    await restored?.close();
+    await east.close();
+    await west.close();
+  }
 });

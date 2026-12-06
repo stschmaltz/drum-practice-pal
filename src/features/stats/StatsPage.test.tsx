@@ -1,6 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import {
+  persistQueryClientRestore,
+  persistQueryClientSave,
+} from '@tanstack/react-query-persist-client';
+import { persistOptions, restoredCacheIsStale } from '@/features/offline/queryPersister';
 import { Route } from 'react-router';
 import { opArgs, queryResult, resetFakeSupabase, type FakeResult } from '@/test/fakeSupabase';
 import { sessionKeys } from '@/features/practice/sessionKeys';
@@ -2348,5 +2353,294 @@ describe('practice outside the app (Unit 22)', () => {
     expect(text('total-time')).toBe('30 min');
     expect(screen.getByTestId('streak-line')).toHaveTextContent('On a 1-day streak.');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus());
+  });
+
+  // Unit 22 Test: the async windows the build note lists, and the gates reached round the button.
+  describe('while a save or a delete is out', () => {
+    it('keeps every field and Cancel locked while the save is out, and takes no Enter', async () => {
+      serveWithOutside([]);
+      const answer = queryResult.getMockImplementation()!;
+      let release: () => void = () => undefined;
+      queryResult.mockImplementation(async (call) => {
+        if (call.table === 'outside_practice' && opArgs(call, 'insert')) {
+          await new Promise<void>((resolve) => (release = resolve));
+        }
+        return answer(call);
+      });
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: 'Add practice' }));
+      const form = screen.getByRole('form', { name: 'Add practice' });
+      await user.click(within(form).getByRole('radio', { name: '30 min' }));
+      await user.type(within(form).getByRole('textbox', { name: 'What (optional)' }), 'Pad');
+      await user.click(within(form).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(inserts()).toHaveLength(1));
+
+      const saving = within(form).getByRole('button', { name: 'Saving…' });
+      expect(saving).toHaveAttribute('aria-disabled', 'true');
+      await user.type(within(form).getByRole('textbox', { name: 'What (optional)' }), 'X');
+      await user.type(within(form).getByRole('textbox', { name: 'Or type a time' }), '90');
+      await user.click(within(form).getByRole('radio', { name: '60 min' }));
+      await user.click(within(form).getByRole('radio', { name: 'Yesterday' }));
+      await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+      fireEvent.submit(form);
+      await settle();
+      expect(screen.getByRole('form', { name: 'Add practice' })).toBe(form);
+      expect(within(form).getByRole('textbox', { name: 'What (optional)' })).toHaveValue('Pad');
+      expect(within(form).getByRole('textbox', { name: 'Or type a time' })).toHaveValue('');
+      expect(within(form).getByRole('radio', { name: '30 min' })).toBeChecked();
+      expect(within(form).getByRole('radio', { name: 'Today' })).toBeChecked();
+      expect(inserts()).toHaveLength(1);
+
+      await act(async () => release());
+      await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+      expect(screen.getAllByTestId('added-entry')).toHaveLength(1);
+      expect(screen.getByTestId('added-entry')).toHaveTextContent('Today · 30 min · Pad');
+    });
+
+    it('after a lost answer, Save again sends the same id and lists the entry once', async () => {
+      const table = serveWithOutside([]);
+      const answer = queryResult.getMockImplementation()!;
+      let lose = true;
+      queryResult.mockImplementation(async (call) => {
+        const result = await answer(call);
+        if (lose && call.table === 'outside_practice' && opArgs(call, 'insert')) {
+          lose = false;
+          // The server kept the row; the answer never arrived.
+          return { data: null, error: { message: 'TypeError: Failed to fetch', code: '' } };
+        }
+        return result;
+      });
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: 'Add practice' }));
+      await user.click(screen.getByRole('radio', { name: '45 min' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+      // The form, and what was in it, are still there to send again.
+      expect(screen.getByRole('radio', { name: '45 min' })).toBeChecked();
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+      const [first, second] = inserts().map((call) => opArgs(call, 'insert')?.[0]);
+      expect(second).toEqual(first);
+      expect(table.rows).toHaveLength(1);
+      await settle();
+      expect(screen.getAllByTestId('added-entry')).toHaveLength(1);
+      expect(text('total-time')).toBe('1 h');
+    });
+
+    it('leaves every number on the page as it was before the entry was added, once it is deleted', async () => {
+      serveWithOutside([]);
+      const { user, choosePeriod } = await openStats();
+      await choosePeriod('All time');
+      const page = () => document.body.textContent;
+      const before = page();
+
+      // Yesterday already has the app's own five minutes: the entry adds to a day, not a new one.
+      await user.click(screen.getByRole('button', { name: 'Add practice' }));
+      await user.click(screen.getByRole('radio', { name: 'Yesterday' }));
+      await user.type(screen.getByRole('textbox', { name: 'Or type a time' }), '10h');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(text('total-time')).toBe('10 h 35 min'));
+      // It moved the time-based sections: the best day and the longest session.
+      expect(text('record-day')).toBe('10 h 5 min');
+      expect(text('record-session-when')).toMatch(/Outside the app/);
+      expect(page()).not.toBe(before);
+
+      await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+      await user.click(
+        within(screen.getByRole('group', { name: /^Delete Yesterday/ })).getByRole('button', {
+          name: 'Delete',
+        }),
+      );
+      await waitFor(() => expect(screen.queryByTestId('added-by-you')).not.toBeInTheDocument());
+      await settle();
+      expect(page()).toBe(before);
+    });
+
+    it('hands focus to the next entry’s Delete when one is deleted', async () => {
+      serveWithOutside([outsideRow('o1', localDay(1), 20), outsideRow('o2', localDay(2), 10)]);
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+      await user.click(
+        within(screen.getByRole('group', { name: /^Delete Yesterday/ })).getByRole('button', {
+          name: 'Delete',
+        }),
+      );
+      await waitFor(() => expect(screen.getAllByTestId('added-entry')).toHaveLength(1));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /^Delete .* · 10 min$/ })).toHaveFocus(),
+      );
+    });
+
+    it('locks the confirm and "Keep it" while the delete is out, and sends one delete for two presses', async () => {
+      const table = serveWithOutside([outsideRow('o1', localDay(1), 20)]);
+      const answer = queryResult.getMockImplementation()!;
+      let release: () => void = () => undefined;
+      queryResult.mockImplementation(async (call) => {
+        if (call.table === 'outside_practice' && call.ops.some((op) => op.method === 'delete')) {
+          await new Promise<void>((resolve) => (release = resolve));
+        }
+        return answer(call);
+      });
+      const deletes = () =>
+        queryResult.mock.calls.filter(
+          ([call]) =>
+            call.table === 'outside_practice' && call.ops.some((op) => op.method === 'delete'),
+        );
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+      const question = screen.getByRole('group', { name: /^Delete Yesterday/ });
+      await user.click(within(question).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(deletes()).toHaveLength(1));
+      const deleting = within(question).getByRole('button', { name: 'Deleting…' });
+      expect(deleting).toHaveAttribute('aria-disabled', 'true');
+      await user.click(deleting);
+      await user.click(within(question).getByRole('button', { name: 'Keep it' }));
+      await settle();
+      expect(deletes()).toHaveLength(1);
+      expect(screen.getByRole('group', { name: /^Delete Yesterday/ })).toBe(question);
+
+      await act(async () => release());
+      await waitFor(() => expect(screen.queryByTestId('added-by-you')).not.toBeInTheDocument());
+      expect(table.rows).toHaveLength(0);
+    });
+
+    it('deletes nothing for a confirm pressed in the moment the connection goes', async () => {
+      const table = serveWithOutside([outsideRow('o1', localDay(1), 20)]);
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+      const confirm = within(screen.getByRole('group', { name: /^Delete Yesterday/ })).getByRole(
+        'button',
+        { name: 'Delete' },
+      );
+      // Pressed before React has drawn it off: only the handler's own check stands.
+      act(() => {
+        onlineManager.setOnline(false);
+        confirm.click();
+      });
+      await settle();
+      expect(table.rows).toHaveLength(1);
+      expect(confirm).toBeDisabled();
+      expect(screen.getByText(/Practice can be deleted once you're back online/)).toBeVisible();
+
+      act(() => onlineManager.setOnline(true));
+      await user.click(confirm);
+      await waitFor(() => expect(table.rows).toHaveLength(0));
+    });
+
+    it('opens nothing for "Add practice" pressed in the moment the connection goes', async () => {
+      serveWithOutside([]);
+      await openStats();
+      const add = screen.getByRole('button', { name: 'Add practice' });
+      act(() => {
+        onlineManager.setOnline(false);
+        add.click();
+      });
+      await settle();
+      expect(screen.queryByRole('form', { name: 'Add practice' })).not.toBeInTheDocument();
+      expect(add).toBeDisabled();
+    });
+
+    it('saves what the form shows: a choice clears a typed time, and a typed time a choice', async () => {
+      serveWithOutside([]);
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: 'Add practice' }));
+      const typed = screen.getByRole('textbox', { name: 'Or type a time' });
+      await user.type(typed, '1h 30');
+      await user.click(screen.getByRole('radio', { name: '15 min' }));
+      expect(typed).toHaveValue('');
+      await user.type(typed, '1:10');
+      expect(screen.getByRole('radio', { name: '15 min' })).not.toBeChecked();
+      await user.click(screen.getByRole('radio', { name: 'Yesterday' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(inserts()).toHaveLength(1));
+      expect(opArgs(inserts()[0]!, 'insert')?.[0]).toMatchObject({
+        practised_on: localDay(1),
+        minutes: 70,
+        note: null,
+      });
+    });
+  });
+
+  // Unit 22 acceptance: an entry stays on its day after the device's zone changes.
+  describe('when the device changes time zone', () => {
+    // Fixed offsets (POSIX signs: Etc/GMT+7 is UTC-7), not places. West of UTC, where a day
+    // turned into an instant at UTC's or the old zone's midnight lands on the day before.
+    inTimeZone('UTC');
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      // 20:00 on the 27th in UTC, 13:00 on the 27th at UTC-7.
+      vi.setSystemTime(new Date('2026-11-27T20:00:00Z'));
+      forgetDateFormats();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      process.env.TZ = 'UTC';
+      forgetDateFormats();
+    });
+
+    const lastDays = (count: number) =>
+      within(screen.getByRole('table', { name: 'Minutes practised per day' }))
+        .getAllByRole('row')
+        .slice(-count)
+        .map((row) => row.textContent);
+    const entryLine = () => screen.getByTestId('added-entry').textContent;
+
+    it('keeps it on its day on a fresh read, where a timed session moves', async () => {
+      // 02:00 UTC on the 27th: the 27th in UTC, the evening of the 26th at UTC-7.
+      serveWithOutside([outsideRow('o1', '2026-11-26', 20, 'Pad')], {
+        sessions: [session('2026-11-27T02:00:00Z', 600, 0.7)],
+        loops: [practiceLoop(LOOP, 'Groove', GROOVE_SONG)],
+      });
+      const { readAgain } = await openStats();
+      expect(lastDays(2)).toEqual(['Nov 2620 min', 'Today10 min']);
+      expect(entryLine()).toMatch(/^Yesterday · 20 min · Pad/);
+      const reads = queryResult.mock.calls.length;
+
+      process.env.TZ = 'Etc/GMT+7';
+      await readAgain();
+      expect(queryResult.mock.calls.length).toBeGreaterThan(reads);
+      await waitFor(() => expect(lastDays(2)).toEqual(['Nov 2630 min', 'Today0 min']));
+      expect(entryLine()).toMatch(/^Yesterday · 20 min · Pad/);
+    });
+
+    it('keeps it on its day from the cache restored offline in a zone where the date has gone back', async () => {
+      // 03:00 on the 28th in UTC, 20:00 on the 27th at UTC-7.
+      vi.setSystemTime(new Date('2026-11-28T03:00:00Z'));
+      // 02:00 UTC on the 27th: the 27th in UTC, the evening of the 26th at UTC-7.
+      serveWithOutside([outsideRow('o1', '2026-11-26', 20, 'Pad')], {
+        sessions: [session('2026-11-27T02:00:00Z', 600, 0.7)],
+        loops: [practiceLoop(LOOP, 'Groove', GROOVE_SONG)],
+      });
+      const first = renderStats();
+      await screen.findByTestId('stats-totals');
+      expect(lastDays(3)).toEqual(['Nov 2620 min', 'Nov 2710 min', 'Today0 min']);
+      expect(entryLine()).toMatch(/^Nov 26 · 20 min · Pad/);
+      await persistQueryClientSave({
+        queryClient: first.queryClient,
+        persister: persistOptions.persister,
+        buster: persistOptions.buster,
+        dehydrateOptions: persistOptions.dehydrateOptions,
+      });
+      cleanup();
+
+      process.env.TZ = 'Etc/GMT+7';
+      const restored = testQueryClient();
+      await persistQueryClientRestore({
+        queryClient: restored,
+        persister: persistOptions.persister,
+        buster: persistOptions.buster,
+        maxAge: persistOptions.maxAge,
+      });
+      restoredCacheIsStale(restored);
+      act(() => onlineManager.setOnline(false));
+      const reads = queryResult.mock.calls.length;
+      renderStats('/stats', restored);
+      await screen.findByTestId('stats-totals');
+      // Today is the 27th here. The entry stays on the 26th, and the session joins it there.
+      expect(lastDays(2)).toEqual(['Nov 2630 min', 'Today0 min']);
+      expect(entryLine()).toMatch(/^Yesterday · 20 min · Pad/);
+      expect(queryResult.mock.calls).toHaveLength(reads);
+    });
   });
 });

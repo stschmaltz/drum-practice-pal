@@ -63,3 +63,49 @@
 4. Delete an entry: the question takes focus; Delete: the totals go back; focus to the next entry's Delete.
 5. A new account: Stats' empty state has "Add practice"; add 15 min: the page fills in, "On a 1-day streak", and the Songs header's flame shows 1.
 6. DevTools offline: "Add practice" off with "Adding practice needs a connection."
+
+## Test
+
+### What was added
+
+The Build stage had already tested most criteria (pure tables, every stats module, the API, the page, `tests/db`, e2e at three sizes). This stage filled the gaps it named and the checklist rows that apply.
+
+- **An entry stays on its day after the device's zone changes** (acceptance; Build's gap 1).
+  - Component, `StatsPage.test.tsx`, "when the device changes time zone": a fresh read in UTC then UTC-7 (the entry stays on Nov 26 and "Yesterday"; a timed session at 02:00 UTC moves onto it), and the cache kept with the app's persister (`persistQueryClientSave` / `persistQueryClientRestore` over `persistOptions`, fake-indexeddb), restored offline at UTC-7 where today has gone back from the 28th to the 27th: the entry stays on the 26th, no read is made. Fixed offsets west of UTC, where both ways an instant could sneak in land on the day before.
+  - e2e, `outside-practice.spec.ts`, "an entry stays on its day in another time zone…" (desktop only: nothing depends on the size): an entry inserted for four days before UTC's today, read fresh by one context at `Etc/GMT-14` and another at `Etc/GMT+12` (each first proves its zone), then the east context's cache carried to a third at `Etc/GMT+12` with `storageState({ indexedDB: true })`, every REST read aborted (and counted, so what is drawn is the cache). Each reads the entry's line and the daily bars' minutes on its date.
+- **A deleted entry leaves every number as it was** (acceptance, round trip): the whole page's text with All time chosen is compared before an add of 10 h yesterday (which moves the total, the best day and the longest session) and after its delete.
+- **Async windows from the Build note:**
+  - An add held in flight: the note, a typed time, a length, the day and Cancel all change nothing, a submit round the button sends nothing more, and the release saves what was showing.
+  - A lost answer to an add (the row kept, a network failure answered): the form says "Couldn't add the practice." and keeps what was in it; Save again sends the same variables, the 23505 is read back, and one entry is listed with one row in the table.
+  - A delete held in flight: "Deleting…" is `aria-disabled`, a second press and "Keep it" do nothing, one delete is sent.
+- **Gates reached round the button:** "Add practice" and the delete's confirm each pressed in the same `act` as the connection going (before React draws them off): no form opens, nothing is deleted; the confirm is then off with its note, and works once online.
+- **Focus:** a confirmed delete with another entry left hands focus to that entry's Delete (Build tested only the last entry, to "Add practice").
+- **What is saved is what shows:** a length chosen after a typed time clears the field, a time typed after a choice unchecks it, and the save sends the typed 70 minutes for yesterday.
+
+### Break checks
+
+Each new test was run with the code it covers broken for a moment (a script copying the file back after), and failed:
+
+- `sessionDay` taking an entry's day from `new Date(practised_on)` (UTC midnight): both zone component tests and the zone e2e failed.
+- An entry's day kept as an instant at the reading zone's local midnight (`outsideSessionOf` plus `sessionDay` reading it): the restored-cache test failed and the fresh-read test passed, as it should (a fresh read makes the instant again in the new zone). That is the case the restored test exists for.
+- Cancel without its `saving` check; the confirm without `isOnline()`; the confirm without `isPending`; "Add practice" without `isOnline()`; the id made per press instead of per form; the hand-over always to "Add practice"; a choice that keeps the typed time; the delete's request not sent: each failed its test.
+- Taking out `edit`'s `if (saving) return` did not fail the lock test: the fields are `readOnly` and the radios `disabled` while saving, so the guard is a second lock that nothing reaches today. Left as is.
+
+### The forcedSignOut flake (Build's gap 2)
+
+`src/features/auth/forcedSignOut.test.tsx`, "a sign-out the server forces while a loop is playing…", fails only under load (the whole suite running beside it). It had two causes, neither of this unit:
+
+1. Its first `waitFor` for the play screen's engine used the default second; the screen is a lazy route and its first import took longer on a busy machine ("undefined is not a spy" at line 750). Reproduced on a scratch worktree of `fb48419` (main before the build) under the same load: same failure, same line. Fixed with a 10 s timeout on that `waitFor`.
+2. With that wait longer, a loop write left retrying in memory by an earlier test in the file (`loop-1`'s speed) landed after `server.dead` was set, was refused for its token and signed the device out before Verse's nudge had been sent ("expected [] to deeply equal [{ speed_ratio: 0.75 }]"). Found by logging every write the test's server answered. Fixed in the test's `serveSong`: a write that isn't about Verse (`isAboutVerse`) is answered as saved and never meets the dead session.
+
+After both, the file passed 14 runs in a row under the same load, and the full suite twice.
+
+### Bugs found
+
+None in the app.
+
+### Runs
+
+- `npm run check`: green (178 files, 7474 tests).
+- `npm run e2e` for `outside-practice.spec.ts` and `stats.spec.ts` on port 4180 (4173 was free, but another worktree may start one there): 49 passed, 2 skipped (the zone test runs on desktop only). Not the whole e2e suite.
+- The database was not reset or reseeded.
