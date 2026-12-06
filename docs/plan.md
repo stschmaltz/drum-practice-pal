@@ -964,7 +964,7 @@ Shane (2026-12-06): "I want to be able to free practice to metronome and have th
 - **Where it was left:** the page opens at the BPM and meter of the last free session (120 in 4/4 the first time). Nothing new is stored for it
 - **Under the hood** it is `usePlayer` over a click score per meter, looping for ever (`setRange` over the whole score, `setLooping`); the BPM is the speed ratio over the score's 120 (`bpmToRatio`), so a change is live. Controls take their gates from `controlGates.ts`
 - **What is recorded.** The tracker's rules, unchanged, for a third kind of target (`PracticeTarget` grows a kind): only sounding time counts, at least `SESSION_MIN_PLAY_SECONDS`, at the BPM and meter most of it was played at (the later on a tie). **It counts while the page is hidden** as long as it sounds, as a recording's does (Unit 21): on a laptop the exercise is often in another window. A session that ends hidden goes with `keepaliveInsert`. Queued offline with an outbox entry, sent once, counted by `useHasUnsentWrites` and the sign-out summary
-- **It stops itself when left running.** A click loops for ever, where a song ends: left on by mistake it would record hours, and the wake lock would hold a phone's screen on to do it. After `FREE_PRACTICE_IDLE_MINUTES` (45, a constant) with no tap, key or pedal press it pauses, the session ends there, and a line says "Paused after 45 minutes. Press Play to carry on." Any press while playing starts the 45 minutes again
+- **It stops itself when left running.** A click loops for ever, where a song ends: left on by mistake it would record hours, and the wake lock would hold a phone's screen on to do it. After `FREE_PRACTICE_IDLE_MINUTES` (60, a constant; an hour is Shane's call, 2026-12-06) with no tap, key or pedal press it pauses, the session ends there, and a line says "Paused after an hour. Press Play to carry on." Any press while playing starts the hour again
 - **Where it shows.** Nothing appears while practising. One muted line under the controls: "Today: 12 min of free practice". Stats counts free time in everything time-based (the totals, days practised, the streak and its flame on Songs, the last two weeks, the heatmap, the records, the hours badges), and "Where the time went" has a "Free practice" row, never folded into "Other"; loop-only sections are unchanged. Free sessions join `useAllSessions()` as a kind of their own, `kind: 'free'`, beside the loop's and the whole song's (and Unit 22's `outside`: neither unit needs the other, and whichever is built second adds its kind beside the first's), and each stats module says whether it counts it, with a test
 - **Elsewhere:** the Songs page's empty state gains a quiet "Or start with free practice" link, so a new user has a way to sound before any upload
 - **Data** (Data model): `free_sessions`, owner-only RLS, revokes and insert grants per column per AGENTS.md, no update or delete, the session sanity checks. `bpm` is stored, the one place it is (AGENTS.md, Conventions). Additive; Stats and the page read the new table, so the migration is pushed by hand before the build is live (docs/release.md, as Unit 21). Types regenerated; `tests/db` covers RLS, grants and checks
@@ -975,7 +975,7 @@ Shane (2026-12-06): "I want to be able to free practice to metronome and have th
 - _Warming up, months in:_ Free practice (1), Play (2), at the BPM it was left at
 - _"What tempo is this?"_ Tap along four times: the BPM follows
 - _A laptop, a lesson open in another window:_ Play, switch windows; the click plays on and the time counts
-- _Left running, gone for dinner:_ it pauses at 45 minutes and that is where the session ends
+- _Left running, gone for dinner:_ it pauses after an hour and that is where the session ends
 - _Offline at the jam space:_ everything works; the time is queued and sent once
 - _Never uses it:_ one more item in the nav; nothing else changes
 
@@ -984,12 +984,12 @@ Shane (2026-12-06): "I want to be able to free practice to metronome and have th
 - From the nav, Play sounds a click at the shown BPM and meter at every size with the user's metronome sounds; the BPM changes live from 30 to 240 by ±5, ±1, typing and tapping; a meter change while playing carries on in the new meter
 - The whole page fits a 390 x 844 window and a phone on its side without scrolling, every target 44 px
 - A minute of free practice logs one `free_sessions` row with the right duration, BPM and meter; 20 seconds logs nothing until added to; time keeps counting with the page hidden while it sounds
-- Untouched for 45 minutes, it pauses and says so, and the session's time ends there
+- Untouched for an hour, it pauses and says so, and the session's time ends there
 - Offline, the metronome plays and its session reaches the server once after reconnecting, also after the page was closed offline
 - Stats, the streak and the Songs flame count free time as listed in Scope; "Where the time went" adds up; every number can still be checked against the seed user's rows (the seed gains free sessions)
 - The migration is additive: the build before it runs unchanged on the new schema
 
-**Test focus:** the tracker with the new target (hidden and sounding, the minimum, the BPM and meter most played, the idle stop); tap tempo and BPM to ratio as tables (30, 120, 240); each stats module given the fourth kind; `tests/db`; e2e for a free session at each size, and offline. **QA focus:** a phone on a stand at arm's length (the beat and BPM readable, Play reachable); a laptop with the page in the background for ten minutes; a meter change mid-click; offline at start. **Human check:** at the kit and on a pad: does the click sit in time at 40 and 220 BPM, is it loud enough over a kit, and is 45 minutes the right idle stop.
+**Test focus:** the tracker with the new target (hidden and sounding, the minimum, the BPM and meter most played, the idle stop); tap tempo and BPM to ratio as tables (30, 120, 240); each stats module given the fourth kind; `tests/db`; e2e for a free session at each size, and offline. **QA focus:** a phone on a stand at arm's length (the beat and BPM readable, Play reachable); a laptop with the page in the background for ten minutes; a meter change mid-click; offline at start. **Human check:** at the kit and on a pad: does the click sit in time at 40 and 220 BPM, and is it loud enough over a kit.
 
 **Not in this unit, and why**
 
