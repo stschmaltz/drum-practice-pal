@@ -79,7 +79,7 @@ docs/
 - Pure logic (tempo math, count-in scheduling, speed conversion) lives in plain `.ts` modules with no React or alphaTab imports, so it is unit-testable without mocks.
 - Components stay thin: data via hooks, logic via pure modules.
 - Every query and mutation goes through TanStack Query hooks; no ad hoc fetches in components.
-- Speeds are stored as a ratio (`speed_ratio`, 1.0 = original). BPM is always derived from the tempo at the relevant bar; never store BPM.
+- Speeds are stored as a ratio (`speed_ratio`, 1.0 = original). BPM is always derived from the tempo at the relevant bar; never store BPM. The one exception is free practice (Unit 23), which has no song: there the BPM is the setting itself and is stored as `bpm`, and the player still gets it as a ratio over its click score's tempo.
 - Bar numbers in the data model and UI are 1-based. alphaTab indexes are 0-based; convert at the boundary and name variables `barIndex` vs `barNumber` accordingly.
 - Comments explain why, not what.
 - Check every `error` that supabase-js (and any `{ data, error }` API) returns, and throw or handle it; never destructure only `data`. This holds in scripts and test helpers too, where a swallowed error leaves users, rows or files behind.

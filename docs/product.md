@@ -24,6 +24,7 @@ Name the job before the data model. The ones we know:
 4. **Read along.** See the part while hearing the song, synth or real.
 5. **Keep a song.** Come back to a song they have down, without setup.
 6. **Pick up where they left off**, on whichever device is nearest.
+7. **Practise without a song.** Rudiments, a lesson's exercise, time, jamming over a groove: to a metronome or a backing, with what is being worked on named in a line so its tempo is remembered and its progress shows (Shane, 2026-12-06). Free practice is the one place for it, a zone that new kinds of practice with no song are added to, not a new page each.
 
 A feature that serves none of these needs a reason written beside it.
 
