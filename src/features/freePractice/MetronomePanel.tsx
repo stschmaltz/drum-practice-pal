@@ -1,45 +1,29 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { ErrorAlert } from '@/components/ErrorAlert';
-import { SegmentedControl } from '@/components/SegmentedControl';
-import { buttonClass } from '@/components/styles';
 import { canChangeOptions, canPlay } from '@/features/player/controlGates';
-import {
-  MetronomeVoiceControls,
-  PlayPauseButton,
-  VolumeSlider,
-} from '@/features/player/PlayerControls';
 import type { PlayerOptions } from '@/features/player/playerOptions';
 import { isRunning } from '@/features/player/PlayerService';
-import { usePlayer } from '@/features/player/usePlayer';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useAllSessions } from '@/features/practice/useSessions';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
-import { SessionNotice, ShortcutsButton } from '@/features/song/playerScreen';
 import { useToday } from '@/features/stats/useToday';
-import { announcementText, NOTHING_SAID, saying } from '@/lib/announcement';
-import { isValidBarRange, METRONOME_VOLUME_MAX, METRONOME_VOLUME_MIN } from '@/lib/schema';
+import { NOTHING_SAID, saying } from '@/lib/announcement';
 import { BeatDisplay } from './BeatDisplay';
 import { BpmStepper } from './BpmStepper';
-import { FREE_METERS, meterLabel } from './clickScore';
-import { clickScoreBytes } from './clickScoreFile';
+import { stackGapClass } from './freeLayout';
+import { FREE_PLAYER_ERROR_MESSAGES } from './freePlayer';
+import { freeSecondsToday, lastFreeSetting, todayLine, type FreeSetting } from './freeSetting';
+import { BPM_STEP, clampBpm, nudgeBpm } from './freeTempo';
 import {
-  CLICK_SCORE_DRAWN_BARS,
-  clickRangeOf,
-  FREE_PLAYER_ERROR_MESSAGES,
-  freePlayerOptions,
-} from './freePlayer';
-import { stackGapClass, statusRowsClass } from './freeLayout';
-import {
-  freeSecondsToday,
-  lastFreeSetting,
-  SILENT_UNCOUNTED_COPY,
-  todayLine,
-  type FreeSetting,
-} from './freeSetting';
-import { BPM_STEP, clampBpm, nudgeBpm, ratioOfBpm } from './freeTempo';
-import { IDLE_PAUSED_COPY } from './idleStop';
+  HiddenScore,
+  MeterChoice,
+  StatusRows,
+  TapAndPlay,
+  VolumeAndSounds,
+} from './MetronomeParts';
 import { tappedBpm, withTap } from './tapTempo';
 import { useClickBeat } from './useClickBeat';
+import { useClickPlayer } from './useClickPlayer';
 import {
   FREE_PRACTICE_SHORTCUTS,
   FREE_PRACTICE_SHORTCUTS_NOTE,
@@ -53,10 +37,14 @@ import { useIdleStop } from './useIdleStop';
  * them. A later kind of practice with no song is another panel beside this
  * one, not another page.
  *
- * Under it is the song screens' player (`usePlayer`) over the click score,
+ * Under it is the song screens' player over the click score (`useClickPlayer`),
  * looping the section of the meter chosen. The score is never shown: it is
  * rests, and says nothing. Every change is live: the BPM is the player's
  * speed and the meter its range, so neither stops the click.
+ *
+ * This component holds the state and the presses; what is drawn is a block
+ * each in MetronomeParts.tsx, placed here (the `short:` classes are the short
+ * window's grid, whose every cell is named in this one return).
  *
  * The page opens at the BPM and meter of the last free session
  * (`lastFreeSetting`, from the sessions already read for the streak), shown
@@ -68,36 +56,11 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   const sessions = useAllSessions();
   const remembered = lastFreeSetting(sessions.data);
   const [chosen, setChosen] = useState<FreeSetting | null>(null);
-  const { bpm, meter } = chosen ?? remembered;
-
-  // Read once by usePlayer; the effects below keep the player on the page's setting after that.
-  const [startOptions] = useState(() => freePlayerOptions(initialOptions, bpm));
-  const { scoreRef, scrollRef, player, snapshot } = usePlayer({
-    fileBytes: clickScoreBytes(),
-    drumTrackIndex: null,
-    initialOptions: startOptions,
-    initialVisibleBars: CLICK_SCORE_DRAWN_BARS,
-    // Nobody reads the score: nothing scrolls it to its cursor.
-    readAlong: true,
-  });
-
-  useEffect(() => {
-    player?.setLooping(true);
-  }, [player]);
-  useEffect(() => {
-    player?.setSpeed(ratioOfBpm(bpm));
-  }, [player, bpm]);
+  const setting = chosen ?? remembered;
+  const { bpm, meter } = setting;
   const { beatsPerBar, beatUnit } = meter;
-  const { barCount } = snapshot;
-  useEffect(() => {
-    if (!player) return;
-    const range = clickRangeOf({ beatsPerBar, beatUnit });
-    if (!range) return;
-    // Kept by the player until the score's bars are in; once they are, only a range it has.
-    if (barCount !== null && !isValidBarRange(range.startBar, range.endBar, barCount)) return;
-    // Live: alphaTab carries on from the new range's first bar, so a change of meter never stops the click.
-    player.setRange(range);
-  }, [player, beatsPerBar, beatUnit, barCount]);
+
+  const { scoreRef, scrollRef, player, snapshot } = useClickPlayer(initialOptions, setting);
 
   const [idlePaused, setIdlePaused] = useState(false);
   const onIdle = useCallback(() => {
@@ -128,7 +91,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
     setChosen((current) => change(current ?? remembered));
   };
   const changeBpm = (next: (bpm: number) => number) =>
-    changeSetting((setting) => ({ ...setting, bpm: clampBpm(next(setting.bpm)) }));
+    changeSetting((current) => ({ ...current, bpm: clampBpm(next(current.bpm)) }));
 
   /**
    * Play/Pause, for the button and Space. Pausing stops the click and goes
@@ -182,37 +145,17 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
       aria-label="Metronome"
       className={`flex flex-1 flex-col ${stackGapClass} short:grid short:flex-none short:grid-cols-2 short:items-center short:gap-x-6 short:gap-y-1.5`}
     >
-      {/* The click's score: rests, never shown. alphaTab still needs an element with a width. */}
-      <div ref={scrollRef} className="sr-only" aria-hidden="true" inert>
-        <div ref={scoreRef} className="w-160" />
-      </div>
+      <HiddenScore scrollRef={scrollRef} scoreRef={scoreRef} />
 
-      {/* Every line the page says has its row from the first render, so none moves anything
-          when it arrives (freeLayout.ts). At the top: the controls below stay in reach. */}
-      <div
-        className={`${statusRowsClass} short:col-span-2 short:row-start-4`}
-        data-testid="free-status"
-      >
-        <div className="min-h-0 short:whitespace-nowrap">
-          {/* The region is there from the start and filled later, so a screen reader hears it, once. */}
-          <p role="status" className="text-ink-soft" data-testid="free-uncounted">
-            {uncounted ? SILENT_UNCOUNTED_COPY : ''}
-          </p>
-          <p className="text-ink-muted" hidden={uncounted} data-testid="free-today">
-            {today}
-          </p>
-        </div>
-        {/* As above: the pause nobody pressed is said in a region that was already there. */}
-        <div role="status" className="min-h-0 text-ink-soft" data-testid="idle-paused">
-          {idlePaused && !running && <p>{IDLE_PAUSED_COPY}</p>}
-        </div>
-        <div className="min-h-0 short:col-span-2">
-          <SessionNotice tracker={tracker} loops={undefined} showLogged={false} />
-        </div>
-        <p role="status" className="sr-only" data-testid="tempo-announcement">
-          {announcementText(announcement)}
-        </p>
-      </div>
+      {/* At the top: the controls below stay in reach (freeLayout.ts). */}
+      <StatusRows
+        className="short:col-span-2 short:row-start-4"
+        today={today}
+        uncounted={uncounted}
+        idlePaused={idlePaused && !running}
+        tracker={tracker}
+        announcement={announcement}
+      />
 
       {/* What the window has to spare goes above the beat, so it and the controls under it sit
           at the window's foot: the app's banner, when it comes, takes its room from here. */}
@@ -223,67 +166,31 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         <BeatDisplay beatsPerBar={beatsPerBar} beat={beat} />
       </div>
 
-      <SegmentedControl
-        label="Meter"
+      <MeterChoice
         className="short:col-span-2 short:row-start-2"
-        options={FREE_METERS.map((offered) => ({
-          value: meterLabel(offered),
-          label: meterLabel(offered),
-        }))}
-        value={meterLabel(meter)}
+        meter={meter}
         disabled={optionsOff}
-        onChange={(value) => {
-          const next = FREE_METERS.find((offered) => meterLabel(offered) === value);
-          if (next) changeSetting((setting) => ({ ...setting, meter: next }));
-        }}
+        onChange={(next) => changeSetting((current) => ({ ...current, meter: next }))}
       />
 
       <div className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-start-1`}>
         <BpmStepper bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
-        {/* Tap is hit over and over in time with a stick hand: a large target at the row's
-            near edge, a column's gap from Play, so a miss doesn't pause (23 QA issue 8). */}
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-8">
-          <button
-            type="button"
-            className={`${buttonClass} h-14 w-full max-w-40 justify-self-start text-base`}
-            disabled={optionsOff}
-            aria-label="Tap tempo"
-            onClick={tap}
-          >
-            Tap
-          </button>
-          <PlayPauseButton player={player} snapshot={snapshot} round onToggle={togglePlay} />
-          <div className="justify-self-end">
-            <ShortcutsButton onOpen={shortcuts.openHelp} compact />
-          </div>
-        </div>
+        <TapAndPlay
+          player={player}
+          snapshot={snapshot}
+          tapDisabled={optionsOff}
+          onTap={tap}
+          onTogglePlay={togglePlay}
+          onOpenShortcuts={shortcuts.openHelp}
+        />
       </div>
 
-      <div className="flex flex-col gap-1 short:col-span-2 short:row-start-3 short:flex-row short:items-start short:gap-4">
-        {/* A row of its own: the slider's flex basis is a width, and in a column it was a height. */}
-        <div className="flex min-w-0 short:min-w-min short:flex-[1_1_5rem]">
-          <VolumeSlider
-            label="Metronome volume"
-            icon="volume"
-            volume={snapshot.metronomeVolume}
-            min={METRONOME_VOLUME_MIN}
-            max={METRONOME_VOLUME_MAX}
-            disabled={optionsOff}
-            onChange={(volume) => player?.setMetronomeVolume(volume)}
-          />
-        </div>
-        {/* The page's last row, and as tall closed as open: opened, its fields run on below
-            the page's foot (the page scrolls to them), so nothing above moves, Play least
-            of all. The padding is what lifts them clear of a phone's tab bar there. In a
-            short window the page is laid out from the top, and the row simply grows. */}
-        <div className="h-11 short:h-auto">
-          <MetronomeVoiceControls
-            player={player}
-            snapshot={snapshot}
-            className="open:pb-4 open:max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))] short:open:pb-0"
-          />
-        </div>
-      </div>
+      <VolumeAndSounds
+        className="short:col-span-2 short:row-start-3"
+        player={player}
+        snapshot={snapshot}
+        disabled={optionsOff}
+      />
 
       <ShortcutOverlay
         open={shortcuts.helpOpen}

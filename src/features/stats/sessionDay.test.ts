@@ -4,7 +4,13 @@ import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { heatmapWeekCount, practiceHeatmap } from './heatmap';
-import { compareSessions, isLoopPractice, isOutsidePractice, sessionDay } from './sessionDay';
+import {
+  compareSessions,
+  isFreePractice,
+  isLoopPractice,
+  isOutsidePractice,
+  sessionDay,
+} from './sessionDay';
 import { currentStreak, practiceDayKeys } from './streak';
 import { appSecondsOnDay, secondsByDay, statsTotals, type StatsSession } from './totals';
 
@@ -37,6 +43,16 @@ describe('sessionDay', () => {
     expect(kinds.map(isOutsidePractice)).toEqual([true, false, false]);
     expect(kinds.map(isLoopPractice)).toEqual([false, false, true]);
     expect(isLoopPractice({ kind: 'loop' as const })).toBe(true);
+  });
+
+  it('picks free practice out of every kind', () => {
+    const kinds: StatsSession[] = [
+      outsideStatsSession('2026-11-26', 30),
+      songStatsSession(new Date(2026, 10, 26)),
+      loopSession(new Date(2026, 10, 26).toISOString()),
+      freeStatsSession(new Date(2026, 10, 26)),
+    ];
+    expect(kinds.map(isFreePractice)).toEqual([false, false, false, true]);
   });
 
   it('takes free practice (Unit 23) as timed practice: its day from its start, no loop, not added by hand', () => {

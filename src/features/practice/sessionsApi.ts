@@ -128,7 +128,6 @@ async function fetchAllFreeSessions(userId: string): Promise<FreeSession[]> {
   return uniqueById(rows).map((row) => ({ ...row, kind: 'free' as const }));
 }
 
-/**
 /** Where a record goes and as what row: one table per kind of session. */
 type SessionWrite =
   | { table: 'practice_sessions'; row: NewSession }

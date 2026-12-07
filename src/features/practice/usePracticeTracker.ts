@@ -17,7 +17,12 @@ import {
   type TrackerState,
 } from './sessionTracker';
 import { sittingProgress, tallySitting, type SittingProgress, type SittingTally } from './sittings';
-import { trackerFeed, type FreePractice, type WholeSong } from './trackerFeed';
+import {
+  trackerFeed,
+  type FreePractice,
+  type TrackerFeedInput,
+  type WholeSong,
+} from './trackerFeed';
 import {
   keepSessionForNextSignIn,
   logSessionUnobserved,
@@ -115,13 +120,13 @@ export function usePracticeTracker(
   const { status, speedRatio } = snapshot;
   const userId = user.id;
   // What the page-level listeners read: they outlive the render that set them up.
-  const latest = useRef<{
-    loopId: string | null;
-    status: PlayerSnapshot['status'];
-    speedRatio: number;
-    wholeSong: WholeSong | null;
-    free: FreePractice | null;
-  }>({ loopId: activeLoopId, status, speedRatio, wholeSong, free });
+  const latest = useRef<Omit<TrackerFeedInput, 'pageHidden'>>({
+    loopId: activeLoopId,
+    status,
+    speedRatio,
+    wholeSong,
+    free,
+  });
   // Read at each sync, not kept: the limit moves with every press on the page.
   const countsUntil = free?.countsUntil;
   const latestCountsUntil = useRef(countsUntil);
@@ -257,14 +262,7 @@ export function usePracticeTracker(
       const feed = trackerFeed({ ...latest.current, pageHidden: hidden });
       const step = observe(
         tracker.current,
-        {
-          now,
-          target: leaving ? null : feed.target,
-          phase: feed.phase,
-          speedRatio: feed.speedRatio,
-          ...(feed.click !== undefined && { click: feed.click }),
-          ...(feed.needsProof && { needsProof: true }),
-        },
+        { ...feed, now, target: leaving ? null : feed.target },
         { newId: randomUuid, minPlaySeconds: sessionMinPlaySeconds() },
       );
       tracker.current = step.state;

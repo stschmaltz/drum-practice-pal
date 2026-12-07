@@ -821,6 +821,7 @@ export class PlayerService {
       this.lastTick = tick;
       const barIndex = barIndexAtTick(this.bars, tick);
       const barNumber = barIndex === null ? this.snapshot.barNumber : barIndex + 1;
+      // The mark only when it is one: a position for sound played is the payload it always was.
       this.events.emit('position', seek ? { tick, barNumber, seek } : { tick, barNumber });
       this.moveToBar(barNumber);
     });

@@ -122,6 +122,12 @@ export const dangerPanelClass = `rounded-control ${dangerSurface} p-3`;
 /** An error that is a card of its own on the page (a failed load, unsaved practice). */
 export const dangerCardClass = `rounded-card ${dangerSurface}`;
 
+/**
+ * A line that says something is not as asked, with an alert icon before it,
+ * while the screen carries on (a player on the default settings).
+ */
+export const warningNoteClass = 'flex items-start gap-2 text-sm text-warning';
+
 /** A section's heading inside a page: an h2, or a fieldset's legend. */
 export const sectionHeadingClass = 'text-lg font-bold tracking-tight';
 

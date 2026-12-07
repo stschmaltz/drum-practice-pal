@@ -65,6 +65,10 @@ export interface TrackerFeedInput {
   pageHidden: boolean;
 }
 
+/**
+ * The tracker's input but for the time (`TrackerInput`): usePracticeTracker
+ * hands it on whole, so a field the tracker should see is added to both.
+ */
 export interface TrackerFeed {
   target: PracticeTarget | null;
   phase: TrackerPhase;

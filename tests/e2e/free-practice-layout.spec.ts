@@ -20,9 +20,13 @@ import {
   openFreePractice,
   pageOverflow,
   placedParts,
+  refuseSessions,
   shortIdleStop,
   SMALL_WINDOW_SIZES,
+  soundsFields,
   soundsToggle,
+  startClick,
+  stopClick,
   textSize,
   todayLine,
   uncountedLine,
@@ -94,17 +98,6 @@ function collisions({ placed, drawn }: Reading): string[] {
   }
   return found;
 }
-
-/** A session the server refuses, so its row holds the tallest thing it can: the card with "Try again". */
-const refuseSessions = (page: Page) =>
-  page.route('**/rest/v1/free_sessions*', async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    await route.fulfill({
-      status: 400,
-      contentType: 'application/json',
-      body: JSON.stringify({ code: '23514', message: 'refused', details: null, hint: null }),
-    });
-  });
 
 /** Left running until it pauses itself, with its session refused: the pause's line and the session's card at once. */
 async function leftRunningAndRefused(page: Page): Promise<void> {
@@ -229,8 +222,7 @@ test('in every window a phone gives it, the longest today’s line, silent time,
   }
   await textSize(page, 100);
   await page.setViewportSize({ width: INSTALLED[0], height: INSTALLED[1] });
-  await playButton(page).click();
-  await expect(playButton(page)).toHaveText('Play');
+  await stopClick(page);
   await volumeSlider(page).fill('60');
 
   // Every row full at once: today's line, the pause nobody pressed, and the session it
@@ -307,7 +299,7 @@ test('“Metronome sounds” opened and closed in each window: nothing above it 
 }) => {
   await openFreePractice(page, user);
   const above = FREE_CONTROLS.filter((part) => part !== 'sounds');
-  const fields = metronome(page).locator('details > div');
+  const fields = soundsFields(page);
 
   for (const window of WINDOWS) {
     const at = named(window);
@@ -423,8 +415,7 @@ test('offline (a stated limit): at 390 x 844 nothing moves, and in a window with
   // A session ends offline. At 390 x 844 its line is in the window, above the tab bar; in
   // a phone on its side the row it is said in is cut by the window's foot until scrolled to.
   await page.setViewportSize({ width: INSTALLED[0], height: INSTALLED[1] });
-  await playButton(page).click();
-  await expect(playButton(page)).toHaveText('Pause');
+  await startClick(page);
   await page.waitForTimeout(3_000);
   await playButton(page).click();
   await expect(page.getByTestId('session-waiting')).toContainText('saved on this device');

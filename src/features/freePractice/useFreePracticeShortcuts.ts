@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { readCharacterKeysOn } from '@/features/shortcuts/characterKeysPreference';
-import {
-  focusKindOf,
-  resolveShortcut,
-  type ShortcutHelpEntry,
-} from '@/features/shortcuts/shortcuts';
+import { focusKindOfTarget } from '@/features/shortcuts/keyTarget';
+import { resolveShortcut, type ShortcutHelpEntry } from '@/features/shortcuts/shortcuts';
 
 /**
  * The keys that work on the Free practice page, in its own words: the overlay
@@ -53,16 +50,8 @@ export function useFreePracticeShortcuts({ togglePlay, stepTempo }: FreePractice
     const onKeyDown = (event: KeyboardEvent) => {
       // Only for the press whose keydown this is (see useSongShortcuts).
       if (event.key === ' ') swallowSpaceKeyup = false;
-      const target = event.target instanceof HTMLElement ? event.target : null;
       const resolved = resolveShortcut(event, {
-        focus: focusKindOf(
-          target && {
-            tagName: target.tagName,
-            type: target instanceof HTMLInputElement ? target.type : undefined,
-            isContentEditable: target.isContentEditable,
-            role: target.getAttribute('role'),
-          },
-        ),
+        focus: focusKindOfTarget(event.target),
         helpOpen: latest.current.helpOpen,
         characterKeys: readCharacterKeysOn(),
       });

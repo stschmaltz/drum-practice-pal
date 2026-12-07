@@ -847,3 +847,73 @@ The plan's row for this unit stands as written. What this pass adds or sharpens:
 - `docs/units/23-shots/qa2-*.png` (151 screenshots).
 - `src/features/freePractice/MetronomePanel.tsx`: one class (`short:min-w-min`), issue 1's fix. Review should read it as it reads Build's.
 - This note. No scratch spec is left in `tests/e2e/`; the one throwaway user made outside Playwright was deleted, and the test account was signed out of both browsers used.
+
+## Readability
+
+A pass for clarity over what Unit 23 added or changed (Build, the fix round, the merge with Unit 22 and the weekly streaks, two Test rounds and two QA rounds), with no change to what the app does and none to what any test asserts. Unit 22's and the weekly streaks' own code was left alone except where the merge had woven it with this unit's (the stats modules' four kinds). Not committed.
+
+### What changed, and why
+
+**The tracker's proof of sound** (`src/features/practice/sessionTracker.ts`). It was added in two rounds and its rule was told in six comments that each repeated part of it.
+
+- The file's header now states it once, as three steps (a stretch begins unheard; heard, it counts no further than its last proof once the tolerance has passed; a proof after such a silence starts a new stretch), for any target marked `needsProof`, not for "free practice". The comments on `SOUND_PROOF_GAP_MS`, `provenAt`, `unheard`, `countedUntil` and `proveSounding` each say their own part and point there.
+- `isSilenceSince(provenAt, now)` is the one place the tolerance is compared; `countedUntil` and `proveSounding` each had the comparison written out, one as `>` and one as `<=`.
+- `withProofFrom(session, now, needsProof)` is the step that marks a stretch for proof or for none, beside `withClick`, which it mirrors; `withStretchStarted` is now three lines.
+- The state's shape is unchanged (`provenAt`, `unheard`, both absent on a session that needs no proof): the tests read it.
+
+**The hook and the feed** (`usePracticeTracker.ts`, `trackerFeed.ts`). `sync` copied the feed into the tracker's input field by field, with two conditional spreads; it now hands it on whole (`{ ...feed, now, target }`), and `TrackerFeed`'s comment says the two types go together. `latest`'s inline type is `Omit<TrackerFeedInput, 'pageHidden'>`, which is what it was a copy of.
+
+**The `seek` mark.** Read through `playerEngine.ts`, `alphaTabEngine.ts`, `PlayerService.ts` and the hook: one optional field, said where it is made and where it is used. One comment added in `PlayerService` for why the mark is passed on only when it is one (a position for sound played keeps the payload it always had).
+
+**`sessionsApi.ts`:** a stray `/**` left above `SessionWrite`'s comment by the merge.
+
+**One predicate a kind** (`src/features/stats/sessionDay.ts`). `isFreePractice` joins `isLoopPractice` and `isOutsidePractice`, with a test. `songTime.ts` read `session.kind === 'free'` beside a call to `isOutsidePractice`, and `freeSetting.ts` had a private `isFree`; both ask the predicate now. `records.ts`'s `sessionOf` still reads `kind` itself: it is a switch over every kind, which AGENTS.md says does.
+
+**The metronome panel** (`src/features/freePractice/`). `MetronomePanel.tsx` was one component of 296 lines: the player's set-up, the page's state, every press and all the markup.
+
+- `useClickPlayer.ts`: `usePlayer` over the click score with the three effects that keep it on the page's BPM and meter. Same hooks in the same order.
+- `MetronomeParts.tsx`: what is drawn, a component a block (`HiddenScore`, `StatusRows`, `MeterChoice`, `TapAndPlay`, `VolumeAndSounds`), as `LineUpParts.tsx` is for the line-up. Each takes its place in the short window's grid as `className`, so the panel's one return still names every cell of that grid.
+- `MetronomePanel.tsx` (203 lines) keeps the state, the presses and the placement. The rendered elements, their classes, test ids and order are the same; `design.spec.ts` and `free-practice-layout.spec.ts` measure them and pass.
+- `warningNoteClass` (`components/styles.ts`): the "Couldn't load your settings…" line was the same class string in `SongFileGate` and, copied, in `FreePracticePage`.
+- `useIdleStop.ts`: `onVisibilityChange`, which also heard `pageshow`, is `onPageBack`.
+
+**The keys.** `useFreePracticeShortcuts` had copied from `useSongShortcuts` the eight lines that turn a key event's target into a `FocusKind`. Both call `focusKindOfTarget(event.target)` now (`src/features/shortcuts/keyTarget.ts`, with a test); `shortcuts.ts` stays free of the DOM.
+
+**Tests.**
+
+- `freePracticeLogic.test.ts` held the tests of six modules. It is six files, each beside its module, as AGENTS.md asks (`clickScore.test.ts`, `clickScoreFile.test.ts`, `clickBeat.test.ts`, `idleStop.test.ts`, `freeSetting.test.ts`, `freePlayer.test.ts`): the same 48 tests, moved whole. Earlier sections of this note name the old file.
+- `FreePracticePage.test.tsx`: steps and locators that several describes each defined for themselves are on the file once: `asleep` (it was also `unheard`, and three bare `vi.setSystemTime` jumps), `fakeIdleTimers` and `minutes` (the idle stop's timers, set up three times), `uncounted`, `idleLine`, `beatDisplay`.
+- `sessionTracker.test.ts`: `FREE`, `click`, `GAP` and `playing` were defined in three describes; once now. A doc comment that had come adrift of `tracking()` is back on it.
+- e2e: `freePracticePage.ts` gained `startClick` / `stopClick` (press Play and wait for the page to say so: the pair was written out 38 times in the two free practice specs), `midiLoads` and `playedReports` (each written out in several tests), `refuseSessions` (the same route written in the layout spec and in `design.spec.ts`), and the locators `soundsFields`, `soundSelect` and `beatOneSelect`; the specs and `design.spec.ts` use them and the `soundsToggle` and `volumeSlider` that were already there. Its header says what is in it. No assertion changed.
+
+**`AGENTS.md`.** The Free practice section had been appended to by four agents: 34 bullets in the order they were written, the proof of sound told in three of them and the idle stop in two. It is one section in six parts (the page and its player; what is recorded; what must not be recorded, as the four guards in order; the layout; unit and component tests; e2e), each rule once, with nothing dropped but one sentence of history (which three tests changed meaning in the fix round; it is in this note). New in it: a panel is three files, one predicate a kind, the feed handed on whole, and the helpers above. Also `focusKindOfTarget` in the keyboard section and `warningNoteClass` in the list of class strings.
+
+### What was left, and why
+
+- **`sessionTracker.ts`'s order.** The proof's helpers stay where they are used (`countedUntil` with the stretch's sums, `withProofFrom` with `withStretchStarted`, `proveSounding` after `observe`), not gathered in a block: each reads with its neighbours, and the header now says how they fit.
+- **The Space key's keyup guard** is still written in both shortcut hooks. It is threaded through each hook's own listener (what a press may do differs), and a shared helper would need a callback each way.
+- **`useFreePracticeShortcuts`' list of actions it takes** and `FREE_PRACTICE_SHORTCUTS` say the same thing twice (which keys work here). Deriving one from the other loses the compiler's check that the last branch is the two tempo keys. Review may think otherwise.
+- **`bpmOfRatio`** (`freeTempo.ts`) is used by its test alone. It is the stated inverse of `ratioOfBpm`, and removing it removes assertions.
+- **`tests/e2e/freePracticePage.ts`** is 480 lines in the order things were added. Its instruments (`recordSynthCommands`, `captureAudio`, `drawnLines`…) are each used by one spec today; they stay because AGENTS.md hands them to the next unit that records time, and a spec keeps only what one test uses.
+- **`stats.spec.ts`** inserts its three free sessions by hand where `addFreeSession` exists: the helper writes 4/4 and the spec 6/8, and the spec is an oracle that keeps its own rows.
+- **The offline spec's Play and Pause** are not `startClick` / `stopClick`: it times the stretch between the press and the page's answer.
+- **The other three uses of the warning line's classes** (`SongListItem`, `SongOverviewPage`, with a margin) are other units' and were not touched.
+- QA's open issues, as asked.
+
+### Found, not fixed
+
+**The e2e "a machine asleep with the click on is not practice…" fails when it runs in the last half hour before local midnight.** It moves the page's clock on thirty minutes and then expects today's line to hold the session ("Today: <1 min of free practice"); from 23:30 the page's clock is on the next day, where a session begun before midnight is not today's, and the line is rightly empty. The row in the database is right in that run (its other assertions pass). Seen here at all three sizes in a run that reached it seconds after 23:30; the same test on the same build of the app passed at all three sizes half an hour later, after midnight (Checks). It is the test's, not the app's, and its fix changes the test (a clock installed at a fixed hour, or the line asserted only when the sleep stays inside the day), so it is Review's. "awake again with the click still going…" moves the clock the same way and asserts no line of today's, so it is not caught by it.
+
+### Checks
+
+- **Before** (`e2892a3`): `npm run check`: typecheck, lint and format clean; Vitest 185 files and 8,244 tests pass, 2 skipped; the three files that can't run in this worktree fail as in every stage's note (`tests/unit/sweep-cli.test.ts`, 29 tests; `alphaTabEngine.metronome.test.ts` and `alphaTabEngine.cymbals.test.ts`), so the command exits 1.
+- **After** (run again after the last edit): the same, with 191 files and 8,266 tests passing: 6 files more (the one logic test became six, and `keyTarget.test.ts`) and 22 tests more (11 in `keyTarget.test.ts`, 1 for `isFreePractice`, and 10 from `designTokens.test.ts`, which has a test per source file). The same three files fail, with the same 29 tests, and nothing else.
+- The old `freePracticeLogic.test.ts`, `FreePracticePage.test.tsx` and `sessionTracker.test.ts` were each run from `HEAD` beside the new ones: 48, 116 and 284 tests before and after.
+- **The panel's markup is the same, to the character.** A throwaway test rendered `HEAD`'s `MetronomePanel` and the split one through the same ten states (loading, loaded where it was left, playing on a beat, silent, a tempo stepped by button and by key, another meter, paused by the idle stop, a failed player, the shortcuts open) and compared `innerHTML` with React's generated ids taken out: equal in all ten (the test also asked that at least seven of the ten differ from one another, so it was not comparing one state ten times). It first failed on the order of two classes in one attribute, which was put back. The test and the copy of the old panel were deleted.
+- **e2e** on port 4523 (nothing was listening before each run; Playwright built with `--mode development` and started the preview itself; nothing listens there now), at phone, tablet and desktop. Run twice:
+  - First at 23:30 on 6 December. `free-practice.spec.ts` and `free-practice-layout.spec.ts`: 48 passed, 15 skipped (the layout spec at the other two sizes and its `test.fixme`), 3 failed: the test above, at each size, which it reached seconds after 23:30. The free practice tests of `design.spec.ts` (five, with "before any song" and "the library, the song page…"), `offline.spec.ts` (two) and `stats.spec.ts` (the throwaway user's): 28 passed, 2 skipped (the phone-only offline test at the other two sizes).
+  - Again at 00:01 on 7 December, on the tree as it is handed over (after the last edits: `refuseSessions` shared, one class order put back), with nothing changed in that test or in the app between the two: **51 passed, 15 skipped, none failed**, the three "a machine asleep…" among the passes; and the shared specs' free practice tests again, **28 passed, 2 skipped**.
+  - `shortcuts.spec.ts` whole, since the song screens' key listener now asks the shared `focusKindOfTarget`: 48 passed.
+  - The seed user's Stats tests were not run (they fail until a reseed, which is not this stage's to run), nor the rest of the suite.
+- `tests/db/free-sessions.test.ts` was not run: nothing it reads changed (`database.types.ts`, `schema.ts`, the scripts and its helpers).
+- No screenshot of any unit was rewritten by a run.

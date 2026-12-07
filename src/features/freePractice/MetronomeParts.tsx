@@ -1,0 +1,206 @@
+import type { Ref } from 'react';
+import { SegmentedControl } from '@/components/SegmentedControl';
+import { buttonClass } from '@/components/styles';
+import {
+  MetronomeVoiceControls,
+  PlayPauseButton,
+  VolumeSlider,
+} from '@/features/player/PlayerControls';
+import type { PlayerService, PlayerSnapshot } from '@/features/player/PlayerService';
+import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
+import { SessionNotice, ShortcutsButton } from '@/features/song/playerScreen';
+import { announcementText, type Announcement } from '@/lib/announcement';
+import { METRONOME_VOLUME_MAX, METRONOME_VOLUME_MIN } from '@/lib/schema';
+import { FREE_METERS, meterLabel, type FreeMeter } from './clickScore';
+import { statusRowsClass } from './freeLayout';
+import { SILENT_UNCOUNTED_COPY } from './freeSetting';
+import { IDLE_PAUSED_COPY } from './idleStop';
+
+/**
+ * What `MetronomePanel` draws, a block each (Unit 23). The panel holds the
+ * state and the presses and says where each block sits (`className`: its
+ * place in the short window's grid); nothing here reads the sessions or
+ * decides what a press does.
+ */
+
+interface PlayerViewProps {
+  /** Null while alphaTab loads. */
+  player: PlayerService | null;
+  snapshot: PlayerSnapshot;
+}
+
+/**
+ * The click's score: rests, never shown. alphaTab still needs an element with
+ * a width (it waits for one with no size), and plays one it can't see.
+ */
+export function HiddenScore({
+  scrollRef,
+  scoreRef,
+}: {
+  scrollRef: Ref<HTMLDivElement>;
+  scoreRef: Ref<HTMLDivElement>;
+}) {
+  return (
+    <div ref={scrollRef} className="sr-only" aria-hidden="true" inert>
+      <div ref={scoreRef} className="w-160" />
+    </div>
+  );
+}
+
+/**
+ * Every line the page says, each in a row that is there from the first render
+ * (`statusRowsClass`), so none moves anything when it arrives: today's line or,
+ * in its place, that silent time isn't counted; the pause nobody pressed; and
+ * what became of a session that couldn't be sent. The regions are there, empty,
+ * from the start and filled later, so a screen reader hears each line, once.
+ */
+export function StatusRows({
+  className,
+  today,
+  uncounted,
+  idlePaused,
+  tracker,
+  announcement,
+}: {
+  className: string;
+  /** "Today: 12 min of free practice"; null before any is logged today. */
+  today: string | null;
+  /** The click runs at volume 0: said where today's line is, which is hidden meanwhile. */
+  uncounted: boolean;
+  /** The idle stop paused the click and nothing has started it since. */
+  idlePaused: boolean;
+  tracker: PracticeTracker;
+  /** A key's change of tempo, for the page's live region. */
+  announcement: Announcement;
+}) {
+  return (
+    <div className={`${statusRowsClass} ${className}`} data-testid="free-status">
+      <div className="min-h-0 short:whitespace-nowrap">
+        <p role="status" className="text-ink-soft" data-testid="free-uncounted">
+          {uncounted ? SILENT_UNCOUNTED_COPY : ''}
+        </p>
+        <p className="text-ink-muted" hidden={uncounted} data-testid="free-today">
+          {today}
+        </p>
+      </div>
+      <div role="status" className="min-h-0 text-ink-soft" data-testid="idle-paused">
+        {idlePaused && <p>{IDLE_PAUSED_COPY}</p>}
+      </div>
+      <div className="min-h-0 short:col-span-2">
+        <SessionNotice tracker={tracker} loops={undefined} showLogged={false} />
+      </div>
+      <p role="status" className="sr-only" data-testid="tempo-announcement">
+        {announcementText(announcement)}
+      </p>
+    </div>
+  );
+}
+
+/** The meters the click score has a section for, as one choice. */
+export function MeterChoice({
+  className,
+  meter,
+  disabled,
+  onChange,
+}: {
+  className: string;
+  meter: FreeMeter;
+  disabled: boolean;
+  onChange: (meter: FreeMeter) => void;
+}) {
+  return (
+    <SegmentedControl
+      label="Meter"
+      className={className}
+      options={FREE_METERS.map((offered) => ({
+        value: meterLabel(offered),
+        label: meterLabel(offered),
+      }))}
+      value={meterLabel(meter)}
+      disabled={disabled}
+      onChange={(value) => {
+        const next = FREE_METERS.find((offered) => meterLabel(offered) === value);
+        if (next) onChange(next);
+      }}
+    />
+  );
+}
+
+/**
+ * Tap, Play and the shortcuts' button, in one row. Tap is hit over and over in
+ * time with a stick hand: a large target at the row's near edge, a column's
+ * gap from Play, so a miss doesn't pause (23 QA issue 8).
+ */
+export function TapAndPlay({
+  player,
+  snapshot,
+  tapDisabled,
+  onTap,
+  onTogglePlay,
+  onOpenShortcuts,
+}: PlayerViewProps & {
+  tapDisabled: boolean;
+  onTap: () => void;
+  /** The page's own Play/Pause: Space calls the same function. */
+  onTogglePlay: () => void;
+  onOpenShortcuts: () => void;
+}) {
+  return (
+    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-8">
+      <button
+        type="button"
+        className={`${buttonClass} h-14 w-full max-w-40 justify-self-start text-base`}
+        disabled={tapDisabled}
+        aria-label="Tap tempo"
+        onClick={onTap}
+      >
+        Tap
+      </button>
+      <PlayPauseButton player={player} snapshot={snapshot} round onToggle={onTogglePlay} />
+      <div className="justify-self-end">
+        <ShortcutsButton onOpen={onOpenShortcuts} compact />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The metronome's volume, then its sounds: the page's last rows. Both change
+ * this player only, as on a song's screens; Settings owns the saved ones.
+ */
+export function VolumeAndSounds({
+  className,
+  player,
+  snapshot,
+  disabled,
+}: PlayerViewProps & { className: string; disabled: boolean }) {
+  return (
+    <div
+      className={`flex flex-col gap-1 ${className} short:flex-row short:items-start short:gap-4`}
+    >
+      {/* A row of its own: the slider's flex basis is a width, and in a column it was a height. */}
+      <div className="flex min-w-0 short:min-w-min short:flex-[1_1_5rem]">
+        <VolumeSlider
+          label="Metronome volume"
+          icon="volume"
+          volume={snapshot.metronomeVolume}
+          min={METRONOME_VOLUME_MIN}
+          max={METRONOME_VOLUME_MAX}
+          disabled={disabled}
+          onChange={(volume) => player?.setMetronomeVolume(volume)}
+        />
+      </div>
+      {/* The page's last row, and as tall closed as open: opened, its fields run on below
+          the page's foot (the page scrolls to them), so nothing above moves, Play least
+          of all. The padding is what lifts them clear of a phone's tab bar there. In a
+          short window the page is laid out from the top, and the row simply grows. */}
+      <div className="h-11 short:h-auto">
+        <MetronomeVoiceControls
+          player={player}
+          snapshot={snapshot}
+          className="open:pb-4 open:max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))] short:open:pb-0"
+        />
+      </div>
+    </div>
+  );
+}

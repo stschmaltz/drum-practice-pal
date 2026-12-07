@@ -130,6 +130,11 @@ const step = (name: string) => screen.getByRole('button', { name });
 const meterRadio = (meter: string) =>
   within(screen.getByRole('radiogroup', { name: 'Meter' })).getByRole('radio', { name: meter });
 const today = () => screen.getByTestId('free-today');
+/** The region that says silent time isn't counted, in today's row. */
+const uncounted = () => screen.getByTestId('free-uncounted');
+/** The region that says the click paused itself. */
+const idleLine = () => screen.getByTestId('idle-paused');
+const beatDisplay = () => screen.getByTestId('beat-display');
 
 /** Opens the page; `loaded` false leaves the player still loading its sounds. */
 async function openPage({ loaded = true, queryClient = testQueryClient() } = {}) {
@@ -163,7 +168,7 @@ async function openPage({ loaded = true, queryClient = testQueryClient() } = {})
     /**
      * Lets that long pass, the clock moving and nothing else on a timer. While the click
      * sounds the synth goes on reporting its position, as a real one does: no time counts
-     * without it. A machine asleep is `vi.setSystemTime` by hand, with nothing reported.
+     * without it. A machine asleep is `asleep`: the clock moved by hand, with nothing reported.
      */
     seconds: (count: number) => act(() => engine.runFor(count * 1000)),
     /**
@@ -190,6 +195,27 @@ const volumeSlider = () => screen.getByRole('slider', { name: 'Metronome volume'
 /** Moves the metronome's volume slider to a percent, as a drag or an arrow key ends up doing. */
 const setVolume = (percent: number) =>
   fireEvent.change(volumeSlider(), { target: { value: String(percent) } });
+
+/**
+ * The clock alone moves on that many seconds and the synth reports nothing: a machine
+ * asleep, or the sound taken away while the player says it plays. `seconds` is the click
+ * really sounding.
+ */
+const asleep = (count: number) => vi.setSystemTime(Date.now() + count * 1000);
+
+/**
+ * For a test that leaves the click running: the idle stop's timers are faked too (and run
+ * in real time, so Testing Library's waits still work), with the hour it really has.
+ */
+function fakeIdleTimers() {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  vi.setSystemTime(T0);
+  window.__drumPalFreeIdleMs = 60 * 60 * 1000;
+}
+
+/** That long under `fakeIdleTimers`: the timers running and, while the click sounds, the synth reporting. */
+const minutes = (count: number) =>
+  act(() => engines[0]!.runFor(count * 60_000, (stepMs) => vi.advanceTimersByTime(stepMs)));
 
 /** The page as a hidden tab or a locked phone has it, or back on show. */
 function setVisibility(state: 'hidden' | 'visible') {
@@ -235,7 +261,7 @@ describe('FreePracticePage', () => {
     expect(bpm()).toHaveTextContent('120');
     expect(meterRadio('4/4')).toBeChecked();
     expect(screen.getAllByTestId('beat-mark')).toHaveLength(4);
-    expect(screen.getByTestId('beat-display')).toHaveAttribute('data-beat', '');
+    expect(beatDisplay()).toHaveAttribute('data-beat', '');
     expect(engine.play).not.toHaveBeenCalled();
     expect(today()).toHaveTextContent('');
   });
@@ -429,23 +455,22 @@ describe('the meter', () => {
 
   it('shows the beat the click is on, from the player’s position, and none once it stops', async () => {
     const { engine, play, pause } = await openPage();
-    const display = () => screen.getByTestId('beat-display');
     const marksOn = () =>
       screen.getAllByTestId('beat-mark').map((mark) => mark.getAttribute('data-on'));
     await play();
     const { startTick } = sectionTicks(FOUR_FOUR);
 
     act(() => engine.fire('position', { tick: startTick }));
-    expect(display()).toHaveAttribute('data-beat', '1');
+    expect(beatDisplay()).toHaveAttribute('data-beat', '1');
     expect(screen.getByTestId('beat-number')).toHaveTextContent('1');
     expect(marksOn()).toEqual(['true', 'false', 'false', 'false']);
 
     act(() => engine.fire('position', { tick: startTick + 2 * QUARTER_TICKS + 5 }));
-    expect(display()).toHaveAttribute('data-beat', '3');
+    expect(beatDisplay()).toHaveAttribute('data-beat', '3');
     expect(marksOn()).toEqual(['false', 'false', 'true', 'false']);
 
     await pause();
-    expect(display()).toHaveAttribute('data-beat', '');
+    expect(beatDisplay()).toHaveAttribute('data-beat', '');
     expect(marksOn()).toEqual(['false', 'false', 'false', 'false']);
   });
 });
@@ -690,16 +715,7 @@ describe('what is recorded', () => {
 });
 
 describe('left running', () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-    vi.setSystemTime(T0);
-    window.__drumPalFreeIdleMs = 60 * 60 * 1000;
-  });
-
-  /** That long with the timers running and, while the click sounds, the synth reporting. */
-  const minutes = (count: number) =>
-    act(() => engines[0]!.runFor(count * 60_000, (stepMs) => vi.advanceTimersByTime(stepMs)));
-  const idleLine = () => screen.getByTestId('idle-paused');
+  beforeEach(fakeIdleTimers);
 
   it('untouched for an hour, it pauses itself, says so, and the session ends there', async () => {
     const { engine, play, answer } = await openPage();
@@ -757,7 +773,7 @@ describe('left running', () => {
     minutes(10);
 
     // The lid closes. Five hours on it opens, and the idle stop's check is the first thing to run.
-    vi.setSystemTime(Date.now() + 5 * 60 * 60 * 1000);
+    asleep(5 * 60 * 60);
     minutes(1);
     expect(engine.stop).toHaveBeenCalledTimes(1);
     answer(false);
@@ -775,7 +791,7 @@ describe('left running', () => {
     minutes(50);
 
     // Asleep from minute 50 to an hour and twenty.
-    vi.setSystemTime(Date.now() + 30 * 60 * 1000);
+    asleep(30 * 60);
     // Awake, the click sounds for a few seconds before the idle stop's check gets its turn.
     act(() => engine.runFor(3000));
     minutes(1);
@@ -916,7 +932,7 @@ describe('left running', () => {
 
     // The laptop slept with the click on. Eight hours later it wakes, and the first thing
     // to happen is the drummer pressing Pause, before any timer of the page has run.
-    vi.setSystemTime(Date.now() + 8 * 60 * 60 * 1000);
+    asleep(8 * 60 * 60);
     await user.click(playButton());
     expect(engine.stop).toHaveBeenCalledTimes(1);
     answer(false);
@@ -1475,9 +1491,6 @@ describe('what is never recorded', () => {
   });
 
   describe('asleep with the click on (QA issue 1): the clock moved on and nothing ran', () => {
-    /** The machine sleeps: the clock is that much later when anything next runs, and nothing was reported. */
-    const asleep = (count: number) => vi.setSystemTime(Date.now() + count * 1000);
-
     it('five seconds of click, half an hour asleep, then Pause: no session, and today’s line claims nothing', async () => {
       const { play, pause, seconds, leave } = await openPage();
       await play();
@@ -1685,23 +1698,22 @@ describe('while something else is going on', () => {
 
   it('after a change of meter, a position still on its way from the old one marks no beat', async () => {
     const { engine, user, play } = await openPage();
-    const display = () => screen.getByTestId('beat-display');
     await play();
     const fourFour = sectionTicks(FOUR_FOUR);
     act(() => engine.fire('position', { tick: fourFour.startTick + 3 * QUARTER_TICKS }));
-    expect(display()).toHaveAttribute('data-beat', '4');
+    expect(beatDisplay()).toHaveAttribute('data-beat', '4');
 
     await user.click(meterRadio('3/4'));
     expect(screen.getAllByTestId('beat-mark')).toHaveLength(3);
     // No beat of the old bar is carried over to the new marks.
-    expect(display()).toHaveAttribute('data-beat', '');
+    expect(beatDisplay()).toHaveAttribute('data-beat', '');
     // Posted before the change: beat four of a bar that is no longer the one playing.
     act(() => engine.fire('position', { tick: fourFour.startTick + 3 * QUARTER_TICKS + 40 }));
-    expect(display()).toHaveAttribute('data-beat', '');
+    expect(beatDisplay()).toHaveAttribute('data-beat', '');
 
     const threeFour = sectionTicks({ beatsPerBar: 3, beatUnit: 4 });
     act(() => engine.fire('position', { tick: threeFour.startTick + QUARTER_TICKS }));
-    expect(display()).toHaveAttribute('data-beat', '2');
+    expect(beatDisplay()).toHaveAttribute('data-beat', '2');
   });
 
   it('with the BPM’s field open Space is a space, and Play takes what was typed', async () => {
@@ -1864,11 +1876,9 @@ describe('what a screen reader is told', () => {
   });
 
   it('the pause nobody pressed is said in a region that was there, empty, from the start', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-    vi.setSystemTime(T0);
-    window.__drumPalFreeIdleMs = 60 * 60 * 1000;
+    fakeIdleTimers();
     const { play, answer } = await openPage();
-    const region = screen.getByTestId('idle-paused');
+    const region = idleLine();
     expect(region).toHaveAttribute('role', 'status');
     expect(region).toBeEmptyDOMElement();
 
@@ -1877,14 +1887,12 @@ describe('what a screen reader is told', () => {
     answer(false);
 
     // The same element, now with its words: a change a screen reader reads.
-    expect(screen.getByTestId('idle-paused')).toBe(region);
+    expect(idleLine()).toBe(region);
     expect(region).toHaveTextContent(IDLE_PAUSED_COPY);
   });
 });
 
 describe('time that isn’t counted is said (QA issue 6): the volume at 0 while the click runs', () => {
-  const uncounted = () => screen.getByTestId('free-uncounted');
-
   it('says so in the room today’s line has, and gives the room back when the volume is raised', async () => {
     serve({ free: [freeRow({ started_at: new Date(T0 - 3_600_000).toISOString() })] });
     const { play, seconds } = await openPage();
@@ -1989,8 +1997,8 @@ describe('every line has its row from the first render (QA issues 2 and 4)', () 
     const [todayRow, idleRow, noticeRow] = Array.from(rows.children);
 
     expect(todayRow).toContainElement(today());
-    expect(todayRow).toContainElement(screen.getByTestId('free-uncounted'));
-    expect(idleRow).toBe(screen.getByTestId('idle-paused'));
+    expect(todayRow).toContainElement(uncounted());
+    expect(idleRow).toBe(idleLine());
     expect(idleRow).toBeEmptyDOMElement();
     expect(noticeRow).toBeEmptyDOMElement();
     expect(today()).toHaveTextContent('');
@@ -2032,8 +2040,8 @@ describe('every line has its row from the first render (QA issues 2 and 4)', () 
 
 // 23 Test, round 2: the fix round's guard, its line and its rows, from the other side.
 describe('with the sound gone while the player says it plays (23 Test round 2)', () => {
-  /** The clock alone moves and the synth reports nothing. */
-  const unheard = (count: number) => vi.setSystemTime(Date.now() + count * 1000);
+  /** The clock alone moves and the synth reports nothing: the same as a sleep, with the machine awake. */
+  const unheard = asleep;
 
   it('Play and Pause ten times, four seconds each, with nothing ever reported: no session, and today’s line claims nothing', async () => {
     const { user, answer, leave } = await openPage();
@@ -2118,8 +2126,6 @@ describe('with the sound gone while the player says it plays (23 Test round 2)',
 });
 
 describe('the silent line, attacked (23 Test round 2)', () => {
-  const uncounted = () => screen.getByTestId('free-uncounted');
-
   it('is said anew each time the click runs at 0, and never while it is heard: down, up and down again are two sayings', async () => {
     const { play, seconds } = await openPage();
     const observer = new MutationObserver(() => undefined);
@@ -2217,13 +2223,7 @@ describe('the silent line, attacked (23 Test round 2)', () => {
   });
 
   describe('left running', () => {
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-      vi.setSystemTime(T0);
-      window.__drumPalFreeIdleMs = 60 * 60 * 1000;
-    });
-    const minutes = (count: number) =>
-      act(() => engines[0]!.runFor(count * 60_000, (stepMs) => vi.advanceTimersByTime(stepMs)));
+    beforeEach(fakeIdleTimers);
 
     it('silent for the whole hour it still pauses itself: the silent line gives way to the pause’s, today’s line is back, and nothing is recorded', async () => {
       serve({ free: [freeRow({ started_at: new Date(T0 - 3_600_000).toISOString() })] });
@@ -2238,7 +2238,7 @@ describe('the silent line, attacked (23 Test round 2)', () => {
       expect(engine.stop).toHaveBeenCalledTimes(1);
       answer(false);
 
-      expect(screen.getByTestId('idle-paused')).toHaveTextContent(IDLE_PAUSED_COPY);
+      expect(idleLine()).toHaveTextContent(IDLE_PAUSED_COPY);
       expect(uncounted()).toBeEmptyDOMElement();
       expect(today()).toBeVisible();
       expect(today()).toHaveTextContent(todayLine(600)!);

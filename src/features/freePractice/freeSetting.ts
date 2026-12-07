@@ -6,6 +6,7 @@
  */
 import type { FreeSession } from '@/features/practice/freeSessions';
 import { dayKeyOf, dayKeyOfIso } from '@/features/stats/days';
+import { isFreePractice } from '@/features/stats/sessionDay';
 import { minutesLabel } from '@/features/stats/statLabels';
 import { DEFAULT_FREE_METER, offeredMeter, type FreeMeter } from './clickScore';
 import { clampBpm, DEFAULT_FREE_BPM } from './freeTempo';
@@ -32,10 +33,6 @@ type MaybeFree =
   // Practice added by hand (Unit 22): a day and no start, and never free practice.
   | { kind: 'outside' };
 
-function isFree(session: MaybeFree): session is Extract<MaybeFree, { kind: 'free' }> {
-  return session.kind === 'free';
-}
-
 /**
  * Where the page opens: the BPM and meter of the free session that started
  * last (the later in the list, of two in the same instant), or the default
@@ -46,7 +43,7 @@ function isFree(session: MaybeFree): session is Extract<MaybeFree, { kind: 'free
 export function lastFreeSetting(sessions: readonly MaybeFree[] | undefined): FreeSetting {
   let last: Extract<MaybeFree, { kind: 'free' }> | null = null;
   for (const session of sessions ?? []) {
-    if (!isFree(session)) continue;
+    if (!isFreePractice(session)) continue;
     if (last === null || Date.parse(session.started_at) >= Date.parse(last.started_at)) {
       last = session;
     }
@@ -61,7 +58,7 @@ export function freeSecondsToday(sessions: readonly MaybeFree[] | undefined, now
   const today = dayKeyOf(now);
   let seconds = 0;
   for (const session of sessions ?? []) {
-    if (isFree(session) && dayKeyOfIso(session.started_at) === today) {
+    if (isFreePractice(session) && dayKeyOfIso(session.started_at) === today) {
       seconds += session.duration_seconds;
     }
   }

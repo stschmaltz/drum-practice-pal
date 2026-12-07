@@ -1,9 +1,16 @@
 /// <reference lib="dom" />
 /**
- * Locators and steps for the Free practice page (Unit 23), used by
- * free-practice.spec.ts: the metronome's controls, the beat display, and the
- * ways a spec shortens the idle stop. What the database holds for a user is
- * `freeSessionsOf` in practicePage.ts.
+ * Locators, steps and instruments for the Free practice page (Unit 23), used
+ * by free-practice.spec.ts, free-practice-layout.spec.ts and the page's tests
+ * in design.spec.ts and offline.spec.ts. In this order:
+ * - the page's locators and the windows it is measured at;
+ * - where its parts are (`placedParts`), for "nothing moves";
+ * - its steps (`openFreePractice`, `startClick` / `stopClick`, `chooseMeter`,
+ *   `typeBpm`, `shortIdleStop`, `refuseSessions`);
+ * - what the click really did: its beats and their timing, what alphaTab told
+ *   its synth, what the player reported as played, and the sound taken away;
+ * - where the page's lines are drawn, as words (`drawnLines`).
+ * What the database holds for a user is `freeSessionsOf` in practicePage.ts.
  */
 import type { Page } from '@playwright/test';
 import { expect, signIn, type E2eUser } from './auth';
@@ -29,6 +36,11 @@ export const uncountedLine = (page: Page) => page.getByTestId('free-uncounted');
 export const volumeSlider = (page: Page) =>
   metronome(page).getByRole('slider', { name: 'Metronome volume' });
 export const soundsToggle = (page: Page) => metronome(page).getByText('Metronome sounds');
+/** The opened sounds' fields: the box that runs on below the page's foot. */
+export const soundsFields = (page: Page) => metronome(page).locator('details > div');
+/** Inside them: the sound of every beat, and beat one's own. */
+export const soundSelect = (page: Page) => metronome(page).getByLabel('Metronome sound');
+export const beatOneSelect = (page: Page) => metronome(page).getByLabel('Beat one');
 
 /** The windows the page must fit with nothing to scroll (23 QA issues 2 and 3), beside the three projects' own. */
 export const ONE_WINDOW_SIZES = [
@@ -163,6 +175,18 @@ export async function openFreePractice(page: Page, user: E2eUser): Promise<void>
   await expect(playButton(page)).toBeEnabled({ timeout: 30_000 });
 }
 
+/** Presses Play and waits for the page to say the click runs. Its first sample can be a second later: wait for `shownBeat` where the sound matters. */
+export async function startClick(page: Page): Promise<void> {
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+}
+
+/** Presses Pause and waits for the page to say the click has stopped. */
+export async function stopClick(page: Page): Promise<void> {
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+}
+
 /**
  * Shortens the idle stop (an hour in the app) for this page, from its next
  * load on. `window.__drumPalFreeIdleMs` is read in dev and the e2e build only.
@@ -172,6 +196,21 @@ export async function shortIdleStop(page: Page, ms: number): Promise<void> {
     (window as unknown as { __drumPalFreeIdleMs: number }).__drumPalFreeIdleMs = idleMs;
   }, ms);
 }
+
+/**
+ * From now on the server refuses every free session the page sends (a check
+ * the row fails, 23514), so the session's row holds the tallest thing it can:
+ * the card with "Try again".
+ */
+export const refuseSessions = (page: Page) =>
+  page.route('**/rest/v1/free_sessions*', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: '23514', message: 'refused', details: null, hint: null }),
+    });
+  });
 
 /** Every beat the display goes through from now on, in order, each change once. Read it with `recordedBeats`. */
 export async function recordBeats(page: Page): Promise<void> {
@@ -284,6 +323,10 @@ export async function recordSynthCommands(page: Page): Promise<void> {
 export const synthCommands = (page: Page) =>
   page.evaluate(() => (window as unknown as SynthCommandsWindow).__synthCommands ?? []);
 
+/** How many times a new MIDI has gone to the synth: once as the page opens, and once for each change of the metronome's sounds. */
+export const midiLoads = async (page: Page) =>
+  (await synthCommands(page)).filter((command) => command === 'alphaSynth.loadMidi').length;
+
 interface SoundWindow {
   __audioContexts?: AudioContext[];
   __reports?: { at: number; seek: boolean }[];
@@ -351,6 +394,10 @@ export async function recordSoundReports(page: Page): Promise<void> {
 export const soundReports = (page: Page) =>
   page.evaluate(() => (window as unknown as SoundWindow).__reports ?? []);
 
+/** The reports that were for samples played, not for a move: the ones that prove sound. */
+export const playedReports = async (page: Page) =>
+  (await soundReports(page)).filter(({ seek }) => !seek);
+
 /**
  * The longest stretch with no report of samples played, in ms, between
  * `fromMs` and `toMs` on the page's clock (`performance.now()`): from the
@@ -358,9 +405,9 @@ export const soundReports = (page: Page) =>
  * Throws when there were none: a silence can't be measured from nothing.
  */
 export async function longestSilenceMs(page: Page, fromMs: number, toMs: number): Promise<number> {
-  const played = (await soundReports(page))
-    .filter(({ at, seek }) => !seek && at >= fromMs && at <= toMs)
-    .map(({ at }) => at);
+  const played = (await playedReports(page))
+    .map(({ at }) => at)
+    .filter((at) => at >= fromMs && at <= toMs);
   if (played.length === 0) throw new Error('Nothing was reported as played in that window');
   let longest = played[0]! - fromMs;
   for (let index = 1; index < played.length; index++) {

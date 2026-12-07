@@ -6,7 +6,7 @@
  * rows still add up to the period's total: practice added by hand (Unit 22),
  * "Outside the app", and free practice (Unit 23), "Free practice".
  */
-import { isOutsidePractice } from './sessionDay';
+import { isFreePractice, isOutsidePractice } from './sessionDay';
 import { practiceInRange, rangeStart, type StatsRange, type StatsSession } from './totals';
 
 /** A loop as this needs it: which song it is in, and the song's name. */
@@ -69,7 +69,7 @@ export function timeBySong(
       outsideSeconds += session.duration_seconds;
       continue;
     }
-    if (session.kind === 'free') {
+    if (isFreePractice(session)) {
       freeSeconds += session.duration_seconds;
       continue;
     }

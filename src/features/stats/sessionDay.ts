@@ -41,6 +41,13 @@ export function isOutsidePractice<T extends { kind?: string }>(
   return session.kind === 'outside';
 }
 
+/** Whether it is free practice's (Unit 23): the metronome with no song, so a BPM and a meter and no speed. */
+export function isFreePractice<T extends { kind?: string }>(
+  session: T,
+): session is Extract<T, { kind: 'free' }> {
+  return session.kind === 'free';
+}
+
 /**
  * Whether it is a loop's session: the only kind with a loop, a speed on a loop
  * and passes. Rows from practice_sessions carry no mark. With four kinds, "not

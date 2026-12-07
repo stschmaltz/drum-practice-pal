@@ -1,9 +1,9 @@
 /**
  * The idle stop's hook over a real PlayerService (23 Test): when it calls the
  * page to pause, what its limit (`countsUntil`) is at each moment, and what it
- * leaves behind. The rule itself is idleStop.ts, tested in
- * freePracticeLogic.test.ts; the page's side (the pause, the line, the session)
- * is FreePracticePage.test.tsx, "left running".
+ * leaves behind. The rule itself is idleStop.ts, tested in idleStop.test.ts;
+ * the page's side (the pause, the line, the session) is
+ * FreePracticePage.test.tsx, "left running".
  */
 import { act, fireEvent, renderHook } from '@testing-library/react';
 import type { PlayerService } from '@/features/player/PlayerService';

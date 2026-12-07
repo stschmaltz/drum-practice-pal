@@ -82,14 +82,14 @@ export function useIdleStop(player: PlayerService | null, onIdle: () => void) {
     onPlayerChange();
     const stopListening = player.subscribe(onPlayerChange);
     // A page that was frozen or asleep has timers that are late: ask as it comes back.
-    const onVisibilityChange = () => check();
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('pageshow', onVisibilityChange);
+    const onPageBack = () => check();
+    document.addEventListener('visibilitychange', onPageBack);
+    window.addEventListener('pageshow', onPageBack);
     return () => {
       stopListening();
       clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('pageshow', onVisibilityChange);
+      document.removeEventListener('visibilitychange', onPageBack);
+      window.removeEventListener('pageshow', onPageBack);
     };
   }, [player, countsUntil]);
 

@@ -22,9 +22,12 @@ import {
   openFreePractice,
   pageOverflow,
   placedParts,
+  refuseSessions,
   shortIdleStop,
   shownBeat,
   SMALL_WINDOW_SIZES,
+  soundSelect,
+  soundsFields,
   soundsToggle,
   todayLine,
   uncountedLine,
@@ -329,11 +332,11 @@ test('the free practice page: the metronome idle, playing, with its sounds open 
   await expect(idlePausedLine(page)).toHaveText(/^Paused after an hour/, { timeout: 10_000 });
   await expectWellDrawn(page, 'free practice, paused by itself');
 
-  await metronome(page).getByText('Metronome sounds').click();
-  await expect(metronome(page).getByLabel('Metronome sound')).toBeVisible();
+  await soundsToggle(page).click();
+  await expect(soundSelect(page)).toBeVisible();
   await expectWellDrawn(page, 'free practice, sounds open');
   await expectFocusRings(page, 'free practice, sounds open');
-  await metronome(page).getByText('Metronome sounds').click();
+  await soundsToggle(page).click();
 
   for (const [width, height] of [...ONE_WINDOW_SIZES, ...SMALL_WINDOW_SIZES]) {
     await page.setViewportSize({ width, height });
@@ -526,7 +529,7 @@ test('opening the metronome’s sounds on free practice moves neither Play nor t
   const above = FREE_CONTROLS.filter((part) => part !== 'sounds');
 
   await soundsToggle(page).click();
-  const fields = metronome(page).locator('details > div');
+  const fields = soundsFields(page);
   await expect(fields).toBeVisible();
 
   const open = await placedParts(page);
@@ -559,14 +562,7 @@ test('a session free practice couldn’t save is said in its row, with Try again
   await shortSessions(page, 2);
   await openFreePractice(page, user);
   if (testInfo.project.name === 'phone') await page.setViewportSize({ width: 390, height: 664 });
-  await page.route('**/rest/v1/free_sessions*', async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    await route.fulfill({
-      status: 400,
-      contentType: 'application/json',
-      body: JSON.stringify({ code: '23514', message: 'refused', details: null, hint: null }),
-    });
-  });
+  await refuseSessions(page);
   const before = await placedParts(page);
 
   await playButton(page).click();

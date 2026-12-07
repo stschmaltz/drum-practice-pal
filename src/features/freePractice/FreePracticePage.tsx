@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '@/components/icons';
 import { LoadingLine } from '@/components/StatusMessages';
+import { warningNoteClass } from '@/components/styles';
 import { DEFAULT_PLAYER_OPTIONS, playerOptionsFromSettings } from '@/features/player/playerOptions';
 import { useSettings } from '@/features/settings/useSettings';
 import { waitsForNetwork } from '@/lib/network';
@@ -47,7 +48,7 @@ export function FreePracticePage() {
       ) : (
         <>
           {settings.isLoadingError && (
-            <p className="flex items-start gap-2 text-sm text-warning">
+            <p className={warningNoteClass}>
               <Icon name="alert" className="mt-0.5 size-4" />
               Couldn't load your settings, so the metronome is using the defaults.
             </p>

@@ -19,15 +19,20 @@
  *   a tie), not the speed it ended on: ten minutes at 80% and a last minute's
  *   try at 100% is practice at 80% (Unit 17). Free practice has no speed: its
  *   click's BPM and meter take the speed's place, by the same rule.
- * - Free practice counts with the page hidden, so the clock alone can't be
- *   trusted there: a laptop that slept with the click on comes back with the
- *   player still saying it plays. Its time counts only while the player goes
- *   on proving that it sounds (`proveSounding`, fed from the synth's position
- *   reports). A silence between two proofs longer than SOUND_PROOF_GAP_MS is
- *   a gap in the session, like a count-in: not counted, and not its end. And
- *   a stretch in which the player never reports (a start, a change of tempo
- *   or the volume raised with the sound gone) counts nothing at all, so
- *   presses can't add up to practice (23 Test round 2).
+ * - Proof of sound, for a target whose time counts with nobody watching
+ *   (`TrackerInput.needsProof`; so far free practice, which counts with the
+ *   page hidden). The clock alone can't be trusted there: a laptop that slept
+ *   with the click on comes back with the player still saying it plays. So a
+ *   stretch of such a session counts only while the player goes on proving
+ *   that it sounds (`proveSounding`, fed from the synth's reports of samples
+ *   played), in three steps:
+ *   - a stretch begins unheard, and counts nothing until its first proof,
+ *     so starts and presses with the sound gone never add up to practice
+ *     (23 Test round 2). That first proof makes it count from its start;
+ *   - from then on it counts up to now, while the last proof is no older
+ *     than SOUND_PROOF_GAP_MS, and only up to that proof once it is;
+ *   - a proof after such a silence starts a new stretch there: the silence
+ *     is a gap in the session, like a count-in, not counted and not its end.
  */
 import type { PlayerStatus } from '@/features/player/PlayerService';
 import { ratioToPercent } from '@/features/player/speed';
@@ -87,9 +92,8 @@ export const SESSION_MIN_PLAY_SECONDS = 30;
  * far shorter than anything that matters the other way (a closed lid, a
  * locked phone). So a stall keeps its time, a sleep loses all of it, and the
  * most that can ever be counted with nothing sounding is these five seconds
- * after sound that was really reported: a stretch with no report in it counts
- * nothing (`OpenSession.unheard`). Shorter than SESSION_MIN_PLAY_SECONDS, so
- * a silence can never make a session, by itself or added to others.
+ * after sound that was really reported. Shorter than SESSION_MIN_PLAY_SECONDS,
+ * so a silence can never make a session, by itself or added to others.
  */
 export const SOUND_PROOF_GAP_MS = 5000;
 
@@ -145,15 +149,13 @@ export interface OpenSession {
   click?: ClickSetting;
   /**
    * Only on a session whose time needs proof of sound (`TrackerInput.needsProof`):
-   * when the player last proved it was sounding. A stretch counts no further
-   * than this once SOUND_PROOF_GAP_MS have passed with no new proof (`countedUntil`).
+   * when the player last proved that the stretch sounding now sounds. A stretch
+   * begins with its own start here. Absent, the session counts by the clock.
    */
   provenAt?: number;
   /**
-   * The stretch sounding now has only its own start for proof: the player has
-   * reported nothing in it yet. Until it does, none of the stretch counts
-   * (`countedUntil`), so starts, presses and the volume raised can't add up to
-   * practice with the sound gone (23 Test round 2).
+   * The stretch sounding now has had no proof yet: `provenAt` is still its
+   * start, and none of the stretch counts until the player reports in it.
    */
   unheard?: boolean;
 }
@@ -259,9 +261,10 @@ export interface TrackerInput {
    */
   click?: ClickSetting;
   /**
-   * The player's status isn't enough to say this sounds (free practice: it
-   * counts with the page hidden, where a machine can sleep unseen). Its time
-   * counts only between proofs of sound (`proveSounding`).
+   * The player's status isn't enough to say this sounds: the target counts
+   * with nobody watching (free practice, with the page hidden, where a machine
+   * can sleep unseen). Its time counts only between proofs of sound, which
+   * whoever feeds the tracker hands to `proveSounding`.
    */
   needsProof?: boolean;
 }
@@ -278,21 +281,23 @@ export interface TrackerOptions {
   minPlaySeconds?: number;
 }
 
+/** Whether the player has said nothing for so long since a proof of sound that what followed it wasn't heard. */
+function isSilenceSince(provenAt: number, now: number): boolean {
+  return now - provenAt > SOUND_PROOF_GAP_MS;
+}
+
 /**
- * Where the stretch sounding now has counted to at `now`. For a session that
- * needs proof of sound: `now` while the last proof is recent, and the last
- * proof itself once the player has said nothing for longer than
- * SOUND_PROOF_GAP_MS. Nothing was heard of the click in between (the machine
- * slept, the phone locked), so none of it counts, the tolerance included: when
- * unsure, less.
+ * Where the stretch sounding now has counted to at `now`: `now` itself for a
+ * session that counts by the clock. For one that needs proof of sound, `now`
+ * only while the stretch has been heard and its last proof is recent;
+ * otherwise that proof (for an unheard stretch, its own start, so nothing).
+ * Nothing was heard after it (the machine slept, the phone locked), so none
+ * of that counts, the tolerance included: when unsure, less.
  */
 function countedUntil(session: OpenSession, now: number): number {
   const { provenAt } = session;
   if (provenAt === undefined) return now;
-  // A stretch's start stands as its first proof only once the player has reported in it:
-  // until then `provenAt` is that start, and the stretch has counted nothing.
-  if (session.unheard || now - provenAt > SOUND_PROOF_GAP_MS) return provenAt;
-  return now;
+  return session.unheard || isSilenceSince(provenAt, now) ? provenAt : now;
 }
 
 /** The stretch sounding now, in ms, as far as it counts. A clock set back mid-stretch counts as nothing. */
@@ -410,26 +415,13 @@ function sessionOpenedBy(input: TrackerInput, newId: () => string): TrackerState
   );
 }
 
-/**
- * The session with a stretch beginning at the input's moment, at its speed
- * and click. For a session that needs proof, the start stands as the
- * stretch's first proof (the player has just said it plays, and its first
- * sample can be a second away), but only once a report has come in the
- * stretch: until then it is `unheard`, and counts nothing.
- */
+/** The session with a stretch beginning at the input's moment, at its speed and click. */
 function withStretchStarted(session: OpenSession, input: TrackerInput): OpenSession {
-  const next = withClick(
+  const started = withClick(
     { ...session, playingSince: input.now, speedRatio: input.speedRatio },
     input.click,
   );
-  if (input.needsProof) {
-    next.provenAt = input.now;
-    next.unheard = true;
-  } else {
-    delete next.provenAt;
-    delete next.unheard;
-  }
-  return next;
+  return withProofFrom(started, input.now, input.needsProof ?? false);
 }
 
 /** The session set to a click, or to none: an absent click is left off, never stored as undefined. */
@@ -437,6 +429,25 @@ function withClick(session: OpenSession, click: ClickSetting | undefined): OpenS
   const next = { ...session };
   if (click === undefined) delete next.click;
   else next.click = click;
+  return next;
+}
+
+/**
+ * The session with the stretch that begins at `now` marked for proof of
+ * sound, or for none. Asked for, the stretch's start stands as its first
+ * proof (the player has just said it plays, and its first sample can be a
+ * second away), but `unheard`: it counts only once a report has come in it.
+ * Not asked for, both marks are left off, never stored as undefined.
+ */
+function withProofFrom(session: OpenSession, now: number, needsProof: boolean): OpenSession {
+  const next = { ...session };
+  if (needsProof) {
+    next.provenAt = now;
+    next.unheard = true;
+  } else {
+    delete next.provenAt;
+    delete next.unheard;
+  }
   return next;
 }
 
@@ -492,11 +503,11 @@ export function observe(
  * which it does only for samples it really played). Nothing to a session that
  * needs no proof, or with nothing sounding.
  *
- * A proof that comes after a silence longer than SOUND_PROOF_GAP_MS ends the
- * stretch at the proof before it and starts a new one here: the silence is a
- * gap in the session, like a count-in. The session carries on, with its id,
- * its start and everything banked, at the same click. A stretch's first proof
- * is also what makes its start count (`unheard`).
+ * A proof that comes after a silence (`isSilenceSince`) ends the stretch at
+ * the proof before it and starts a new one here: the silence is a gap in the
+ * session, like a count-in. The session carries on, with its id, its start
+ * and everything banked, at the same speed and click. Either way the stretch
+ * has now been heard: a stretch's first proof is what makes its start count.
  *
  * Only a position reported for samples played is proof: the caller leaves out
  * the ones the synth reports for a move (usePracticeTracker.ts).
@@ -504,10 +515,9 @@ export function observe(
 export function proveSounding(state: TrackerState, now: number): TrackerState {
   if (state === null || state.provenAt === undefined || state.playingSince === null) return state;
   if (now === state.provenAt && !state.unheard) return state;
-  const heard =
-    now - state.provenAt <= SOUND_PROOF_GAP_MS
-      ? { ...state, provenAt: now }
-      : { ...withStretchBanked(state, now), playingSince: now, provenAt: now };
+  const heard = isSilenceSince(state.provenAt, now)
+    ? { ...withStretchBanked(state, now), playingSince: now, provenAt: now }
+    : { ...state, provenAt: now };
   delete heard.unheard;
   return heard;
 }

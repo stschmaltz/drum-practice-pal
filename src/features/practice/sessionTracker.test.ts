@@ -31,13 +31,13 @@ const SECOND = 1000;
 const speedOf = (record: TrackedRecord | null) =>
   record === null || isFreeSessionRecord(record) ? undefined : record.speedRatio;
 
+/** A change of the page: `loopId` is short for the loop as the target, as most cases have it. */
+type Change = Partial<Omit<TrackerInput, 'now'>> & { loopId?: string | null };
+
 /**
  * Drives the tracker the way the page does: one call per change, at a time
  * given in seconds from T0. Collects every session that ended.
  */
-/** A change of the page: `loopId` is short for the loop as the target, as most cases have it. */
-type Change = Partial<Omit<TrackerInput, 'now'>> & { loopId?: string | null };
-
 function tracking({ minPlaySeconds }: { minPlaySeconds?: number } = {}) {
   let state: TrackerState = null;
   let nextId = 1;
@@ -75,6 +75,15 @@ function tracking({ minPlaySeconds }: { minPlaySeconds?: number } = {}) {
     state: () => state,
   };
 }
+
+// Free practice's cases (Unit 23), and the proof of sound's, start from these.
+const FREE = freeTarget();
+const click = (bpm: number, beatsPerBar = 4, beatUnit = 4) => ({ bpm, beatsPerBar, beatUnit });
+/** The proof of sound's tolerance, in seconds. */
+const GAP = SOUND_PROOF_GAP_MS / SECOND;
+/** Free practice starting to sound, as the page feeds it: its time needs proof. */
+const playing = (bpm = 120) =>
+  ({ target: FREE, phase: 'sounding', click: click(bpm), needsProof: true }) as const;
 
 describe('SESSION_MIN_PLAY_SECONDS', () => {
   it('is the 30 seconds of the plan', () => {
@@ -920,9 +929,6 @@ describe('targets', () => {
 });
 
 describe('free practice (Unit 23)', () => {
-  const FREE = freeTarget();
-  const click = (bpm: number, beatsPerBar = 4, beatUnit = 4) => ({ bpm, beatsPerBar, beatUnit });
-
   it('a minute to the click is one free session, at its BPM and meter', () => {
     const t = tracking();
     t.at(0, { target: FREE, phase: 'sounding', click: click(96, 3, 4) });
@@ -1433,13 +1439,6 @@ describe('free practice (Unit 23)', () => {
 });
 
 describe('proof of sound (23 QA issue 1: time asleep is not practice)', () => {
-  const FREE = freeTarget();
-  const click = (bpm: number, beatsPerBar = 4, beatUnit = 4) => ({ bpm, beatsPerBar, beatUnit });
-  const GAP = SOUND_PROOF_GAP_MS / SECOND;
-  /** Free practice starting to sound at `seconds`, as the page feeds it: its time needs proof. */
-  const playing = (bpm = 120) =>
-    ({ target: FREE, phase: 'sounding', click: click(bpm), needsProof: true }) as const;
-
   it('the tolerance is five seconds: well over a stall, well under the 30 seconds a session needs', () => {
     expect(SOUND_PROOF_GAP_MS).toBe(5000);
     expect(SOUND_PROOF_GAP_MS).toBeLessThan(SESSION_MIN_PLAY_SECONDS * SECOND);
@@ -1698,12 +1697,6 @@ describe('proof of sound (23 QA issue 1: time asleep is not practice)', () => {
 // the other side: every way a silence could still be counted, every way a real stretch
 // could be lost, and a table of made-up sittings checked against the rule restated.
 describe('proof of sound, attacked (23 Test round 2)', () => {
-  const FREE = freeTarget();
-  const click = (bpm: number, beatsPerBar = 4, beatUnit = 4) => ({ bpm, beatsPerBar, beatUnit });
-  const GAP = SOUND_PROOF_GAP_MS / SECOND;
-  const playing = (bpm = 120) =>
-    ({ target: FREE, phase: 'sounding', click: click(bpm), needsProof: true }) as const;
-
   describe('silences never add up to a session: a stretch nothing was heard in counts nothing', () => {
     it('started and stopped ten times, four seconds each, with nothing ever heard: no session, no time', () => {
       const t = tracking();
