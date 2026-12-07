@@ -267,3 +267,7 @@ New row in section 2, "Mounted inside a gate it doesn't need", beside "Listening
 ### Gaps closed
 
 Known gaps 1 and 2 above; the Unit 18 Carried forward line is gone.
+
+## Follow-up: the tab's label (2026-12-06)
+
+QA issue 1 put to Shane: the tab's whole-song time was labelled "Whole song", the same words as a loop the seed (and any user) can name "Whole song". He chose **"Played through"**. `SOURCE_NAMES.tab` in `songSessions.ts` now says it, so the overview's summary reads "Played through · 7 min" and Records' longest session "Multi Track · Played through, Dec 1". Recordings keep "Original" and "Drumless". The seed's loop named "Whole song" is unchanged. Tests, e2e, AGENTS.md and the plan's Unit 21 section say the new label.
