@@ -16,7 +16,7 @@ import { inTimeZone } from '@/test/timeZone';
 import { renderRoutes, settle, testQueryClient } from '@/test/render';
 import { BADGES, badgeProgress } from './badges';
 import { BadgeSection } from './BadgeSection';
-import { forgetDateFormats } from './dateLabels';
+import { forgetDateFormats, shortDate } from './dateLabels';
 import { StatsPage } from './StatsPage';
 import { StreakBadge } from './StreakBadge';
 
@@ -70,18 +70,24 @@ function serve(
     songSessions?: unknown[];
     outside?: unknown[];
     freeSessions?: unknown[];
+    /** `user_settings.week_starts_on`: Monday unless a test says. */
+    weekStartsOn?: number;
+    /** The settings read's own answer, for a test that holds or fails it. */
+    settings?: FakeResult | Promise<FakeResult>;
   } = { sessions, loops },
 ) {
   queryResult.mockImplementation(async (call) =>
-    call.table === 'outside_practice'
-      ? ok(served.outside ?? [])
-      : call.table === 'free_sessions'
-        ? ok(served.freeSessions ?? [])
-        : call.table === 'song_sessions'
-          ? ok(served.songSessions ?? [])
-          : call.table === 'practice_sessions'
-            ? ok(served.sessions)
-            : ok(served.loops),
+    call.table === 'user_settings'
+      ? (served.settings ?? ok({ week_starts_on: served.weekStartsOn ?? 1 }))
+      : call.table === 'outside_practice'
+        ? ok(served.outside ?? [])
+        : call.table === 'free_sessions'
+          ? ok(served.freeSessions ?? [])
+          : call.table === 'song_sessions'
+            ? ok(served.songSessions ?? [])
+            : call.table === 'practice_sessions'
+              ? ok(served.sessions)
+              : ok(served.loops),
   );
 }
 
@@ -2234,7 +2240,7 @@ describe('StatsPage, copy and locale', () => {
 });
 
 describe('BadgeSection', () => {
-  const fresh = badgeProgress({ sessions: [], loops: [] });
+  const fresh = badgeProgress({ sessions: [], loops: [], weekStartsOn: 1 });
   const earnedBut = (left: number) =>
     fresh.map((badge, index) => ({ ...badge, earned: index >= left }));
 
@@ -3390,5 +3396,149 @@ describe('every kind of practice on the Stats page at once (Units 21, 22 and 23 
     expect(entries).toHaveLength(2);
     expect(entries[0]).toHaveTextContent(/30 min · Rehearsal/);
     expect(screen.getByTestId('added-by-you')).not.toHaveTextContent(/Free practice/);
+  });
+});
+
+// 21 November 2026 is a Saturday, the 22nd and the 29th Sundays: one practice day in each of
+// two Monday weeks, and in each of three Sunday weeks.
+describe('the day the week starts on', () => {
+  const at = (day: number, hour = 12, minute = 0) => new Date(2026, 10, day, hour, minute);
+  const now = at(29, 20);
+  const practised = () => [21, 22, 29].map((day) => session(at(day).toISOString(), 600, 0.7));
+  const weekdayRows = () =>
+    screen.getAllByTestId('heatmap-weekday').map((label) => [
+      label.textContent,
+      // A row is 13 units; its letter sits 9 down it.
+      (Number(label.getAttribute('y')) - 9) / 13,
+    ]);
+  const lastWeekStarting = () => {
+    const table = screen.getByRole('table', { name: 'Practice days by week' });
+    return within(table).getAllByRole('rowheader').at(-1)?.textContent;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('counts in Monday weeks until the account says otherwise', async () => {
+    serve({ sessions: practised(), loops });
+    await openStats();
+    expect(text('week-streak-line')).toBe('On a 2-week streak. Your longest yet.');
+    expect(text('week-streak-note')).toBe(
+      'A week counts with one practice day in it, Monday to Sunday.',
+    );
+    expect(text('record-week-streak')).toBe('2 weeks');
+    expect(weekdayRows()).toEqual([
+      ['M', 0],
+      ['W', 2],
+      ['F', 4],
+    ]);
+    expect(lastWeekStarting()).toBe(shortDate(at(23, 0), now));
+  });
+
+  it('counts every weekly number in Sunday weeks once the account’s week starts on Sunday', async () => {
+    serve({ sessions: practised(), loops, weekStartsOn: 0 });
+    await openStats();
+    expect(text('week-streak-line')).toBe('On a 3-week streak. Your longest yet.');
+    expect(text('week-streak-note')).toBe(
+      'A week counts with one practice day in it, Sunday to Saturday.',
+    );
+    expect(text('record-week-streak')).toBe('3 weeks');
+    // The same three letters, a row lower: Sunday has the top row.
+    expect(weekdayRows()).toEqual([
+      ['M', 1],
+      ['W', 3],
+      ['F', 5],
+    ]);
+    // Today, a Sunday, begins the map's last week.
+    expect(lastWeekStarting()).toBe(shortDate(at(29, 0), now));
+    expect(screen.getByText('3 of 4 weeks in a row')).toBeInTheDocument();
+    // Nothing counted in days moved.
+    expect(text('streak-line')).toBe('On a 1-day streak. Your longest is 2 days.');
+  });
+
+  it('waits for the setting on a cold start: no week is counted from Monday first', async () => {
+    let answer!: (result: FakeResult) => void;
+    const settings = new Promise<FakeResult>((resolve) => (answer = resolve));
+    serve({ sessions: practised(), loops, settings });
+    renderStats();
+    // Both lists are in; the page still waits.
+    await waitFor(() =>
+      expect(queryResult.mock.calls.map(([call]) => call.table)).toContain('loops'),
+    );
+    await settle();
+    expect(screen.getByText('Loading your stats…')).toBeInTheDocument();
+    expect(screen.queryByTestId('week-streak-line')).not.toBeInTheDocument();
+
+    act(() => answer(ok({ week_starts_on: 0 })));
+    expect(await screen.findByTestId('week-streak-line')).toHaveTextContent(
+      'On a 3-week streak. Your longest yet.',
+    );
+  });
+
+  it('counts in Monday weeks when the settings can’t be read, and the page still opens', async () => {
+    serve({
+      sessions: practised(),
+      loops,
+      settings: { data: null, error: { message: 'TypeError: Failed to fetch', code: '' } },
+    });
+    await openStats();
+    expect(text('week-streak-line')).toBe('On a 2-week streak. Your longest yet.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('counts again when the day is changed, on Settings or on another device', async () => {
+    const served = { sessions: practised(), loops, weekStartsOn: 1 };
+    serve(served);
+    const { readAgain } = await openStats();
+    expect(text('week-streak-line')).toBe('On a 2-week streak. Your longest yet.');
+
+    served.weekStartsOn = 0;
+    await readAgain();
+    await waitFor(() =>
+      expect(text('week-streak-line')).toBe('On a 3-week streak. Your longest yet.'),
+    );
+    expect(text('week-streak-note')).toContain('Sunday to Saturday.');
+  });
+
+  describe('in the Songs header', () => {
+    const renderFlame = () =>
+      renderRoutes(<Route path="/" element={<StreakBadge />} />, { path: '/' });
+
+    it('says the weeks in the account’s weeks', async () => {
+      serve({ sessions: practised(), loops, weekStartsOn: 0 });
+      renderFlame();
+      expect(await screen.findByTestId('streak')).toHaveTextContent(
+        'Practice streak: 1 day, 3 weeks',
+      );
+      cleanup();
+
+      serve({ sessions: practised(), loops });
+      renderFlame();
+      expect(await screen.findByTestId('streak')).toHaveTextContent(
+        'Practice streak: 1 day, 2 weeks',
+      );
+    });
+
+    it('draws nothing until the setting is read: never Monday’s weeks and then Sunday’s', async () => {
+      let answer!: (result: FakeResult) => void;
+      const settings = new Promise<FakeResult>((resolve) => (answer = resolve));
+      serve({ sessions: practised(), loops, settings });
+      renderFlame();
+      await waitFor(() =>
+        expect(queryResult.mock.calls.map(([call]) => call.table)).toContain('practice_sessions'),
+      );
+      await settle();
+      expect(screen.queryByTestId('streak')).not.toBeInTheDocument();
+
+      act(() => answer(ok({ week_starts_on: 0 })));
+      expect(await screen.findByTestId('streak')).toHaveTextContent(
+        'Practice streak: 1 day, 3 weeks',
+      );
+    });
   });
 });

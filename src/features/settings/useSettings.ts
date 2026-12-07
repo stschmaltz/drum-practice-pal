@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSignedInUser } from '@/lib/auth';
 import { fetchSettings, updateSettings } from './settingsApi';
+import { weekStartFrom } from '@/lib/weekStart';
 import type { Settings } from './settingsForm';
 
 /** Keyed by user id, so switching accounts never shows the previous user's cache. */
@@ -11,11 +12,23 @@ export const settingsKeys = {
   writes: (userId: string) => [...settingsKeys.forUser(userId), 'write'] as const,
 };
 
+/**
+ * A row cached by a build from before `week_starts_on` has no such field
+ * (the persisted cache outlives an update): it reads as Monday, the column's
+ * default, until the refetch a restored cache always gets has landed. At
+ * module level, so its identity is stable and the query keeps one result.
+ */
+const withWeekStart = (row: Settings): Settings => ({
+  ...row,
+  week_starts_on: weekStartFrom(row.week_starts_on),
+});
+
 export function useSettings() {
   const user = useSignedInUser();
   return useQuery({
     queryKey: settingsKeys.forUser(user.id),
     queryFn: () => fetchSettings(user.id),
+    select: withWeekStart,
   });
 }
 

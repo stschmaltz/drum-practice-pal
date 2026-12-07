@@ -36,6 +36,8 @@ describe('signup', () => {
       metronome_accent_sound: 'click',
       metronome_subdivision: 1,
       drums_muted_default: false,
+      // Monday, the week every week-based number used before the setting.
+      week_starts_on: 1,
     });
   });
 });

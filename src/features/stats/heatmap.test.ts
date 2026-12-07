@@ -8,13 +8,21 @@ import {
   heatmapLine,
   heatmapMonths,
   heatmapSummary,
-  heatmapWeekCount,
+  heatmapWeekCount as heatmapWeekCountIn,
   heatmapWeekRows,
-  practiceHeatmap,
+  practiceHeatmap as practiceHeatmapIn,
   HEATMAP_MAX_WEEKS,
   HEATMAP_MIN_WEEKS,
 } from './heatmap';
 import type { LoopStatsSession, StatsSession } from './totals';
+
+/** Monday weeks, the column's default: what every test means unless it names another day. */
+const MONDAY = 1;
+const SUNDAY = 0;
+const heatmapWeekCount = (sessions: readonly StatsSession[], at: Date) =>
+  heatmapWeekCountIn(sessions, at, MONDAY);
+const practiceHeatmap = (sessions: readonly StatsSession[], at: Date, weeks?: number) =>
+  practiceHeatmapIn(sessions, at, MONDAY, weeks);
 
 const at = (year: number, month: number, day: number, hour = 12) =>
   new Date(year, month - 1, day, hour);
@@ -299,4 +307,62 @@ describe('practiceHeatmap, free practice (Unit 23)', () => {
       .find((day) => day?.today);
     expect(today).toMatchObject({ seconds: 900 });
   });
+});
+
+// 26 November 2026 (`now`) is a Thursday; the 22nd and the 29th are Sundays.
+describe('in weeks that start on another day', () => {
+  it('puts the week’s first day at the top of every column, today where it falls', () => {
+    const weeks = practiceHeatmapIn([], now, SUNDAY, 12);
+    for (const week of weeks) expect(week[0]?.date.getDay()).toBe(0);
+    const thisWeek = weeks[11] ?? [];
+    expect(thisWeek[0]?.key).toBe('2026-11-22');
+    expect(thisWeek[4]).toMatchObject({ key: '2026-11-26', today: true, future: false });
+    expect(thisWeek.filter((day) => day.future).map((day) => day.key)).toEqual([
+      '2026-11-27',
+      '2026-11-28',
+    ]);
+  });
+
+  it('on a Sunday, a Sunday week has just begun and a Monday week is ending', () => {
+    const sunday = at(2026, 11, 29);
+    const sundayWeeks = practiceHeatmapIn([], sunday, SUNDAY, 12)[11] ?? [];
+    expect(sundayWeeks[0]).toMatchObject({ key: '2026-11-29', today: true });
+    expect(sundayWeeks.filter((day) => day.future)).toHaveLength(6);
+    const mondayWeeks = practiceHeatmapIn([], sunday, MONDAY, 12)[11] ?? [];
+    expect(mondayWeeks[6]).toMatchObject({ key: '2026-11-29', today: true });
+    expect(mondayWeeks.filter((day) => day.future)).toHaveLength(0);
+  });
+
+  it('counts the weeks it spans in those weeks', () => {
+    // 30 August 2026 is a Sunday: the last day of a Monday week, the first of a Sunday one.
+    const first = [session(at(2026, 8, 30))];
+    expect(heatmapWeekCountIn(first, now, MONDAY)).toBe(14);
+    expect(heatmapWeekCountIn(first, now, SUNDAY)).toBe(13);
+    expect(practiceHeatmapIn(first, now, SUNDAY)[0]?.[0]?.key).toBe('2026-08-30');
+  });
+
+  it('gives each row of the table the week’s first day, and sums the same days', () => {
+    const sessions = [
+      session(at(2026, 11, 21), { duration_seconds: 600 }),
+      session(at(2026, 11, 22), { duration_seconds: 300 }),
+    ];
+    // Saturday and Sunday: one Monday week, two Sunday weeks.
+    const monday = heatmapWeekRows(practiceHeatmapIn(sessions, now, MONDAY, 12));
+    expect(monday.at(-2)).toMatchObject({ start: at(2026, 11, 16, 0), days: 2, seconds: 900 });
+    const sunday = heatmapWeekRows(practiceHeatmapIn(sessions, now, SUNDAY, 12));
+    expect(sunday.at(-2)).toMatchObject({ start: at(2026, 11, 15, 0), days: 1, seconds: 600 });
+    expect(sunday.at(-1)).toMatchObject({ start: at(2026, 11, 22, 0), days: 1, seconds: 300 });
+  });
+
+  it.each([0, 1, 2, 3, 4, 5, 6] as const)(
+    'week start %i: twelve whole weeks of days in order, none twice, today once',
+    (weekStartsOn) => {
+      const days = practiceHeatmapIn([], now, weekStartsOn, 12).flat();
+      expect(days).toHaveLength(84);
+      expect(days[0]?.date.getDay()).toBe(weekStartsOn);
+      expect(new Set(days.map((day) => day.key)).size).toBe(84);
+      expect([...days.map((day) => day.key)].sort()).toEqual(days.map((day) => day.key));
+      expect(days.filter((day) => day.today).map((day) => day.key)).toEqual(['2026-11-26']);
+    },
+  );
 });

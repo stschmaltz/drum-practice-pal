@@ -308,6 +308,7 @@ export type Database = {
           metronome_volume: number;
           updated_at: string;
           user_id: string;
+          week_starts_on: number;
         };
         ComputedFields: never;
         Insert: {
@@ -323,6 +324,7 @@ export type Database = {
           metronome_volume?: number;
           updated_at?: string;
           user_id: string;
+          week_starts_on?: number;
         };
         Update: {
           count_in_bars?: number;
@@ -337,6 +339,7 @@ export type Database = {
           metronome_volume?: number;
           updated_at?: string;
           user_id?: string;
+          week_starts_on?: number;
         };
         Relationships: [];
       };

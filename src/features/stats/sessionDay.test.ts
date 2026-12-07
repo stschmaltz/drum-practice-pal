@@ -105,11 +105,11 @@ describe.each([
     expect(practiceDayKeys([entry]).has('2026-11-26')).toBe(true);
     expect(currentStreak([entry], now)).toBe(1);
     expect(statsTotals([entry], [], 'week', now)).toMatchObject({ seconds: 2700, days: 1 });
-    const today = practiceHeatmap([entry], now)
+    const today = practiceHeatmap([entry], now, 1)
       .flat()
       .find((day) => day.today);
     expect(today).toMatchObject({ key: '2026-11-26', seconds: 2700 });
-    expect(heatmapWeekCount([entry], now)).toBe(12);
+    expect(heatmapWeekCount([entry], now, 1)).toBe(12);
   });
 
   it('is never counted as the app’s own time on its day', () => {

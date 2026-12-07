@@ -10,8 +10,10 @@ import {
   isMetronomeSound,
   isMetronomeSubdivision,
   isValidMetronomeVolume,
+  isWeekStartDay,
   METRONOME_VOLUME_MAX,
   METRONOME_VOLUME_MIN,
+  type WeekStartDay,
 } from '@/lib/schema';
 
 type SettingsRow = Database['public']['Tables']['user_settings']['Row'];
@@ -26,11 +28,12 @@ export const SETTINGS_FIELDS = [
   'count_in_bars',
   'count_in_mode',
   'drums_muted_default',
+  'week_starts_on',
 ] as const satisfies readonly (keyof SettingsRow)[];
 
 /** A literal, so supabase-js can type the selected row. Tested against SETTINGS_FIELDS. */
 export const SETTINGS_SELECT =
-  'metronome_on, metronome_volume, metronome_sound, metronome_accent, metronome_accent_sound, metronome_subdivision, count_in_bars, count_in_mode, drums_muted_default';
+  'metronome_on, metronome_volume, metronome_sound, metronome_accent, metronome_accent_sound, metronome_subdivision, count_in_bars, count_in_mode, drums_muted_default, week_starts_on';
 
 export type SettingsField = (typeof SETTINGS_FIELDS)[number];
 export type Settings = Pick<SettingsRow, SettingsField>;
@@ -56,8 +59,17 @@ export function validateSettings(settings: Settings): SettingsErrors {
   if (!isCountInMode(settings.count_in_mode)) {
     errors.count_in_mode = 'Choose when the count-in plays.';
   }
+  if (!isWeekStartDay(settings.week_starts_on)) {
+    errors.week_starts_on = 'Choose the day your week starts on.';
+  }
   return errors;
 }
+
+/**
+ * The days "Week starts on" offers, Monday (the default) first. The column
+ * and the week maths take any day, so another is one more entry here.
+ */
+export const WEEK_START_CHOICES = [1, 0] as const satisfies readonly WeekStartDay[];
 
 /** Only the fields that differ, so a save never rewrites what another device just changed. */
 export function changedSettings(saved: Settings, draft: Settings): Partial<Settings> {

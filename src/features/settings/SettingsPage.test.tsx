@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { onlineManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { Route } from 'react-router';
@@ -25,6 +25,7 @@ const saved: Settings = {
   metronome_accent_sound: 'click',
   metronome_subdivision: 1,
   drums_muted_default: false,
+  week_starts_on: 1,
 };
 
 /** Reads return `row`; writes return `row` merged with the update payload. */
@@ -350,6 +351,68 @@ describe('SettingsPage', () => {
 });
 
 // Unit 13 Test (04 QA issue 6): an inline error is read out with its field.
+describe('SettingsPage, the day the week starts on', () => {
+  const weekGroup = () => screen.findByRole('radiogroup', { name: 'Week starts on' });
+
+  it('offers Monday and Sunday, Monday chosen until it is changed, and says what it moves', async () => {
+    serveSettings(saved);
+    renderSettings();
+    const group = await weekGroup();
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((radio) => radio.parentElement?.textContent),
+    ).toEqual(['Monday', 'Sunday']);
+    expect(within(group).getByRole('radio', { name: 'Monday' })).toBeChecked();
+    expect(group).toHaveAccessibleDescription(
+      'The day your week starts on, for weekly streaks and the practice-days map on Stats.',
+    );
+  });
+
+  it('saves only the day when only it was changed, with the account’s Save', async () => {
+    serveSettings(saved);
+    const { user } = renderSettings();
+    const group = await weekGroup();
+    await user.click(within(group).getByRole('radio', { name: 'Sunday' }));
+    // Nothing is sent until Save: it is one of the account's settings.
+    expect(writes()).toEqual([]);
+    await user.click(saveButton());
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(writes()).toEqual([{ week_starts_on: 0 }]);
+    expect(within(group).getByRole('radio', { name: 'Sunday' })).toBeChecked();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('shows the day set on another device, and Monday for a row cached before the column', async () => {
+    serveSettings({ ...saved, week_starts_on: 0 });
+    renderSettings();
+    expect(within(await weekGroup()).getByRole('radio', { name: 'Sunday' })).toBeChecked();
+    cleanup();
+
+    const fromAnOlderBuild: Partial<Settings> = { ...saved };
+    delete fromAnOlderBuild.week_starts_on;
+    serveSettings(fromAnOlderBuild as Settings);
+    const { user } = renderSettings();
+    const group = await weekGroup();
+    expect(within(group).getByRole('radio', { name: 'Monday' })).toBeChecked();
+    // Another field saved from that row sends that field alone: no day is made up and sent.
+    await user.click(screen.getByRole('checkbox', { name: /Mute the drum track/ }));
+    await user.click(saveButton());
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(writes()).toEqual([{ drums_muted_default: true }]);
+  });
+
+  it('puts Monday back with Discard changes', async () => {
+    serveSettings(saved);
+    const { user } = renderSettings();
+    const group = await weekGroup();
+    await user.click(within(group).getByRole('radio', { name: 'Sunday' }));
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(within(group).getByRole('radio', { name: 'Monday' })).toBeChecked();
+    expect(writes()).toEqual([]);
+  });
+});
+
 describe('SettingsPage field errors', () => {
   it('the volume error describes the volume slider, and nothing is sent', async () => {
     // Out of range only if the stored row is (another client, an older build): the slider clamps.

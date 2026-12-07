@@ -100,6 +100,8 @@ function serve(
   queryResult.mockImplementation(async (call) => {
     if (call.table === 'loops') return loops.answer(call);
     if (call.table === 'song_links') return links.answer(call);
+    // Monday weeks, the default, unless a test serves another day.
+    if (call.table === 'user_settings') return ok({ week_starts_on: 1 });
     if (/^(practice|song|free)_sessions$/.test(call.table) || call.table === 'outside_practice') {
       return ok([]);
     }
@@ -733,6 +735,45 @@ describe('SongOverviewPage', () => {
       await screen.findByRole('heading', { level: 1, name: 'Groove 120' });
 
       expect(await within(summary()).findByText('Streak: 1 day, 3 weeks')).toBeVisible();
+    });
+
+    // 22 November 2026 is a Sunday; the sitting is on Friday the 27th.
+    it('counts the weeks in the account’s weeks, and waits for the setting before it says them', async () => {
+      practised();
+      serve();
+      const served = queryResult.getMockImplementation()!;
+      let answerSettings!: (result: FakeResult) => void;
+      const settings = new Promise<FakeResult>((resolve) => (answerSettings = resolve));
+      queryResult.mockImplementation((call) =>
+        call.table === 'user_settings'
+          ? settings
+          : call.table === 'practice_sessions'
+            ? Promise.resolve(ok([session(22), session(27, 18)]))
+            : served(call),
+      );
+      renderOverview();
+      await screen.findByRole('list', { name: 'Loops on the go' });
+      await settle();
+      // The sessions are in; the line stays empty rather than say two Monday weeks.
+      const extras = within(summary()).getByTestId('visit-extras');
+      expect(extras).toBeEmptyDOMElement();
+
+      // In Sunday weeks both days are this week: one week is no weekly streak.
+      act(() => answerSettings(ok({ week_starts_on: 0 })));
+      expect(await within(summary()).findByText('Streak: 1 day')).toBeVisible();
+      expect(within(summary()).getByTestId('visit-extras')).toBe(extras);
+    });
+
+    it('says two weeks for the same days in Monday weeks', async () => {
+      practised();
+      serve();
+      const served = queryResult.getMockImplementation()!;
+      queryResult.mockImplementation(async (call) =>
+        call.table === 'practice_sessions' ? ok([session(22), session(27, 18)]) : served(call),
+      );
+      renderOverview();
+      await screen.findByRole('heading', { level: 1, name: 'Groove 120' });
+      expect(await within(summary()).findByText('Streak: 1 day, 2 weeks')).toBeVisible();
     });
 
     // Copilot review on #58: the summary read the clock once, at its last render.

@@ -67,3 +67,50 @@ Unit 22 (practice outside the app) merged first and conflicted in seven files. B
 - `StreakLine` takes `PracticeDated[]` and draws both lines; the badges' and records' inputs are Unit 22's, with the weekly measure and record added.
 - New tests in `streak.test.ts`, under "practice added by hand (Unit 22)": a week with only an outside entry keeps the weekly streak, and an entry on a Monday is in that Monday's week west of UTC.
 - `tests/e2e/stats.spec.ts` merged cleanly: its weekly oracle reads every session, and Unit 22's `everySessionOf` gives it the outside entries.
+
+## Week start day (Shane, 2026-12-07)
+
+Asked whether a week is Monday to Sunday or Sunday to Saturday, Shane said: "Might as well add a setting for 'week start day'". The design is in `docs/plan.md`, "After 21: weekly streaks", under "The week's first day is a setting". It ships in two PRs, because the Settings read names its columns and a build that selects a column the hosted project doesn't have yet can't load settings at all.
+
+### The column (first PR)
+
+- `supabase/migrations/20261206005000_week_starts_on.sql`: `user_settings.week_starts_on smallint not null default 1 check (week_starts_on between 0 and 6)`, numbered as `Date.getDay()`. The table's grants are table-wide, so nothing else changes.
+- `src/lib/schema.ts`: `WEEK_START_DAYS`, `WeekStartDay`, `WEEK_START_DEFAULT`, `isWeekStartDay`, with the drift test against the SQL in `schema.test.ts`.
+- `tests/db`: the default on sign-up, 0, 1 and 6 saved and read back, -1 and 7 refused (23514).
+- Nothing in the app reads the column yet.
+
+Decisions:
+
+- **On the account.** A per-device preference (as the single-letter shortcuts are) would need no migration, but a phone and a laptop set differently would say two different streaks for the same practice.
+- **A number, not an enum.** `Date.getDay()`'s numbering is what the week maths uses, and a seven-value enum would only be mapped back to it.
+- **Dated before Unit 23's migration.** Unit 23's branch has `20261206010000_free_sessions.sql`, unmerged. `supabase db push` refuses a migration dated before the last one on the hosted project, so whichever of the two merged second with the earlier date would turn the `migrate` job red. This one is small and merges first, so it takes the earlier date and Unit 23 needs to do nothing. If Unit 23 merges first after all, this file is renamed before its PR merges. The rule is now in AGENTS.md (Supabase) and docs/release.md (section 2).
+- **The shared local stack was not reset.** It holds Unit 23's migration, so `supabase migration up` refused and a reset would have wiped a stack another session is using. The file was applied with `psql` and only this column's lines of the regenerated types were committed.
+
+### Copilot review (#62)
+
+One comment, valid: the new AGENTS.md text on a shared local stack was followed by the old "Then `npm run db:reset`…", so read in order it sent an agent on to reset the database it had just been told another session was using. The two ways are now stated as alternatives, the reset only for a stack nobody else is using, and the shared-stack way ends at committing the migration's own type lines. No checklist row: it is a wording fault in one sentence, not a class of defect.
+
+### The setting (second PR)
+
+- `src/features/stats/days.ts`: `weekStartOf(date, weekStartsOn)` replaces `mondayOf`. Every weekly function in `streak.ts`, `heatmap.ts`, `records.ts`, `badges.ts` (`BadgeInput.weekStartsOn`) and `visitSummary.ts` takes the day as a required argument.
+- `src/lib/weekStart.ts`: `WEEKDAY_NAMES`, `weekSpanLabel`, `weekStartFrom`. `src/features/settings/useWeekStart.ts`: the account's day for a screen, `undefined` while the settings are first read.
+- `settingsForm.ts`, `SettingsPage.tsx`: `week_starts_on` in the fields and the select, `WEEK_START_CHOICES`, a "Week" fieldset with "Week starts on" (Monday, Sunday) saved by the account's Save. `useSettings` reads a row through `withWeekStart`.
+- `StatsPage.tsx`, `PeriodTotals.tsx` (`weekStreakNote`), `RecordsList.tsx`, `PracticeHeatmap.tsx` (letters by weekday), `StreakBadge.tsx`, `VisitSummary.tsx`: each takes the day from `useWeekStart()` and waits while it is not known.
+
+Decisions (each can be overruled):
+
+- **Required, not defaulted.** A `weekStartsOn = 1` default would have saved editing about 110 test calls, and would let the next caller count in Monday weeks for a Sunday account with nothing to say so. The tests got Monday-week wrappers instead.
+- **Screens wait for the setting.** On a cold start with nothing cached, Stats stays on "Loading your stats…" until the settings are in, and the Songs flame and the overview's streak line stay empty. The other way draws at once in Monday weeks and redraws: for a Sunday account that is a streak number that changes under the reader. When the settings can't be read the weeks are Monday's and the page opens; it does not fail for a setting.
+- **Changing the day counts everything again.** A streak, the longest-streak record and a week badge's progress can all change with the setting, in either direction. Nothing is stored per week, so nothing could be kept from the other way of counting, and a badge "earned in Monday weeks" shown in Sunday weeks would be a number that wasn't true.
+- **Monday and Sunday offered.** The maths and the column take all seven. Seven choices would be a row of pills wider than a phone for days nobody was asked about; Saturday is one entry in `WEEK_START_CHOICES` if wanted.
+- **The map's letters stay M, W, F.** They mark the same weekdays on whichever rows those are, so the letters never read "S, T, T".
+- **No cache-buster bump.** A settings row cached before the column reads as Monday until the refetch a restored cache always gets. Bumping would have emptied every device's offline lists at the update.
+- **Two forced sign-out tests count differently.** The Songs page now reads the settings, a little ahead of its lists, so a dead token's refusals arrive in two bursts and two refreshes are asked. The tests pinned a literal 1 and 2; they now compare with the count after the page has settled, and still prove nothing loops and nobody is signed out.
+
+Test:
+
+- Pure: `weekStartOf` for all seven days over a fortnight; a Saturday and Sunday as one Monday week and two Sunday weeks, and the reverse for a Sunday and Monday; the streak lost at Sunday's midnight in Sunday weeks and Monday's in Monday weeks; the run dated by practice days; the Sundays the clocks change in London, New York and Sydney as the first day of a week; an outside entry on a Sunday west of UTC; the map for every start day (84 days in order, none twice, today once); the record, the badges' progress and a newly earned badge in each kind of week.
+- Screens: the Settings control (what is sent, another device's day, a row from before the column, Discard); Stats in Monday and Sunday weeks with the clock fixed (the line, the note, the record, the badge's progress, the map's rows and its table), waiting for a held settings read, Monday weeks when the read fails, counted again when the setting changes; the Songs flame and the overview's summary the same.
+- e2e (`stats.spec.ts`): the latest Sunday and the Saturday before it are one Monday week and two Sunday weeks whatever day the spec runs, so the weekly line is absent, then present once Sunday is saved on Settings; the whole page is checked against the oracle in each kind of week, on the device that saved it and on a second one.
+
+Known and left (what the user sees, and how to reach it): on a device that holds its sessions but no settings (a persisted cache from which the settings were dropped, which takes three weeks without opening a song, Songs or Settings), a connection that hangs without failing leaves Stats on "Loading your stats…" for as long as the settings read hangs, where it used to draw from the cache at once. A connection that drops requests ends the wait in about 3 s, with Monday weeks; offline there is no wait. It is the uncapped first read of Accepted 20.1a, for one more query. A cap would bring back the number that changes under the reader, for a Sunday account on a slow connection.

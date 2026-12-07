@@ -1,19 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { freeStatsSession } from '@/test/freeStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
-import { addDays, dateOfDayKey, dayKeyOf, mondayOf, nextDayKey } from './days';
+import type { WeekStartDay } from '@/lib/schema';
+import { addDays, dateOfDayKey, dayKeyOf, daysBetween, nextDayKey, weekStartOf } from './days';
+import type { PracticeDated } from './sessionDay';
 import {
   currentStreak,
-  currentWeekStreak,
+  currentWeekStreak as currentWeekStreakIn,
   isWeekStreak,
   longestStreak,
   longestStreakRun,
-  longestWeekStreak,
-  longestWeekStreakRun,
+  longestWeekStreak as longestWeekStreakIn,
+  longestWeekStreakRun as longestWeekStreakRunIn,
   practiceDayKeys,
-  practiceWeekKeys,
+  practiceWeekKeys as practiceWeekKeysIn,
 } from './streak';
 import { hoursInLocalDay, inTimeZone } from '@/test/timeZone';
+
+/** Monday weeks, the column's default: what every test means unless it names another day. */
+const MONDAY = 1;
+const SUNDAY = 0;
+const mondayOf = (date: Date) => weekStartOf(date, MONDAY);
+const currentWeekStreak = (sessions: readonly PracticeDated[], now: Date) =>
+  currentWeekStreakIn(sessions, now, MONDAY);
+const longestWeekStreak = (sessions: readonly PracticeDated[]) =>
+  longestWeekStreakIn(sessions, MONDAY);
+const longestWeekStreakRun = (sessions: readonly PracticeDated[]) =>
+  longestWeekStreakRunIn(sessions, MONDAY);
+const practiceWeekKeys = (sessions: readonly PracticeDated[]) =>
+  practiceWeekKeysIn(sessions, MONDAY);
 
 // Local-time dates throughout, so the tests mean the same in every zone. The
 // summer-time cases cross the dates Europe and North America change their
@@ -328,6 +343,22 @@ describe.each([
     expect(longestWeekStreak(days.map(session))).toBe(3);
   });
 
+  // In Sunday weeks the same Sunday is the first day of its week, not the last: the day
+  // before it is the week before, and a week stepped as 168 hours from it misses the next.
+  it.each(changes)('in Sunday weeks, the Sunday %s begins its week', (_, change) => {
+    const [y, m, d] = change;
+    const days = [at(y, m, d - 1, 12), at(y, m, d, 23, 30), at(y, m, d + 7, 0, 30)];
+    const sessions = days.map(session);
+    expect([...practiceWeekKeysIn(sessions, SUNDAY)].sort()).toEqual(
+      [at(y, m, d - 7), at(y, m, d), at(y, m, d + 7)].map(dayKeyOf),
+    );
+    expect(currentWeekStreakIn(sessions, at(y, m, d + 7, 8), SUNDAY)).toBe(3);
+    // Saturday night of the week after: that week has none, the one before it holds the streak.
+    expect(currentWeekStreakIn(sessions, at(y, m, d + 20, 23, 30), SUNDAY)).toBe(3);
+    expect(currentWeekStreakIn(sessions, at(y, m, d + 21, 0, 30), SUNDAY)).toBe(0);
+    expect(longestWeekStreakIn(sessions, SUNDAY)).toBe(3);
+  });
+
   it.each(changes)('a week off, the one that ends on the Sunday %s, ends it', (_, change) => {
     const [y, m, d] = change;
     const days = [at(y, m, d - 7, 23, 50), at(y, m, d + 1, 0, 10)];
@@ -395,6 +426,86 @@ describe('practice added by hand (Unit 22)', () => {
       expect(currentWeekStreak(sessions, at(2026, 11, 24, 9))).toBe(2);
       expect(longestWeekStreak(sessions)).toBe(2);
     });
+
+    it('an entry on a Sunday begins a Sunday week, never the Saturday’s', () => {
+      // 15 Nov 2026 is a Sunday. As an instant at midnight UTC it would be Saturday the 14th here.
+      expect([...practiceWeekKeysIn([entry('2026-11-15')], SUNDAY)]).toEqual(['2026-11-15']);
+      const sessions = [entry('2026-11-14'), entry('2026-11-15')];
+      expect(currentWeekStreakIn(sessions, at(2026, 11, 15, 9), SUNDAY)).toBe(2);
+    });
+  });
+});
+
+describe('weekStartOf, for every day a week can start on', () => {
+  const EVERY_DAY: WeekStartDay[] = [0, 1, 2, 3, 4, 5, 6];
+
+  it.each(EVERY_DAY)(
+    'day %i: the latest such weekday on or before the date, at midnight',
+    (weekStartsOn) => {
+      // A fortnight of afternoons, so every weekday is met twice.
+      for (let offset = 0; offset < 14; offset += 1) {
+        const date = at(2026, 11, 9 + offset, 15, 30);
+        const start = weekStartOf(date, weekStartsOn);
+        expect(start.getDay()).toBe(weekStartsOn);
+        expect(start.getHours()).toBe(0);
+        const daysBack = daysBetween(start, date);
+        expect(daysBack).toBeGreaterThanOrEqual(0);
+        expect(daysBack).toBeLessThanOrEqual(6);
+      }
+    },
+  );
+
+  it('a week’s first day is the start of its own week, its last day the start six days back', () => {
+    expect(dayKeyOf(weekStartOf(at(2026, 11, 15, 0, 1), SUNDAY))).toBe('2026-11-15');
+    expect(dayKeyOf(weekStartOf(at(2026, 11, 21, 23, 59), SUNDAY))).toBe('2026-11-15');
+    expect(dayKeyOf(weekStartOf(at(2027, 1, 1), SUNDAY))).toBe('2026-12-27');
+  });
+});
+
+// 14 November 2026 is a Saturday, the 15th a Sunday, the 16th a Monday.
+describe('weekly streaks in weeks that start on another day', () => {
+  const saturday = session(at(2026, 11, 14));
+  const sunday = session(at(2026, 11, 15));
+  const monday = session(at(2026, 11, 16));
+
+  it('a Saturday and the Sunday after are one Monday week and two Sunday weeks', () => {
+    const sessions = [saturday, sunday];
+    const now = at(2026, 11, 15, 20);
+    expect(currentWeekStreakIn(sessions, now, MONDAY)).toBe(1);
+    expect(currentWeekStreakIn(sessions, now, SUNDAY)).toBe(2);
+    expect(longestWeekStreakIn(sessions, MONDAY)).toBe(1);
+    expect(longestWeekStreakIn(sessions, SUNDAY)).toBe(2);
+  });
+
+  it('a Sunday and the Monday after are two Monday weeks and one Sunday week', () => {
+    const sessions = [sunday, monday];
+    const now = at(2026, 11, 16, 20);
+    expect(currentWeekStreakIn(sessions, now, MONDAY)).toBe(2);
+    expect(currentWeekStreakIn(sessions, now, SUNDAY)).toBe(1);
+  });
+
+  it('is lost when a whole week has passed with none: at Sunday’s midnight in Sunday weeks, Monday’s in Monday weeks', () => {
+    const sessions = [session(at(2026, 11, 4)), saturday];
+    expect(currentWeekStreakIn(sessions, at(2026, 11, 15, 9), SUNDAY)).toBe(2);
+    expect(currentWeekStreakIn(sessions, at(2026, 11, 21, 23, 59), SUNDAY)).toBe(2);
+    expect(currentWeekStreakIn(sessions, at(2026, 11, 22, 0, 1), SUNDAY)).toBe(0);
+    expect(currentWeekStreakIn(sessions, at(2026, 11, 22, 23, 59), MONDAY)).toBe(2);
+    expect(currentWeekStreakIn(sessions, at(2026, 11, 23, 0, 1), MONDAY)).toBe(0);
+  });
+
+  it('dates the longest run by its practice days, whatever day the week starts on', () => {
+    const sessions = [session(at(2026, 11, 4)), saturday];
+    expect(longestWeekStreakRunIn(sessions, SUNDAY)).toEqual({
+      weeks: 2,
+      start: '2026-11-04',
+      end: '2026-11-14',
+    });
+  });
+
+  it('keys a week by its first day', () => {
+    expect([...practiceWeekKeysIn([saturday], MONDAY)]).toEqual(['2026-11-09']);
+    expect([...practiceWeekKeysIn([saturday], SUNDAY)]).toEqual(['2026-11-08']);
+    expect([...practiceWeekKeysIn([saturday], 6)]).toEqual(['2026-11-14']);
   });
 });
 

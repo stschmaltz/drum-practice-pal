@@ -2,7 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { freeStatsSession } from '@/test/freeStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
-import { BADGES, badgeProgress, newlyEarned, nextUpBadges, type BadgeInput } from './badges';
+import {
+  BADGES,
+  badgeProgress as badgeProgressIn,
+  newlyEarned as newlyEarnedIn,
+  nextUpBadges,
+  type BadgeInput as BadgeInputIn,
+} from './badges';
+
+/** Monday weeks, the column's default: what every test means unless it names another day. */
+const MONDAY = 1;
+const SUNDAY = 0;
+/** What a badge is worked out from, less the week's first day: Monday here unless a test says. */
+type BadgeInput = Omit<BadgeInputIn, 'weekStartsOn'>;
+const badgeProgress = (input: BadgeInput) => badgeProgressIn({ ...input, weekStartsOn: MONDAY });
+const newlyEarned = (before: BadgeInput, after: BadgeInput) =>
+  newlyEarnedIn({ ...before, weekStartsOn: MONDAY }, { ...after, weekStartsOn: MONDAY });
 
 const day = (n: number) => new Date(2026, 10, n, 12).toISOString();
 const session = (started: string, duration_seconds = 60, repeats = 1) => ({
@@ -423,5 +438,36 @@ describe('badgeProgress, free practice (Unit 23)', () => {
     });
     expect(badges['streak-3']).toMatchObject({ earned: true });
     expect(badges['mastered-1']).toMatchObject({ earned: false });
+  });
+});
+
+describe('in weeks that start on another day', () => {
+  it('counts the week streaks in the account’s weeks, and nothing else differently', () => {
+    // 14 November 2026 is a Saturday, the 15th a Sunday: one Monday week, two Sunday weeks.
+    const input = { sessions: [session(day(14)), session(day(15))], loops: [] };
+    const monday = badgeProgressIn({ ...input, weekStartsOn: MONDAY });
+    const sunday = badgeProgressIn({ ...input, weekStartsOn: SUNDAY });
+    const weekly = (badges: typeof monday) =>
+      badges.filter((badge) => badge.id.startsWith('week-streak-'));
+    expect(weekly(monday).map((badge) => badge.current)).toEqual([1, 1, 1]);
+    expect(weekly(sunday).map((badge) => badge.current)).toEqual([2, 2, 2]);
+    expect(weekly(sunday)[0]?.progressLabel).toBe('2 of 4 weeks in a row');
+    const others = (badges: typeof monday) =>
+      badges.filter((badge) => !badge.id.startsWith('week-streak-'));
+    expect(others(sunday)).toEqual(others(monday));
+  });
+
+  it('names a week badge as newly earned only in the weeks it was earned in', () => {
+    // Three Sundays running, then the Saturday after the third: a fourth Monday week, and
+    // still the third Sunday week.
+    const sundays = [1, 8, 15].map((n) => session(day(n)));
+    const before = { sessions: sundays, loops: [] };
+    const after = { sessions: [...sundays, session(day(21))], loops: [] };
+    const earnedIn = (weekStartsOn: 0 | 1) =>
+      newlyEarnedIn({ ...before, weekStartsOn }, { ...after, weekStartsOn }).map(
+        (badge) => badge.id,
+      );
+    expect(earnedIn(MONDAY)).toEqual(['week-streak-4']);
+    expect(earnedIn(SUNDAY)).toEqual([]);
   });
 });

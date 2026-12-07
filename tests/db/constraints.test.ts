@@ -286,7 +286,23 @@ describe('user_settings edges', () => {
     expect(error).toBeNull();
   });
 
-  it.each([{ count_in_bars: -1 }, { metronome_volume: -0.1 }])('rejects %j', async (change) => {
+  it.each([0, 1, 6])('accepts week_starts_on = %i and reads it back', async (day) => {
+    const { data, error } = await user.client
+      .from('user_settings')
+      .update({ week_starts_on: day })
+      .eq('user_id', user.id)
+      .select('week_starts_on')
+      .single();
+    expect(error).toBeNull();
+    expect(data?.week_starts_on).toBe(day);
+  });
+
+  it.each([
+    { count_in_bars: -1 },
+    { metronome_volume: -0.1 },
+    { week_starts_on: -1 },
+    { week_starts_on: 7 },
+  ])('rejects %j', async (change) => {
     const { error } = await user.client.from('user_settings').update(change).eq('user_id', user.id);
     expect(error?.code).toBe(PG.CHECK_VIOLATION);
   });

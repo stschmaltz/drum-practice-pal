@@ -431,7 +431,7 @@ describe.each([
 
   it.each(changes)('the heatmap runs through the day %s: Mondays, no day twice', (_, [y, m, d]) => {
     // A week after the change, so the change is inside the 26 weeks.
-    const weeks = practiceHeatmap([], new Date(y, m - 1, d + 7, 23, 30), 26);
+    const weeks = practiceHeatmap([], new Date(y, m - 1, d + 7, 23, 30), 1, 26);
     const keys = weeks.flat().map((day) => day.key);
     expect(keys).toHaveLength(26 * 7);
     expect(consecutive(keys)).toBe(true);

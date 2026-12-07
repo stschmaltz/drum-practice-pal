@@ -5,6 +5,7 @@
  * streak badge back).
  */
 import { songMastery } from '@/features/loops/mastery';
+import type { WeekStartDay } from '@/lib/schema';
 import { countLabel } from './statLabels';
 import { isLoopPractice } from './sessionDay';
 import { longestStreak, longestWeekStreak } from './streak';
@@ -83,6 +84,8 @@ export interface BadgeInput {
     | Pick<FreeStatsSession, 'kind' | 'started_at' | 'duration_seconds'>
   )[];
   loops: readonly Pick<StatsLoop, 'song_id' | 'status'>[];
+  /** The day the account's week begins on: what the week streaks are counted in. */
+  weekStartsOn: WeekStartDay;
 }
 
 function measures(input: BadgeInput): Record<Measure, number> {
@@ -91,7 +94,7 @@ function measures(input: BadgeInput): Record<Measure, number> {
   return {
     // Longest, not current: a badge once earned isn't lost by a day off.
     streakDays: longestStreak(input.sessions),
-    streakWeeks: longestWeekStreak(input.sessions),
+    streakWeeks: longestWeekStreak(input.sessions, input.weekStartsOn),
     hours: seconds / 3600,
     passes: input.sessions.reduce(
       (total, session) => total + (isLoopPractice(session) ? session.repeats : 0),

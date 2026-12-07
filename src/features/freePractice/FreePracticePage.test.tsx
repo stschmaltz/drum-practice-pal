@@ -40,6 +40,7 @@ const QUARTER_TICKS = 960;
 
 const ok = (data: unknown): FakeResult => ({ data, error: null });
 const settingsRow: Settings = {
+  week_starts_on: 1,
   metronome_on: true,
   metronome_volume: 0.8,
   count_in_bars: 0,

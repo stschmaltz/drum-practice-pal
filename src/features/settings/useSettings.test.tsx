@@ -16,6 +16,7 @@ const saved: Settings = {
   metronome_accent_sound: 'click',
   metronome_subdivision: 1,
   drums_muted_default: false,
+  week_starts_on: 1,
 };
 
 function deferred() {
@@ -132,5 +133,38 @@ describe('useUpdateSettings', () => {
     write.resolve({ data: { ...saved, drums_muted_default: true }, error: null });
     await waitFor(() => expect(result.current.update.isSuccess).toBe(true));
     expect(queryClient.getQueryData<Settings>(key)?.drums_muted_default).toBe(true);
+  });
+});
+
+describe('the day the week starts on', () => {
+  it('reads a row cached before the column existed as Monday, and keeps a saved day', async () => {
+    const fromAnOlderBuild: Partial<Settings> = { ...saved };
+    delete fromAnOlderBuild.week_starts_on;
+    queryResult.mockResolvedValueOnce({ data: fromAnOlderBuild, error: null });
+    const { result, queryClient, key } = renderSettingsHooks();
+    await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
+    expect(result.current.query.data).toEqual({ ...saved, week_starts_on: 1 });
+
+    act(() => queryClient.setQueryData(key, { ...saved, week_starts_on: 0 }));
+    await waitFor(() => expect(result.current.query.data?.week_starts_on).toBe(0));
+  });
+
+  it('saves a new day optimistically, like any setting', async () => {
+    queryResult.mockResolvedValueOnce({ data: saved, error: null });
+    const { result } = renderSettingsHooks();
+    await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
+
+    const write = deferred();
+    queryResult.mockReturnValueOnce(write.promise);
+    act(() => result.current.update.mutate({ week_starts_on: 0 }));
+    await waitFor(() => expect(result.current.query.data?.week_starts_on).toBe(0));
+    const sent = queryResult.mock.calls
+      .map(([call]) => opArgs(call, 'update')?.[0])
+      .filter((payload) => payload !== undefined);
+    expect(sent).toEqual([{ week_starts_on: 0 }]);
+    queryResult.mockResolvedValue({ data: { ...saved, week_starts_on: 0 }, error: null });
+    await act(async () => write.resolve({ data: { ...saved, week_starts_on: 0 }, error: null }));
+    await waitFor(() => expect(result.current.update.isSuccess).toBe(true));
+    expect(result.current.query.data?.week_starts_on).toBe(0);
   });
 });

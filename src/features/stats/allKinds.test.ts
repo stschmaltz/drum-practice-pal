@@ -10,19 +10,19 @@
 import { freeStatsSession } from '@/test/freeStatsSession';
 import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
-import { badgeProgress } from './badges';
+import { badgeProgress as badgeProgressIn, type BadgeInput as BadgeInputIn } from './badges';
 import { dayKeyOf } from './days';
-import { heatmapSummary, practiceHeatmap } from './heatmap';
+import { heatmapSummary, practiceHeatmap as practiceHeatmapIn } from './heatmap';
 import { dailySpeeds, loopProgress } from './loopProgress';
 import { neglectedLoops } from './neglected';
-import { hasRecords, practiceRecords } from './records';
+import { hasRecords, practiceRecords as practiceRecordsIn } from './records';
 import { compareSessions, isLoopPractice, isOutsidePractice, sessionDay } from './sessionDay';
 import { barShare, songBarScale, timeBySong, timeRows, type SongTimeLoop } from './songTime';
 import {
   currentStreak,
-  currentWeekStreak,
+  currentWeekStreak as currentWeekStreakIn,
   longestStreak,
-  longestWeekStreak,
+  longestWeekStreak as longestWeekStreakIn,
   practiceDayKeys,
 } from './streak';
 import {
@@ -40,7 +40,25 @@ import {
   type StatsLoop,
   type StatsSession,
 } from './totals';
-import { visitSummaryExtras } from './visitSummary';
+import { visitSummaryExtras as visitSummaryExtrasIn } from './visitSummary';
+
+/** Monday weeks, the column's default: what every test here means. */
+const MONDAY = 1;
+type BadgeInput = Omit<BadgeInputIn, 'weekStartsOn'>;
+const badgeProgress = (input: BadgeInput) => badgeProgressIn({ ...input, weekStartsOn: MONDAY });
+const practiceHeatmap = (sessions: readonly StatsSession[], now: Date) =>
+  practiceHeatmapIn(sessions, now, MONDAY);
+const practiceRecords = (sessions: readonly StatsSession[]) => practiceRecordsIn(sessions, MONDAY);
+const currentWeekStreak = (sessions: readonly StatsSession[], now: Date) =>
+  currentWeekStreakIn(sessions, now, MONDAY);
+const longestWeekStreak = (sessions: readonly StatsSession[]) =>
+  longestWeekStreakIn(sessions, MONDAY);
+const visitSummaryExtras = (
+  beganAt: number,
+  sessions: readonly StatsSession[],
+  loops: Parameters<typeof visitSummaryExtrasIn>[2],
+  now: Date,
+) => visitSummaryExtrasIn(beganAt, sessions, loops, now, MONDAY);
 
 // Wednesday 16 December 2026, in the evening, local time. Its week began on Monday the 14th.
 const NOW = new Date(2026, 11, 16, 21);

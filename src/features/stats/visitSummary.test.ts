@@ -3,7 +3,17 @@ import { freeStatsSession } from '@/test/freeStatsSession';
 import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import type { LoopStatsSession, StatsSession } from './totals';
-import { visitSummaryExtras } from './visitSummary';
+import { visitSummaryExtras as visitSummaryExtrasIn } from './visitSummary';
+
+/** Monday weeks, the column's default: what every test means unless it names another day. */
+const MONDAY = 1;
+const SUNDAY = 0;
+const visitSummaryExtras = (
+  beganAt: number,
+  sessions: readonly StatsSession[],
+  loops: Parameters<typeof visitSummaryExtrasIn>[2],
+  now: Date,
+) => visitSummaryExtrasIn(beganAt, sessions, loops, now, MONDAY);
 
 const at = (day: number, hour = 18, minute = 0) => new Date(2026, 10, day, hour, minute);
 
@@ -99,5 +109,17 @@ describe('visitSummaryExtras, free practice (Unit 23)', () => {
     expect(visitSummaryExtras(at(27, 18).getTime(), sessions, [], at(27, 18, 30)).streakDays).toBe(
       3,
     );
+  });
+});
+
+describe('in weeks that start on another day', () => {
+  it('counts the sitting’s week in the account’s weeks', () => {
+    // 28 November 2026 is a Saturday, the 29th a Sunday: the sitting is on the Sunday.
+    const sitting = at(29, 18).getTime();
+    const sessions = [session(at(28))];
+    const later = at(29, 18, 30);
+    expect(visitSummaryExtrasIn(sitting, sessions, [], later, MONDAY).streakWeeks).toBe(1);
+    expect(visitSummaryExtrasIn(sitting, sessions, [], later, SUNDAY).streakWeeks).toBe(2);
+    expect(visitSummaryExtrasIn(sitting, sessions, [], later, SUNDAY).streakDays).toBe(2);
   });
 });

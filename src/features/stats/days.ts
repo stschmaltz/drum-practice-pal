@@ -5,6 +5,8 @@
  * (`new Date(y, m, d + n)`), never by adding 24 hours, so a change to or from
  * summer time doesn't skip or repeat a day.
  */
+// Relative, not `@/`: the node tsconfig reads this module too (it has no alias).
+import type { WeekStartDay } from '../../lib/schema';
 
 /** A local day as "2026-11-26". Sorts as text in date order. */
 export type DayKey = string;
@@ -30,10 +32,14 @@ export function addDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
-/** The Monday that begins the date's calendar week (Monday to Sunday), at midnight. */
-export function mondayOf(date: Date): Date {
-  // getDay(): 0 is Sunday. Days since this week's Monday.
-  return addDays(date, -((date.getDay() + 6) % 7));
+/**
+ * The day that begins the date's calendar week, at midnight: the latest
+ * `weekStartsOn` (as `getDay()` numbers it, 0 for Sunday) on or before the
+ * date. Which day that is belongs to the account (`user_settings.week_starts_on`),
+ * so everything counted in calendar weeks takes it and none assumes Monday.
+ */
+export function weekStartOf(date: Date, weekStartsOn: WeekStartDay): Date {
+  return addDays(date, -((date.getDay() - weekStartsOn + 7) % 7));
 }
 
 /**

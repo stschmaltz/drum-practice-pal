@@ -137,6 +137,7 @@ const settingsRow: Settings = {
   metronome_accent_sound: 'click',
   metronome_subdivision: 1,
   drums_muted_default: false,
+  week_starts_on: 1,
 };
 
 const ok = (data: unknown): FakeResult => ({ data, error: null });
