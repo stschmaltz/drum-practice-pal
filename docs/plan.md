@@ -1300,6 +1300,15 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 
 - Organising a song's loops. A song with seven loops (Cowboys From Hell: "Pre-chorus" inside "prechorus with verse lead up", "Guitar Solo first 4", "second 4" and "Full") is already a long flat list in practice order, and "gets out of control sort of quick". Undesigned; first thoughts were song order by bar, loops that sit inside another loop shown under it, and loops at 100% folded away
 
+**From the product audit (Dec 6, 2026), each to be designed with `/design` before it becomes a unit.** Where the app as built disagrees with the principles in `docs/product.md`; the evidence, and the bet each one tests, are in `docs/product-evidence.md` (Where the product and the principles disagree). In the order they are worth doing:
+
+- Carry on. The Songs page offers the last thing practised at its tempo, so sound is two taps from opening the app, not three, and beside it one or two parts left alone for a week (today that list is only on Stats). A suggestion, never a gate (audit 1 and 2; bet 5)
+- A song's row and ring say what is true of a song with no loops: when it was last played through and for how long, in place of "No loops yet" (audit 3)
+- Flag a spot while playing through the tab, by button, key or pedal, without stopping; flags wait on the song's overview to be made into loops in a tap. Unit 15's markers do this for a recording only (audit 4; bet 6)
+- Where a loop started, on its own practice screen: "60% three weeks ago" beside the distance left to full speed (audit 5; bet 4)
+- The two badges that count passes go, or count something worth showing plain (audit 6)
+- The Tab page stops playing loops and only makes them, leaving one screen that practises a loop. This is Unit 20's D1 answered the other way, and sized L there (audit 8)
+
 - Time tools for the Free practice page (Unit 23), the recommended next tools there because they train time where a plain click only keeps it: a click that drops out (two bars on, two bars silent, to find out whether the time was the drummer's or the click's) and a tempo that climbs by itself (the auto speed trainer, for loops too). Both are patterns in the metronome the app already writes
 - More Free practice tools: a lesson link or video on a practice, a timer or intervals, a rudiment chart
 - Practice routines (sequence of loops)
