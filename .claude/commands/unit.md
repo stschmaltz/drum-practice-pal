@@ -22,6 +22,7 @@ The PR steps here (8 on) are how every change on this project ships, unit or not
      - Treat every comment as a miss by the stages: for each one, ask which checklist row should have caught it. If no row covers its class, add one to `docs/review-checklist.md` (the general class, with this miss as its example) in the same commit.
 9. Report:
    - **Questions for me first:** every choice a stage made that I may not want (a default, a rename, a product call), each with the options and what was built. These are asked here, never parked as Carried forward lines (AGENTS.md, Stage workflow).
+   - **Does it do its job:** QA's answer to the unit's "What it does for a drummer, and what it can't", and any way found to record practice that didn't happen.
    - What shipped, test counts and the QA verdict.
    - Review findings, Human check items for me, and anything left open.
    - How many comments Copilot left, and which checklist rows were added because of them.

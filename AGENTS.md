@@ -7,7 +7,7 @@ Read this first. It's the contract every agent working on this repo follows.
 Drum Practice Pal: a tab-first drum practice PWA. Users upload Guitar Pro files, save bar-range loops, and track practice speed over time across phone, tablet and laptop. No original audio; playback is alphaTab's synth plus a metronome.
 
 - Plan and unit list: `docs/plan.md`
-- Who it is for and how to judge a design: `docs/product.md`. Read it before designing or building anything a user touches
+- What the app is for, who uses it and how to judge a design: `docs/product.md`. Read it before designing or building anything a user touches. Its test for every feature is whether someone becomes a better drummer by using it: practice starts, is deliberate, is seen to work or is fun, with numbers that are true
 - Handoff notes, one per unit: `docs/units/NN-name.md`
 
 ## When Shane's instructions change something
@@ -462,7 +462,7 @@ Never push a commit you didn't make without saying so first.
 Each unit runs Build, Test, QA, Readability, Review (see `docs/plan.md`). Each stage:
 
 1. Reads this file, its unit section in `docs/plan.md`, earlier notes in `docs/units/`, and `docs/review-checklist.md` (the defect classes outside reviewers keep finding: interleavings, gates, gestures, round trips, validated paths). Build designs against it, Test proves its rows, Review walks every row.
-2. Stays inside its unit's scope, and holds the unit to `docs/product.md`: if the unit as written forces an order on the user, assumes a piece a song may lack (a tab, a link, loops), or adds a chore, stop and raise it rather than build it.
+2. Stays inside its unit's scope, and holds the unit to `docs/product.md`: if the unit as written forces an order on the user, assumes a piece a song may lack (a tab, a link, loops), or adds a chore, stop and raise it rather than build it. The same when it fails that doc's own test: the unit does none of the four things for practice its section claims, it would record practice that didn't happen, or a screen says more than the app can know.
 3. Ends with `npm run check` green (and `npm run e2e` from Unit 03 on).
 4. Appends its section to `docs/units/NN-name.md`.
 5. Updates this file when it sets a pattern later units should copy.
