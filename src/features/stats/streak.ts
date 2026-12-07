@@ -4,13 +4,15 @@
  * yesterday: a drummer who practised every day up to yesterday still has
  * their streak this morning, and loses it only once today has passed too.
  *
- * A weekly streak is the same in calendar weeks, Monday to Sunday (the
- * practice-days map's weeks): a run of consecutive weeks with at least one
- * practice day each, the current one ending this week or last. It is the
- * streak of a drummer who practises a few times a week, whose daily streak
- * is nearly always 0.
+ * A weekly streak is the same in calendar weeks (the practice-days map's
+ * weeks): a run of consecutive weeks with at least one practice day each, the
+ * current one ending this week or last. It is the streak of a drummer who
+ * practises a few times a week, whose daily streak is nearly always 0. The
+ * day a week begins on is the account's (`weekStartsOn`, Monday unless set
+ * otherwise), so every weekly function takes it.
  */
-import { addDays, dateOfDayKey, dayKeyOf, mondayOf, nextDayKey, type DayKey } from './days';
+import type { WeekStartDay } from '@/lib/schema';
+import { addDays, dateOfDayKey, dayKeyOf, nextDayKey, weekStartOf, type DayKey } from './days';
 import { sessionDay, type PracticeDated } from './sessionDay';
 
 /**
@@ -65,30 +67,38 @@ export function longestStreak(sessions: readonly PracticeDated[]): number {
   return longestStreakRun(sessions)?.days ?? 0;
 }
 
-/** A calendar week as the day key of its Monday. */
-const weekKeyOf = (day: DayKey): DayKey => dayKeyOf(mondayOf(dateOfDayKey(day)));
+/** A calendar week as the day key of its first day. */
+const weekKeyOf = (day: DayKey, weekStartsOn: WeekStartDay): DayKey =>
+  dayKeyOf(weekStartOf(dateOfDayKey(day), weekStartsOn));
 
 /** The week after, by the calendar: seven days on, never 168 hours. */
 const nextWeekKey = (week: DayKey): DayKey => dayKeyOf(addDays(dateOfDayKey(week), 7));
 
-/** Every calendar week with a practice day in it, as its Monday's day key. */
-export function practiceWeekKeys(sessions: readonly PracticeDated[]): Set<DayKey> {
-  return new Set([...practiceDayKeys(sessions)].map(weekKeyOf));
+/** Every calendar week with a practice day in it, as its first day's key. */
+export function practiceWeekKeys(
+  sessions: readonly PracticeDated[],
+  weekStartsOn: WeekStartDay,
+): Set<DayKey> {
+  return new Set([...practiceDayKeys(sessions)].map((day) => weekKeyOf(day, weekStartsOn)));
 }
 
 /**
  * Weeks in the weekly streak running now: 0 when neither this week nor last
- * week has a practice day. Last week's practice still holds it on Monday
- * morning, as yesterday's holds the daily one.
+ * week has a practice day. Last week's practice still holds it on the
+ * morning a new week begins, as yesterday's holds the daily one.
  */
-export function currentWeekStreak(sessions: readonly PracticeDated[], now: Date): number {
-  const weeks = practiceWeekKeys(sessions);
-  let monday = mondayOf(now);
-  if (!weeks.has(dayKeyOf(monday))) monday = addDays(monday, -7);
+export function currentWeekStreak(
+  sessions: readonly PracticeDated[],
+  now: Date,
+  weekStartsOn: WeekStartDay,
+): number {
+  const weeks = practiceWeekKeys(sessions, weekStartsOn);
+  let weekStart = weekStartOf(now, weekStartsOn);
+  if (!weeks.has(dayKeyOf(weekStart))) weekStart = addDays(weekStart, -7);
   let count = 0;
-  while (weeks.has(dayKeyOf(monday))) {
+  while (weeks.has(dayKeyOf(weekStart))) {
     count += 1;
-    monday = addDays(monday, -7);
+    weekStart = addDays(weekStart, -7);
   }
   return count;
 }
@@ -97,8 +107,8 @@ export interface WeekStreakRun {
   weeks: number;
   /**
    * The first practice day of its first week and the last of its last: days
-   * that were practised, never a Monday or a Sunday that wasn't (a run still
-   * going would otherwise end on a day that hasn't come).
+   * that were practised, never a week's first or last day that wasn't (a run
+   * still going would otherwise end on a day that hasn't come).
    */
   start: DayKey;
   end: DayKey;
@@ -108,13 +118,16 @@ export interface WeekStreakRun {
  * The longest run of practice weeks there has ever been, with when it was;
  * null with no sessions. Of two runs as long, the earlier.
  */
-export function longestWeekStreakRun(sessions: readonly PracticeDated[]): WeekStreakRun | null {
+export function longestWeekStreakRun(
+  sessions: readonly PracticeDated[],
+  weekStartsOn: WeekStartDay,
+): WeekStreakRun | null {
   const days = [...practiceDayKeys(sessions)].sort();
   let longest: WeekStreakRun | null = null;
   let run: WeekStreakRun | null = null;
   let runWeek: DayKey | null = null;
   for (const day of days) {
-    const week = weekKeyOf(day);
+    const week = weekKeyOf(day, weekStartsOn);
     if (run !== null && week === runWeek) {
       run = { weeks: run.weeks, start: run.start, end: day };
     } else if (run !== null && runWeek !== null && nextWeekKey(runWeek) === week) {
@@ -130,8 +143,11 @@ export function longestWeekStreakRun(sessions: readonly PracticeDated[]): WeekSt
 }
 
 /** How many weeks the longest run of practice weeks lasted. */
-export function longestWeekStreak(sessions: readonly PracticeDated[]): number {
-  return longestWeekStreakRun(sessions)?.weeks ?? 0;
+export function longestWeekStreak(
+  sessions: readonly PracticeDated[],
+  weekStartsOn: WeekStartDay,
+): number {
+  return longestWeekStreakRun(sessions, weekStartsOn)?.weeks ?? 0;
 }
 
 /**

@@ -1,5 +1,7 @@
 import { Icon } from '@/components/icons';
 import { smallHeadingClass, statValueClass } from '@/components/styles';
+import type { WeekStartDay } from '@/lib/schema';
+import { weekSpanLabel } from '@/lib/weekStart';
 import type { PracticeDated } from './sessionDay';
 import {
   countLabel,
@@ -77,20 +79,32 @@ export function PeriodTotals({
   );
 }
 
-/** What keeps a week in the weekly streak, said once beside it: the rule isn't guessable from "6-week". */
-const WEEK_STREAK_NOTE = 'A week counts with one practice day in it, Monday to Sunday.';
+/**
+ * What keeps a week in the weekly streak, said once beside it: the rule isn't
+ * guessable from "6-week". It names the week as the account has it set.
+ */
+const weekStreakNote = (weekStartsOn: WeekStartDay) =>
+  `A week counts with one practice day in it, ${weekSpanLabel(weekStartsOn)}.`;
 
 /**
  * The streak running now and the longest there has been, in days; and under
  * it the same in calendar weeks, once there has been a weekly streak of two
  * weeks (one week would only say this week was practised).
  */
-export function StreakLine({ sessions, now }: { sessions: readonly PracticeDated[]; now: Date }) {
+export function StreakLine({
+  sessions,
+  now,
+  weekStartsOn,
+}: {
+  sessions: readonly PracticeDated[];
+  now: Date;
+  weekStartsOn: WeekStartDay;
+}) {
   const current = currentStreak(sessions, now);
   const longest = longestStreak(sessions);
   if (longest === 0) return null;
-  const weeks = currentWeekStreak(sessions, now);
-  const longestWeeks = longestWeekStreak(sessions);
+  const weeks = currentWeekStreak(sessions, now, weekStartsOn);
+  const longestWeeks = longestWeekStreak(sessions, weekStartsOn);
   return (
     <div className="flex flex-col gap-1.5">
       <p className="flex items-center gap-2 text-ink-soft" data-testid="streak-line">
@@ -119,7 +133,7 @@ export function StreakLine({ sessions, now }: { sessions: readonly PracticeDated
                 : `Your longest is ${weeksLabel(longestWeeks)}.`}
             </span>{' '}
             <span className="text-sm text-ink-muted" data-testid="week-streak-note">
-              {WEEK_STREAK_NOTE}
+              {weekStreakNote(weekStartsOn)}
             </span>
           </span>
         </p>

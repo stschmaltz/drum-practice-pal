@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
-import { hasRecords, practiceRecords } from './records';
+import { hasRecords, practiceRecords as practiceRecordsIn } from './records';
 import type { StatsSession } from './totals';
+
+/** Monday weeks, the column's default: what every test means unless it names another day. */
+const MONDAY = 1;
+const SUNDAY = 0;
+const practiceRecords = (sessions: readonly StatsSession[]) => practiceRecordsIn(sessions, MONDAY);
 
 const at = (year: number, month: number, day: number, hour = 12, minute = 0) =>
   new Date(year, month - 1, day, hour, minute);
@@ -314,5 +319,30 @@ describe('practiceRecords, practice added by hand (Unit 22)', () => {
     expect(practiceRecords(sessions).bestDay?.seconds).toBe(900);
     expect(hasRecords(sessions)).toBe(false);
     expect(hasRecords([...sessions, outsideStatsSession('2026-11-02', 5)])).toBe(true);
+  });
+});
+
+describe('in weeks that start on another day', () => {
+  it('counts the longest weekly streak in the account’s weeks', () => {
+    // 14 November 2026 is a Saturday, the 15th a Sunday: one Monday week, two Sunday weeks.
+    const sessions = [session(at(2026, 11, 14)), session(at(2026, 11, 15))];
+    expect(practiceRecordsIn(sessions, MONDAY).longestWeekStreak).toBeNull();
+    expect(practiceRecordsIn(sessions, SUNDAY).longestWeekStreak).toEqual({
+      weeks: 2,
+      start: new Date(2026, 10, 14),
+      end: new Date(2026, 10, 15),
+    });
+  });
+
+  it('leaves every other record as it was', () => {
+    const sessions = [session(at(2026, 11, 14), 600), session(at(2026, 11, 15), 300)];
+    const lessTheWeeks = (records: ReturnType<typeof practiceRecordsIn>) => ({
+      ...records,
+      longestWeekStreak: null,
+    });
+    expect(practiceRecordsIn(sessions, SUNDAY).longestWeekStreak).not.toBeNull();
+    expect(lessTheWeeks(practiceRecordsIn(sessions, SUNDAY))).toEqual(
+      lessTheWeeks(practiceRecordsIn(sessions, MONDAY)),
+    );
   });
 });

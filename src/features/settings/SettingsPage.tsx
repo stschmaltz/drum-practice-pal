@@ -22,7 +22,9 @@ import { MetronomeSampleButton } from '@/features/player/MetronomeSampleButton';
 import { MetronomeVoiceFields } from '@/features/player/MetronomeVoiceFields';
 import { metronomeVoiceFromSettings } from '@/features/player/playerOptions';
 import { COUNT_IN_BAR_OPTIONS, type CountInMode } from '@/lib/schema';
+import { WEEKDAY_NAMES } from '@/lib/weekStart';
 import {
+  WEEK_START_CHOICES,
   changedSettings,
   metronomeVoiceSettings,
   percentToVolume,
@@ -134,6 +136,7 @@ function SettingsForm({ saved }: { saved: Settings }) {
       <MetronomeFieldset {...fieldsetProps} />
       <CountInFieldset {...fieldsetProps} />
       <DrumsFieldset {...fieldsetProps} />
+      <WeekFieldset {...fieldsetProps} />
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className={primaryButtonClass} disabled={!dirty || saving || !online}>
@@ -284,6 +287,43 @@ function DrumsFieldset({ values, edit }: FieldsetProps) {
         />
         Mute the drum track by default (play along to the band)
       </label>
+    </fieldset>
+  );
+}
+
+/**
+ * The day a week starts on. It moves only what is counted in calendar weeks,
+ * and the note says which those are: nobody should have to find out by
+ * changing it and reading Stats.
+ */
+function WeekFieldset({ values, errors, edit }: FieldsetProps) {
+  const noteId = useId();
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className={`mb-2 ${sectionHeadingClass}`}>Week</legend>
+      <div
+        role="radiogroup"
+        aria-label="Week starts on"
+        aria-describedby={noteId}
+        className="flex flex-wrap gap-2"
+      >
+        {WEEK_START_CHOICES.map((day) => (
+          <label key={day} className={pillClass}>
+            <input
+              type="radio"
+              name="week_starts_on"
+              className="accent-brand"
+              checked={values.week_starts_on === day}
+              onChange={() => edit({ week_starts_on: day })}
+            />
+            {WEEKDAY_NAMES[day]}
+          </label>
+        ))}
+      </div>
+      <p id={noteId} className="text-sm text-ink-muted">
+        The day your week starts on, for weekly streaks and the practice-days map on Stats.
+      </p>
+      {errors.week_starts_on && <p className="text-sm text-danger">{errors.week_starts_on}</p>}
     </fieldset>
   );
 }

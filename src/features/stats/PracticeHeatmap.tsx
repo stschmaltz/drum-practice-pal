@@ -21,8 +21,12 @@ const TODAY_RING = 1.5;
 /** Room over the cells for the months' names, and beside them for the weekdays'. */
 const HEATMAP_TOP = 14;
 const HEATMAP_LEFT = 13;
-/** The rows that carry their weekday's letter: Monday, Wednesday, Friday. */
-const LABELLED_ROWS = [0, 2, 4];
+/**
+ * The weekdays whose rows carry their letter, as `getDay()` numbers them:
+ * Monday, Wednesday, Friday, whichever rows those are for the day the week
+ * starts on (the first, third and fifth in a Monday week).
+ */
+const LABELLED_WEEKDAYS = [1, 3, 5];
 /**
  * The map's text is 10 of its units, and the map is drawn at 1 to 1.4 px a
  * unit: never under 10 px (26 weeks are 351 units, which a 390 px phone's
@@ -37,7 +41,7 @@ const remOf = (px: number) => `${px / 16}rem`;
 type HeatmapWeeks = readonly (readonly HeatmapDay[])[];
 
 /**
- * Practice days, a column a week, Monday at the top, with the months along
+ * Practice days, a column a week, the week's first day at the top, with the months along
  * the top: from the first practice week, 12 to 26 weeks (`practiceHeatmap`).
  * Under it how many of those days were practised and the best week; behind
  * it, for a screen reader, a row a week.
@@ -88,19 +92,19 @@ export function PracticeHeatmap({ weeks, now }: { weeks: HeatmapWeeks; now: Date
               {shortMonth(date)}
             </text>
           ))}
-          {LABELLED_ROWS.map((row) => {
-            const day = weeks[0]?.[row];
-            return day ? (
+          {(weeks[0] ?? []).map((day, row) =>
+            LABELLED_WEEKDAYS.includes(day.date.getDay()) ? (
               <text
-                key={row}
+                key={day.key}
                 x={-HEATMAP_LEFT}
                 y={row * CELL_STEP + CELL - 1}
                 className={heatmapTextClass}
+                data-testid="heatmap-weekday"
               >
                 {narrowWeekday(day.date)}
               </text>
-            ) : null;
-          })}
+            ) : null,
+          )}
           {weeks.map((week, column) =>
             week.map((day, row) =>
               day.future ? null : (
@@ -184,7 +188,7 @@ function DayCell({
   );
 }
 
-/** "Calendar": Monday to Sunday, unlike the rolling "Last 7 days" up the page (17 QA issue 6). */
+/** "Calendar": a week as the account counts them, unlike the rolling "Last 7 days" up the page (17 QA issue 6). */
 function BestWeek({ week, now }: { week: HeatmapWeek; now: Date }) {
   return (
     <span data-testid="heatmap-best-week">

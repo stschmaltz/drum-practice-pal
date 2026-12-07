@@ -151,8 +151,16 @@ const dateOfDay = (day: number) => {
   return new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
 };
 
-/** The day number of the Monday that begins a day's week. */
-const mondayOf = (day: number) => day - ((dateOfDay(day).getDay() + 6) % 7);
+/**
+ * The day the account being checked starts its week on, as `getDay()` numbers
+ * it: Monday, the default, unless a test has set another in Settings (it puts
+ * Monday back when it ends).
+ */
+let weekStartsOn = 1;
+const WEEK_SPANS: Record<number, string> = { 0: 'Sunday to Saturday', 1: 'Monday to Sunday' };
+
+/** The day number of the day that begins a day's week. */
+const weekStartOf = (day: number) => day - ((dateOfDay(day).getDay() - weekStartsOn + 7) % 7);
 
 const today = () => dayNumber(new Date().toISOString());
 
@@ -235,11 +243,11 @@ function streaks(sessions: Session[]) {
 
 /**
  * The weekly streak running now (ending this week or last) and the longest
- * ever, in calendar weeks, Monday to Sunday, with a practice day in each.
+ * ever, in the account's calendar weeks, with a practice day in each.
  */
 function weekStreaks(sessions: Session[]) {
   const mondays = [
-    ...new Set(sessions.map((session) => mondayOf(dayNumber(session.started_at)))),
+    ...new Set(sessions.map((session) => weekStartOf(dayNumber(session.started_at)))),
   ].sort((a, b) => a - b);
   let longest = 0;
   let run = 0;
@@ -251,7 +259,7 @@ function weekStreaks(sessions: Session[]) {
     longest = Math.max(longest, run);
     previous = monday;
   }
-  const thisMonday = mondayOf(today());
+  const thisMonday = weekStartOf(today());
   return {
     current: runEndingOn.get(thisMonday) ?? runEndingOn.get(thisMonday - 7) ?? 0,
     longest,
@@ -432,9 +440,9 @@ function dateText(date: Date, withYear = date.getFullYear() !== new Date().getFu
  */
 function heatmapWeeks(sessions: Session[]) {
   const byDay = secondsPerDay(sessions);
-  const thisMonday = mondayOf(today());
+  const thisMonday = weekStartOf(today());
   const firstDay = Math.min(...byDay.keys(), today());
-  const spanned = (thisMonday - mondayOf(firstDay)) / 7 + 1;
+  const spanned = (thisMonday - weekStartOf(firstDay)) / 7 + 1;
   const count = Math.min(Math.max(spanned, 12), 26);
   return Array.from({ length: count }, (_, index) => {
     const monday = thisMonday - (count - 1 - index) * 7;
@@ -605,7 +613,7 @@ async function expectWholePage(page: Page, sessions: Session[], loops: LoopRow[]
       }`,
     );
     await expect(page.getByTestId('week-streak-note')).toHaveText(
-      'A week counts with one practice day in it, Monday to Sunday.',
+      `A week counts with one practice day in it, ${WEEK_SPANS[weekStartsOn]}.`,
     );
   }
   await expectDayCounts(page, sessions);
@@ -758,6 +766,74 @@ async function seedPractice(user: E2eUser) {
   if (sessions.error) throw sessions.error;
   return { verse };
 }
+
+// The latest Sunday and the Saturday before it are one Monday week and two Sunday weeks,
+// whatever day this runs on: so the weekly streak is there only once the week starts on Sunday.
+test('with the week set to start on Sunday, every weekly number is counted in Sunday weeks, on every device', async ({
+  page,
+  user,
+  browser,
+}) => {
+  const sinceSunday = new Date().getDay();
+  const loop = await addLoop(user, await addSong(user, 'Weekender'), 'Fill');
+  // Today's at the day's first instant: never ahead of the clock.
+  await addSession(user, loop, sinceSunday === 0 ? midnight(0) : noonOf(sinceSunday), 600, 0.7, 5);
+  await addSession(user, loop, noonOf(sinceSunday + 1), 600, 0.7, 5);
+  const sessions = await everySessionOf(user);
+  const loops = await loopsWithSongOf(user);
+
+  await signIn(page, user, '/stats');
+  await expectWholePage(page, sessions, loops);
+  await expect(page.getByTestId('week-streak-line')).toHaveCount(0);
+  const mondayLetter = page.getByTestId('heatmap-weekday').first();
+  await expect(mondayLetter).toHaveText('M');
+  const mondayRow = Number(await mondayLetter.getAttribute('y'));
+
+  await navLink(page, 'Settings').click();
+  const week = page.getByRole('radiogroup', { name: 'Week starts on' });
+  await expect(week.getByRole('radio', { name: 'Monday' })).toBeChecked();
+  await week.getByRole('radio', { name: 'Sunday' }).check();
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  const saved = await admin
+    .from('user_settings')
+    .select('week_starts_on')
+    .eq('user_id', user.id)
+    .single();
+  if (saved.error) throw saved.error;
+  expect(saved.data.week_starts_on).toBe(0);
+
+  weekStartsOn = 0;
+  const phoneContext = await browser.newContext();
+  try {
+    await navLink(page, 'Stats').click();
+    await expect(page.getByTestId('week-streak-line')).toHaveText(
+      'On a 2-week streak. Your longest yet.',
+    );
+    await expectWholePage(page, sessions, loops);
+    // Sunday has the map's top row now: Monday's letter is one row (13 units) down.
+    await expect(mondayLetter).toHaveText('M');
+    expect(Number(await mondayLetter.getAttribute('y'))).toBe(mondayRow + 13);
+    await navLink(page, 'Songs').click();
+    await expect(page.getByTestId('streak')).toHaveText(headerStreakText(sessions));
+    // After the days it begins with a comma only a screen reader gets.
+    await expect(page.getByTestId('streak-weeks')).toContainText('2 weeks');
+
+    // A second device, which has never read the setting: Sunday weeks from its first drawing.
+    const phone = await phoneContext.newPage();
+    await signIn(phone, user, '/stats');
+    await expectWholePage(phone, sessions, loops);
+    await navLink(phone, 'Settings').click();
+    await expect(
+      phone
+        .getByRole('radiogroup', { name: 'Week starts on' })
+        .getByRole('radio', { name: 'Sunday' }),
+    ).toBeChecked();
+  } finally {
+    weekStartsOn = 1;
+    await phoneContext.close();
+  }
+});
 
 test('a try at full speed is not a day at full speed, and nothing overflows', async ({
   page,

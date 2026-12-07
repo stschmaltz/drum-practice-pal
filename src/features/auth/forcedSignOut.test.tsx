@@ -183,6 +183,7 @@ const SETTINGS: Settings = {
   metronome_accent_sound: 'click',
   metronome_subdivision: 1,
   drums_muted_default: false,
+  week_starts_on: 1,
 };
 
 const songReads = () =>
@@ -408,13 +409,18 @@ describe('a read refused for its token, on the Songs page', () => {
 
   it('stays signed in on the page when the refresh only lacked a connection; "Try again" then mends it', async () => {
     const reads = serve(TOKEN_REFUSED);
-    fakeSupabase.auth.refreshSession.mockResolvedValueOnce({
+    // Every refresh until "Try again", not only the first: the page's reads are refused in
+    // more than one burst (its settings read goes out ahead of its lists), and each burst
+    // that finds no refresh on its way asks for one.
+    fakeSupabase.auth.refreshSession.mockResolvedValue({
       data: { session: null, user: null },
       error: new AuthRetryableFetchError('Failed to fetch', 0),
     });
     openApp('/');
     const alert = await songsError();
     await settle();
+    const refreshesBefore = fakeSupabase.auth.refreshSession.mock.calls.length;
+    expect(refreshesBefore).toBeGreaterThanOrEqual(1);
     // Known gap, pinned: nothing reads again by itself, so the error stays.
     expect(alert).toHaveTextContent(SIGN_IN_RAN_OUT);
     expect(songReads()).toBe(1);
@@ -427,7 +433,7 @@ describe('a read refused for its token, on the Songs page', () => {
     });
     await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText(/No songs yet/)).toBeInTheDocument();
-    expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(2);
+    expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(refreshesBefore + 1);
   });
 
   it('a read sent with no session (42501) asks for no refresh, says the server refused it, and is read again when supabase-js refreshes', async () => {
@@ -665,13 +671,20 @@ describe('a session the server ended, on a device whose storage cannot be read',
       const alert = await songsError();
       expect(alert).toHaveTextContent(SIGN_IN_RAN_OUT);
       await settle();
-      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+      // Asked once for each burst of refusals (the settings read goes out ahead of the
+      // lists), and then no more: nothing loops.
+      const asked = fakeSupabase.auth.refreshSession.mock.calls.length;
+      expect(asked).toBeGreaterThanOrEqual(1);
+      await settle();
+      expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(asked);
       expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
       expect(where()).toBe('/');
 
       // "Try again" asks the server again and gets the same two answers.
       await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
-      await waitFor(() => expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(fakeSupabase.auth.refreshSession).toHaveBeenCalledTimes(asked + 1),
+      );
       await settle();
       expect(await songsError()).toHaveTextContent(SIGN_IN_RAN_OUT);
       expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
