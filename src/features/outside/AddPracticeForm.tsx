@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, type FormEvent } from 'react';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { OfflineNote } from '@/components/OfflineNote';
 import { SegmentedControl } from '@/components/SegmentedControl';
@@ -14,18 +14,16 @@ import { minutesLabel } from '@/features/stats/statLabels';
 import { addedSecondsOnDay, appSecondsOnDay, type StatsSession } from '@/features/stats/totals';
 import { failureCopy } from '@/lib/errorCopy';
 import { isOnline, useOnline } from '@/lib/network';
-import { randomUuid } from '@/lib/randomUuid';
 import { OUTSIDE_NOTE_MAX_LENGTH } from '@/lib/schema';
 import {
   DAY_CHOICE_LABELS,
   draftDay,
-  emptyOutsideDraft,
   isDayRefusal,
   MINUTE_CHOICES,
   parseOutsideForm,
+  type AddPracticeState,
   type DayChoice,
   type OutsideDraft,
-  type OutsideFormErrors,
 } from './outsideForm';
 import { useAddOutsidePractice, useOutsideAdds } from './useOutsidePractice';
 
@@ -38,39 +36,48 @@ const NONE_CHOSEN = 0;
  * "Add practice" (Unit 22): practice done away from the app, by hand. In the
  * page, in place of the button that opened it, focusing itself. Online only:
  * Save is off offline with its note, and the handler refuses too. While the
- * save is out every field is locked and a second press does nothing; the id
- * is made once per form, so a save sent again after a lost answer adds the
- * entry once.
+ * save is out every field is locked and a second press does nothing. Its
+ * save's state is read from the mutation cache by the entry's id, and the form
+ * closes on the save's own promise, so both hold for a form drawn anew.
  */
 export function AddPracticeForm({
   sessions,
   now,
+  state,
+  onChange,
   onDone,
 }: {
   /** Every session, for "In the app that day". */
   sessions: readonly StatsSession[];
   now: Date;
+  state: AddPracticeState;
+  onChange: (change: (current: AddPracticeState) => AddPracticeState) => void;
   /** Saved or cancelled: the opener comes back and takes focus. */
   onDone: () => void;
 }) {
   const add = useAddOutsidePractice();
-  const { forgetFailure } = useOutsideAdds();
+  const adds = useOutsideAdds();
+  const { forgetFailure } = adds;
+  const mine = adds.of(state.entryId);
   const online = useOnline();
-  const [entryId] = useState(() => randomUuid());
-  const [draft, setDraft] = useState<OutsideDraft>(() => emptyOutsideDraft(now));
-  const [errors, setErrors] = useState<OutsideFormErrors>({});
-  const saving = add.isPending;
+  const { entryId, draft, errors } = state;
+  const saving = mine.saving;
   // Set at the press, before React has drawn "Saving…": two presses in one moment send once.
   const sending = useRef(false);
   const headingId = useId();
 
   const formRef = useRef<HTMLFormElement>(null);
   // In place of its opener: focused itself, not its first field (a phone's keyboard would come up).
-  useEffect(() => formRef.current?.focus({ preventScroll: true }), []);
+  // Drawn anew under focus elsewhere (the page switching layout), it leaves focus where it is.
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body)
+      formRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const edit = (change: Partial<OutsideDraft>) => {
     if (saving) return;
-    setDraft((current) => ({ ...current, ...change }));
+    onChange((current) => ({ ...current, draft: { ...current.draft, ...change } }));
   };
 
   const submit = (event: FormEvent) => {
@@ -78,20 +85,18 @@ export function AddPracticeForm({
     if (saving || sending.current || !isOnline()) return;
     const parsed = parseOutsideForm(draft, now);
     if (!parsed.ok) {
-      setErrors(parsed.errors);
+      onChange((current) => ({ ...current, errors: parsed.errors }));
       return;
     }
-    setErrors({});
+    onChange((current) => ({ ...current, errors: {} }));
     sending.current = true;
-    add.mutate(
-      { id: entryId, ...parsed.value },
-      {
-        onSuccess: onDone,
-        onSettled: () => {
-          sending.current = false;
-        },
-      },
-    );
+    // The promise, not `mutate`'s callbacks: those are dropped once this form is drawn anew.
+    add
+      .mutateAsync({ id: entryId, ...parsed.value })
+      .then(onDone, () => undefined)
+      .finally(() => {
+        sending.current = false;
+      });
   };
 
   return (
@@ -146,7 +151,9 @@ export function AddPracticeForm({
       {!online && (
         <OfflineNote>You're offline. Practice can be added once you're back online.</OfflineNote>
       )}
-      {add.isError && <ErrorAlert>Couldn't add the practice. {failureCopy(add.error)}</ErrorAlert>}
+      {mine.error !== null && (
+        <ErrorAlert>Couldn't add the practice. {failureCopy(mine.error)}</ErrorAlert>
+      )}
     </form>
   );
 }

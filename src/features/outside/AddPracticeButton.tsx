@@ -10,18 +10,23 @@ import { useOutsideAdds } from './useOutsidePractice';
 /**
  * Opens "Add practice" (Unit 22): one quiet button on the Stats page, beside
  * the Period choice, and in its empty state. Online only: off offline, with a
- * note saying why.
+ * note saying why. Locked while an add from a form that has gone is still on
+ * its way (Copilot on #59): a new form would hide `AddPracticeOutcome`, which
+ * says so and then says how it ended. Locked with `aria-disabled`, since focus
+ * is handed to it.
  */
 export function AddPracticeButton({ onOpen }: { onOpen: () => void }) {
   const online = useOnline();
+  const { saving } = useOutsideAdds();
   return (
     <div className="flex flex-col items-start gap-1">
       <button
         type="button"
         className={buttonClass}
         disabled={!online}
+        aria-disabled={saving || undefined}
         onClick={() => {
-          if (isOnline()) onOpen();
+          if (isOnline() && !saving) onOpen();
         }}
         {...addPracticeAttributes}
       >

@@ -10,6 +10,7 @@ import { Route } from 'react-router';
 import { opArgs, queryResult, resetFakeSupabase, type FakeResult } from '@/test/fakeSupabase';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import { loopRow } from '@/test/loopTable';
+import { expectLocked, expectUnlocked } from '@/test/locked';
 import { inBrowserLocale } from '@/test/browserLocale';
 import { inTimeZone } from '@/test/timeZone';
 import { renderRoutes, settle, testQueryClient } from '@/test/render';
@@ -2613,6 +2614,84 @@ describe('practice outside the app (Unit 22)', () => {
         await user.click(screen.getByRole('button', { name: 'Cancel' }));
         await settle();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      });
+
+      // Copilot on #59: a second form opened over the save still on its way hid the line
+      // saying so, and watched only its own save, so the first one's failure went unsaid.
+      it('keeps "Add practice" locked on return until that save has answered, so its failure is still said', async () => {
+        serveWithOutside([]);
+        const { inserting, queryClient } = await saveThenLeave();
+        const { user } = await comeBack(queryClient);
+        const opener = screen.getByRole('button', { name: 'Add practice' });
+        expectLocked(opener);
+        await user.click(opener);
+        await settle();
+        expect(screen.queryByRole('form')).not.toBeInTheDocument();
+        expect(screen.getByText('Saving the practice you added…')).toBeVisible();
+
+        await inserting.fail();
+        expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+        expectUnlocked(screen.getByRole('button', { name: 'Add practice' }));
+        await user.click(screen.getByRole('button', { name: 'Add practice' }));
+        expect(screen.getByRole('form', { name: 'Add practice' })).toBeInTheDocument();
+      });
+    });
+
+    // Copilot on #59: the empty page and the full one draw the form in different places, so
+    // a switch between them while it was open made a new form, with a new id and nothing in it.
+    describe('when the page switches between empty and full under the open form', () => {
+      it('keeps what was in the form when its last entry is deleted', async () => {
+        serveWithOutside([outsideRow('o1', localDay(1), 20)], { sessions: [], loops: [] });
+        const { user } = await openStats();
+        await user.click(screen.getByRole('button', { name: 'Add practice' }));
+        await user.click(screen.getByRole('radio', { name: '45 min' }));
+        await user.type(screen.getByRole('textbox', { name: 'What (optional)' }), 'Pad');
+
+        await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+        await user.click(
+          within(screen.getByRole('group', { name: /^Delete Yesterday/ })).getByRole('button', {
+            name: 'Delete',
+          }),
+        );
+        await waitFor(() => expect(screen.queryByTestId('stats-totals')).not.toBeInTheDocument());
+        const form = screen.getByRole('form', { name: 'Add practice' });
+        expect(within(form).getByRole('radio', { name: '45 min' })).toBeChecked();
+        expect(within(form).getByRole('textbox', { name: 'What (optional)' })).toHaveValue('Pad');
+      });
+
+      it('sends the same id again after a lost answer, once the first entry has arrived by a read', async () => {
+        const table = serveWithOutside([], { sessions: [], loops: [] });
+        const answer = queryResult.getMockImplementation()!;
+        let lose = true;
+        queryResult.mockImplementation(async (call) => {
+          const result = await answer(call);
+          if (lose && call.table === 'outside_practice' && opArgs(call, 'insert')) {
+            lose = false;
+            // The server kept the row; the answer never arrived.
+            return { data: null, error: { message: 'TypeError: Failed to fetch', code: '' } };
+          }
+          return result;
+        });
+        const { user, readAgain } = renderStats();
+        await user.click(await screen.findByRole('button', { name: 'Add practice' }));
+        await user.click(screen.getByRole('radio', { name: '45 min' }));
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+
+        // A read (another tab, the window's focus) brings the row the server kept.
+        await readAgain();
+        await screen.findByTestId('stats-totals');
+        const form = screen.getByRole('form', { name: 'Add practice' });
+        expect(within(form).getByRole('radio', { name: '45 min' })).toBeChecked();
+        expect(within(form).getByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+
+        await user.click(within(form).getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+        const [first, second] = inserts().map((call) => opArgs(call, 'insert')?.[0]);
+        expect(second).toEqual(first);
+        expect(table.rows).toHaveLength(1);
+        await settle();
+        expect(text('total-time')).toBe('45 min');
       });
     });
 

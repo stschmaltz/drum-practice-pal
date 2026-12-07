@@ -9,6 +9,7 @@ import { usePracticeLoops } from '@/features/loops/useLoops';
 import { AddedByYou } from '@/features/outside/AddedByYou';
 import { AddPracticeButton, AddPracticeOutcome } from '@/features/outside/AddPracticeButton';
 import { AddPracticeForm } from '@/features/outside/AddPracticeForm';
+import { newAddPractice, type AddPracticeState } from '@/features/outside/outsideForm';
 import { findAddPractice } from '@/features/outside/outsideFocus';
 import { DAY_SPEED_NOTE } from '@/features/practice/sessions';
 import { useAllSessions } from '@/features/practice/useSessions';
@@ -56,19 +57,31 @@ export function StatsPage() {
   const sessions = useAllSessions();
   const loops = usePracticeLoops();
   const now = useToday();
-  // "Add practice" (Unit 22) is open here, above both the empty state and the full page, so
-  // the first entry a new user adds keeps the form's hand-over as the page fills in.
-  const [adding, setAdding] = useState(false);
+  // "Add practice" (Unit 22) is kept here, above both the empty state and the full page, so
+  // the first entry a new user adds keeps the form's hand-over as the page fills in, and a
+  // form drawn anew by a switch between the two keeps what was typed and its entry's id.
+  const [addForm, setAddForm] = useState<AddPracticeState | null>(null);
   const focusWhenReady = useFocusWhenReady();
   const adder: Adder = {
-    adding,
-    open: () => setAdding(true),
+    form: addForm,
+    open: () => setAddForm(newAddPractice(now)),
+    change: (change) => setAddForm((current) => current && change(current)),
     done: () => {
-      setAdding(false);
+      setAddForm(null);
       focusWhenReady(findAddPractice);
     },
     focusWhenReady,
   };
+  const addPracticeForm = (practice: StatsData['sessions']) =>
+    addForm && (
+      <AddPracticeForm
+        sessions={practice}
+        now={now}
+        state={addForm}
+        onChange={adder.change}
+        onDone={adder.done}
+      />
+    );
 
   let body: ReactNode;
   if (waitsForNetwork(sessions) || waitsForNetwork(loops)) {
@@ -97,8 +110,8 @@ export function StatsPage() {
   } else if (!hasPracticeHistory(sessions.data, loops.data)) {
     // 16 QA issue 5: not four zeros, empty charts and ten locked badges. Practice added by
     // hand needs no song, so a new user's streak can start here (Unit 22).
-    body = adding ? (
-      <AddPracticeForm sessions={sessions.data} now={now} onDone={adder.done} />
+    body = addForm ? (
+      addPracticeForm(sessions.data)
     ) : (
       <EmptyState
         icon="chart"
@@ -119,7 +132,15 @@ export function StatsPage() {
       </EmptyState>
     );
   } else {
-    body = <Stats sessions={sessions.data} loops={loops.data} now={now} adder={adder} />;
+    body = (
+      <Stats
+        sessions={sessions.data}
+        loops={loops.data}
+        now={now}
+        adder={adder}
+        addPracticeForm={addPracticeForm(sessions.data)}
+      />
+    );
   }
 
   return (
@@ -153,17 +174,24 @@ const pairClass = 'grid gap-8 lg:grid-cols-2 lg:gap-x-12';
 /** Beside the heading of a section that doesn't follow the Period choice (17 QA issue 5). */
 const ALL_TIME = STATS_RANGE_HEADINGS.all;
 
-/** "Add practice": whether its form is open, and the page's focus hand-over. */
+/** "Add practice": its form while open, and the page's focus hand-over. */
 interface Adder {
-  adding: boolean;
+  form: AddPracticeState | null;
   open: () => void;
+  change: (change: (current: AddPracticeState) => AddPracticeState) => void;
   /** Saved or cancelled: the form closes and "Add practice" takes focus. */
   done: () => void;
   focusWhenReady: FocusWhenReady;
 }
 
 /** The page once both lists are in and there is practice to show: its sections, top to bottom. */
-function Stats({ sessions, loops, now, adder }: StatsData & { now: Date; adder: Adder }) {
+function Stats({
+  sessions,
+  loops,
+  now,
+  adder,
+  addPracticeForm,
+}: StatsData & { now: Date; adder: Adder; addPracticeForm: ReactNode }) {
   const [range, setRange] = useStatsRange();
   const heatmapWeeks = practiceHeatmap(sessions, now);
 
@@ -181,14 +209,10 @@ function Stats({ sessions, loops, now, adder }: StatsData & { now: Date; adder: 
               value={range}
               onChange={setRange}
             />
-            {!adder.adding && <AddPracticeButton onOpen={adder.open} />}
+            {adder.form === null && <AddPracticeButton onOpen={adder.open} />}
           </div>
         </div>
-        {adder.adding ? (
-          <AddPracticeForm sessions={sessions} now={now} onDone={adder.done} />
-        ) : (
-          <AddPracticeOutcome />
-        )}
+        {adder.form ? addPracticeForm : <AddPracticeOutcome />}
         <PeriodTotals sessions={sessions} loops={loops} range={range} now={now} />
         <StreakLine sessions={sessions} now={now} />
         <AddedByYou

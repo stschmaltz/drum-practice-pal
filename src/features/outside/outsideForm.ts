@@ -7,6 +7,7 @@
 import { shortDate } from '@/features/stats/dateLabels';
 import { addDays, dateOfDayKey, dayKeyOf, daysBetween, type DayKey } from '@/features/stats/days';
 import type { Database } from '@/lib/database.types';
+import { randomUuid } from '@/lib/randomUuid';
 import { OUTSIDE_NOTE_MAX_LENGTH } from '@/lib/schema';
 import { DURATION_COPY, parsePracticeDuration, type DurationRefusal } from './practiceDuration';
 
@@ -100,6 +101,25 @@ export interface OutsideFormErrors {
   day?: string;
   time?: string;
   note?: string;
+}
+
+/**
+ * What an open "Add practice" form holds: its entry's id (made once per form,
+ * so a save sent again after a lost answer adds the entry once), what was
+ * typed, and what was refused. Kept by the page, not the form (Copilot on
+ * #59): the empty Stats page and the full one draw the form in different
+ * places, so a switch between them while it is open (its last entry deleted,
+ * the first one arriving by a read) draws a new form, which must be the same
+ * form to the user and to the server.
+ */
+export interface AddPracticeState {
+  entryId: string;
+  draft: OutsideDraft;
+  errors: OutsideFormErrors;
+}
+
+export function newAddPractice(now: Date): AddPracticeState {
+  return { entryId: randomUuid(), draft: emptyOutsideDraft(now), errors: {} };
 }
 
 export type ParsedOutsideForm =

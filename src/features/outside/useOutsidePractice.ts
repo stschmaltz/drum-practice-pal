@@ -78,7 +78,10 @@ export function useDeleteOutsidePractice() {
  * own `useMutation` (22 Review): the nav and Back can't be locked, so a save
  * can outlive its form, and its failure is then said by the page, as
  * `useSongLinkSaves` does for a song's recordings. `saving` while any add is
- * out; `error` while the latest one failed, until `forgetFailure`.
+ * out; `error` while the latest one failed, until `forgetFailure`; `of(id)`
+ * the same for the adds of one form's entry, which is how the form reads its
+ * own save, so a form drawn again (the page going between empty and full,
+ * Copilot on #59) still shows it locked or failed.
  */
 export function useOutsideAdds() {
   const user = useSignedInUser();
@@ -86,9 +89,21 @@ export function useOutsideAdds() {
   // In the order they were sent.
   const adds = useMutationState({
     filters: { mutationKey: outsideKeys.adds(user.id) },
-    select: (mutation) => ({ status: mutation.state.status, error: mutation.state.error }),
+    select: (mutation) => ({
+      status: mutation.state.status,
+      error: mutation.state.error,
+      id: (mutation.state.variables as NewOutsidePractice | undefined)?.id,
+    }),
   });
   const latest = adds.at(-1);
+  /** The latest add of one entry: pending, or its failure, or neither. */
+  const of = (id: string) => {
+    const mine = adds.filter((add) => add.id === id).at(-1);
+    return {
+      saving: mine?.status === 'pending',
+      error: mine?.status === 'error' ? mine.error : null,
+    };
+  };
   /** The failure has been read (Dismiss, or Cancel on the form that showed it): said once more nowhere. */
   const forgetFailure = useCallback(() => {
     const cache = queryClient.getMutationCache();
@@ -102,6 +117,7 @@ export function useOutsideAdds() {
   return {
     saving: adds.some((add) => add.status === 'pending'),
     error: latest?.status === 'error' ? latest.error : null,
+    of,
     forgetFailure,
   };
 }
