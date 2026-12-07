@@ -7,7 +7,8 @@ Read this first. It's the contract every agent working on this repo follows.
 Drum Practice Pal: a tab-first drum practice PWA. Users upload Guitar Pro files, save bar-range loops, and track practice speed over time across phone, tablet and laptop. No original audio; playback is alphaTab's synth plus a metronome.
 
 - Plan and unit list: `docs/plan.md`
-- What the app is for, who uses it and how to judge a design: `docs/product.md`. Read it before designing or building anything a user touches. Its test for every feature is whether someone becomes a better drummer by using it: practice starts, is deliberate, is seen to work or is fun, with numbers that are true
+- What the app is for, who uses it and how to judge a design: `docs/product.md`. Read it before designing or building anything a user touches. Its test for every feature is whether someone becomes a better drummer by using it: practice starts, is deliberate, is seen to work or is fun, with numbers that are true. Its seven principles are choices between two good things (honest over flattering, the drummer's plan over the app's, playing over managing, seen over asked, calm at the kit over complete, evidence over encouragement, the unfinished first); a unit names the one that decided each of its trade-offs
+- What those claims rest on, what the app sits beside, and the bets not yet tested: `docs/product-evidence.md`. A claim about what drummers do or want says how it is known (seen, said, research or a guess), and a guess a design leans on is added there as a bet
 - Handoff notes, one per unit: `docs/units/NN-name.md`
 
 ## When Shane's instructions change something
@@ -15,7 +16,7 @@ Drum Practice Pal: a tab-first drum practice PWA. Users upload Guitar Pro files,
 An instruction from Shane that changes what is built, for whom, or how agents work is written into the repo in the same turn, before or with the work it changes. Chat is not where it lives: the next agent starts cold from these files.
 
 - A change to a unit's scope, order or acceptance: that unit's section of `docs/plan.md` (and the unit table, Key decisions or Data model if they now say otherwise)
-- A change to who the app is for or how a design is judged: `docs/product.md`
+- A change to who the app is for or how a design is judged: `docs/product.md`, with what he said, dated, in the table of `docs/product-evidence.md`, and any bet it settles moved out of that file's Bets
 - A change to a convention, pattern or how a stage works: this file, and the agent or command it concerns in `.claude/agents/` or `.claude/commands/`
 - A correction to a mistake an agent made: the rule that would have prevented it, in whichever of the above owns it, not only the fix
 
