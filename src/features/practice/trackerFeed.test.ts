@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loopTarget, wholeSongTarget } from './sessionTracker';
+import { freeTarget, loopTarget, wholeSongTarget } from './sessionTracker';
 import {
   practiceTargetOf,
   trackerFeed,
@@ -85,4 +85,89 @@ describe('trackerFeed', () => {
     expect(feed({ wholeSong: original(true, 0.1) }).speedRatio).toBe(0.25);
     expect(feed({ wholeSong: original(true, Number.NaN) }).speedRatio).toBe(1);
   });
+});
+
+describe('free practice (Unit 23)', () => {
+  const click = { bpm: 96, beatsPerBar: 6, beatUnit: 8 };
+
+  it('is what the Free practice page practises, whatever else is given', () => {
+    expect(practiceTargetOf(null, null, { click })).toEqual(freeTarget());
+    expect(practiceTargetOf('loop-a', TAB, { click })).toEqual(freeTarget());
+    // Left out everywhere else, where nothing changes.
+    expect(practiceTargetOf(null, TAB)).toEqual(wholeSongTarget('song-1', 'tab'));
+    expect(practiceTargetOf(null, TAB, null)).toEqual(wholeSongTarget('song-1', 'tab'));
+  });
+
+  it('sounds while its player plays, and is banked under its click', () => {
+    expect(feed({ free: { click }, status: 'playing', speedRatio: 0.8 })).toEqual({
+      target: freeTarget(),
+      phase: 'sounding',
+      speedRatio: 0.8,
+      click,
+      needsProof: true,
+    });
+    expect(feed({ free: { click }, status: 'ready' }).phase).toBe('stopped');
+    expect(feed({ free: { click }, status: 'loading' }).phase).toBe('stopped');
+  });
+
+  it('a hidden page does not stop it: the exercise is often in another window', () => {
+    expect(feed({ free: { click }, status: 'playing', pageHidden: true }).phase).toBe('sounding');
+    expect(feed({ free: { click }, status: 'ready', pageHidden: true }).phase).toBe('stopped');
+  });
+
+  it('needs proof that it sounds, whatever its state: it counts unseen, where a machine can sleep (23 QA issue 1)', () => {
+    for (const status of ['playing', 'ready', 'loading', 'error', 'countingIn'] as const) {
+      for (const pageHidden of [false, true]) {
+        expect(feed({ free: { click }, status, pageHidden }).needsProof).toBe(true);
+        expect(feed({ free: { click, silent: true }, status, pageHidden }).needsProof).toBe(true);
+      }
+    }
+  });
+
+  it('asks no proof of a loop, the tab or a recording: their time is the clock’s, as before', () => {
+    const video = { source: 'original', playing: true, buffering: false, rate: 1 } as const;
+    expect(feed({ loopId: 'loop-a', status: 'playing' })).not.toHaveProperty('needsProof');
+    expect(feed({ wholeSong: TAB, status: 'playing' })).not.toHaveProperty('needsProof');
+    expect(
+      feed({
+        wholeSong: { songId: 'song-1', recording: video },
+        status: 'ready',
+        pageHidden: true,
+      }),
+    ).not.toHaveProperty('needsProof');
+  });
+
+  it('gives no click to a loop or a song', () => {
+    expect(feed({ loopId: 'loop-a', status: 'playing' })).not.toHaveProperty('click');
+    expect(feed({ wholeSong: TAB, status: 'playing' })).not.toHaveProperty('click');
+  });
+
+  it('a click running at volume 0 is a gap, not sound: on show or hidden', () => {
+    const silent = { click, silent: true };
+    expect(feed({ free: silent, status: 'playing' })).toEqual({
+      target: freeTarget(),
+      phase: 'countingIn',
+      speedRatio: 1,
+      click,
+      needsProof: true,
+    });
+    expect(feed({ free: silent, status: 'playing', pageHidden: true }).phase).toBe('countingIn');
+    // Heard again, it sounds again.
+    expect(feed({ free: { click, silent: false }, status: 'playing' }).phase).toBe('sounding');
+  });
+
+  it('silence never keeps a stopped click open: paused, loading and failed are stopped all the same', () => {
+    const silent = { click, silent: true };
+    expect(feed({ free: silent, status: 'ready' }).phase).toBe('stopped');
+    expect(feed({ free: silent, status: 'loading' }).phase).toBe('stopped');
+    expect(feed({ free: silent, status: 'error' }).phase).toBe('stopped');
+  });
+
+  it.each(['loading', 'ready', 'error'] as const)(
+    'a %s player never sounds, whatever the page shows',
+    (status) => {
+      expect(feed({ free: { click }, status }).phase).toBe('stopped');
+      expect(feed({ free: { click }, status, pageHidden: true }).phase).toBe('stopped');
+    },
+  );
 });

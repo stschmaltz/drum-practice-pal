@@ -16,7 +16,7 @@ import { useAllSessions } from '@/features/practice/useSessions';
 import { useWeekStart } from '@/features/settings/useWeekStart';
 import { failureCopy } from '@/lib/errorCopy';
 import { waitsForNetwork } from '@/lib/network';
-import { SONGS_PATH } from '@/lib/routes';
+import { FREE_PRACTICE_PATH, SONGS_PATH } from '@/lib/routes';
 import type { WeekStartDay } from '@/lib/schema';
 import { useFocusWhenReady, type FocusWhenReady } from '@/lib/useFocusWhenReady';
 import { badgeProgress } from './badges';
@@ -127,13 +127,16 @@ export function StatsPage() {
               <Link to={SONGS_PATH} className={linkClass}>
                 Go to Songs
               </Link>
+              <Link to={FREE_PRACTICE_PATH} className={linkClass}>
+                Free practice
+              </Link>
             </div>
             <AddPracticeOutcome />
           </div>
         }
       >
         No practice yet. Your stats start with your first session: open a song and play it, practise
-        a loop, or add practice you did away from the app.
+        a loop, play to the metronome in Free practice, or add practice you did away from the app.
       </EmptyState>
     );
   } else {

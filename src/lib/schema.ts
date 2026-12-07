@@ -46,7 +46,7 @@ export const SONG_LINK_URL_MAX_LENGTH = 2048;
 export const BAR_ONE_SECONDS_MAX = 43200;
 export const SONG_LINK_KINDS = Constants.public.Enums.song_link_kind;
 
-/** practice_sessions and song_sessions.duration_seconds can't be longer: no sitting lasts a day. */
+/** practice_sessions, song_sessions and free_sessions.duration_seconds can't be longer: no sitting lasts a day. */
 export const SESSION_MAX_DURATION_SECONDS = 24 * 60 * 60;
 /** What a whole-song session was played along to (Unit 21): the tab, or a YouTube recording. */
 export const SONG_SESSION_SOURCES = Constants.public.Enums.song_session_source;
@@ -56,6 +56,17 @@ export const OUTSIDE_MINUTES_MIN = 1;
 export const OUTSIDE_MINUTES_MAX = 24 * 60;
 /** outside_practice.note can't be longer ("Drumeo: paradiddles"). */
 export const OUTSIDE_NOTE_MAX_LENGTH = 80;
+/**
+ * free_sessions.bpm (Unit 23) lies between these: clicks a minute, a click
+ * being one beat of the meter. The click score is written at 120, so they are
+ * also the speed ratio's bounds times 120 (freeTempo.ts; a test keeps them equal).
+ */
+export const FREE_BPM_MIN = 30;
+export const FREE_BPM_MAX = 240;
+/** free_sessions.beats_per_bar is between 1 and this. */
+export const FREE_BEATS_PER_BAR_MAX = 32;
+/** free_sessions.beat_unit is one of these: the note a beat of the meter is. */
+export const FREE_BEAT_UNITS = [1, 2, 4, 8, 16, 32] as const;
 
 /** Object path inside the gp-files bucket. Storage policies only accept this shape. */
 export function songFilePath(userId: string, songId: string): string {

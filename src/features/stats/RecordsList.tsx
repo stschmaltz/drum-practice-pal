@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { smallHeadingClass, statValueClass } from '@/components/styles';
 import { outsideEntryName } from '@/features/outside/outsideForm';
+import { FREE_PRACTICE_NAME } from '@/features/practice/freeSessions';
 import { songSourceName } from '@/features/practice/songSessions';
 import type { WeekStartDay } from '@/lib/schema';
 import { dateSpan, shortDate, weekdayDate } from './dateLabels';
@@ -58,11 +59,12 @@ export function RecordsList({
 
 /**
  * What the longest session was of: the loop's name, the song's and the
- * source's ("Back in Black · Original"), or "Outside the app" and its note;
- * null when neither is known (a loop deleted since).
+ * source's ("Back in Black · Original"), "Outside the app" and its note, or
+ * "Free practice"; null when none is known (a loop deleted since).
  */
 function longestSessionName(of: LongestSessionOf, loops: StatsData['loops']): string | null {
   if (of.kind === 'outside') return outsideEntryName(of.note);
+  if (of.kind === 'free') return FREE_PRACTICE_NAME;
   if (of.kind === 'loop') return loops.find((loop) => loop.id === of.loopId)?.name ?? null;
   return of.title === null
     ? songSourceName(of.source)

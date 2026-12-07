@@ -191,7 +191,7 @@ const NOT_COLORS = new Set([
     'ellipsis',
     'clip',
   ].map((v) => `text-${v}`),
-  ...['readout', 'count-in'].map((v) => `text-${v}`),
+  ...['readout', 'count-in', 'beat'].map((v) => `text-${v}`),
   ...['t', 'b', 'l', 'r', 'x', 'y', 'dashed', 'solid', 'none', 'collapse'].map(
     (v) => `border-${v}`,
   ),

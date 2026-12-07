@@ -5,6 +5,7 @@
  * The practice-day map is heatmap.ts; how a time or a count is written,
  * statLabels.ts.
  */
+import type { FreeSession } from '@/features/practice/freeSessions';
 import type { OutsideSession } from '@/features/outside/outsideForm';
 import type { PracticeSession } from '@/features/practice/sessions';
 import type { SongSession } from '@/features/practice/songSessions';
@@ -31,6 +32,12 @@ export type SongStatsSession = Pick<
   'kind' | 'id' | 'song_id' | 'source' | 'started_at' | 'duration_seconds' | 'speed_ratio' | 'song'
 >;
 
+/** Free practice's session (Unit 23): the metronome with no song, so no loop, no song and no speed. */
+export type FreeStatsSession = Pick<
+  FreeSession,
+  'kind' | 'id' | 'started_at' | 'duration_seconds' | 'bpm' | 'beats_per_bar' | 'beat_unit'
+>;
+
 /**
  * Practice added by hand (Unit 22): a day and a length, with no loop, song,
  * speed or start. Its day is `practised_on` (`sessionDay`), never an instant.
@@ -46,13 +53,18 @@ export type OutsideStatsSession = Pick<
  * progress, "not practised lately", passes and the mastered badges read
  * loops' alone (each module says which it counts).
  */
-export type StatsSession = LoopStatsSession | SongStatsSession | OutsideStatsSession;
+export type StatsSession =
+  LoopStatsSession | SongStatsSession | OutsideStatsSession | FreeStatsSession;
 
-/** A session as a loop-only reader needs it: a whole song's and one added by hand are told apart and skipped. */
+/**
+ * A session as a loop-only reader needs it: a whole song's, one added by hand
+ * and free practice's are told apart (`isLoopPractice`) and skipped.
+ */
 export type LoopDated =
   | Pick<LoopStatsSession, 'kind' | 'loop_id' | 'started_at'>
   | Pick<SongStatsSession, 'kind' | 'started_at'>
-  | Pick<OutsideStatsSession, 'kind' | 'practised_on'>;
+  | Pick<OutsideStatsSession, 'kind' | 'practised_on'>
+  | Pick<FreeStatsSession, 'kind' | 'started_at'>;
 export type StatsLoop = Pick<Loop, 'id' | 'song_id' | 'status' | 'finished_at'>;
 
 export const STATS_RANGES = ['week', 'month', 'all'] as const;
@@ -247,7 +259,7 @@ export function hasPracticeHistory(
 
 /**
  * When each loop's latest session began, in epoch ms, by loop id. Loops' only:
- * a whole song's session and practice added by hand have no loop.
+ * a whole song's session, practice added by hand and free practice have no loop.
  */
 export function latestSessionTimes(sessions: readonly LoopDated[]): Map<string, number> {
   const latest = new Map<string, number>();
@@ -301,8 +313,8 @@ export function dailySummary(days: readonly PracticeDay[]): { seconds: number; p
 }
 
 /**
- * The app's own play time on a day: loops' and whole songs' sessions, not
- * practice added by hand. The "Add practice" form says it beside the day it
+ * The app's own play time on a day: loops', whole songs' and free practice's
+ * sessions, not practice added by hand. The "Add practice" form says it beside the day it
  * names ("In the app that day: 23 min"), so the same time isn't added twice.
  */
 export function appSecondsOnDay(sessions: readonly PracticeTime[], day: DayKey): number {

@@ -1,8 +1,9 @@
 /**
  * Records: the bests the Stats page lists (Unit 17). Pure, all time. A record
  * stands until it is beaten, so a tie stays with the earlier day or session.
- * Every record counts every kind: loops', whole songs' (Unit 21) and practice
- * added by hand (Unit 22), whose longest is named "Outside the app".
+ * Every record counts every kind: loops', whole songs' (Unit 21), practice
+ * added by hand (Unit 22), whose longest is named "Outside the app", and free
+ * practice's (Unit 23), named "Free practice".
  */
 import type { SongSource } from '@/features/practice/sessionTracker';
 import type { WeekStartDay } from '@/lib/schema';
@@ -36,20 +37,22 @@ export interface PracticeRecords {
   bestDay: { date: Date; seconds: number } | null;
   /**
    * The longest single session of any kind, the day it was on (midnight,
-   * local time), and what it was: a loop, a whole song from a source, or
-   * practice added by hand.
+   * local time), and what it was: a loop, a whole song from a source,
+   * practice added by hand, or free practice.
    */
   longestSession: { day: Date; seconds: number; of: LongestSessionOf } | null;
 }
 
 /**
  * What the longest session was practice of: a loop by its id, a whole song by
- * its id, source and name, or practice outside the app with its note.
+ * its id, source and name, practice outside the app with its note, or free
+ * practice.
  */
 export type LongestSessionOf =
   | { kind: 'loop'; loopId: string }
   | { kind: 'song'; songId: string; source: SongSource; title: string | null }
-  | { kind: 'outside'; note: string | null };
+  | { kind: 'outside'; note: string | null }
+  | { kind: 'free' };
 
 export function practiceRecords(
   sessions: readonly StatsSession[],
@@ -108,6 +111,7 @@ export function practiceRecords(
 
 function sessionOf(session: StatsSession): LongestSessionOf {
   if (session.kind === 'outside') return { kind: 'outside', note: session.note };
+  if (session.kind === 'free') return { kind: 'free' };
   if (session.kind !== 'song') return { kind: 'loop', loopId: session.loop_id };
   const { song_id: songId, source, song } = session;
   return { kind: 'song', songId, source, title: song?.title ?? null };

@@ -1,8 +1,9 @@
 /**
  * What the seed script writes: two users, their songs (by fixture name), each song's
- * recordings, loops and practice sessions, and its whole-song sessions (Unit 21), and
- * practice added by hand (Unit 22). Data only, with no client, so a unit test
- * can check it without the local stack (src/features/recordings/seedData.test.ts).
+ * recordings, loops and practice sessions, and its whole-song sessions (Unit 21), and each
+ * user's practice added by hand (Unit 22) and free practice sessions (Unit 23). Data only,
+ * with no client, so a unit test can check it without the local stack
+ * (src/features/recordings/seedData.test.ts).
  */
 import { addDays, dayKeyOf } from '../src/features/stats/days.ts';
 import type { Database, TablesInsert } from '../src/lib/database.types.ts';
@@ -29,6 +30,36 @@ export interface SeedSongSession {
   daysAgo: number;
   minutes: number;
   speedRatio: number;
+}
+
+/** Free practice (Unit 23): time to the metronome with no song, at the BPM and meter most of it was played at. */
+export interface SeedFreeSession {
+  daysAgo: number;
+  minutes: number;
+  bpm: number;
+  beatsPerBar: number;
+  beatUnit: number;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The `free_sessions` rows the seed inserts for a user. Here, not in seed.ts (which runs
+ * on import), so a test can check them without running the seed. `now` is the seed's clock.
+ */
+export function seedFreeSessionRows(
+  userId: string,
+  sessions: readonly SeedFreeSession[],
+  now: number,
+): TablesInsert<'free_sessions'>[] {
+  return sessions.map((session) => ({
+    user_id: userId,
+    started_at: new Date(now - session.daysAgo * DAY_MS).toISOString(),
+    duration_seconds: session.minutes * 60,
+    bpm: session.bpm,
+    beats_per_bar: session.beatsPerBar,
+    beat_unit: session.beatUnit,
+  }));
 }
 
 /** A recording as the app would have saved it: `url` is `parseSongLink`'s own form. */
@@ -81,6 +112,12 @@ export interface SeedUser {
   email: string;
   songs: SeedSong[];
   outside?: SeedOutside[];
+  /**
+   * Free practice sessions (Unit 23). Each on a day the user also practised a song, so
+   * the days practised and the streaks stats.spec.ts counts are as they were, and each
+   * shorter than the longest session (Multi Track's 14 minutes), which that spec names.
+   */
+  freeSessions?: SeedFreeSession[];
 }
 
 /**
@@ -111,6 +148,12 @@ export const seedUsers: SeedUser[] = [
       { daysAgo: 18, minutes: 10, note: 'Practice pad' },
       { daysAgo: 23, minutes: 12, note: 'Drumeo: paradiddles' },
       { daysAgo: 45, minutes: 13, note: null },
+    ],
+    // Warm-ups to the click. The latest is where the Free practice page opens: 96 in 6/8.
+    freeSessions: [
+      { daysAgo: 12, minutes: 5, bpm: 80, beatsPerBar: 4, beatUnit: 4 },
+      { daysAgo: 5, minutes: 9, bpm: 92, beatsPerBar: 4, beatUnit: 4 },
+      { daysAgo: 1, minutes: 6, bpm: 96, beatsPerBar: 6, beatUnit: 8 },
     ],
     songs: [
       {

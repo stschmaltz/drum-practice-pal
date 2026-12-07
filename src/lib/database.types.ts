@@ -3,6 +3,40 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Tables: {
+      free_sessions: {
+        Row: {
+          beat_unit: number;
+          beats_per_bar: number;
+          bpm: number;
+          created_at: string;
+          duration_seconds: number;
+          id: string;
+          started_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          beat_unit: number;
+          beats_per_bar: number;
+          bpm: number;
+          created_at?: string;
+          duration_seconds: number;
+          id?: string;
+          started_at: string;
+          user_id?: string;
+        };
+        Update: {
+          beat_unit?: number;
+          beats_per_bar?: number;
+          bpm?: number;
+          created_at?: string;
+          duration_seconds?: number;
+          id?: string;
+          started_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       loops: {
         Row: {
           created_at: string;

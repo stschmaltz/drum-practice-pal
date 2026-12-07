@@ -78,10 +78,17 @@ export function PlayPauseButton({
   snapshot,
   round = false,
   gate = canPlay,
+  onToggle,
 }: PlayerViewProps & {
   round?: boolean;
   /** When the button is on; the screen's Space key goes by the same gate. */
   gate?: PlayGate;
+  /**
+   * What a press does, where it is more than the player's own play or pause
+   * (Free practice's click starts again from beat one). The screen's Space
+   * key calls the same function. `player.togglePlay()` when absent.
+   */
+  onToggle?: () => void;
 }) {
   const running = isRunning(snapshot.status);
   const shape = round
@@ -94,7 +101,7 @@ export function PlayPauseButton({
       className={`${primaryButtonClass} ${shape}`}
       disabled={!gate(player, snapshot)}
       // No await before this: iOS only starts audio inside the tap itself.
-      onClick={() => player?.togglePlay()}
+      onClick={onToggle ?? (() => player?.togglePlay())}
     >
       <Icon name={running ? 'pause' : 'play'} className={round ? 'size-8' : 'size-6'} />
       <span className={round ? 'sr-only' : undefined}>{running ? 'Pause' : 'Play'}</span>
@@ -407,8 +414,11 @@ function SpeedSlider({
   );
 }
 
-/** The metronome's volume and the song's: the same slider, told apart on a phone by its icon. */
-function VolumeSlider({
+/**
+ * The metronome's volume and the song's: the same slider, told apart on a phone by its icon.
+ * Also the Free practice page's one volume (Unit 23).
+ */
+export function VolumeSlider({
   label,
   icon,
   volume,
@@ -498,13 +508,23 @@ function CountInControls({
   );
 }
 
-/** The metronome's sounds for this song, changeable while it plays. */
-function MetronomeVoiceControls({ player, snapshot }: PlayerViewProps) {
+/**
+ * The metronome's sounds for this player, changeable while it plays. Part of
+ * the controls bar; the Free practice page (Unit 23) draws it on its own.
+ */
+export function MetronomeVoiceControls({
+  player,
+  snapshot,
+  className = '',
+}: PlayerViewProps & {
+  /** For a screen that places the disclosure itself (Free practice). */
+  className?: string;
+}) {
   const voice = snapshot.metronomeVoice;
   return (
     // Closed by default: chosen once in a while, and open it would push the score
     // a screen down on a phone. Native details, so it needs no state or keys.
-    <details className="group text-sm lg:basis-full">
+    <details className={`group text-sm lg:basis-full ${className}`}>
       <summary className={disclosureSummaryClass}>
         <Icon name="metronome" />
         Metronome sounds

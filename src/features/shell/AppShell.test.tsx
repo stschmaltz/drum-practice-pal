@@ -32,13 +32,23 @@ describe('AppShell', () => {
     expect(screen.getByRole('main')).toHaveTextContent('At Stats');
   });
 
-  it('links to Songs, Stats and Settings in each nav', () => {
+  it('links to Songs, Free practice, Stats and Settings in each nav', () => {
     renderRoutes(routes, { path: '/' });
     expect(navs()).toHaveLength(2);
     for (const nav of navs()) {
       const links = within(nav).getAllByRole('link');
-      expect(links.map((link) => link.textContent)).toEqual(['Songs', 'Stats', 'Settings']);
-      expect(links.map((link) => link.getAttribute('href'))).toEqual(['/', '/stats', '/settings']);
+      expect(links.map((link) => link.textContent)).toEqual([
+        'Songs',
+        'Free practice',
+        'Stats',
+        'Settings',
+      ]);
+      expect(links.map((link) => link.getAttribute('href'))).toEqual([
+        '/',
+        '/practice',
+        '/stats',
+        '/settings',
+      ]);
     }
   });
 

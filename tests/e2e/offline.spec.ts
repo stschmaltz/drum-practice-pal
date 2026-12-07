@@ -15,9 +15,26 @@ import {
 } from './loopsPage';
 import { persistedCacheHolds } from './deviceCache';
 import { chooseSongAction } from './libraryPage';
-import { openFixture, openSongOverview, playButton } from './playerPage';
+import {
+  bpm,
+  chooseMeter,
+  FREE_CONTROLS,
+  FREE_PRACTICE_PATH,
+  only,
+  openFreePractice,
+  pageOverflow,
+  placedParts,
+  recordBeats,
+  recordedBeats,
+  tempoStep,
+  todayLine,
+  todayLineFor,
+} from './freePracticePage';
+import { openFixture, openSongOverview, playButton, visibleBottom } from './playerPage';
 import {
   backTo,
+  freeSessionCount,
+  freeSessionsOf,
   loopsOf,
   navLink,
   openPractice,
@@ -88,10 +105,19 @@ function deviceData(page: Page) {
  * `context.setOffline`, so the record knows which requests were sent offline.
  */
 function recordLoopWritesWhileOffline(context: BrowserContext) {
+  return recordWritesWhileOffline(context, 'PATCH', '/rest/v1/loops');
+}
+
+/** The same for free practice's sessions (Unit 23): an insert, by supabase-js or with keepalive. */
+function recordFreeSessionWritesWhileOffline(context: BrowserContext) {
+  return recordWritesWhileOffline(context, 'POST', '/rest/v1/free_sessions');
+}
+
+function recordWritesWhileOffline(context: BrowserContext, method: string, path: string) {
   let offline = false;
   const sent: string[] = [];
   context.on('request', (request) => {
-    if (offline && request.method() === 'PATCH' && request.url().includes('/rest/v1/loops')) {
+    if (offline && request.method() === method && request.url().includes(path)) {
       sent.push(request.url());
     }
   });
@@ -207,6 +233,130 @@ test('offline, the tab’s whole song is kept on the device and reaches the serv
   expect(sessions[0]).toMatchObject({ source: 'tab', speed_ratio: 1 });
   expect(Math.abs(sessions[0]!.duration_seconds - playedMs / 1000)).toBeLessThanOrEqual(1.5);
   expect(await sessionsOf(user)).toEqual([]);
+});
+
+test('offline, free practice opens and plays with no request, and its session reaches the server once, also after the page was closed offline', async ({
+  page,
+  context,
+  user,
+}) => {
+  test.setTimeout(120_000);
+  await shortSessions(page, 2);
+  await openFreePractice(page, user);
+  await serviceWorkerReady(page);
+  // The user's settings (the metronome's volume and sounds) are on the device.
+  await persistedCacheHolds(page, 'metronome_sound');
+
+  // Offline from the start: the page, the click's score and the sounds all come from the device.
+  const offline = recordFreeSessionWritesWhileOffline(context);
+  await offline.goingOffline();
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Free practice' })).toBeVisible();
+  await expect(banner(page)).toContainText("You're offline.");
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+
+  await tempoStep(page, 'Slower by 5 BPM').click();
+  await expect(bpm(page)).toHaveText('115');
+  await chooseMeter(page, '3/4');
+  await recordBeats(page);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  const startedPlaying = Date.now();
+  // It really plays: the beats of the bar come up from the player's own position.
+  await expect.poll(() => recordedBeats(page), { timeout: 10_000 }).toContain('3');
+  await page.waitForTimeout(3_000);
+  await playButton(page).click();
+  const playedMs = Date.now() - startedPlaying;
+  await expect(playButton(page)).toHaveText('Play');
+
+  await expect(page.getByTestId('session-waiting')).toContainText('saved on this device');
+  await expect.poll(() => outboxCount(page)).toBe(1);
+  expect(await freeSessionsOf(user)).toEqual([]);
+  // Offline is where the page is used (a jam space): it is still one window at every size,
+  // banner and all, and the line that says the practice is safe is in it (23 Test, bug 4).
+  expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+  const play = (await playButton(page).boundingBox())!;
+  expect(play.y + play.height).toBeLessThanOrEqual(await visibleBottom(page));
+  const kept = (await page.getByTestId('session-waiting').boundingBox())!;
+  expect(kept.y).toBeGreaterThanOrEqual(0);
+  expect(kept.y + kept.height).toBeLessThanOrEqual(await visibleBottom(page));
+
+  // The page is closed, not reloaded, and the app opened again, still offline: the device kept it.
+  await page.close();
+  const reopened = await context.newPage();
+  await reopened.goto(FREE_PRACTICE_PATH);
+  await expect(reopened.getByRole('heading', { level: 1, name: 'Free practice' })).toBeVisible();
+  await expect(playButton(reopened)).toBeEnabled({ timeout: 20_000 });
+  await expect.poll(() => outboxCount(reopened)).toBe(1);
+  expect(await freeSessionsOf(user)).toEqual([]);
+  // Offline, the app never even tried to send it.
+  expect(offline.sent).toEqual([]);
+
+  await offline.goingOnline();
+  await freeSessionCount(user).toBe(1);
+  await expect.poll(() => outboxCount(reopened)).toBe(0);
+  const [session] = await freeSessionsOf(user);
+  expect(session).toMatchObject({ bpm: 115, beats_per_bar: 3, beat_unit: 4 });
+  expect(Math.abs(session!.duration_seconds - playedMs / 1000)).toBeLessThanOrEqual(1.5);
+  // Once it is in, the page counts it and opens where the session was played.
+  await expect(todayLine(reopened)).toHaveText(
+    await todayLineFor(reopened, session!.started_at, 'Today: <1 min of free practice'),
+  );
+
+  // Opened again online: nothing is sent twice, and it was never a loop's or a song's.
+  await reopened.reload();
+  await expect(playButton(reopened)).toBeEnabled({ timeout: 20_000 });
+  await expect(bpm(reopened)).toHaveText('115');
+  await reopened.waitForTimeout(2_000);
+  expect(await freeSessionsOf(user)).toHaveLength(1);
+  expect(await sessionsOf(user)).toEqual([]);
+  expect(await songSessionsOf(user)).toEqual([]);
+  await expect.poll(() => outboxCount(reopened)).toBe(0);
+});
+
+// 23 Test, bug 4 (fixed in QA fix round 1): the banner takes its room from the page's spare
+// height, so the page is one window offline too and Play is where it was.
+test('offline on a phone the Free practice page is still one screen, with the “saved on this device” line in the window', async ({
+  page,
+  context,
+  user,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'phone',
+    'The phone: the window with the least to spare. design.spec.ts measures all three.',
+  );
+  await shortSessions(page, 2);
+  await openFreePractice(page, user);
+  await serviceWorkerReady(page);
+  await persistedCacheHolds(page, 'metronome_sound');
+  expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+  const online = await placedParts(page);
+
+  // The connection drops with the page open: nothing a hand is on moves.
+  await context.setOffline(true);
+  await expect(banner(page)).toContainText("You're offline.");
+  expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(online, FREE_CONTROLS));
+  expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+
+  // And opened offline from the start, it is laid out the same.
+  await page.reload();
+  await expect(banner(page)).toContainText("You're offline.");
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+  expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(online, FREE_CONTROLS));
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await page.waitForTimeout(3_000);
+  await playButton(page).click();
+  const waiting = page.getByTestId('session-waiting');
+  await expect(waiting).toContainText('saved on this device');
+  // Read without a scroll: above the tab bar, where a drummer who never scrolled sees it.
+  const line = (await waiting.boundingBox())!;
+  expect(line.y).toBeGreaterThanOrEqual(0);
+  expect(line.y + line.height).toBeLessThanOrEqual(await visibleBottom(page));
+  expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+  expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(online, FREE_CONTROLS));
 });
 
 test('offline, the library is readable and uploads are off, and the app opens on any route', async ({

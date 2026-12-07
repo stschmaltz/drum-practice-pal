@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import type { WeekStartDay } from '@/lib/schema';
 import { addDays, dateOfDayKey, dayKeyOf, daysBetween, nextDayKey, weekStartOf } from './days';
@@ -505,5 +506,51 @@ describe('weekly streaks in weeks that start on another day', () => {
     expect([...practiceWeekKeysIn([saturday], MONDAY)]).toEqual(['2026-11-09']);
     expect([...practiceWeekKeysIn([saturday], SUNDAY)]).toEqual(['2026-11-08']);
     expect([...practiceWeekKeysIn([saturday], 6)]).toEqual(['2026-11-14']);
+  });
+});
+
+describe('free practice (Unit 23)', () => {
+  it('a day of only free practice keeps the streak, and starts one with no song at all', () => {
+    const sessions = [
+      session(at(2026, 11, 24)),
+      freeStatsSession(at(2026, 11, 25)),
+      session(at(2026, 11, 26)),
+    ];
+    expect(currentStreak(sessions, at(2026, 11, 26, 18))).toBe(3);
+    expect(longestStreak(sessions)).toBe(3);
+    expect(currentStreak([freeStatsSession(at(2026, 11, 26))], at(2026, 11, 26, 18))).toBe(1);
+  });
+
+  it('a week of only free practice keeps the weekly streak, as it keeps the daily one', () => {
+    // Tuesday 10, Wednesday 18 and Thursday 26 November 2026: three calendar weeks running,
+    // the middle one with nothing but a click.
+    const sessions = [
+      session(at(2026, 11, 10)),
+      freeStatsSession(at(2026, 11, 18)),
+      session(at(2026, 11, 26)),
+    ];
+    expect(currentWeekStreak(sessions, at(2026, 11, 26, 20))).toBe(3);
+    expect(longestWeekStreak(sessions)).toBe(3);
+    expect(longestWeekStreakRun(sessions)).toEqual({
+      weeks: 3,
+      start: '2026-11-10',
+      end: '2026-11-26',
+    });
+    // Without it the run is broken: the week of the 16th has no practice day.
+    const without = [session(at(2026, 11, 10)), session(at(2026, 11, 26))];
+    expect(currentWeekStreak(without, at(2026, 11, 26, 20))).toBe(1);
+  });
+
+  it('starts a weekly streak with no song at all: free practice in two weeks running', () => {
+    const sessions = [freeStatsSession(at(2026, 11, 22)), freeStatsSession(at(2026, 11, 23))];
+    // A Sunday and the Monday after are two calendar weeks.
+    expect([...practiceWeekKeys(sessions)].sort()).toEqual(['2026-11-16', '2026-11-23']);
+    expect(currentWeekStreak(sessions, at(2026, 11, 23, 20))).toBe(2);
+    expect(isWeekStreak(currentWeekStreak(sessions, at(2026, 11, 23, 20)))).toBe(true);
+  });
+
+  it('counts a day once with practice added by hand on it too (Unit 22)', () => {
+    const entry = { kind: 'outside' as const, practised_on: '2026-11-26' };
+    expect(practiceDayKeys([entry, freeStatsSession(at(2026, 11, 26))]).size).toBe(1);
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import type { LoopStatsSession, StatsSession } from './totals';
@@ -99,6 +100,15 @@ describe('visitSummaryExtras, practice added by hand (Unit 22)', () => {
   it('is never what a sitting earned: it was added on Stats, not played', () => {
     const sessions: StatsSession[] = [outsideStatsSession('2026-11-27', 70)];
     expect(visitSummaryExtras(beganAt, sessions, [], now).earned).toEqual([]);
+  });
+});
+
+describe('visitSummaryExtras, free practice (Unit 23)', () => {
+  it('counts a day of only free practice in the streak', () => {
+    const sessions: StatsSession[] = [freeStatsSession(at(25)), session(at(26))];
+    expect(visitSummaryExtras(at(27, 18).getTime(), sessions, [], at(27, 18, 30)).streakDays).toBe(
+      3,
+    );
   });
 });
 

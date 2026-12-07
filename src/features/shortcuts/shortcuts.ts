@@ -215,7 +215,13 @@ export interface ShortcutHelpRow {
   keys: string[];
 }
 
-const HELP_ROWS: readonly { actions: ShortcutAction[]; label: string }[] = [
+/** What a screen's overlay says one or more actions do, in its own words. */
+export interface ShortcutHelpEntry {
+  actions: readonly ShortcutAction[];
+  label: string;
+}
+
+const HELP_ROWS: readonly ShortcutHelpEntry[] = [
   { actions: ['togglePlay'], label: 'Play or pause' },
   { actions: ['speedUp', 'speedDown'], label: 'Speed up or down 5%' },
   {
@@ -233,16 +239,25 @@ const HELP_ROWS: readonly { actions: ShortcutAction[]; label: string }[] = [
  * The overlay's rows, in reading order. Every action has one (a test checks).
  * With the single-letter shortcuts off, only the keys that still work are
  * listed, and a row left with none is dropped.
+ *
+ * `entries` is for a screen where only some keys work (Free practice, Unit
+ * 23): it lists those, in its own words, and the overlay shows nothing else.
+ * The song screens' rows when absent.
  */
-export function shortcutHelp({ characterKeys = true } = {}): ShortcutHelpRow[] {
-  return HELP_ROWS.map(({ actions, label }) => ({
-    label,
-    keys: Object.entries(KEY_BINDINGS)
-      .filter(
-        ([key, action]) => actions.includes(action) && (characterKeys || !isCharacterKey(key)),
-      )
-      .map(([key]) => KEY_LABELS[key] ?? key.toUpperCase()),
-  })).filter((row) => row.keys.length > 0);
+export function shortcutHelp({
+  characterKeys = true,
+  entries = HELP_ROWS,
+}: { characterKeys?: boolean; entries?: readonly ShortcutHelpEntry[] } = {}): ShortcutHelpRow[] {
+  return entries
+    .map(({ actions, label }) => ({
+      label,
+      keys: Object.entries(KEY_BINDINGS)
+        .filter(
+          ([key, action]) => actions.includes(action) && (characterKeys || !isCharacterKey(key)),
+        )
+        .map(([key]) => KEY_LABELS[key] ?? key.toUpperCase()),
+    }))
+    .filter((row) => row.keys.length > 0);
 }
 
 /** The help rows' actions, for the test that no action is left out of the overlay. */

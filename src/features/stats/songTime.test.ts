@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
-import { barShare, otherSongsLabel, songBarScale, timeBySong, type SongTimeLoop } from './songTime';
-import type { StatsSession } from './totals';
+import {
+  barShare,
+  otherSongsLabel,
+  songBarScale,
+  timeBySong,
+  timeRows,
+  type SongTimeLoop,
+} from './songTime';
+import type { FreeStatsSession, StatsSession } from './totals';
 
 const at = (year: number, month: number, day: number, hour = 12) =>
   new Date(year, month - 1, day, hour);
@@ -80,6 +87,7 @@ describe('timeBySong', () => {
     expect(timeBySong([session('verse', at(2026, 1, 1), 60)], loops, 'week', now)).toEqual({
       songs: [],
       other: null,
+      free: null,
       outside: null,
       totalSeconds: 0,
     });
@@ -447,5 +455,211 @@ describe('timeBySong, practice added by hand (Unit 22)', () => {
     const time = timeBySong([outsideStatsSession('2026-11-24', 60)], loops, 'week', now);
     expect(time.songs).toEqual([]);
     expect(songBarScale(time)).toBe(3600);
+  });
+});
+
+describe('free practice in where the time went (Unit 23)', () => {
+  const loops = [loop('verse', 'x'), loop('fill', 'y')];
+  let nextFree = 0;
+  const free = (date: Date, duration_seconds: number): FreeStatsSession => ({
+    kind: 'free',
+    id: `free-${(nextFree += 1)}`,
+    started_at: date.toISOString(),
+    duration_seconds,
+    bpm: 120,
+    beats_per_bar: 4,
+    beat_unit: 4,
+  });
+
+  it('is a row of its own, never part of Other, and the parts add up to the total', () => {
+    const time = timeBySong(
+      [
+        session('verse', at(2026, 11, 26), 300),
+        free(at(2026, 11, 25), 200),
+        free(at(2026, 11, 24), 100),
+        // A loop not in the list: the one thing "Other" holds here.
+        session('gone', at(2026, 11, 24), 50),
+      ],
+      loops,
+      'week',
+      now,
+    );
+
+    expect(time.free).toEqual({ seconds: 300 });
+    expect(time.other).toEqual({ songs: 0, seconds: 50 });
+    expect(time.songs.map((song) => [song.songId, song.seconds])).toEqual([['x', 300]]);
+    const parts =
+      time.songs.reduce((total, song) => total + song.seconds, 0) +
+      (time.other?.seconds ?? 0) +
+      (time.free?.seconds ?? 0);
+    expect(parts).toBe(time.totalSeconds);
+    expect(time.totalSeconds).toBe(650);
+  });
+
+  it('counts only the free practice of the period', () => {
+    const time = timeBySong(
+      [free(at(2026, 11, 26), 120), free(at(2026, 11, 1), 900)],
+      loops,
+      'week',
+      now,
+    );
+    expect(time.free).toEqual({ seconds: 120 });
+    expect(time.totalSeconds).toBe(120);
+    expect(timeBySong([free(at(2026, 11, 1), 900)], loops, 'week', now).free).toBeNull();
+  });
+
+  it('does not take one of the five named rows from a song', () => {
+    const many = Array.from({ length: 7 }, (_, index) => loop(`l${index}`, `s${index}`));
+    const sessions: StatsSession[] = many.map((each, index) =>
+      session(each.id, at(2026, 11, 25), (index + 1) * 60),
+    );
+    const time = timeBySong([...sessions, free(at(2026, 11, 25), 9000)], many, 'week', now);
+
+    expect(time.songs).toHaveLength(5);
+    expect(time.other).toEqual({ songs: 2, seconds: 60 + 120 });
+    expect(time.free).toEqual({ seconds: 9000 });
+  });
+
+  it('with nothing but free practice, the bar is scaled to it', () => {
+    const time = timeBySong([free(at(2026, 11, 26), 600)], loops, 'week', now);
+    expect(time.songs).toEqual([]);
+    expect(time.other).toBeNull();
+    expect(songBarScale(time)).toBe(600);
+  });
+
+  it('scales the bars to the longest named row, a song or free practice, never Other', () => {
+    const songs = [{ songId: 'x', title: 'Song x', seconds: 300 }];
+    expect(
+      songBarScale({
+        songs,
+        other: { songs: 3, seconds: 900 },
+        free: null,
+        outside: null,
+        totalSeconds: 1200,
+      }),
+    ).toBe(300);
+    expect(
+      songBarScale({
+        songs,
+        other: null,
+        free: { seconds: 500 },
+        outside: null,
+        totalSeconds: 800,
+      }),
+    ).toBe(500);
+    expect(
+      songBarScale({
+        songs,
+        other: null,
+        free: { seconds: 100 },
+        outside: null,
+        totalSeconds: 400,
+      }),
+    ).toBe(300);
+    expect(
+      songBarScale({
+        songs: [],
+        other: { songs: 0, seconds: 40 },
+        free: null,
+        outside: null,
+        totalSeconds: 40,
+      }),
+    ).toBe(40);
+  });
+
+  it('is drawn among the songs by its time, after a song with the same time, with Other last', () => {
+    const x = { songId: 'x', title: 'Song x', seconds: 300 };
+    const y = { songId: 'y', title: 'Song y', seconds: 100 };
+    const other = { songs: 2, seconds: 9999 };
+    const kinds = (free: number | null) =>
+      timeRows({
+        songs: [x, y],
+        other,
+        free: free === null ? null : { seconds: free },
+        outside: null,
+        totalSeconds: 0,
+      }).map((row) => (row.kind === 'song' ? row.songId : row.kind));
+
+    expect(kinds(500)).toEqual(['free', 'x', 'y', 'other']);
+    expect(kinds(200)).toEqual(['x', 'free', 'y', 'other']);
+    expect(kinds(300)).toEqual(['x', 'free', 'y', 'other']);
+    expect(kinds(100)).toEqual(['x', 'y', 'free', 'other']);
+    expect(kinds(50)).toEqual(['x', 'y', 'free', 'other']);
+    expect(kinds(null)).toEqual(['x', 'y', 'other']);
+  });
+
+  describe('beside practice added by hand (Unit 22)', () => {
+    it('each is a row of its own, neither in Other, and the four parts add up', () => {
+      const time = timeBySong(
+        [
+          session('verse', at(2026, 11, 26), 300),
+          free(at(2026, 11, 25), 200),
+          outsideStatsSession('2026-11-24', 10),
+          session('gone', at(2026, 11, 24), 50),
+        ],
+        loops,
+        'week',
+        now,
+      );
+
+      expect(time.free).toEqual({ seconds: 200 });
+      expect(time.outside).toEqual({ seconds: 600 });
+      expect(time.other).toEqual({ songs: 0, seconds: 50 });
+      expect(time.songs.map((song) => [song.songId, song.seconds])).toEqual([['x', 300]]);
+      expect(
+        time.songs.reduce((total, song) => total + song.seconds, 0) +
+          (time.free?.seconds ?? 0) +
+          (time.other?.seconds ?? 0) +
+          (time.outside?.seconds ?? 0),
+      ).toBe(time.totalSeconds);
+    });
+
+    it('is drawn among the songs, with the muted rows after: Other, then Outside the app last', () => {
+      const x = { songId: 'x', title: 'Song x', seconds: 300 };
+      const rows = timeRows({
+        songs: [x],
+        other: { songs: 2, seconds: 9999 },
+        free: { seconds: 100 },
+        outside: { seconds: 99_999 },
+        totalSeconds: 0,
+      }).map((row) => (row.kind === 'song' ? row.songId : row.kind));
+      expect(rows).toEqual(['x', 'free', 'other', 'outside']);
+      // With no song and no Other, free practice still comes before what was added by hand.
+      expect(
+        timeRows({
+          songs: [],
+          other: null,
+          free: { seconds: 1 },
+          outside: { seconds: 600 },
+          totalSeconds: 601,
+        }).map((row) => row.kind),
+      ).toEqual(['free', 'outside']);
+    });
+
+    it('is the bars’ scale when it is the longest named row, and outside time never is while it is there', () => {
+      const songs = [{ songId: 'x', title: 'Song x', seconds: 300 }];
+      const outside = { seconds: 3600 };
+      expect(
+        songBarScale({ songs, other: null, free: { seconds: 500 }, outside, totalSeconds: 0 }),
+      ).toBe(500);
+      expect(
+        songBarScale({ songs, other: null, free: { seconds: 100 }, outside, totalSeconds: 0 }),
+      ).toBe(300);
+      // No song named: free practice is the app's own time and is the scale, not the hour added by hand.
+      expect(
+        songBarScale({ songs: [], other: null, free: { seconds: 120 }, outside, totalSeconds: 0 }),
+      ).toBe(120);
+      expect(barShare(outside.seconds, 120)).toBe(1);
+      // Neither a song nor free practice: the larger of the two muted rows (Unit 22).
+      expect(
+        songBarScale({
+          songs: [],
+          other: { songs: 0, seconds: 40 },
+          free: null,
+          outside,
+          totalSeconds: 0,
+        }),
+      ).toBe(3600);
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
@@ -293,6 +294,18 @@ describe('practice added by hand (Unit 22)', () => {
       outsideStatsSession('2026-07-06', 10),
     ];
     expect(heatmapWeekCount(sessions, now)).toBe(21);
+  });
+});
+
+describe('practiceHeatmap, free practice (Unit 23)', () => {
+  it('marks a day of only free practice as practised', () => {
+    const sessions: StatsSession[] = [
+      freeStatsSession(at(2026, 11, 26), { duration_seconds: 900 }),
+    ];
+    const today = practiceHeatmap(sessions, now)
+      .flat()
+      .find((day) => day?.today);
+    expect(today).toMatchObject({ seconds: 900 });
   });
 });
 

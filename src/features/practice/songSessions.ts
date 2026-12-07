@@ -5,6 +5,7 @@
  */
 import type { OutsideSession } from '@/features/outside/outsideForm';
 import type { Database } from '@/lib/database.types';
+import type { FreeSession } from './freeSessions';
 import type { PracticeSession } from './sessions';
 import type { SongSessionRecord, SongSource } from './sessionTracker';
 
@@ -47,11 +48,13 @@ export type SongSession = Pick<SongSessionRow, (typeof SONG_SESSION_FIELDS)[numb
 export type LoopSession = PracticeSession & { kind?: 'loop' };
 
 /**
- * Every session of the user, of every kind: a loop's, a whole song's, and
- * practice added by hand (Unit 22), which has a day and no start. The streak,
- * Stats and the overview's summary count them all; each reader says which.
+ * Every session of the user, of every kind: a loop's, a whole song's, practice
+ * added by hand (Unit 22), which has a day and no start, and free practice's
+ * (Unit 23). The streak, Stats and the overview's summary count them all; each
+ * reader says which. A loop's is told from the rest with `isLoopPractice`
+ * (stats/sessionDay.ts).
  */
-export type AnySession = LoopSession | SongSession | OutsideSession;
+export type AnySession = LoopSession | SongSession | OutsideSession | FreeSession;
 
 /** The columns a client may insert (the song_sessions insert grant). created_at is the server's. */
 export const SONG_SESSION_INSERT_FIELDS = [

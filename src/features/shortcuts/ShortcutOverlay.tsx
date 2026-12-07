@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '@/components/icons';
 import { ghostButtonClass, sectionHeadingClass } from '@/components/styles';
-import { characterKeysLabel, shortcutHelp } from './shortcuts';
+import { characterKeysLabel, shortcutHelp, type ShortcutHelpEntry } from './shortcuts';
 import { useCharacterKeysOn } from './useCharacterKeysOn';
 
 /**
@@ -18,13 +18,28 @@ import { useCharacterKeysOn } from './useCharacterKeysOn';
  * `inert` while it is open: clicks, Tab and screen readers can't reach what
  * is behind it, wherever focus is. A click on its text leaves focus on
  * `<body>`, outside the dialog, so Tab is also kept on Close from the document.
+ *
+ * `entries` and `note` are for a screen where only some of the keys work
+ * (Free practice): it lists what does, and says nothing of loops.
  */
-export function ShortcutOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ShortcutOverlay({ open, ...overlay }: OverlayProps & { open: boolean }) {
   if (!open) return null;
-  return <OpenOverlay onClose={onClose} />;
+  return <OpenOverlay {...overlay} />;
 }
 
-function OpenOverlay({ onClose }: { onClose: () => void }) {
+interface OverlayProps {
+  onClose: () => void;
+  /** The rows to list; the song screens' when absent. */
+  entries?: readonly ShortcutHelpEntry[];
+  /** The line under the rows; the song screens' (fields, and the pedal's loop keys) when absent. */
+  note?: string;
+}
+
+/** Under the song screens' rows. */
+const SONG_SHORTCUTS_NOTE =
+  'Keys do nothing while you type in a field. A page-turner pedal that sends Page Up and Page Down, or the arrow keys, switches loops.';
+
+function OpenOverlay({ onClose, entries, note = SONG_SHORTCUTS_NOTE }: OverlayProps) {
   const titleId = useId();
   const characterKeys = useCharacterKeysOn();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -90,7 +105,7 @@ function OpenOverlay({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <dl className="flex flex-col divide-y divide-line text-sm">
-          {shortcutHelp({ characterKeys }).map((row) => (
+          {shortcutHelp({ characterKeys, entries }).map((row) => (
             <div key={row.label} className="flex items-baseline justify-between gap-4 py-2">
               <dt className="text-ink">{row.label}</dt>
               {/* At most half the row, so a narrow phone wraps the keys instead of squeezing the label. */}
@@ -113,10 +128,7 @@ function OpenOverlay({ onClose }: { onClose: () => void }) {
             Settings.
           </p>
         )}
-        <p className="text-sm text-ink-muted">
-          Keys do nothing while you type in a field. A page-turner pedal that sends Page Up and Page
-          Down, or the arrow keys, switches loops.
-        </p>
+        <p className="text-sm text-ink-muted">{note}</p>
       </div>
     </div>,
     document.body,

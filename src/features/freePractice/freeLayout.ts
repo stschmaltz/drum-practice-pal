@@ -1,0 +1,35 @@
+/**
+ * The Free practice page's layout (Unit 23, QA fix round 1), in one place
+ * because the page and its panel must agree: the page is one window
+ * (`fillsWindow` in src/lib/routes.ts), and it fits only while every gap and
+ * every reserved row is what was measured.
+ *
+ * The windows it is measured at (`tests/e2e/design.spec.ts`): no scrolling at
+ * 390 x 844, 390 x 664 (an iPhone's browser with its bars on show), 360 x 640
+ * and 844 x 390, nor offline at 390 x 844; at 375 x 553 and 320 x 568 it may
+ * scroll, with Play and the BPM in the window before any scroll.
+ */
+
+/**
+ * The gap between the page's blocks: 8 px, and wider only in a `tall` window
+ * (12 px on a phone, 16 px from 768 px). The base is the tight one, so a
+ * window without height to spare needs no override.
+ */
+export const stackGapClass = 'gap-2 tall:max-md:gap-3 tall:md:gap-4';
+
+/**
+ * The rows the page speaks in, there from the first render and filled in
+ * later, so a line that arrives moves nothing: today's line (or, in its
+ * place, that silent time isn't counted), the pause nobody pressed, and what
+ * became of a session that couldn't be sent. Fixed tracks: a line of text
+ * each, two for the session's (its words wrap on a phone). What is longer
+ * than its track overflows downward and pushes nothing; the session's is
+ * last because it can be tallest (a refusal with "Try again").
+ *
+ * In a short window (a phone on its side) the rows sit under the controls,
+ * and there is width where there is no height: today's line and the pause
+ * share a row (they are never both long, and the silent line is only said
+ * while the click runs, when nothing has paused), over the session's.
+ */
+export const statusRowsClass =
+  'grid shrink-0 grid-rows-[1.25rem_1.25rem_2.5rem] text-sm short:grid-cols-[2fr_3fr] short:grid-rows-[repeat(2,1.25rem)] short:gap-x-6';

@@ -9,7 +9,13 @@ import type { WeekStartDay } from '@/lib/schema';
 import { countLabel } from './statLabels';
 import { isLoopPractice } from './sessionDay';
 import { longestStreak, longestWeekStreak } from './streak';
-import type { LoopStatsSession, OutsideStatsSession, SongStatsSession, StatsLoop } from './totals';
+import type {
+  FreeStatsSession,
+  LoopStatsSession,
+  OutsideStatsSession,
+  SongStatsSession,
+  StatsLoop,
+} from './totals';
 
 export type BadgeId =
   | 'streak-3'
@@ -68,13 +74,14 @@ export interface BadgeProgress {
 export interface BadgeInput {
   /**
    * Every kind: streaks (in days and in weeks) and hours count a whole song's
-   * sessions (Unit 21) and practice added by hand (Unit 22); passes count
-   * loops' alone, which are the only ones with passes.
+   * sessions (Unit 21), practice added by hand (Unit 22) and free practice's
+   * (Unit 23); passes count loops' alone, which are the only ones with passes.
    */
   sessions: readonly (
     | Pick<LoopStatsSession, 'kind' | 'started_at' | 'duration_seconds' | 'repeats'>
     | Pick<SongStatsSession, 'kind' | 'started_at' | 'duration_seconds'>
     | Pick<OutsideStatsSession, 'kind' | 'practised_on' | 'duration_seconds'>
+    | Pick<FreeStatsSession, 'kind' | 'started_at' | 'duration_seconds'>
   )[];
   loops: readonly Pick<StatsLoop, 'song_id' | 'status'>[];
   /** The day the account's week begins on: what the week streaks are counted in. */

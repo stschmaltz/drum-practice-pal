@@ -20,8 +20,14 @@ import {
   logSession,
   type LogSessionResult,
 } from './sessionsApi';
+import { freeSessionFromRecord } from './freeSessions';
 import { sessionFromRecord, type PracticeSession } from './sessions';
-import { isSongSessionRecord, type SessionRecord, type TrackedRecord } from './sessionTracker';
+import {
+  isFreeSessionRecord,
+  isSongSessionRecord,
+  type SessionRecord,
+  type TrackedRecord,
+} from './sessionTracker';
 import { songSessionFromRecord, type AnySession } from './songSessions';
 
 /** One loop's practice history, newest first. */
@@ -33,7 +39,11 @@ export function useLoopSessions(loopId: string) {
   });
 }
 
-/** Every session of the user, loops' and whole songs', oldest first: the streak, the Stats page and the badges. */
+/**
+ * Every session of the user, loops', whole songs' and free practice's, oldest
+ * first: the streak, the Stats page, the badges, and where the Free practice
+ * page starts from.
+ */
 export function useAllSessions() {
   const user = useSignedInUser();
   return useQuery({
@@ -48,22 +58,34 @@ export function useAllSessions() {
  * request). A loop's session joins its loop's history if that is cached, and
  * any session joins the list of every session. The server alone knows what
  * else moved: the loop's last_practiced_at or the song's last_played_at, and
- * with them the order of the Songs list's "recently practised".
+ * with them the order of the Songs list's "recently practised". A free
+ * session (Unit 23) moves no loop and no song, so it only joins the list.
  */
 export function sessionLogged(queryClient: QueryClient, userId: string, record: TrackedRecord) {
   // The streak and the totals count it at once, as the song overview's practice summary does.
   const everyKey = sessionKeys.every(userId);
-  const logged: AnySession = isSongSessionRecord(record)
-    ? songSessionFromRecord(record, cachedSongTitle(queryClient, userId, record.songId))
-    : sessionFromRecord(record);
+  const logged = loggedSession(queryClient, userId, record);
   queryClient.setQueryData<AnySession[]>(everyKey, (sessions) =>
     sessions && !sessions.some((session) => session.id === record.id)
       ? [...sessions, logged]
       : sessions,
   );
   void queryClient.invalidateQueries({ queryKey: everyKey });
+  if (isFreeSessionRecord(record)) return;
   if (!isSongSessionRecord(record)) loopSessionLogged(queryClient, userId, record);
   refreshSongsWhenIdle(queryClient, userId);
+}
+
+/** The row a just-logged record will read back as, by its kind. */
+function loggedSession(
+  queryClient: QueryClient,
+  userId: string,
+  record: TrackedRecord,
+): AnySession {
+  if (isFreeSessionRecord(record)) return freeSessionFromRecord(record);
+  return isSongSessionRecord(record)
+    ? songSessionFromRecord(record, cachedSongTitle(queryClient, userId, record.songId))
+    : sessionFromRecord(record);
 }
 
 /** The song's name from its row, cached by the screen it was played on; null if it isn't. */
@@ -97,9 +119,11 @@ function refreshSongsWhenIdle(queryClient: QueryClient, userId: string) {
 /**
  * A session refused because its loop (or its song) is gone, deleted on
  * another device: nothing to log, but the lists still show it, and the song
- * page would go on looping it. Read them again.
+ * page would go on looping it. Read them again. Free practice has nothing
+ * that could be gone, and nothing to read again.
  */
 export function sessionTargetGone(queryClient: QueryClient, userId: string, record: TrackedRecord) {
+  if (isFreeSessionRecord(record)) return;
   if (isSongSessionRecord(record)) refreshSongsWhenIdle(queryClient, userId);
   else refetchLoopsWhenIdle(queryClient, userId);
 }

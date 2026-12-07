@@ -49,6 +49,13 @@ export const TEMPO_CHANGE_BAR_TEMPOS: readonly number[] = Array.from(
   (_, barIndex) => (barIndex < 8 ? 120 : 90),
 );
 
+/**
+ * How often `runFor` has the fake synth report its position while it sounds.
+ * alphaTab's reports come about every 10 ms; a test only needs them well
+ * inside the silence the session tracker takes for a gap (SOUND_PROOF_GAP_MS).
+ */
+export const SOUND_STEP_MS = 1000;
+
 export class FakePlayerEngine implements PlayerEngine {
   private readonly emitter = createEmitter<EngineEvents>();
   mount: EngineMount | null = null;
@@ -61,10 +68,20 @@ export class FakePlayerEngine implements PlayerEngine {
   loadSoundFont = vi.fn<PlayerEngine['loadSoundFont']>(() => this.soundFont);
   setLayout = vi.fn();
   setCursorScroll = vi.fn<PlayerEngine['setCursorScroll']>();
+  /**
+   * Whether alphaTab's synth would be sounding: the last `stateChanged` fired
+   * said it plays, and no pause or stop has been asked for since.
+   */
+  sounding = false;
+
   play = vi.fn();
   unlockAudio = vi.fn();
-  pause = vi.fn();
-  stop = vi.fn();
+  pause = vi.fn(() => {
+    this.sounding = false;
+  });
+  stop = vi.fn(() => {
+    this.sounding = false;
+  });
   seek = vi.fn();
   setSpeed = vi.fn();
   setMetronomeVolume = vi.fn();
@@ -89,7 +106,43 @@ export class FakePlayerEngine implements PlayerEngine {
   }
 
   fire<K extends keyof EngineEvents>(event: K, payload: EngineEvents[K]): void {
+    if (event === 'stateChanged') {
+      this.sounding = (payload as EngineEvents['stateChanged']).playing;
+    }
     this.emitter.emit(event, payload);
+  }
+
+  /**
+   * Lets `ms` pass as alphaTab would live through them: the clock moves in
+   * steps, and for as long as the synth sounds it reports its position at the
+   * start and at each step, which is the only proof the app has that anything
+   * was heard (free practice counts no time without it). Paused or stopped,
+   * nothing is reported.
+   *
+   * `advance` moves the clock: `Date` alone unless given (pass
+   * `vi.advanceTimersByTime` where the timers are faked too). A machine
+   * asleep, or a phone whose sound the system took away, is not this: move
+   * the clock with `vi.setSystemTime` and nothing is reported in between.
+   */
+  runFor(
+    ms: number,
+    advance: (stepMs: number) => void = (stepMs) => vi.setSystemTime(Date.now() + stepMs),
+  ): void {
+    const report = () => {
+      if (this.sounding) this.fire('position', { tick: this.soundingTick() });
+    };
+    // At once too: a synth that sounds reports within milliseconds, also after a sleep.
+    report();
+    for (let left = ms; left > 0; left -= SOUND_STEP_MS) {
+      advance(Math.min(left, SOUND_STEP_MS));
+      report();
+    }
+  }
+
+  /** A tick the service takes for the bars being played: the start of the range set last, or of the song. */
+  private soundingTick(): number {
+    const range = this.setPlaybackRange.mock.lastCall?.[0] as { startTick: number } | null;
+    return range?.startTick ?? 0;
   }
 
   /**

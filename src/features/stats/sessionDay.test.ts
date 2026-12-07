@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { heatmapWeekCount, practiceHeatmap } from './heatmap';
-import { compareSessions, isLoopPractice, isOutsidePractice, sessionDay } from './sessionDay';
+import {
+  compareSessions,
+  isFreePractice,
+  isLoopPractice,
+  isOutsidePractice,
+  sessionDay,
+} from './sessionDay';
 import { currentStreak, practiceDayKeys } from './streak';
 import { appSecondsOnDay, secondsByDay, statsTotals, type StatsSession } from './totals';
 
@@ -36,6 +43,28 @@ describe('sessionDay', () => {
     expect(kinds.map(isOutsidePractice)).toEqual([true, false, false]);
     expect(kinds.map(isLoopPractice)).toEqual([false, false, true]);
     expect(isLoopPractice({ kind: 'loop' as const })).toBe(true);
+  });
+
+  it('picks free practice out of every kind', () => {
+    const kinds: StatsSession[] = [
+      outsideStatsSession('2026-11-26', 30),
+      songStatsSession(new Date(2026, 10, 26)),
+      loopSession(new Date(2026, 10, 26).toISOString()),
+      freeStatsSession(new Date(2026, 10, 26)),
+    ];
+    expect(kinds.map(isFreePractice)).toEqual([false, false, false, true]);
+  });
+
+  it('takes free practice (Unit 23) as timed practice: its day from its start, no loop, not added by hand', () => {
+    const evening = new Date(2026, 10, 26, 23, 50);
+    const free = freeStatsSession(evening);
+    expect(sessionDay(free)).toBe('2026-11-26');
+    expect(isLoopPractice(free)).toBe(false);
+    expect(isOutsidePractice(free)).toBe(false);
+    // In a day's order it goes by its start like a loop's, after that day's entry added by hand.
+    const morning = loopSession(new Date(2026, 10, 26, 9).toISOString());
+    const sameDay = outsideStatsSession('2026-11-26', 30);
+    expect([free, sameDay, morning].sort(compareSessions)).toEqual([sameDay, morning, free]);
   });
 
   it('orders by day, practice added by hand first in its day, then by start', () => {

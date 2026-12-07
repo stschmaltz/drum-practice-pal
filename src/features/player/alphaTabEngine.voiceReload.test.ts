@@ -91,6 +91,7 @@ vi.mock('@/features/library/parseScore', () => ({ loadGuitarPro: vi.fn() }));
 const { createAlphaTabEngine } = await import('./alphaTabEngine');
 
 const COWBELL: MetronomeVoice = { ...DEFAULT_METRONOME_VOICE, sound: 'cowbell' };
+const CLAVES: MetronomeVoice = { ...COWBELL, accentSound: 'claves' };
 
 function setup() {
   stub.apis.length = 0;
@@ -159,6 +160,100 @@ describe('a metronome voice change while playing', () => {
     expect(api.tickPosition).toBe(9600);
   });
 
+  // From 23 Test: two changes close together (the sound, then beat one's; or two arrow
+  // keys on the select). Each is a rebuild, and the second can land in any window of the first.
+  it('a second change before the first new MIDI is in plays again once, from the same tick', () => {
+    const { engine, api, states, alphaTabPlays } = setup();
+    engine.play();
+    alphaTabPlays();
+    api.tickPosition = 4800;
+    states.length = 0;
+    api.play.mockClear();
+
+    engine.setMetronomeVoice(COWBELL);
+    engine.setMetronomeVoice(CLAVES);
+    api.midiLoaded.fire();
+    api.midiLoaded.fire();
+    alphaTabPlays();
+
+    expect(api.play).toHaveBeenCalledTimes(1);
+    expect(api.tickPosition).toBe(4800);
+    expect(states).toEqual([]);
+  });
+
+  it('a second change after the first restart was asked for, before alphaTab says it plays, is started again too', () => {
+    const { engine, api, states, ticks, alphaTabPlays } = setup();
+    engine.play();
+    alphaTabPlays();
+    api.tickPosition = 4800;
+    states.length = 0;
+    api.play.mockClear();
+
+    engine.setMetronomeVoice(COWBELL);
+    api.midiLoaded.fire();
+    expect(api.play).toHaveBeenCalledTimes(1);
+    // alphaTab has been told to play and has not said so yet: the second change stops it again.
+    engine.setMetronomeVoice(CLAVES);
+    api.midiLoaded.fire();
+
+    expect(api.play).toHaveBeenCalledTimes(2);
+    expect(api.tickPosition).toBe(4800);
+    alphaTabPlays();
+    // Neither stop nor either start was the user's.
+    expect(states).toEqual([]);
+    expect(ticks).not.toContain(0);
+  });
+
+  it('a "playing" from the first restart, arriving after the second change, does not end the hiding early', () => {
+    const { engine, api, states, alphaTabPlays } = setup();
+    engine.play();
+    alphaTabPlays();
+    api.tickPosition = 4800;
+    states.length = 0;
+    api.play.mockClear();
+
+    engine.setMetronomeVoice(COWBELL);
+    api.midiLoaded.fire();
+    engine.setMetronomeVoice(CLAVES);
+    // On its way from the worker since the first restart: alphaTab plays, then stops for the new MIDI.
+    alphaTabPlays();
+    api.playerState = PAUSED;
+    api.playerStateChanged.fire({ state: PAUSED });
+    api.midiLoaded.fire();
+    alphaTabPlays();
+
+    expect(api.play).toHaveBeenCalledTimes(2);
+    expect(states).toEqual([]);
+  });
+
+  it('a pause after two changes close together still starts nothing again', () => {
+    const { engine, api, alphaTabPlays } = setup();
+    engine.play();
+    alphaTabPlays();
+    api.play.mockClear();
+
+    engine.setMetronomeVoice(COWBELL);
+    api.midiLoaded.fire();
+    engine.setMetronomeVoice(CLAVES);
+    engine.pause();
+    api.midiLoaded.fire();
+
+    expect(api.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('a change while paused starts nothing, however many', () => {
+    const { engine, api } = setup();
+    api.tickPosition = 1920;
+
+    engine.setMetronomeVoice(COWBELL);
+    api.midiLoaded.fire();
+    engine.setMetronomeVoice(CLAVES);
+    api.midiLoaded.fire();
+
+    expect(api.play).not.toHaveBeenCalled();
+    expect(api.tickPosition).toBe(1920);
+  });
+
   it('starts nothing again after a pause during the rebuild', () => {
     const { engine, api, alphaTabPlays } = setup();
     engine.play();
@@ -170,5 +265,24 @@ describe('a metronome voice change while playing', () => {
     api.midiLoaded.fire();
 
     expect(api.play).not.toHaveBeenCalled();
+  });
+});
+
+// 23 Test, round 2: free practice takes a position as proof that the click sounds, and
+// alphaTab reports one for every move too (a seek, a stop's return to the start, a change
+// of speed), with no sample played. The engine says which a position is.
+describe('what a reported position is', () => {
+  it('one for samples the output played is passed on as it is, and one for a move is marked a seek', () => {
+    const { engine, api, alphaTabPlays } = setup();
+    const reported: unknown[] = [];
+    engine.on('position', (position) => reported.push(position));
+    engine.play();
+    alphaTabPlays();
+
+    api.playerPositionChanged.fire({ currentTick: 960, isSeek: false });
+    api.playerPositionChanged.fire({ currentTick: 0, isSeek: true });
+    api.playerPositionChanged.fire({ currentTick: 10, isSeek: false });
+
+    expect(reported).toEqual([{ tick: 960 }, { tick: 0, seek: true }, { tick: 10 }]);
   });
 });

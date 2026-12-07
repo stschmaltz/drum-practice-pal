@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { Icon } from '@/components/icons';
 import { ProgressBar } from '@/components/ProgressMarks';
-import { focusRing, inputClass } from '@/components/styles';
+import { focusRing, inputClass, stepperEndClass, stepperStepClass } from '@/components/styles';
 import type { SpeedGate } from '@/features/player/controlGates';
 import type { PlayerService, PlayerSnapshot } from '@/features/player/PlayerService';
 import {
@@ -20,16 +20,6 @@ import { useLoopSpeed } from './useLoopSpeed';
 import { useTypedValue } from './useTypedValue';
 import { fullSpeedFraction, fullSpeedLabel } from './mastery';
 
-/**
- * The stepper's ±5% ends: its own rounded ends, the full height of the pill. Narrower under
- * 360 px (`PRACTICE_ROW_NARROW`'s 22.5rem), so a 320 px phone fits the practice band's speed
- * and Play side by side with no sideways scroll (20 batch 8). The row at full size is about
- * 334 px, but its width is its text's (the BPM's digits, the font), so the switch is not at
- * that width: on CI's fonts it was 335 px, a pixel more than a 334 px window.
- */
-const endButtonClass = `inline-flex w-14 max-[22.5rem]:w-12 shrink-0 flex-col items-center justify-center self-stretch rounded-full text-ink transition-colors duration-150 hover:bg-raised-hover disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`;
-/** The ±1 BPM steps beside the BPM: quiet text, still a 44 px target. */
-const bpmStepClass = `inline-flex min-h-touch min-w-touch items-center justify-center rounded-full text-xs font-semibold text-ink-muted tabular-nums transition-colors duration-150 hover:bg-raised-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`;
 /** The two values, tapped to type: on the pill's fill, so they light up a step above it. */
 const valueButtonClass = 'hover:bg-raised-hover';
 
@@ -72,7 +62,7 @@ export function PracticeSpeed({
       <div className="flex items-stretch rounded-full border border-line bg-raised p-1">
         <button
           type="button"
-          className={endButtonClass}
+          className={stepperEndClass}
           disabled={!canSetSpeed}
           aria-label={`Slower by ${SPEED_STEP_PERCENT}%`}
           onClick={() => setSpeed(nudgeSpeedRatio(ratio, -SPEED_STEP_PERCENT))}
@@ -100,7 +90,7 @@ export function PracticeSpeed({
           <div className="flex items-center">
             <button
               type="button"
-              className={bpmStepClass}
+              className={stepperStepClass}
               disabled={bpmOff}
               aria-label={`Slower by ${BPM_STEP} BPM`}
               onClick={() => stepBpm(-BPM_STEP)}
@@ -122,7 +112,7 @@ export function PracticeSpeed({
             </TapToType>
             <button
               type="button"
-              className={bpmStepClass}
+              className={stepperStepClass}
               disabled={bpmOff}
               aria-label={`Faster by ${BPM_STEP} BPM`}
               onClick={() => stepBpm(BPM_STEP)}
@@ -133,7 +123,7 @@ export function PracticeSpeed({
         </div>
         <button
           type="button"
-          className={endButtonClass}
+          className={stepperEndClass}
           disabled={!canSetSpeed}
           aria-label={`Faster by ${SPEED_STEP_PERCENT}%`}
           onClick={() => setSpeed(nudgeSpeedRatio(ratio, SPEED_STEP_PERCENT))}
@@ -162,7 +152,7 @@ export function PracticeSpeed({
  * the value. Text left as it was shown sets nothing, so a ratio shown rounded
  * (70.8333% as 71%) isn't rewritten as the rounded one by a look.
  */
-function TapToType({
+export function TapToType({
   label,
   tapLabel,
   shown,

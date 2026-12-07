@@ -1,7 +1,8 @@
 /**
- * The one answer to "which day was this practice on" (Unit 22). Pure. A loop's
- * or a whole song's session has an instant, `started_at`, and its day is the
- * local day that instant falls on in the device's zone. Practice added by hand
+ * The one answer to "which day was this practice on" (Unit 22). Pure. A loop's,
+ * a whole song's or a free practice session (Unit 23) has an instant,
+ * `started_at`, and its day is the local day that instant falls on in the
+ * device's zone. Practice added by hand
  * (`kind: 'outside'`) has a day and no instant, `practised_on`, and its day is
  * that date itself: never an instant made from it, which would move it to
  * another day once the zone it was made in is gone (checklist 7, "A calendar
@@ -10,9 +11,9 @@
  */
 import { dayKeyOfIso, type DayKey } from './days';
 
-/** Practice with an instant: a loop's session (no mark, or `loop`) or a whole song's. */
+/** Practice with an instant: a loop's session (no mark, or `loop`), a whole song's, or free practice's. */
 export interface TimedPractice {
-  kind?: 'loop' | 'song';
+  kind?: 'loop' | 'song' | 'free';
   started_at: string;
 }
 
@@ -40,13 +41,21 @@ export function isOutsidePractice<T extends { kind?: string }>(
   return session.kind === 'outside';
 }
 
+/** Whether it is free practice's (Unit 23): the metronome with no song, so a BPM and a meter and no speed. */
+export function isFreePractice<T extends { kind?: string }>(
+  session: T,
+): session is Extract<T, { kind: 'free' }> {
+  return session.kind === 'free';
+}
+
 /**
  * Whether it is a loop's session: the only kind with a loop, a speed on a loop
- * and passes. Rows from practice_sessions carry no mark.
+ * and passes. Rows from practice_sessions carry no mark. With four kinds, "not
+ * a whole song's" is not "a loop's": every reader of loops asks this.
  */
 export function isLoopPractice<T extends { kind?: string }>(
   session: T,
-): session is Exclude<T, { kind: 'song' } | { kind: 'outside' }> {
+): session is Exclude<T, { kind: 'song' } | { kind: 'outside' } | { kind: 'free' }> {
   return session.kind === undefined || session.kind === 'loop';
 }
 

@@ -1,8 +1,13 @@
 import { expect, it } from 'vitest';
 import { isNavItemActive, NAV_ITEMS } from './navItems';
 
-it('lists Songs, Stats and Settings', () => {
-  expect(NAV_ITEMS.map((item) => item.label)).toEqual(['Songs', 'Stats', 'Settings']);
+it('lists Songs, Free practice, Stats and Settings', () => {
+  expect(NAV_ITEMS.map((item) => item.label)).toEqual([
+    'Songs',
+    'Free practice',
+    'Stats',
+    'Settings',
+  ]);
 });
 
 it.each([
@@ -10,6 +15,7 @@ it.each([
   ['/songs/abc', 'Songs'],
   ['/songs/abc/loops/def', 'Songs'],
   ['/songs/abc/play', 'Songs'],
+  ['/practice', 'Free practice'],
   ['/stats', 'Stats'],
   ['/settings', 'Settings'],
   ['/no-such-page', null],

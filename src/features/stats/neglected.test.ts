@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
@@ -245,5 +246,12 @@ describe('practice added by hand (Unit 22)', () => {
       outsideStatsSession('2026-11-26', 60),
     ];
     expect(neglectedLoops(sessions, loops, now).map((each) => each.loop.id)).toEqual(['verse']);
+  });
+});
+
+describe('neglectedLoops, free practice (Unit 23)', () => {
+  it('practising to the click is no practice of a loop', () => {
+    const sessions: StatsSession[] = [session('verse', daysAgo(10)), freeStatsSession(daysAgo(0))];
+    expect(found(sessions, [loop('verse')])).toEqual([['verse', 10]]);
   });
 });

@@ -122,6 +122,12 @@ export const dangerPanelClass = `rounded-control ${dangerSurface} p-3`;
 /** An error that is a card of its own on the page (a failed load, unsaved practice). */
 export const dangerCardClass = `rounded-card ${dangerSurface}`;
 
+/**
+ * A line that says something is not as asked, with an alert icon before it,
+ * while the screen carries on (a player on the default settings).
+ */
+export const warningNoteClass = 'flex items-start gap-2 text-sm text-warning';
+
 /** A section's heading inside a page: an h2, or a fieldset's legend. */
 export const sectionHeadingClass = 'text-lg font-bold tracking-tight';
 
@@ -158,3 +164,17 @@ export const inlineIconClass = 'mr-1.5 inline-block align-[-0.2em]';
 
 /** A field's label above it. */
 export const labelClass = 'text-sm font-medium text-ink-soft';
+
+/**
+ * A stepper's big steps (the practice screen's ±5%, Free practice's ±5 BPM):
+ * the pill's own rounded ends, its full height. Narrower under 360 px
+ * (`PRACTICE_ROW_NARROW`'s 22.5rem), so a 320 px phone fits the practice
+ * band's speed and Play side by side with no sideways scroll (20 batch 8).
+ * The row at full size is about 334 px, but its width is its text's (the
+ * BPM's digits, the font), so the switch is not at that width: on CI's fonts
+ * it was 335 px, a pixel more than a 334 px window.
+ */
+export const stepperEndClass = `inline-flex w-14 max-[22.5rem]:w-12 shrink-0 flex-col items-center justify-center self-stretch rounded-full text-ink ${motion} hover:bg-raised-hover disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`;
+
+/** A stepper's small steps (±1 BPM) beside its value: quiet text, still a 44 px target. */
+export const stepperStepClass = `inline-flex min-h-touch min-w-touch items-center justify-center rounded-full text-xs font-semibold text-ink-muted tabular-nums ${motion} hover:bg-raised-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`;

@@ -43,6 +43,21 @@ export async function songSessionsOf(user: E2eUser) {
 export const songSessionCount = (user: E2eUser, options?: { timeout?: number }) =>
   expect.poll(async () => (await songSessionsOf(user)).length, options);
 
+/** The user's free practice sessions (Unit 23: the metronome with no song), oldest first. */
+export async function freeSessionsOf(user: E2eUser) {
+  const { data, error } = await admin
+    .from('free_sessions')
+    .select('id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit')
+    .eq('user_id', user.id)
+    .order('started_at');
+  if (error) throw error;
+  return data;
+}
+
+/** Polls the database for how many free practice sessions the user has. */
+export const freeSessionCount = (user: E2eUser, options?: { timeout?: number }) =>
+  expect.poll(async () => (await freeSessionsOf(user)).length, options);
+
 export async function loopsOf(user: E2eUser) {
   const { data, error } = await admin
     .from('loops')
@@ -122,6 +137,26 @@ export async function addSessions(
 }
 
 /**
+ * Puts a free practice session (Unit 23) on the user's record, by the service
+ * role: time the page then counts in today's line without a spec playing it.
+ * Throws when the table refuses it.
+ */
+export async function addFreeSession(
+  user: E2eUser,
+  session: { startedAt: Date; seconds: number; bpm?: number },
+): Promise<void> {
+  const inserted = await admin.from('free_sessions').insert({
+    user_id: user.id,
+    started_at: session.startedAt.toISOString(),
+    duration_seconds: session.seconds,
+    bpm: session.bpm ?? 100,
+    beats_per_bar: 4,
+    beat_unit: 4,
+  });
+  if (inserted.error) throw inserted.error;
+}
+
+/**
  * Puts loops on the user's one song, by the service role: for a spec that
  * needs more loops than are worth saving one by one through the form (a list
  * long enough to scroll). The page reads them when the song is opened next.
@@ -176,7 +211,7 @@ export const backTo = (page: Page, title: string) =>
 export const sessionLogged = (page: Page) => page.getByTestId('session-logged');
 
 /** The bottom tabs on a phone, the sidebar from 768 px; only one is on show. */
-export const navLink = (page: Page, name: 'Songs' | 'Stats' | 'Settings') =>
+export const navLink = (page: Page, name: 'Songs' | 'Free practice' | 'Stats' | 'Settings') =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name });
 
 /**
@@ -244,11 +279,12 @@ interface SentSessionsWindow {
  * Records every session insert the page sends from its next load on, by
  * wrapping `fetch`: Playwright's own request events don't say whether a
  * request was sent with `keepalive`. A loop's sessions by default; a whole
- * song's (Unit 21) with `table: 'song_sessions'`.
+ * song's (Unit 21) with `table: 'song_sessions'`, free practice's (Unit 23)
+ * with `table: 'free_sessions'`.
  */
 export async function recordSentSessions(
   page: Page,
-  table: 'practice_sessions' | 'song_sessions' = 'practice_sessions',
+  table: 'practice_sessions' | 'song_sessions' | 'free_sessions' = 'practice_sessions',
 ): Promise<void> {
   await page.addInitScript((path) => {
     const sent: SentSession[] = [];

@@ -9,9 +9,20 @@ import { randomUuid } from '@/lib/randomUuid';
 import { sessionMinPlaySeconds } from './debugPractice';
 import { startKeepaliveSend } from './keepaliveSends';
 import { logSessionOnExit } from './sessionsApi';
-import { countRepeat, observe, type TrackedRecord, type TrackerState } from './sessionTracker';
+import {
+  countRepeat,
+  observe,
+  proveSounding,
+  type TrackedRecord,
+  type TrackerState,
+} from './sessionTracker';
 import { sittingProgress, tallySitting, type SittingProgress, type SittingTally } from './sittings';
-import { trackerFeed, type WholeSong } from './trackerFeed';
+import {
+  trackerFeed,
+  type FreePractice,
+  type TrackerFeedInput,
+  type WholeSong,
+} from './trackerFeed';
 import {
   keepSessionForNextSignIn,
   logSessionUnobserved,
@@ -38,6 +49,17 @@ interface Departure {
 const STAYING: Departure = { leaving: false, via: 'mutation' };
 
 /**
+ * The Free practice page's feed (Unit 23): what its click is set to, and the
+ * moment past which its sound no longer counts (`countsUntil`, the page's idle
+ * stop: a click left running is paused there, and a timer that fires late, on
+ * a laptop that slept, must not add the hours in between). Null for no limit.
+ * `countsUntil` must keep its identity between renders.
+ */
+export interface FreePracticeFeed extends FreePractice {
+  countsUntil?: () => number | null;
+}
+
+/**
  * Logs practice for a player screen: feeds what is being practised (the loop,
  * or on the play screen the whole song from the tab or a recording: Unit 21),
  * whether it sounds and its speed to the session tracker (sessionTracker.ts
@@ -47,6 +69,13 @@ const STAYING: Departure = { leaving: false, via: 'mutation' };
  * song, and a recording on show is that source, timed from the video's own
  * `playing` (hidden page or not) at its rate. A loop's practice screen leaves
  * it out: "Show whole song" there is still the loop's time.
+ *
+ * `free` is the Free practice page's (Unit 23): its player's click is free
+ * practice, timed with the page hidden too, under the click's BPM and meter.
+ * Because nobody is watching then, its time counts only while the player
+ * proves it sounds: every position the synth reports is handed to the tracker
+ * (`proveSounding`), and a silence between two of them is a gap, so a laptop
+ * that slept with the click on has not practised.
  *
  * - While the page is on show a session goes through the usual mutation.
  * - From a hidden page or `pagehide` it goes with `keepalive`, which the
@@ -73,6 +102,7 @@ export function usePracticeTracker(
   snapshot: Pick<PlayerSnapshot, 'status' | 'speedRatio'>,
   activeLoopId: string | null,
   wholeSong: WholeSong | null = null,
+  free: FreePracticeFeed | null = null,
 ) {
   const auth = useAuth();
   const user = useSignedInUser();
@@ -90,7 +120,19 @@ export function usePracticeTracker(
   const { status, speedRatio } = snapshot;
   const userId = user.id;
   // What the page-level listeners read: they outlive the render that set them up.
-  const latest = useRef({ loopId: activeLoopId, status, speedRatio, wholeSong });
+  const latest = useRef<Omit<TrackerFeedInput, 'pageHidden'>>({
+    loopId: activeLoopId,
+    status,
+    speedRatio,
+    wholeSong,
+    free,
+  });
+  // Read at each sync, not kept: the limit moves with every press on the page.
+  const countsUntil = free?.countsUntil;
+  const latestCountsUntil = useRef(countsUntil);
+  useEffect(() => {
+    latestCountsUntil.current = countsUntil;
+  }, [countsUntil]);
   // Held here because `pagehide` can't wait for anything, the session included.
   const accessToken = useRef(auth.session?.access_token ?? null);
   useEffect(() => {
@@ -203,20 +245,24 @@ export function usePracticeTracker(
     [queryClient, sendNow, sendOnExit, signedOutSince, userId],
   );
 
+  /**
+   * The tracker's clock: never past the limit the screen set (free practice's idle
+   * stop). What sounded after it isn't practice, however late the tracker hears of it.
+   */
+  const trackerNow = useCallback(() => {
+    const limit = latestCountsUntil.current?.() ?? null;
+    return limit === null ? Date.now() : Math.min(Date.now(), limit);
+  }, []);
+
   /** Shows the tracker where things stand now, and sends the session that ended, if one did. */
   const sync = useCallback(
     ({ leaving, via }: Departure) => {
       const hidden = document.visibilityState === 'hidden';
-      const now = Date.now();
+      const now = trackerNow();
       const feed = trackerFeed({ ...latest.current, pageHidden: hidden });
       const step = observe(
         tracker.current,
-        {
-          now,
-          target: leaving ? null : feed.target,
-          phase: feed.phase,
-          speedRatio: feed.speedRatio,
-        },
+        { ...feed, now, target: leaving ? null : feed.target },
         { newId: randomUuid, minPlaySeconds: sessionMinPlaySeconds() },
       );
       tracker.current = step.state;
@@ -231,7 +277,7 @@ export function usePracticeTracker(
       // A hidden page may never run another line, so nothing sent from it can wait for an answer.
       send(step.ended, hidden ? 'keepalive' : via);
     },
-    [send],
+    [send, trackerNow],
   );
 
   // Every change the tracker cares about. The loop and the speed arrive in one
@@ -244,11 +290,22 @@ export function usePracticeTracker(
   const recordingPlaying = recording?.playing ?? false;
   const recordingBuffering = recording?.buffering ?? false;
   const recordingRate = recording?.rate ?? 1;
+  const isFree = free !== null;
+  const clickBpm = free?.click.bpm ?? 0;
+  const clickBeatsPerBar = free?.click.beatsPerBar ?? 0;
+  const clickBeatUnit = free?.click.beatUnit ?? 0;
+  const clickSilent = free?.silent ?? false;
   useEffect(() => {
     latest.current = {
       loopId: activeLoopId,
       status,
       speedRatio,
+      free: isFree
+        ? {
+            click: { bpm: clickBpm, beatsPerBar: clickBeatsPerBar, beatUnit: clickBeatUnit },
+            silent: clickSilent,
+          }
+        : null,
       wholeSong:
         songId === null
           ? null
@@ -275,6 +332,11 @@ export function usePracticeTracker(
     recordingPlaying,
     recordingBuffering,
     recordingRate,
+    isFree,
+    clickBpm,
+    clickBeatsPerBar,
+    clickBeatUnit,
+    clickSilent,
     sync,
   ]);
 
@@ -287,6 +349,21 @@ export function usePracticeTracker(
       tracker.current = countRepeat(tracker.current);
     });
   }, [player]);
+
+  // Free practice's proof of sound. The synth reports a position only for samples it
+  // has played, from its audio thread and its worker by messages, never from a timer:
+  // so they keep coming in a background tab, whose timers are throttled, and stop when
+  // the machine sleeps or the system takes the sound away. Straight from the player,
+  // not through a render: a hidden page may draw nothing for minutes.
+  useEffect(() => {
+    if (!player || !isFree) return;
+    return player.on('position', ({ seek }) => {
+      // The synth also reports where it moved to (a change of tempo, a stop's return to
+      // the start), sound or no sound: only a position for samples played is proof.
+      if (seek) return;
+      tracker.current = proveSounding(tracker.current, trackerNow());
+    });
+  }, [player, isFree, trackerNow]);
 
   // Through a ref, so the listeners below are set up once: their cleanup ends
   // the open session, which must only happen when the screen really goes.

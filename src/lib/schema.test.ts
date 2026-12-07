@@ -9,6 +9,10 @@ import {
   METRONOME_VOLUME_MAX,
   METRONOME_VOLUME_MIN,
   LOOP_NAME_MAX_LENGTH,
+  FREE_BEAT_UNITS,
+  FREE_BEATS_PER_BAR_MAX,
+  FREE_BPM_MAX,
+  FREE_BPM_MIN,
   SESSION_MAX_DURATION_SECONDS,
   OUTSIDE_MINUTES_MAX,
   OUTSIDE_MINUTES_MIN,
@@ -177,6 +181,57 @@ describe('matches the migrations', () => {
     );
     expect(songSessions).toContain(
       `speed_ratio between ${SPEED_RATIO_MIN} and ${SPEED_RATIO_MAX.toFixed(1)}`,
+    );
+  });
+
+  it('free sessions: duration, BPM and meter bounds', () => {
+    const freeSessions = readMigration('20261206010000_free_sessions.sql');
+    expect(freeSessions).toContain(
+      `check (duration_seconds >= 0 and duration_seconds <= ${SESSION_MAX_DURATION_SECONDS})`,
+    );
+    expect(freeSessions).toContain(`check (bpm between ${FREE_BPM_MIN} and ${FREE_BPM_MAX})`);
+    expect(freeSessions).toContain(`check (beats_per_bar between 1 and ${FREE_BEATS_PER_BAR_MAX})`);
+    expect(freeSessions).toContain(`check (beat_unit in (${FREE_BEAT_UNITS.join(', ')}))`);
+  });
+
+  it('free sessions: the migration is additive, so the build before it runs unchanged on the new schema', () => {
+    const sql = readMigration('20261206010000_free_sessions.sql')
+      // Comments say what other tables do; only statements count.
+      .replace(/--.*$/gm, '');
+    // The trigger function's body has semicolons of its own: keep it in one piece.
+    const statements = sql
+      .replace(/\$\$[\s\S]*?\$\$/g, (body) => body.replaceAll(';', '\u0000'))
+      .split(';')
+      .map((statement) => statement.replaceAll('\u0000', ';').trim().replace(/\s+/g, ' '))
+      .filter((statement) => statement !== '');
+
+    // Something was read: an empty list would pass everything below.
+    expect(statements.length).toBeGreaterThanOrEqual(10);
+    for (const statement of statements) {
+      // Every statement makes or guards something of this table's own.
+      expect(statement).toMatch(/free_sessions/);
+      // Nothing that exists is dropped, renamed, rewritten or given new rows.
+      expect(statement).not.toMatch(/^(drop|truncate|update|delete|insert|comment)\b/i);
+      expect(statement).not.toMatch(/\b(rename|drop column|drop constraint|or replace)\b/i);
+      if (/^alter\b/i.test(statement)) {
+        expect(statement).toBe('alter table public.free_sessions enable row level security');
+      }
+    }
+    // No other table of the app is named in a statement at all: no trigger on it, no column for it.
+    for (const other of [
+      'songs',
+      'loops',
+      'practice_sessions',
+      'song_sessions',
+      'song_links',
+      'user_settings',
+    ]) {
+      expect(statements.join('\n')).not.toMatch(new RegExp(`public\\.${other}\\b`));
+    }
+    // What a client may do with it: read its own, insert its own columns, and nothing else.
+    expect(statements).toContain('revoke all on public.free_sessions from anon, authenticated');
+    expect(statements.some((statement) => /^grant (update|delete|all)\b/i.test(statement))).toBe(
+      false,
     );
   });
 

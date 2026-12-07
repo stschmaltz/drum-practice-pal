@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { createAdminClient, findUserIdsByEmail } from '../../scripts/supabase-admin.ts';
 import { appUrl, expect, signIn, signInEmailFor, test, type E2eUser } from './auth';
 import { textSpillingOutOf } from './designPage';
-import { navLink, sessionsOf } from './practicePage';
+import { freeSessionsOf, navLink, sessionsOf } from './practicePage';
 
 // Units 16 and 17: every number on the Stats page is worked out on the device
 // from the user's sessions and loops. These work the same numbers out again
@@ -15,15 +15,29 @@ const admin = createAdminClient();
 const DEMO_EMAIL = 'demo@drumpal.test';
 
 /**
- * Every session of the user, loops', whole songs' (Unit 21) and practice added
- * by hand (Unit 22), read with the service role. A whole song's has no loop and
- * no passes, and names its song; one added by hand has neither, only a day.
+ * Every session of the user, loops', whole songs' (Unit 21), practice added by
+ * hand (Unit 22) and free practice's (Unit 23), read with the service role. A
+ * whole song's has no loop and no passes, and names its song; one added by hand
+ * has neither, only a day; free practice's has neither a loop nor a song.
  */
 async function everySessionOf(user: E2eUser) {
   const loopSessions = (await sessionsOf(user)).map((session) => ({
     ...session,
     song: null as { id: string; title: string } | null,
     outside: false,
+    free: false,
+  }));
+  const freeSessions = (await freeSessionsOf(user)).map((row) => ({
+    id: row.id,
+    loop_id: null as string | null,
+    started_at: row.started_at,
+    duration_seconds: row.duration_seconds,
+    // No speed: a free session has a BPM, which nothing on the Stats page shows.
+    speed_ratio: 1,
+    repeats: 0,
+    song: null as { id: string; title: string } | null,
+    outside: false,
+    free: true,
   }));
   const { data, error } = await admin
     .from('song_sessions')
@@ -42,8 +56,9 @@ async function everySessionOf(user: E2eUser) {
     repeats: 0,
     song: { id: row.song_id, title: row.song.title },
     outside: false,
+    free: false,
   }));
-  return [...loopSessions, ...songSessions, ...(await outsideSessionsOf(user))];
+  return [...loopSessions, ...songSessions, ...freeSessions, ...(await outsideSessionsOf(user))];
 }
 
 /**
@@ -69,6 +84,7 @@ async function outsideSessionsOf(user: E2eUser) {
       repeats: 0,
       song: null as { id: string; title: string } | null,
       outside: true,
+      free: false,
     };
   });
 }
@@ -356,7 +372,11 @@ async function expectLoopProgress(page: Page, sessions: Session[], loops: LoopRo
   }
 }
 
-/** "Where the time went" for a period that starts at `start`: each song's minutes, most first. */
+/**
+ * "Where the time went" for a period that starts at `start`: each song's
+ * minutes, most first, and free practice's (Unit 23) in a row of its own among
+ * them, after any song with as much time.
+ */
 async function expectSongTimes(
   page: Page,
   sessions: Session[],
@@ -365,11 +385,17 @@ async function expectSongTimes(
 ) {
   const bySong = new Map<string, { title: string; seconds: number }>();
   let outsideSeconds = 0;
+  let freeSeconds = 0;
   for (const session of sessions) {
     if (start !== null && Date.parse(session.started_at) < start.getTime()) continue;
     // Practice added by hand is a row of its own, after the songs (Unit 22).
     if (session.outside) {
       outsideSeconds += session.duration_seconds;
+      continue;
+    }
+    // Free practice is a row of its own too, ranked among the songs (Unit 23).
+    if (session.free) {
+      freeSeconds += session.duration_seconds;
       continue;
     }
     // A whole song's session names its song; a loop's goes to its loop's.
@@ -380,13 +406,30 @@ async function expectSongTimes(
     song.seconds += session.duration_seconds;
     bySong.set(of.id, song);
   }
-  const expected = [...bySong.values()]
-    .sort((a, b) => b.seconds - a.seconds || a.title.localeCompare(b.title))
-    .map((song) => `${song.title}${minutesText(song.seconds)}`);
+  const songs = [...bySong.values()].sort(
+    (a, b) => b.seconds - a.seconds || a.title.localeCompare(b.title),
+  );
+  const expected = songs.map((song) => `${song.title}${minutesText(song.seconds)}`);
   // The seed and the fixture below have five songs or fewer: no "Other" row.
   expect(expected.length).toBeLessThanOrEqual(5);
   if (outsideSeconds > 0) expected.push(`Outside the app${minutesText(outsideSeconds)}`);
   await expect(page.getByTestId('song-time')).toHaveText(expected);
+
+  const list = page.getByRole('list', { name: 'Practice time by song' });
+  if (freeSeconds === 0) {
+    await expect(page.getByTestId('free-time')).toHaveCount(0);
+    return;
+  }
+  // Every row in order: the songs and free practice by their time, then practice added by
+  // hand (already last in `expected`), and nothing else.
+  const rows = [...expected];
+  const after = songs.findIndex((song) => song.seconds < freeSeconds);
+  rows.splice(after === -1 ? songs.length : after, 0, `Free practice${minutesText(freeSeconds)}`);
+  await expect(list.getByRole('listitem')).toHaveText(rows);
+  await expect(page.getByTestId('free-time').getByRole('link')).toHaveAttribute(
+    'href',
+    '/practice',
+  );
 }
 
 /** Play time per local day. */
@@ -645,11 +688,15 @@ test('every number on the seed user’s page is what their sessions in the datab
   if (!id) throw new Error(`${DEMO_EMAIL} is missing: run npm run db:seed`);
   const demo = { id, email: DEMO_EMAIL };
   const sessions = await everySessionOf(demo);
-  // The seed logs sessions of both kinds; a test on none would pass on zeros.
+  // The seed logs sessions of every kind; a test on none would pass on zeros.
   expect(sessions.filter((session) => session.loop_id !== null).length).toBeGreaterThan(0);
   expect(sessions.filter((session) => session.song !== null).length).toBeGreaterThan(0);
   // ...and practice added by hand (Unit 22).
   expect(sessions.filter((session) => session.outside).length).toBeGreaterThan(0);
+  expect(
+    sessions.filter((session) => session.free).length,
+    'The seed user has no free practice sessions (Unit 23): run npm run db:seed',
+  ).toBeGreaterThan(0);
   const loops = await loopsWithSongOf(demo);
 
   await signInAsSeedUser(page, demo, '/stats');
@@ -766,6 +813,64 @@ async function seedPractice(user: E2eUser) {
   if (sessions.error) throw sessions.error;
   return { verse };
 }
+
+// Unit 23: free practice (the metronome with no song) counts in everything about time,
+// and has a row of its own where the time went; nothing about loops moves.
+test('free practice counts in the time, the days and the streak, in a row of its own', async ({
+  page,
+  user,
+}) => {
+  await seedPractice(user);
+  const noon = (daysBack: number) => {
+    const day = midnight(daysBack);
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).toISOString();
+  };
+  // Three days with nothing but free practice, joining the songs' days into one run; the
+  // longest of them is the user's longest session, and the most time of any row.
+  const free = await admin.from('free_sessions').insert(
+    [
+      { daysBack: 3, seconds: 2400, bpm: 104 },
+      { daysBack: 4, seconds: 480, bpm: 92 },
+      { daysBack: 5, seconds: 45, bpm: 80 },
+    ].map(({ daysBack, seconds, bpm }) => ({
+      user_id: user.id,
+      started_at: noon(daysBack),
+      duration_seconds: seconds,
+      bpm,
+      beats_per_bar: 6,
+      beat_unit: 8,
+    })),
+  );
+  if (free.error) throw free.error;
+
+  await signIn(page, user, '/');
+  // Today back to five days ago: the three free days carry the streak through. And the weeks
+  // (weekly streaks, merged with Unit 22): those six days with the session nine days ago are
+  // two calendar weeks running or three, by the weekday this runs on.
+  const header = headerStreakText(await everySessionOf(user));
+  expect(header).toMatch(/^Practice streak: 6 days, [23] weeks$/);
+  await expect(page.getByTestId('streak')).toHaveText(header);
+
+  await navLink(page, 'Stats').click();
+  await choosePeriod(page, 'All time');
+  const sessions = await everySessionOf(user);
+  expect(sessions.filter((session) => session.free)).toHaveLength(3);
+  const loops = await loopsWithSongOf(user);
+  await expectTotals(page, totalsBetween(sessions, loops, null, null));
+  await expectSongTimes(page, sessions, loops, null);
+  await expectWholePage(page, sessions, loops);
+  // 40 minutes to the click: the longest session, named for what it was, and the first row.
+  await expect(page.getByTestId('record-session')).toHaveText('40 min');
+  await expect(page.getByTestId('record-session-when')).toHaveText(/^Free practice, /);
+  await expect(
+    page.getByRole('list', { name: 'Practice time by song' }).getByRole('listitem').first(),
+  ).toHaveText('Free practice48 min');
+
+  await choosePeriod(page, 'Week');
+  const weekStart = midnight(6);
+  await expectTotals(page, totalsBetween(sessions, loops, weekStart, null));
+  await expectSongTimes(page, sessions, loops, weekStart);
+});
 
 // The latest Sunday and the Saturday before it are one Monday week and two Sunday weeks,
 // whatever day this runs on: so the weekly streak is there only once the week starts on Sunday.
@@ -1551,7 +1656,7 @@ async function addYearsOfPractice(user: E2eUser): Promise<Session[]> {
     if (inserted.error) throw inserted.error;
   }
   return rows
-    .map((row): Session => ({ ...row, song: null, outside: false }))
+    .map((row): Session => ({ ...row, song: null, outside: false, free: false }))
     .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
 }
 

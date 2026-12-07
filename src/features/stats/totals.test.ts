@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { nextDayKey } from './days';
 import { practiceHeatmap } from './heatmap';
+import { isLoopPractice } from './sessionDay';
 import { countLabel } from './statLabels';
 import {
   appSecondsOnDay,
@@ -635,5 +637,76 @@ describe('practice added by hand (Unit 22): counted as time and days, by its dat
     expect(addedSecondsOnDay(sessions, '2026-11-26')).toBe(45 * 60);
     expect(addedSecondsOnDay(sessions, '2026-11-25')).toBe(60 * 60);
     expect(addedSecondsOnDay(sessions, '2026-11-24')).toBe(0);
+  });
+});
+
+describe('free practice (Unit 23)', () => {
+  it('counts towards the time and the days practised', () => {
+    const sessions: StatsSession[] = [
+      session(at(2026, 11, 25), { duration_seconds: 60 }),
+      songStatsSession(at(2026, 11, 25), { duration_seconds: 120 }),
+      freeStatsSession(at(2026, 11, 26), { duration_seconds: 600 }),
+    ];
+    expect(statsTotals(sessions, [], 'week', now)).toEqual({ seconds: 780, days: 2, mastered: 0 });
+  });
+
+  it('counts in the period before, so a week is compared with all of the last', () => {
+    const sessions: StatsSession[] = [
+      freeStatsSession(at(2026, 11, 26), { duration_seconds: 600 }),
+      freeStatsSession(at(2026, 11, 17), { duration_seconds: 300 }),
+    ];
+    expect(previousTotals(sessions, [], 'week', now)).toEqual({
+      seconds: 300,
+      days: 1,
+      mastered: 0,
+    });
+  });
+
+  it('counts in the last two weeks', () => {
+    const days = dailyPractice(
+      [freeStatsSession(at(2026, 11, 26), { duration_seconds: 300 })],
+      now,
+    );
+    expect(days.at(-1)).toMatchObject({ seconds: 300, today: true });
+  });
+
+  it('is practice history on its own: a user with no song has stats', () => {
+    expect(hasPracticeHistory([freeStatsSession(at(2026, 11, 26))], [])).toBe(true);
+  });
+
+  it('is no loop’s latest session', () => {
+    const latest = latestSessionTimes([
+      session(at(2026, 11, 20), { loop_id: 'loop-a' }),
+      freeStatsSession(at(2026, 11, 26)),
+    ]);
+    expect([...latest]).toEqual([['loop-a', at(2026, 11, 20).getTime()]]);
+  });
+
+  it('is told apart from a loop’s session, which may carry no mark', () => {
+    expect(isLoopPractice(session(at(2026, 11, 20)))).toBe(true);
+    expect(isLoopPractice(freeStatsSession(at(2026, 11, 20)))).toBe(false);
+    expect(isLoopPractice(songStatsSession(at(2026, 11, 20)))).toBe(false);
+  });
+
+  it('is the app’s own time on its day in the "Add practice" form, never time added by hand (Unit 22)', () => {
+    const sessions: StatsSession[] = [
+      freeStatsSession(at(2026, 11, 26, 9), { duration_seconds: 10 * 60 }),
+      session(at(2026, 11, 26, 18), { duration_seconds: 5 * 60 }),
+      outsideStatsSession('2026-11-26', 30),
+    ];
+    expect(appSecondsOnDay(sessions, '2026-11-26')).toBe(15 * 60);
+    expect(addedSecondsOnDay(sessions, '2026-11-26')).toBe(30 * 60);
+  });
+
+  it('is told apart from practice added by hand: both count, each on its own day', () => {
+    const sessions: StatsSession[] = [
+      freeStatsSession(at(2026, 11, 25), { duration_seconds: 600 }),
+      outsideStatsSession('2026-11-26', 30),
+    ];
+    expect(statsTotals(sessions, [], 'week', now)).toEqual({
+      seconds: 600 + 1800,
+      days: 2,
+      mastered: 0,
+    });
   });
 });

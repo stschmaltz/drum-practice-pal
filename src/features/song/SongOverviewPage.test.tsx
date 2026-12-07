@@ -102,12 +102,9 @@ function serve(
     if (call.table === 'song_links') return links.answer(call);
     // Monday weeks, the default, unless a test serves another day.
     if (call.table === 'user_settings') return ok({ week_starts_on: 1 });
-    if (
-      call.table === 'practice_sessions' ||
-      call.table === 'song_sessions' ||
-      call.table === 'outside_practice'
-    )
+    if (/^(practice|song|free)_sessions$/.test(call.table) || call.table === 'outside_practice') {
       return ok([]);
+    }
     // "A recording was opened": the database answers with the time it kept.
     const played = opArgs(call, 'update')?.[0] as { last_played_at?: string } | undefined;
     if (played?.last_played_at) return ok({ last_played_at: played.last_played_at });

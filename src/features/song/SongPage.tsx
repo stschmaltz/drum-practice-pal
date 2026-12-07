@@ -502,7 +502,8 @@ function practisedOn(
   const target = practiceTargetOf(loop?.id ?? null, wholeSong);
   if (target === null) return null;
   if (target.kind === 'loop') return loopPractised(loop);
-  return songPractised(target.songId, target.source);
+  // Free practice has a page of its own (Unit 23) and is never what a song's screen practises.
+  return target.kind === 'song' ? songPractised(target.songId, target.source) : null;
 }
 
 /**

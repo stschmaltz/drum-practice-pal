@@ -6,7 +6,7 @@ import { SignOutButton } from '@/features/auth/SignOutButton';
 import { OfflineBanner } from '@/features/offline/OfflineBanner';
 import { useOutboxReplay } from '@/features/offline/useOutboxReplay';
 import { useSignedInUser } from '@/lib/auth';
-import { showsScore } from '@/lib/routes';
+import { fillsWindow, showsScore } from '@/lib/routes';
 import { isNavItemActive, NAV_ITEMS } from './navItems';
 
 // Bottom tabs below 768 px (md), a sidebar from there up: the same split the
@@ -17,11 +17,20 @@ export function AppShell() {
   useOutboxReplay();
   // The score is the app's most important spot: a screen that draws it takes the
   // whole width beside the sidebar. Other pages keep a readable line length.
-  const fullWidth = showsScore(useLocation().pathname);
+  const { pathname } = useLocation();
+  const fullWidth = showsScore(pathname);
+  // A screen that is one window (Free practice) is given the window's height to lay itself
+  // out in: `main` is a column as tall as the window, the banner takes what it needs at the
+  // top, and the screen (`flex-1`) has the rest, so the banner's coming moves nothing at
+  // the screen's foot.
+  const oneWindow = fillsWindow(pathname);
 
   return (
     <div className="min-h-dvh md:flex">
-      <aside className="hidden md:sticky md:top-0 md:flex md:h-dvh md:w-sidebar md:shrink-0 md:flex-col md:gap-8 md:border-r md:border-line md:bg-surface md:p-4">
+      {/* Four nav items (Unit 23) no longer fit a phone on its side (390 px tall) at the full
+          gaps: they are tighter in a short window, and a window shorter still scrolls the
+          sidebar itself, never the page (a player screen there is laid out as one screen). */}
+      <aside className="hidden md:sticky md:top-0 md:flex md:h-dvh md:w-sidebar md:shrink-0 md:flex-col md:gap-8 md:overflow-y-auto md:border-r md:border-line md:bg-surface md:p-4 short:gap-3 short:pt-2">
         <p className="px-2 pt-2">
           <Wordmark />
         </p>
@@ -52,7 +61,7 @@ export function AppShell() {
       <main
         className={`mx-auto w-full min-w-0 p-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:p-gutter ${
           fullWidth ? '' : 'max-w-5xl'
-        }`}
+        } ${oneWindow ? 'flex min-h-dvh flex-col' : ''}`}
       >
         {/* On a screen with a score its room stays once shown, so the score doesn't move. */}
         <OfflineBanner keepsRoom={fullWidth} />

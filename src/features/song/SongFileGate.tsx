@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Icon } from '@/components/icons';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { LoadingLine } from '@/components/StatusMessages';
+import { warningNoteClass } from '@/components/styles';
 import type { Song } from '@/features/library/songForm';
 import { useSongFile } from '@/features/library/useSongs';
 import {
@@ -79,7 +80,7 @@ export function SongFileGate({
   return (
     <>
       {settings.isLoadingError && (
-        <p className="flex items-start gap-2 text-sm text-warning">
+        <p className={warningNoteClass}>
           <Icon name="alert" className="mt-0.5 size-4" />
           Couldn't load your settings, so the player is using the defaults.
         </p>

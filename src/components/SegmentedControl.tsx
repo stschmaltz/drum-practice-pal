@@ -25,6 +25,7 @@ export function SegmentedControl<T extends string | number>({
   disabled = false,
   onChange,
   className = '',
+  optionClassName = '',
 }: {
   label?: string;
   labelledBy?: string;
@@ -34,6 +35,11 @@ export function SegmentedControl<T extends string | number>({
   disabled?: boolean;
   onChange: (value: T) => void;
   className?: string;
+  /**
+   * Added to every option's label, for a control with more options than a phone has room
+   * for at the usual padding (Free practice's six meters).
+   */
+  optionClassName?: string;
 }) {
   const name = useId();
   return (
@@ -45,7 +51,7 @@ export function SegmentedControl<T extends string | number>({
       className={`${segmentTrackClass} ${className}`}
     >
       {options.map((option) => (
-        <label key={String(option.value)} className={segmentOptionClass}>
+        <label key={String(option.value)} className={`${segmentOptionClass} ${optionClassName}`}>
           <input
             type="radio"
             className="sr-only"

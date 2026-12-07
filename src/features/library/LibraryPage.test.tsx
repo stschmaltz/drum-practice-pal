@@ -167,6 +167,18 @@ describe('LibraryPage', () => {
       await screen.findByText('No songs yet. Upload a Guitar Pro file to start your library.'),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Upload a Guitar Pro file')).toBeInTheDocument();
+    // A way to sound before any upload (Unit 23): a quiet link, beside the upload, never instead of it.
+    expect(screen.getByRole('link', { name: 'Or start with free practice' })).toHaveAttribute(
+      'href',
+      '/practice',
+    );
+  });
+
+  it('offers free practice only while the library is known to be empty', async () => {
+    serveLibrary(library);
+    renderLibrary();
+    await screen.findByRole('list');
+    expect(screen.queryByRole('link', { name: /free practice/i })).not.toBeInTheDocument();
   });
 
   it('shows a load error with a retry that recovers', async () => {

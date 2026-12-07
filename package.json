@@ -18,6 +18,7 @@
     "test:watch": "vitest",
     "e2e": "playwright test",
     "fixtures": "tsx scripts/generate-fixtures.ts",
+    "click-score": "tsx scripts/generate-click-score.ts",
     "drum-kit": "tsx scripts/extract-drum-kit.ts",
     "icons": "tsx scripts/generate-icons.ts",
     "db:start": "supabase start",
