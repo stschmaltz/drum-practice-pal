@@ -3,6 +3,7 @@
  * total, its bar, its caption and its table row always agree. Pure.
  */
 import { COPY_LOCALE } from '@/lib/copyLocale';
+import { isWeekStreak } from './streak';
 
 /**
  * A count as the page writes it: grouped from a thousand up, the English way
@@ -34,6 +35,20 @@ export function weeksLabel(weeks: number): string {
 /** "6-week": a count of weeks before what it measures ("On a 6-week streak"). */
 export function weekCountAdjective(weeks: number): string {
   return `${countLabel(weeks)}-week`;
+}
+
+/**
+ * The streaks running now in a few words, for the Songs flame and the
+ * overview's summary: "3 days, 6 weeks", "3 days" while the weekly one is
+ * under two weeks, "6 weeks" when only the weekly one runs, and null with
+ * neither, when there is nothing to say.
+ */
+export function runningStreaksLabel(days: number, weeks: number): string | null {
+  const parts = [
+    ...(days > 0 ? [daysLabel(days)] : []),
+    ...(isWeekStreak(weeks) ? [weeksLabel(weeks)] : []),
+  ];
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 /** "4:12" for minutes and seconds, "1:04:12" from an hour up: the practice screen's live time. */

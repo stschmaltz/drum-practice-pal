@@ -6,6 +6,7 @@ import {
   countLabel,
   daysLabel,
   minutesLabel,
+  runningStreaksLabel,
   weekCountAdjective,
   weeksLabel,
 } from './statLabels';
@@ -21,6 +22,21 @@ it('weeksLabel and weekCountAdjective', () => {
   expect(weeksLabel(1100)).toBe('1,100 weeks');
   expect(weekCountAdjective(1)).toBe('1-week');
   expect(weekCountAdjective(1100)).toBe('1,100-week');
+});
+
+it.each([
+  [3, 6, '3 days, 6 weeks'],
+  [1, 2, '1 day, 2 weeks'],
+  // One week only restates the week.
+  [3, 1, '3 days'],
+  [1, 0, '1 day'],
+  // No day streak, a weekly one still running.
+  [0, 6, '6 weeks'],
+  [1100, 158, '1,100 days, 158 weeks'],
+  [0, 1, null],
+  [0, 0, null],
+])('runningStreaksLabel(%i days, %i weeks) is %s', (days, weeks, label) => {
+  expect(runningStreaksLabel(days, weeks)).toBe(label);
 });
 
 it.each([

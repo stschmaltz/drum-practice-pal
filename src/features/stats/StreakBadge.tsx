@@ -1,6 +1,6 @@
 import { Icon } from '@/components/icons';
 import { useAllSessions } from '@/features/practice/useSessions';
-import { countLabel, daysLabel, weeksLabel } from './statLabels';
+import { countLabel, runningStreaksLabel, weeksLabel } from './statLabels';
 import { currentStreak, currentWeekStreak, isWeekStreak } from './streak';
 import { useToday } from './useToday';
 
@@ -19,10 +19,8 @@ export function StreakBadge() {
   const days = currentStreak(sessions.data, now);
   const weeks = currentWeekStreak(sessions.data, now);
   const weekly = isWeekStreak(weeks);
-  if (days === 0 && !weekly) return null;
-  const spoken = [days > 0 ? daysLabel(days) : null, weekly ? weeksLabel(weeks) : null]
-    .filter((part) => part !== null)
-    .join(', ');
+  const spoken = runningStreaksLabel(days, weeks);
+  if (spoken === null) return null;
   return (
     <p
       className="flex shrink-0 items-center gap-1 pt-1 text-lg font-bold text-ink tabular-nums"

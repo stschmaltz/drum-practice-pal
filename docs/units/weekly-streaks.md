@@ -48,3 +48,12 @@ Shane, 2026-12-06: "for streaks let's also include weekly streaks." Scope and ac
 - `StatsPage.test.tsx`: the line's four wordings, the gate, a week of only whole-song play, the record, the Songs flame's four states, and a page left open across two Mondays.
 - `tests/e2e/stats.spec.ts`: the weekly numbers worked out from the database rows for every user the spec already checks, the seed user included; the 1,100-day user is 158 weeks.
 - The stats tests were also run with the clock moved on one, two and four days (a Monday, a Tuesday, a Thursday): all pass, so none depends on the weekday.
+
+## Copilot review (#58)
+
+One comment, valid: the overview's summary worked its streaks out from `new Date()` at its last render, so an overview left open past a day off, or past the Monday that ends a weekly streak, went on saying a streak that had ended. Older than this change for the days; the weeks made it a second stale figure.
+
+- `VisitSummary` takes `now` from `useToday()`, as the Songs flame does.
+- What it draws when a streak has run out is decided, not "Streak: 0 days": the weeks alone while only the weekly streak runs, and no streak at all with neither (the line keeps its room). One writer for that and for the flame's title, `runningStreaksLabel`.
+- Test first: `SongOverviewPage.test.tsx`, "follows the calendar while the overview stays open", which fails on the old clock read at the Sunday step.
+- No checklist row covered "a figure worked out from the clock, read once"; one is added under "What is drawn".
