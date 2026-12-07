@@ -1,27 +1,42 @@
 import type { ReactNode } from 'react';
 import { smallHeadingClass, statValueClass } from '@/components/styles';
+import { outsideEntryName } from '@/features/outside/outsideForm';
 import { FREE_PRACTICE_NAME } from '@/features/practice/freeSessions';
 import { songSourceName } from '@/features/practice/songSessions';
 import { dateSpan, shortDate, weekdayDate } from './dateLabels';
 import { practiceRecords, type LongestSessionOf } from './records';
-import { daysLabel, minutesLabel } from './statLabels';
+import { daysLabel, minutesLabel, weeksLabel } from './statLabels';
 import type { StatsData } from './statsData';
 
 /**
- * The bests: longest streak, most practice in a day, longest single session,
- * each with when. Drawn once `hasRecords` says there is more than one day to
+ * The bests: longest streak, longest weekly streak (from two weeks), most
+ * practice in a day, longest single session, each with when. Drawn once `hasRecords` says there is more than one day to
  * choose between.
  */
 export function RecordsList({ sessions, loops, now }: StatsData & { now: Date }) {
-  const { longestStreak: streak, bestDay, longestSession } = practiceRecords(sessions);
+  const {
+    longestStreak: streak,
+    longestWeekStreak: weekStreak,
+    bestDay,
+    longestSession,
+  } = practiceRecords(sessions);
   if (!streak || !bestDay || !longestSession) return null;
   const what = longestSessionName(longestSession.of, loops);
-  const sessionDay = shortDate(longestSession.startedAt, now);
+  const sessionDay = shortDate(longestSession.day, now);
   return (
     <dl className="grid grid-cols-1 divide-y divide-line border-y border-line">
       <Record label="Longest streak" value={daysLabel(streak.days)} testId="record-streak">
         {dateSpan(streak.start, streak.end, now)}
       </Record>
+      {weekStreak && (
+        <Record
+          label="Longest weekly streak"
+          value={weeksLabel(weekStreak.weeks)}
+          testId="record-week-streak"
+        >
+          {dateSpan(weekStreak.start, weekStreak.end, now)}
+        </Record>
+      )}
       <Record label="Most in one day" value={minutesLabel(bestDay.seconds)} testId="record-day">
         {weekdayDate(bestDay.date, now)}
       </Record>
@@ -38,10 +53,11 @@ export function RecordsList({ sessions, loops, now }: StatsData & { now: Date })
 
 /**
  * What the longest session was of: the loop's name, the song's and the
- * source's ("Back in Black · Original"), or "Free practice"; null when none
- * is known (a loop deleted since).
+ * source's ("Back in Black · Original"), "Outside the app" and its note, or
+ * "Free practice"; null when none is known (a loop deleted since).
  */
 function longestSessionName(of: LongestSessionOf, loops: StatsData['loops']): string | null {
+  if (of.kind === 'outside') return outsideEntryName(of.note);
   if (of.kind === 'free') return FREE_PRACTICE_NAME;
   if (of.kind === 'loop') return loops.find((loop) => loop.id === of.loopId)?.name ?? null;
   return of.title === null

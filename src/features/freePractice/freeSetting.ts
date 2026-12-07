@@ -28,7 +28,9 @@ type MaybeFree =
       FreeSession,
       'kind' | 'started_at' | 'duration_seconds' | 'bpm' | 'beats_per_bar' | 'beat_unit'
     >
-  | { kind?: 'loop' | 'song'; started_at: string; duration_seconds: number };
+  | { kind?: 'loop' | 'song'; started_at: string; duration_seconds: number }
+  // Practice added by hand (Unit 22): a day and no start, and never free practice.
+  | { kind: 'outside' };
 
 function isFree(session: MaybeFree): session is Extract<MaybeFree, { kind: 'free' }> {
   return session.kind === 'free';

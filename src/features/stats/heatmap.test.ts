@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { freeStatsSession } from '@/test/freeStatsSession';
+import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import {
@@ -268,6 +269,23 @@ describe('practiceHeatmap, whole-song sessions (Unit 21)', () => {
       .flat()
       .find((day) => day?.today);
     expect(today).toMatchObject({ seconds: 900 });
+  });
+});
+
+describe('practice added by hand (Unit 22)', () => {
+  it('shades its day like any practice day, by its minutes', () => {
+    const weeks = practiceHeatmap([outsideStatsSession('2026-11-24', 45)], now);
+    const day = weeks.flat().find((each) => each.key === '2026-11-24');
+    expect(day).toMatchObject({ seconds: 2700, level: 4 });
+  });
+
+  it('can be the first week the map spans', () => {
+    // 20 weeks before this week's Monday.
+    const sessions: StatsSession[] = [
+      session(at(2026, 11, 20)),
+      outsideStatsSession('2026-07-06', 10),
+    ];
+    expect(heatmapWeekCount(sessions, now)).toBe(21);
   });
 });
 

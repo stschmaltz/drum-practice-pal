@@ -91,6 +91,34 @@ export type Database = {
           },
         ];
       };
+      outside_practice: {
+        Row: {
+          created_at: string;
+          id: string;
+          minutes: number;
+          note: string | null;
+          practised_on: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          minutes: number;
+          note?: string | null;
+          practised_on: string;
+          user_id?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          minutes?: number;
+          note?: string | null;
+          practised_on?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       practice_sessions: {
         Row: {
           created_at: string;

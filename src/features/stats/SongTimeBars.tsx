@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { nameLinkClass } from '@/components/styles';
+import { OUTSIDE_NAME } from '@/features/outside/outsideForm';
 import { FREE_PRACTICE_NAME } from '@/features/practice/freeSessions';
 import { FREE_PRACTICE_PATH, songPath } from '@/lib/routes';
 import { barShare, otherSongsLabel, songBarScale, timeBySong, timeRows } from './songTime';
@@ -11,7 +12,8 @@ import type { StatsRange } from './totals';
 /**
  * "Where the time went": play time per song in the period, as bars with their
  * minutes, most first. Free practice (Unit 23) is a row among them, named and
- * linked like a song; "Other" is last.
+ * linked like a song; "Other" and then "Outside the app" (Unit 22) are last,
+ * muted.
  */
 export function SongTimeBars({
   sessions,
@@ -20,7 +22,7 @@ export function SongTimeBars({
   now,
 }: StatsData & { range: StatsRange; now: Date }) {
   const time = timeBySong(sessions, loops, range, now);
-  // The longest named row's time, never Other's (17 QA issue 9).
+  // The longest named row's time (a song or Free practice), never Other's (17 QA issue 9).
   const scale = songBarScale(time);
   if (scale === 0) {
     return <p className="text-ink-muted">No practice in this period.</p>;
@@ -46,10 +48,12 @@ export function SongTimeBars({
             </SongTimeRow>
           );
         }
+        // "Other", then practice added by hand: muted rows of their own, so the rows add up
+        // to the total (Unit 22).
         return (
-          <SongTimeRow key="other" seconds={row.seconds} scale={scale} muted>
+          <SongTimeRow key={row.kind} seconds={row.seconds} scale={scale} muted>
             <span className="inline-flex min-h-touch items-center text-ink-soft">
-              {otherSongsLabel(row.songs)}
+              {row.kind === 'other' ? otherSongsLabel(row.songs) : OUTSIDE_NAME}
             </span>
           </SongTimeRow>
         );
@@ -68,7 +72,7 @@ function SongTimeRow({
   seconds: number;
   /** The play time a full-width bar stands for. */
   scale: number;
-  /** "Other": several songs together, drawn apart from the songs and never wider than the widest. */
+  /** "Other" or "Outside the app": drawn apart from the songs and never wider than the widest. */
   muted?: boolean;
   testId?: string;
   children: ReactNode;

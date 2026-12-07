@@ -2,7 +2,9 @@
  * Supabase calls for practice sessions. Plain async functions; the hooks in
  * useSessions.ts and the tracker (usePracticeTracker.ts) are the only callers.
  */
-import { fetchAllPages } from '@/lib/fetchAllPages';
+import { fetchAllOutsidePractice } from '@/features/outside/outsideApi';
+import { compareSessions } from '@/features/stats/sessionDay';
+import { fetchAllPages, uniqueById } from '@/lib/fetchAllPages';
 import { keepaliveInsert } from '@/lib/keepaliveInsert';
 import { PG } from '@/lib/postgresCodes';
 import { supabase } from '@/lib/supabase';
@@ -58,21 +60,21 @@ export async function fetchLoopSessions(
 }
 
 /**
- * Every session of the user, loops', whole songs' (Unit 21) and free
- * practice's (Unit 23) in one list, oldest first: the Stats page, the streak,
- * the overview's summary and the Free practice page work everything out from
- * these. Each table is read to the end.
+ * Every session of the user, loops', whole songs' (Unit 21), practice added by
+ * hand (Unit 22) and free practice's (Unit 23) in one list, oldest first: the
+ * Stats page, the streak, the overview's summary and the Free practice page
+ * work everything out from these. All four tables are read to the end.
  */
 export async function fetchAllSessions(userId: string): Promise<AnySession[]> {
-  const [loopSessions, songSessions, freeSessions] = await Promise.all([
+  const [loopSessions, songSessions, outside, freeSessions] = await Promise.all([
     fetchAllLoopSessions(userId),
     fetchAllSongSessions(userId),
+    fetchAllOutsidePractice(userId),
     fetchAllFreeSessions(userId),
   ]);
-  // By start. A stable sort, so each table's own order (by start, then id) holds within an instant.
-  return [...loopSessions, ...songSessions, ...freeSessions].sort(
-    (a, b) => Date.parse(a.started_at) - Date.parse(b.started_at),
-  );
+  // By day, then start (an entry added by hand first in its day). A stable sort, so each
+  // table's own order (by start, then id) holds within an instant.
+  return [...loopSessions, ...songSessions, ...outside, ...freeSessions].sort(compareSessions);
 }
 
 async function fetchAllLoopSessions(userId: string): Promise<PracticeSession[]> {
@@ -127,18 +129,6 @@ async function fetchAllFreeSessions(userId: string): Promise<FreeSession[]> {
 }
 
 /**
- * Pages are read by offset, one request each. A session logged between two of
- * them with an earlier start (a replay from the outbox) moves every later row
- * along by one, so the next page starts with the last row of the page before:
- * counted twice, it would double its time and passes on the Stats page. The
- * first copy of each id is kept. The row that slipped in is not in this read;
- * `sessionLogged` adds it to the cache and invalidates, which reads again.
- */
-export function uniqueById<T extends { id: string }>(rows: readonly T[]): T[] {
-  const seen = new Set<string>();
-  return rows.filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
-}
-
 /** Where a record goes and as what row: one table per kind of session. */
 type SessionWrite =
   | { table: 'practice_sessions'; row: NewSession }
@@ -164,7 +154,8 @@ function sessionWrite(userId: string, record: TrackedRecord): SessionWrite {
  * song_sessions, free practice's in free_sessions. The id is the tracker's,
  * and a row that already has it is left alone ("on conflict do nothing"), so a
  * retry after a lost response never logs twice. The database moves the loop's
- * last_practiced_at, or the song's last_played_at, itself.
+ * last_practiced_at, or the song's last_played_at, itself. Practice added by
+ * hand (Unit 22) is not a tracked session and has its own write (outsideApi.ts).
  */
 export async function logSession(userId: string, record: TrackedRecord): Promise<LogSessionResult> {
   const options = { onConflict: 'id', ignoreDuplicates: true };

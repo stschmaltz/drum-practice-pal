@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { freeStatsSession } from '@/test/freeStatsSession';
+import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { hasRecords, practiceRecords } from './records';
@@ -41,6 +42,7 @@ describe('practiceRecords', () => {
   it('has no records with no sessions', () => {
     expect(practiceRecords([])).toEqual({
       longestStreak: null,
+      longestWeekStreak: null,
       bestDay: null,
       longestSession: null,
     });
@@ -49,9 +51,11 @@ describe('practiceRecords', () => {
   it('gives one session every record', () => {
     expect(practiceRecords([session(at(2026, 11, 3, 18, 30), 400, 'verse')])).toEqual({
       longestStreak: { days: 1, start: new Date(2026, 10, 3), end: new Date(2026, 10, 3) },
+      // One week only restates the week.
+      longestWeekStreak: null,
       bestDay: { date: new Date(2026, 10, 3), seconds: 400 },
       longestSession: {
-        startedAt: at(2026, 11, 3, 18, 30),
+        day: new Date(2026, 10, 3),
         seconds: 400,
         of: { kind: 'loop', loopId: 'verse' },
       },
@@ -72,6 +76,43 @@ describe('practiceRecords', () => {
       days: 4,
       start: new Date(2026, 11, 30),
       end: new Date(2027, 0, 2),
+    });
+  });
+
+  it('finds the longest weekly streak from two weeks, with its first and last practice day', () => {
+    // 23 to 29 November 2026 is a week: one day in it is no weekly streak.
+    expect(
+      practiceRecords([session(at(2026, 11, 24)), session(at(2026, 11, 26))]).longestWeekStreak,
+    ).toBeNull();
+    const records = practiceRecords([
+      session(at(2026, 12, 23)),
+      session(at(2026, 12, 30)),
+      session(at(2027, 1, 2)),
+      session(at(2027, 1, 7)),
+      // A week with none, then a shorter run.
+      session(at(2027, 1, 20)),
+      session(at(2027, 1, 26)),
+    ]);
+    expect(records.longestWeekStreak).toEqual({
+      weeks: 3,
+      start: new Date(2026, 11, 23),
+      end: new Date(2027, 0, 7),
+    });
+    // Its days were never two running.
+    expect(records.longestStreak).toMatchObject({ days: 1 });
+  });
+
+  it('keeps the earlier of two weekly streaks as long', () => {
+    const records = practiceRecords([
+      session(at(2026, 10, 6)),
+      session(at(2026, 10, 13)),
+      session(at(2026, 11, 3)),
+      session(at(2026, 11, 10)),
+    ]);
+    expect(records.longestWeekStreak).toEqual({
+      weeks: 2,
+      start: new Date(2026, 9, 6),
+      end: new Date(2026, 9, 13),
     });
   });
 
@@ -117,7 +158,7 @@ describe('practiceRecords', () => {
     ]);
     expect(records.bestDay).toEqual({ date: new Date(2026, 10, 2), seconds: 800 });
     expect(records.longestSession).toEqual({
-      startedAt: at(2026, 11, 7),
+      day: new Date(2026, 10, 7),
       seconds: 700,
       of: { kind: 'loop', loopId: 'b' },
     });
@@ -173,7 +214,7 @@ describe('practiceRecords, ties and edges', () => {
     expect(records.bestDay).toEqual({ date: new Date(2026, 10, 6), seconds: 900 });
     expect(records.longestSession).toMatchObject({
       seconds: 500,
-      startedAt: at(2026, 11, 3, 23, 59),
+      day: new Date(2026, 10, 3),
     });
     // 3 and 4 November run on; the 6th stands alone.
     expect(records.longestStreak).toEqual({
@@ -231,7 +272,7 @@ describe('practiceRecords, whole-song sessions (Unit 21)', () => {
       }),
     ]);
     expect(longestSession).toEqual({
-      startedAt: at(2026, 11, 4),
+      day: new Date(2026, 10, 4),
       seconds: 900,
       of: { kind: 'song', songId: 'song-1', source: 'original', title: 'Back in Black' },
     });
@@ -247,6 +288,36 @@ describe('practiceRecords, whole-song sessions (Unit 21)', () => {
   });
 });
 
+describe('practiceRecords, practice added by hand (Unit 22)', () => {
+  it('names the longest session "outside" with its note and its day', () => {
+    const { longestSession, bestDay } = practiceRecords([
+      session(at(2026, 11, 3), 600),
+      outsideStatsSession('2026-11-04', 40, { note: 'Drumeo' }),
+    ]);
+    expect(longestSession).toEqual({
+      day: new Date(2026, 10, 4),
+      seconds: 2400,
+      of: { kind: 'outside', note: 'Drumeo' },
+    });
+    expect(bestDay).toEqual({ date: new Date(2026, 10, 4), seconds: 2400 });
+  });
+
+  it('keeps the earlier of two equal sessions, by day', () => {
+    const { longestSession } = practiceRecords([
+      session(at(2026, 11, 5), 1800),
+      outsideStatsSession('2026-11-04', 30),
+    ]);
+    expect(longestSession).toMatchObject({ of: { kind: 'outside', note: null } });
+  });
+
+  it('adds into the best day with the app’s own time, and makes a second day for hasRecords', () => {
+    const sessions = [session(at(2026, 11, 3), 600), outsideStatsSession('2026-11-03', 5)];
+    expect(practiceRecords(sessions).bestDay?.seconds).toBe(900);
+    expect(hasRecords(sessions)).toBe(false);
+    expect(hasRecords([...sessions, outsideStatsSession('2026-11-02', 5)])).toBe(true);
+  });
+});
+
 describe('practiceRecords, free practice (Unit 23)', () => {
   it('names the longest session as free practice when it was one', () => {
     const { longestSession } = practiceRecords([
@@ -254,7 +325,8 @@ describe('practiceRecords, free practice (Unit 23)', () => {
       freeStatsSession(at(2026, 11, 4), { duration_seconds: 900 }),
     ]);
     expect(longestSession).toEqual({
-      startedAt: at(2026, 11, 4),
+      // The day it was on (Unit 22's shape: every kind's longest carries its day, not its start).
+      day: new Date(2026, 10, 4),
       seconds: 900,
       of: { kind: 'free' },
     });
@@ -276,5 +348,23 @@ describe('practiceRecords, free practice (Unit 23)', () => {
     expect(hasRecords([freeStatsSession(at(2026, 11, 4)), freeStatsSession(at(2026, 11, 5))])).toBe(
       true,
     );
+  });
+
+  it('keeps a calendar week in the longest weekly streak, as a day of any other kind does', () => {
+    // Three weeks running (Mondays 2, 9 and 16 November 2026), the middle one free practice alone.
+    const { longestWeekStreak } = practiceRecords([
+      session(at(2026, 11, 3), 600),
+      freeStatsSession(at(2026, 11, 11), { duration_seconds: 300 }),
+      session(at(2026, 11, 18), 600),
+    ]);
+    expect(longestWeekStreak).toMatchObject({ weeks: 3 });
+  });
+
+  it('is told from practice added by hand when the two tie: the entry, first in its day, keeps the record', () => {
+    const { longestSession } = practiceRecords([
+      freeStatsSession(at(2026, 11, 4, 9), { duration_seconds: 1800 }),
+      outsideStatsSession('2026-11-04', 30),
+    ]);
+    expect(longestSession).toMatchObject({ of: { kind: 'outside', note: null } });
   });
 });

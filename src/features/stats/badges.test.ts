@@ -23,6 +23,9 @@ describe('badgeProgress', () => {
       '3-day streak',
       '7-day streak',
       '30-day streak',
+      '4-week streak',
+      '12-week streak',
+      '52-week streak',
       '1 hour practised',
       '10 hours practised',
       '50 hours practised',
@@ -44,6 +47,42 @@ describe('badgeProgress', () => {
       earned: false,
       current: 3,
       progressLabel: '3 of 7 days in a row',
+    });
+  });
+
+  it('earns weekly streaks from the longest run of weeks, which a week off does not take back', () => {
+    // Four Wednesdays running, a week with none, then one more.
+    const wednesdays = [4, 11, 18, 25].map((n) => session(day(n)));
+    const badges = byId({
+      sessions: [...wednesdays, session(new Date(2026, 11, 9, 12).toISOString())],
+      loops: [],
+    });
+    expect(badges['week-streak-4']).toMatchObject({ earned: true, current: 4 });
+    expect(badges['week-streak-12']).toMatchObject({
+      earned: false,
+      current: 4,
+      progressLabel: '4 of 12 weeks in a row',
+    });
+    // Not a day streak of any length: a day a week is one day running.
+    expect(badges['streak-3']).toMatchObject({ earned: false, current: 1 });
+    expect(byId({ sessions: wednesdays.slice(1), loops: [] })['week-streak-4']).toMatchObject({
+      earned: false,
+      progressLabel: '3 of 4 weeks in a row',
+    });
+  });
+
+  it('week-streak-52 takes a year of weeks, across the year’s end', () => {
+    const weeks = (count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        session(new Date(2026, 5, 3 + i * 7, 12).toISOString()),
+      );
+    expect(byId({ sessions: weeks(52), loops: [] })['week-streak-52']).toMatchObject({
+      earned: true,
+      current: 52,
+    });
+    expect(byId({ sessions: weeks(51), loops: [] })['week-streak-52']).toMatchObject({
+      earned: false,
+      progressLabel: '51 of 52 weeks in a row',
     });
   });
 
@@ -196,6 +235,9 @@ describe('nextUpBadges', () => {
     expect(ids(rest)).toEqual([
       'streak-7',
       'streak-30',
+      'week-streak-4',
+      'week-streak-12',
+      'week-streak-52',
       'hours-10',
       'hours-50',
       'passes-1000',
@@ -209,8 +251,9 @@ describe('nextUpBadges', () => {
     const sessions = [session(day(1)), session(day(2)), session(day(3))];
     const { nextUp } = nextUpBadges(badgeProgress({ sessions, loops: [] }));
     expect(ids(nextUp)).not.toContain('streak-3');
-    // 3 of 7 days leads; the hour (3 of 60 min) and 100 passes (3) tie and keep the list's order.
-    expect(ids(nextUp)).toEqual(['streak-7', 'streak-30', 'hours-1']);
+    // 1 November 2026 is a Sunday, so the three days are in two weeks: 2 of 4 weeks leads
+    // 3 of 7 days, then 2 of 12 weeks, ahead of 3 of 30 days.
+    expect(ids(nextUp)).toEqual(['week-streak-4', 'streak-7', 'week-streak-12']);
   });
 
   it('breaks a tie in the list’s order: at the start, the smallest streak, then the next', () => {
@@ -335,6 +378,24 @@ describe('badgeProgress, whole-song sessions (Unit 21)', () => {
       loops: [],
     });
     expect(badges['streak-3']).toMatchObject({ earned: true });
+  });
+});
+
+describe('practice added by hand (Unit 22)', () => {
+  const entry = (practised_on: string, minutes: number) => ({
+    kind: 'outside' as const,
+    practised_on,
+    duration_seconds: minutes * 60,
+  });
+
+  it('counts towards the hours and the streaks, never the passes', () => {
+    const badges = byId({
+      sessions: [entry('2026-11-24', 30), entry('2026-11-25', 30), session(day(26), 60, 5)],
+      loops: [],
+    });
+    expect(badges['hours-1']?.earned).toBe(true);
+    expect(badges['streak-3']?.earned).toBe(true);
+    expect(badges['passes-100']?.current).toBe(5);
   });
 });
 

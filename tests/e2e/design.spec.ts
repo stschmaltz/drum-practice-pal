@@ -280,6 +280,26 @@ test('the library, the song page with its loops, and the home page with a loop',
   await expectWellDrawn(page, 'stats, chart and all badges');
   await expectFocusRings(page, 'stats, chart and all badges');
 
+  // Unit 22: "Add practice" open in the page, then an entry under the totals with its
+  // Delete asked about.
+  await page.getByRole('button', { name: 'Add practice' }).click();
+  const addForm = page.getByRole('form', { name: 'Add practice' });
+  await addForm.locator('label', { hasText: 'Another day' }).click();
+  await expect(addForm.getByLabel('Day', { exact: true })).toBeVisible();
+  await expectWellDrawn(page, 'stats, add practice');
+  // Without the date field: Tab steps through a date field's parts, which the audit takes
+  // for the end of the page.
+  await addForm.locator('label', { hasText: 'Today' }).click();
+  await expectFocusRings(page, 'stats, add practice');
+  await addForm.locator('label', { hasText: '15 min' }).click();
+  await addForm.getByRole('textbox', { name: 'What (optional)' }).fill('Drumeo: paradiddles');
+  await addForm.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('added-entry')).toHaveCount(1);
+  await page.getByRole('button', { name: /^Delete Today/ }).click();
+  await expect(page.getByRole('group', { name: /^Delete Today/ })).toBeFocused();
+  await expectWellDrawn(page, 'stats, added by you');
+  await expectFocusRings(page, 'stats, added by you');
+
   await navLink(page, 'Songs').click();
   await expect(page.getByRole('main').getByRole('link', { name: 'Groove 120' })).toBeVisible();
   await expectWellDrawn(page, 'library');

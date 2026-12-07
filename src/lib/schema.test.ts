@@ -14,6 +14,9 @@ import {
   FREE_BPM_MAX,
   FREE_BPM_MIN,
   SESSION_MAX_DURATION_SECONDS,
+  OUTSIDE_MINUTES_MAX,
+  OUTSIDE_MINUTES_MIN,
+  OUTSIDE_NOTE_MAX_LENGTH,
   BAR_ONE_SECONDS_MAX,
   SONG_LINK_KINDS,
   SONG_SESSION_SOURCES,
@@ -222,6 +225,14 @@ describe('matches the migrations', () => {
     expect(readMigration('20261201000000_song_link_bar_one.sql')).toContain(
       `check (bar_one_seconds is null or (bar_one_seconds >= 0 and bar_one_seconds <= ${BAR_ONE_SECONDS_MAX}))`,
     );
+  });
+
+  it('practice outside the app: minutes and note length', () => {
+    const outside = readMigration('20261206000000_outside_practice.sql');
+    expect(outside).toContain(
+      `check (minutes >= ${OUTSIDE_MINUTES_MIN} and minutes <= ${OUTSIDE_MINUTES_MAX})`,
+    );
+    expect(outside).toContain(`check (char_length(note) between 1 and ${OUTSIDE_NOTE_MAX_LENGTH})`);
   });
 
   it('song tempo bound', () => {

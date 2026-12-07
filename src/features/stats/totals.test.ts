@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { freeStatsSession } from '@/test/freeStatsSession';
+import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { nextDayKey } from './days';
 import { practiceHeatmap } from './heatmap';
+import { isLoopPractice } from './sessionDay';
 import { countLabel } from './statLabels';
 import {
+  appSecondsOnDay,
+  addedSecondsOnDay,
   dailyPractice,
   dailySummary,
   hasPracticeHistory,
-  isLoopStatsSession,
   latestSessionTimes,
   periodBeforeHasPractice,
   previousRange,
@@ -576,6 +579,67 @@ describe('whole-song sessions (Unit 21)', () => {
   });
 });
 
+describe('practice added by hand (Unit 22): counted as time and days, by its date', () => {
+  it('adds to the period’s time and days, and to the period before', () => {
+    const sessions: StatsSession[] = [
+      session(at(2026, 11, 25), { duration_seconds: 600 }),
+      outsideStatsSession('2026-11-26', 30),
+      outsideStatsSession('2026-11-18', 15),
+    ];
+    expect(statsTotals(sessions, [], 'week', now)).toEqual({
+      seconds: 600 + 1800,
+      days: 2,
+      mastered: 0,
+    });
+    expect(previousTotals(sessions, [], 'week', now)).toEqual({
+      seconds: 900,
+      days: 1,
+      mastered: 0,
+    });
+  });
+
+  it('is in the range from the range’s first day on, and out the day before', () => {
+    // The week is 20 to 26 November.
+    const first = outsideStatsSession('2026-11-20', 10);
+    const before = outsideStatsSession('2026-11-19', 10);
+    expect(statsTotals([first, before], [], 'week', now).seconds).toBe(600);
+  });
+
+  it('is a day of the daily chart, and is history enough for the page', () => {
+    const entry = outsideStatsSession('2026-11-24', 20);
+    expect(dailyPractice([entry], now).find((day) => day.key === '2026-11-24')?.seconds).toBe(1200);
+    expect(hasPracticeHistory([entry], [])).toBe(true);
+  });
+
+  it('has no loop: "not practised lately" never hears of it', () => {
+    expect(latestSessionTimes([outsideStatsSession('2026-11-26', 20)]).size).toBe(0);
+  });
+
+  it('is never the app’s own time on its day', () => {
+    const sessions: StatsSession[] = [
+      session(at(2026, 11, 26, 9), { duration_seconds: 23 * 60 }),
+      songStatsSession(at(2026, 11, 26, 20), { duration_seconds: 120 }),
+      session(at(2026, 11, 25), { duration_seconds: 999 }),
+      outsideStatsSession('2026-11-26', 30),
+    ];
+    expect(appSecondsOnDay(sessions, '2026-11-26')).toBe(25 * 60);
+    expect(appSecondsOnDay(sessions, '2026-11-24')).toBe(0);
+  });
+
+  it('adds up what was added by hand on its day, and nothing of the app’s own (QA fix round 1)', () => {
+    const sessions: StatsSession[] = [
+      session(at(2026, 11, 26, 9), { duration_seconds: 23 * 60 }),
+      songStatsSession(at(2026, 11, 26, 20), { duration_seconds: 120 }),
+      outsideStatsSession('2026-11-26', 30),
+      outsideStatsSession('2026-11-26', 15),
+      outsideStatsSession('2026-11-25', 60),
+    ];
+    expect(addedSecondsOnDay(sessions, '2026-11-26')).toBe(45 * 60);
+    expect(addedSecondsOnDay(sessions, '2026-11-25')).toBe(60 * 60);
+    expect(addedSecondsOnDay(sessions, '2026-11-24')).toBe(0);
+  });
+});
+
 describe('free practice (Unit 23)', () => {
   it('counts towards the time and the days practised', () => {
     const sessions: StatsSession[] = [
@@ -619,8 +683,30 @@ describe('free practice (Unit 23)', () => {
   });
 
   it('is told apart from a loop’s session, which may carry no mark', () => {
-    expect(isLoopStatsSession(session(at(2026, 11, 20)))).toBe(true);
-    expect(isLoopStatsSession(freeStatsSession(at(2026, 11, 20)))).toBe(false);
-    expect(isLoopStatsSession(songStatsSession(at(2026, 11, 20)))).toBe(false);
+    expect(isLoopPractice(session(at(2026, 11, 20)))).toBe(true);
+    expect(isLoopPractice(freeStatsSession(at(2026, 11, 20)))).toBe(false);
+    expect(isLoopPractice(songStatsSession(at(2026, 11, 20)))).toBe(false);
+  });
+
+  it('is the app’s own time on its day in the "Add practice" form, never time added by hand (Unit 22)', () => {
+    const sessions: StatsSession[] = [
+      freeStatsSession(at(2026, 11, 26, 9), { duration_seconds: 10 * 60 }),
+      session(at(2026, 11, 26, 18), { duration_seconds: 5 * 60 }),
+      outsideStatsSession('2026-11-26', 30),
+    ];
+    expect(appSecondsOnDay(sessions, '2026-11-26')).toBe(15 * 60);
+    expect(addedSecondsOnDay(sessions, '2026-11-26')).toBe(30 * 60);
+  });
+
+  it('is told apart from practice added by hand: both count, each on its own day', () => {
+    const sessions: StatsSession[] = [
+      freeStatsSession(at(2026, 11, 25), { duration_seconds: 600 }),
+      outsideStatsSession('2026-11-26', 30),
+    ];
+    expect(statsTotals(sessions, [], 'week', now)).toEqual({
+      seconds: 600 + 1800,
+      days: 2,
+      mastered: 0,
+    });
   });
 });

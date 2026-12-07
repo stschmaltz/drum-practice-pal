@@ -210,6 +210,12 @@ describe('where the page opens', () => {
     duration_seconds: 600,
   });
 
+  it('is never moved by practice added by hand (Unit 22), which has a day and no BPM', () => {
+    const outside = { kind: 'outside' as const, practised_on: '2026-12-09', duration_seconds: 60 };
+    expect(lastFreeSetting([outside])).toEqual(DEFAULT_FREE_SETTING);
+    expect(lastFreeSetting([free('2026-12-03T10:00:00Z', 104), outside]).bpm).toBe(104);
+  });
+
   it('is 120 in 4/4 the first time, and before the sessions are read', () => {
     expect(DEFAULT_FREE_SETTING).toEqual({ bpm: 120, meter: { beatsPerBar: 4, beatUnit: 4 } });
     expect(lastFreeSetting(undefined)).toEqual(DEFAULT_FREE_SETTING);
@@ -276,6 +282,16 @@ describe('today’s line', () => {
     expect(freeSecondsToday(sessions, now)).toBe(720);
     expect(freeSecondsToday(undefined, now)).toBe(0);
     expect(freeSecondsToday([free(at(5, 23), 900)], now)).toBe(0);
+  });
+
+  it('never counts practice added by hand today (Unit 22): it was not played to this click', () => {
+    const outside = {
+      kind: 'outside' as const,
+      practised_on: '2026-12-06',
+      duration_seconds: 3600,
+    };
+    expect(freeSecondsToday([outside, free(at(6, 17), 420)], now)).toBe(420);
+    expect(freeSecondsToday([outside], now)).toBe(0);
   });
 
   it.each([

@@ -86,7 +86,9 @@ function serve(saved: Loop[] = [chorus, verse]) {
   queryResult.mockImplementation(async (call) => {
     if (call.table === 'user_settings') return ok(settingsRow);
     if (call.table === 'loops') return loops.answer(call);
-    if (/^(practice|song|free)_sessions$/.test(call.table)) return ok([]);
+    if (/^(practice|song|free)_sessions$/.test(call.table) || call.table === 'outside_practice') {
+      return ok([]);
+    }
     return ok(song);
   });
   storageResult.mockImplementation(async ({ method, args }: StorageCall) =>

@@ -1,3 +1,4 @@
+import { OUTSIDE_SELECT } from '@/features/outside/outsideForm';
 import { PAGE_SIZE } from '@/lib/fetchAllPages';
 import {
   opArgs,
@@ -9,13 +10,7 @@ import {
 import { FREE_SESSION_SELECT } from './freeSessions';
 import { SESSION_SELECT, type PracticeSession } from './sessions';
 import { SONG_SESSION_WITH_SONG_SELECT } from './songSessions';
-import {
-  fetchAllSessions,
-  fetchLoopSessions,
-  logSession,
-  logSessionOnExit,
-  uniqueById,
-} from './sessionsApi';
+import { fetchAllSessions, fetchLoopSessions, logSession, logSessionOnExit } from './sessionsApi';
 import type { FreeSessionRecord, SessionRecord, SongSessionRecord } from './sessionTracker';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
@@ -118,20 +113,6 @@ describe('fetchAllSessions', () => {
     expect(opArgs(songCall, 'select')).toEqual([SONG_SESSION_WITH_SONG_SELECT]);
   });
 
-  it.each(['practice_sessions', 'song_sessions', 'free_sessions'])(
-    'fails whole when %s fails',
-    async (table) => {
-      queryResult.mockImplementation(async (call) =>
-        call.table === table
-          ? fail('boom')
-          : call.table === 'practice_sessions'
-            ? ok([session('a')])
-            : ok([]),
-      );
-      await expect(fetchAllSessions(USER)).rejects.toMatchObject({ message: 'boom' });
-    },
-  );
-
   it('reads every free practice session too, marked as such, into the one list by start (Unit 23)', async () => {
     const freeRow = {
       id: 'free-session-1',
@@ -183,13 +164,73 @@ describe('fetchAllSessions', () => {
     expect(new Set(sessions.map((each) => each.id)).size).toBe(PAGE_SIZE + 1);
   });
 
-  it('uniqueById keeps the first copy and the order', () => {
-    expect(uniqueById([{ id: 'a' }, { id: 'b' }, { id: 'a' }, { id: 'c' }])).toEqual([
-      { id: 'a' },
-      { id: 'b' },
-      { id: 'c' },
+  it('reads practice added by hand too (Unit 22), marked, with its day kept as a date, in day order', async () => {
+    const before = {
+      id: 'out-1',
+      practised_on: '2026-11-20',
+      minutes: 30,
+      note: 'Drumeo',
+      created_at: '2026-11-20T21:00:00.000Z',
+    };
+    const after = {
+      id: 'out-2',
+      practised_on: '2026-11-26',
+      minutes: 45,
+      note: null,
+      created_at: '2026-11-27T01:00:00.000Z',
+    };
+    queryResult.mockImplementation(async (call) =>
+      call.table === 'outside_practice'
+        ? ok([before, after])
+        : call.table === 'practice_sessions'
+          ? ok([session('loop-session')])
+          : ok([]),
+    );
+
+    const sessions = await fetchAllSessions(USER);
+
+    expect(sessions).toEqual([
+      { ...before, kind: 'outside', duration_seconds: 1800 },
+      session('loop-session'),
+      { ...after, kind: 'outside', duration_seconds: 2700 },
     ]);
+    const outsideCall = calls().find((call) => call.table === 'outside_practice')!;
+    expect(eqs(outsideCall)).toEqual([['user_id', USER]]);
+    expect(opArgs(outsideCall, 'select')).toEqual([OUTSIDE_SELECT]);
   });
+
+  it('keeps one copy of an entry added by hand that two pages both returned', async () => {
+    const entry = (id: string) => ({
+      id,
+      practised_on: '2026-11-20',
+      minutes: 10,
+      note: null,
+      created_at: '2026-11-20T21:00:00.000Z',
+    });
+    const firstPage = Array.from({ length: PAGE_SIZE }, (_, i) => entry(`o-${i}`));
+    const pages = [ok(firstPage), ok([firstPage[PAGE_SIZE - 1], entry('last')])];
+    queryResult.mockImplementation(async (call) =>
+      call.table === 'outside_practice' ? pages.shift()! : ok([]),
+    );
+
+    const sessions = await fetchAllSessions(USER);
+
+    expect(sessions).toHaveLength(PAGE_SIZE + 1);
+  });
+
+  it.each(['practice_sessions', 'song_sessions', 'outside_practice', 'free_sessions'])(
+    'fails whole when %s fails',
+    async (table) => {
+      queryResult.mockImplementation(async (call) =>
+        call.table === table
+          ? fail('boom')
+          : call.table === 'practice_sessions'
+            ? ok([session('a')])
+            : ok([]),
+      );
+      await expect(fetchAllSessions(USER)).rejects.toMatchObject({ message: 'boom' });
+    },
+  );
 });
 
 describe('fetchLoopSessions', () => {
