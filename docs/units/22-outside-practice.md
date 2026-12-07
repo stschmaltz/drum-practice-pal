@@ -194,3 +194,40 @@ None added. The "Show more" hand-over is `useFocusWhenReady`'s: it focuses the r
 
 - `npm run check`: green.
 - `E2E_PORT=4197 npx playwright test tests/e2e/outside-practice.spec.ts --repeat-each=3`: 30 passed, 6 skipped (the zone test runs on desktop only); the zone test alone `--repeat-each=8`: 8 passed. `design.spec.ts` "the library, the song page…" (which audits the open form and "Added by you"): 3 passed. Port 4197 was checked free first; the database was not reset or reseeded.
+
+## QA (after fix round 1)
+
+Re-checked only what "Build (QA fix round 1)" changed, from this worktree against the shared local stack (not reset or reseeded): a dev server on port 5193 for the walks, the e2e build on 4193 (both checked free first). Chromium through Playwright at 390x844 and 820x1180 (touch) and 1440x900. Throwaway users (`qa22r-*@drumpal.test`) were deleted afterwards; none is left. Screenshots `docs/units/22-shots/r1-*.png`.
+
+### What was checked
+
+| Check                                                          | Result                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Added that day" shows the chosen day's sum                    | Pass at every size. Today with 30 + 15 min: "Added that day: 45 min"; Yesterday, and "Another day" with a date that has an entry, give that day's sum; a day 60 days back, a date after today and a cleared date: no line. With no app sessions "In the app that day" isn't drawn either                                                                  |
+| It updates after an add and a delete                           | Pass. 15 today plus a 20-minute add: the next form says 35 min. A delete in "Added by you" while the form is open lowers the line at once                                                                                                                                                                                                                 |
+| It doesn't move the form's controls                            | Partly, see issue 1: the day's choice never moves, but each line pushes "How long", the typed time, the note and Save down 28 px                                                                                                                                                                                                                          |
+| "Show 20 more" / "Show n more" / "Show fewer"                  | Pass at every size. 27 entries: 3, then 23 with focus on the fourth row (in the window), then "Show 4 more" to 27 with focus on row 24, "Show fewer" back to 3 with focus on "Show 20 more" (in the window). 3 entries: no button. 4: "Show 1 more", then only "Show fewer"; a delete back to 3 takes "Show fewer" away and focus goes to the next Delete |
+| A delete while paged in                                        | Pass: with 23 shown a delete keeps 23 (the next unshown moves up), focus to the next entry's Delete; with all shown, one fewer                                                                                                                                                                                                                            |
+| A year of entries                                              | Pass at 390x844: one press adds 1,220 px (2,417 to 3,637), 19 presses show all 365 in about 1 s in all, "Show fewer" brings back 3 with focus on "Show 20 more" and the window at 288 px                                                                                                                                                                  |
+| `outside-practice.spec.ts` three runs in a row (every project) | Pass: 10 passed, 2 skipped each time (the zone test runs on desktop and tablet; no failure in 3 runs)                                                                                                                                                                                                                                                     |
+
+### Tests added (test code only)
+
+The fix round's tests proved the line for one day and the paging on a full list. Two cases it claimed in its note had no test, so they are added to `src/features/stats/StatsPage.test.tsx`:
+
+- "Added that day" follows a day picked by date, an add (the next form's sum) and a delete made with the form open.
+- A delete while entries are paged in keeps the count shown, the next entry moves up, "Show 1 more" is offered, and focus goes to the next entry's Delete.
+
+### Issues
+
+1. **Minor (layout).** "Added that day" and "In the app that day" sit in the day's fieldset, above "How long", so moving between a day with entries and one without moves every control under them by 28 px a line (56 px with both): measured "30 min" at 414 px with the line and 462 with the date field and no line, Save the same. Nothing moves that was tapped, and it happens in the render of the tap, as "In the app that day" did in the first QA (passed then); a delete in the list with the form open moves them too. Repro: Stats, Add practice with an entry today, choose Yesterday with none. A fix is to keep both lines' rows whether or not they say anything (fixed-height cells), which leaves an empty line on most days; not done here, as it isn't cosmetic only.
+2. **Cosmetic, not fixed.** A row focused by "Show 20 more" after a mouse or touch press shows no ring (it is `focus-visible`), so a sighted user isn't shown where the new rows start; a keyboard press shows it. Same as `LoopHistory`'s "Show all".
+
+No blocker or major issues.
+
+### Runs
+
+- `for i in 1 2 3; do E2E_PORT=4193 npx playwright test tests/e2e/outside-practice.spec.ts; done`: 10 passed, 2 skipped, three times.
+- `npm run check`: green (178 files, 7487 tests).
+
+Verdict: PASS.

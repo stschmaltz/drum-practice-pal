@@ -2350,6 +2350,68 @@ describe('practice outside the app (Unit 22)', () => {
     expect(within(form).queryByTestId('added-that-day')).not.toBeInTheDocument();
   });
 
+  it('"Added that day" follows the day picked, an add and a delete (22 QA after fix round 1)', async () => {
+    serveWithOutside([outsideRow('o1', localDay(0), 30, 'Pad'), outsideRow('o2', localDay(5), 25)]);
+    const { user } = await openStats();
+    const openForm = async () => {
+      await user.click(screen.getByRole('button', { name: 'Add practice' }));
+      return screen.getByRole('form', { name: 'Add practice' });
+    };
+    const addedLine = (form: HTMLElement) => within(form).queryByTestId('added-that-day');
+
+    let form = await openForm();
+    expect(addedLine(form)).toHaveTextContent('Added that day: 30 min');
+    // A day picked by date reads that day's entries.
+    await user.click(within(form).getByRole('radio', { name: 'Another day' }));
+    const date = within(form).getByLabelText('Day');
+    fireEvent.change(date, { target: { value: localDay(5) } });
+    expect(addedLine(form)).toHaveTextContent('Added that day: 25 min');
+    fireEvent.change(date, { target: { value: localDay(6) } });
+    expect(addedLine(form)).not.toBeInTheDocument();
+
+    // An add for today: the next form says the new sum.
+    await user.click(within(form).getByRole('radio', { name: 'Today' }));
+    await user.click(within(form).getByRole('radio', { name: '15 min' }));
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+    form = await openForm();
+    expect(addedLine(form)).toHaveTextContent('Added that day: 45 min');
+
+    // A delete while the form is open: the line goes down with it.
+    await user.click(screen.getByRole('button', { name: /^Delete Today · 30 min · Pad/ }));
+    await user.click(
+      within(screen.getByRole('group', { name: /^Delete Today · 30 min · Pad/ })).getByRole(
+        'button',
+        { name: 'Delete' },
+      ),
+    );
+    await waitFor(() => expect(addedLine(form)).toHaveTextContent('Added that day: 15 min'));
+  });
+
+  it('a delete while entries are paged in keeps the count shown: the next one moves up (22 QA after fix round 1)', async () => {
+    serveWithOutside(
+      Array.from({ length: 25 }, (_, n) => outsideRow(`o${n + 1}`, localDay(n + 1), n + 1)),
+    );
+    const { user } = await openStats();
+    const entries = () => screen.getAllByTestId('added-entry');
+    await user.click(screen.getByRole('button', { name: 'Show 20 more' }));
+    expect(entries()).toHaveLength(23);
+
+    await user.click(screen.getByRole('button', { name: /^Delete .* · 2 min$/ }));
+    await user.click(
+      within(screen.getByRole('group', { name: /^Delete .* · 2 min$/ })).getByRole('button', {
+        name: 'Delete',
+      }),
+    );
+    await waitFor(() => expect(entries()).toHaveLength(23));
+    expect(entries()[22]).toHaveTextContent('24 min');
+    expect(screen.getByRole('button', { name: 'Show 1 more' })).toBeInTheDocument();
+    // Focus went to the next entry's Delete, as before paging.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^Delete .* · 3 min$/ })).toHaveFocus(),
+    );
+  });
+
   it('is off offline, with its note, and the handler refuses too', async () => {
     serveWithOutside([]);
     const { user } = await openStats();
