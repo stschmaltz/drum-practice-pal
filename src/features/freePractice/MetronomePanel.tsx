@@ -214,7 +214,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         </div>
       </div>
 
-      <div className="flex flex-col gap-1 short:col-span-2 short:row-start-3 short:flex-row short:items-center short:gap-4">
+      <div className="flex flex-col gap-1 short:col-span-2 short:row-start-3 short:flex-row short:items-start short:gap-4">
         <VolumeSlider
           label="Metronome volume"
           icon="volume"
