@@ -15,13 +15,15 @@ const admin = createAdminClient();
 const DEMO_EMAIL = 'demo@drumpal.test';
 
 /**
- * Every session of the user, loops' and whole songs' (Unit 21), read with the
- * service role. A whole song's has no loop and no passes, and names its song.
+ * Every session of the user, loops', whole songs' (Unit 21) and practice added
+ * by hand (Unit 22), read with the service role. A whole song's has no loop and
+ * no passes, and names its song; one added by hand has neither, only a day.
  */
 async function everySessionOf(user: E2eUser) {
   const loopSessions = (await sessionsOf(user)).map((session) => ({
     ...session,
     song: null as { id: string; title: string } | null,
+    outside: false,
   }));
   const { data, error } = await admin
     .from('song_sessions')
@@ -39,8 +41,36 @@ async function everySessionOf(user: E2eUser) {
     speed_ratio: row.speed_ratio,
     repeats: 0,
     song: { id: row.song_id, title: row.song.title },
+    outside: false,
   }));
-  return [...loopSessions, ...songSessions];
+  return [...loopSessions, ...songSessions, ...(await outsideSessionsOf(user))];
+}
+
+/**
+ * The user's practice added by hand. Here, and only here, its day is made an
+ * instant (local noon), so the oracle's day maths below takes it like any
+ * session: the browser runs in this machine's zone, so noon is on that day.
+ */
+async function outsideSessionsOf(user: E2eUser) {
+  const { data, error } = await admin
+    .from('outside_practice')
+    .select('id, practised_on, minutes')
+    .eq('user_id', user.id)
+    .order('practised_on');
+  if (error) throw error;
+  return data.map((row) => {
+    const [year = 0, month = 1, day = 1] = row.practised_on.split('-').map(Number);
+    return {
+      id: row.id,
+      loop_id: null as string | null,
+      started_at: new Date(year, month - 1, day, 12).toISOString(),
+      duration_seconds: row.minutes * 60,
+      speed_ratio: 0,
+      repeats: 0,
+      song: null as { id: string; title: string } | null,
+      outside: true,
+    };
+  });
 }
 
 type Session = Awaited<ReturnType<typeof everySessionOf>>[number];
@@ -99,6 +129,7 @@ function minutesText(seconds: number): string {
 }
 
 const daysText = (days: number) => (days === 1 ? '1 day' : `${countText(days)} days`);
+const weeksText = (weeks: number) => (weeks === 1 ? '1 week' : `${countText(weeks)} weeks`);
 
 /** Local midnight `days` before today (0: today's). */
 function midnight(daysBack: number): Date {
@@ -202,6 +233,39 @@ function streaks(sessions: Session[]) {
   return { current: runEndingOn.get(today()) ?? runEndingOn.get(today() - 1) ?? 0, longest };
 }
 
+/**
+ * The weekly streak running now (ending this week or last) and the longest
+ * ever, in calendar weeks, Monday to Sunday, with a practice day in each.
+ */
+function weekStreaks(sessions: Session[]) {
+  const mondays = [
+    ...new Set(sessions.map((session) => mondayOf(dayNumber(session.started_at)))),
+  ].sort((a, b) => a - b);
+  let longest = 0;
+  let run = 0;
+  let previous: number | null = null;
+  const runEndingOn = new Map<number, number>();
+  for (const monday of mondays) {
+    run = previous !== null && monday === previous + 7 ? run + 1 : 1;
+    runEndingOn.set(monday, run);
+    longest = Math.max(longest, run);
+    previous = monday;
+  }
+  const thisMonday = mondayOf(today());
+  return {
+    current: runEndingOn.get(thisMonday) ?? runEndingOn.get(thisMonday - 7) ?? 0,
+    longest,
+  };
+}
+
+/** The Songs header's flame: the days running, and the weeks from two. */
+function headerStreakText(sessions: Session[]): string {
+  const days = streaks(sessions).current;
+  const weeks = weekStreaks(sessions).current;
+  const parts = [days > 0 ? daysText(days) : null, weeks >= 2 ? weeksText(weeks) : null];
+  return `Practice streak: ${parts.filter((part) => part !== null).join(', ')}`;
+}
+
 /** One loop's working speed per practice day, oldest first: the percent with the most play time, the slower on a tie. */
 function workingSpeeds(sessions: Session[], loopId: string) {
   const byDay = new Map<number, Map<number, number>>();
@@ -292,8 +356,14 @@ async function expectSongTimes(
   start: Date | null,
 ) {
   const bySong = new Map<string, { title: string; seconds: number }>();
+  let outsideSeconds = 0;
   for (const session of sessions) {
     if (start !== null && Date.parse(session.started_at) < start.getTime()) continue;
+    // Practice added by hand is a row of its own, after the songs (Unit 22).
+    if (session.outside) {
+      outsideSeconds += session.duration_seconds;
+      continue;
+    }
     // A whole song's session names its song; a loop's goes to its loop's.
     const loop = loops.find((each) => each.id === session.loop_id);
     const of = session.song ?? (loop ? { id: loop.song_id, title: loop.song.title } : null);
@@ -307,6 +377,7 @@ async function expectSongTimes(
     .map((song) => `${song.title}${minutesText(song.seconds)}`);
   // The seed and the fixture below have five songs or fewer: no "Other" row.
   expect(expected.length).toBeLessThanOrEqual(5);
+  if (outsideSeconds > 0) expected.push(`Outside the app${minutesText(outsideSeconds)}`);
   await expect(page.getByTestId('song-time')).toHaveText(expected);
 }
 
@@ -325,13 +396,17 @@ async function expectRecords(page: Page, sessions: Session[]) {
   const byDay = secondsPerDay(sessions);
   if (byDay.size < 2) {
     await expect(page.getByRole('heading', { name: /^Records/ })).toHaveCount(0);
-    for (const record of ['record-streak', 'record-day', 'record-session']) {
+    for (const record of ['record-streak', 'record-week-streak', 'record-day', 'record-session']) {
       await expect(page.getByTestId(record)).toHaveCount(0);
     }
     return;
   }
   await expect(page.getByRole('heading', { name: 'Records All time' })).toBeVisible();
   await expect(page.getByTestId('record-streak')).toHaveText(daysText(streaks(sessions).longest));
+  // The weekly record waits for a run of two weeks: one would only restate the week.
+  const longestWeeks = weekStreaks(sessions).longest;
+  if (longestWeeks < 2) await expect(page.getByTestId('record-week-streak')).toHaveCount(0);
+  else await expect(page.getByTestId('record-week-streak')).toHaveText(weeksText(longestWeeks));
   await expect(page.getByTestId('record-day')).toHaveText(minutesText(Math.max(...byDay.values())));
   await expect(page.getByTestId('record-session')).toHaveText(
     minutesText(Math.max(...sessions.map((session) => session.duration_seconds))),
@@ -471,9 +546,13 @@ async function expectNeglected(page: Page, sessions: Session[], loops: LoopRow[]
   }
 }
 
+/** Every badge there is: three day streaks, three weekly, three of hours, two of passes, three of mastery. */
+const BADGE_COUNT = 14;
+
 /** The badges that should be earned, by their labels, in the page's order. */
 function earnedBadges(sessions: Session[], loops: LoopRow[]): string[] {
   const { longest } = streaks(sessions);
+  const { longest: longestWeeks } = weekStreaks(sessions);
   const hours = sum(sessions.map((session) => session.duration_seconds)) / 3600;
   const passes = sum(sessions.map((session) => session.repeats));
   const finished = loops.filter((loop) => loop.status === 'finished').length;
@@ -486,6 +565,9 @@ function earnedBadges(sessions: Session[], loops: LoopRow[]): string[] {
     ['3-day streak', longest >= 3],
     ['7-day streak', longest >= 7],
     ['30-day streak', longest >= 30],
+    ['4-week streak', longestWeeks >= 4],
+    ['12-week streak', longestWeeks >= 12],
+    ['52-week streak', longestWeeks >= 52],
     ['1 hour practised', hours >= 1],
     ['10 hours practised', hours >= 10],
     ['50 hours practised', hours >= 50],
@@ -506,6 +588,26 @@ async function expectWholePage(page: Page, sessions: Session[], loops: LoopRow[]
       current === longest ? 'Your longest yet.' : `Your longest is ${daysText(longest)}.`
     }`,
   );
+  // The same in calendar weeks under it, once a weekly streak has reached two weeks.
+  const weekly = weekStreaks(sessions);
+  if (weekly.longest < 2) {
+    await expect(page.getByTestId('week-streak-line')).toHaveCount(0);
+  } else {
+    await expect(page.getByTestId('week-streak-line')).toHaveText(
+      `${
+        weekly.current > 0
+          ? `On a ${countText(weekly.current)}-week streak.`
+          : 'No weekly streak running.'
+      } ${
+        weekly.current === weekly.longest
+          ? 'Your longest yet.'
+          : `Your longest is ${weeksText(weekly.longest)}.`
+      }`,
+    );
+    await expect(page.getByTestId('week-streak-note')).toHaveText(
+      'A week counts with one practice day in it, Monday to Sunday.',
+    );
+  }
   await expectDayCounts(page, sessions);
   // Sections the Period choice doesn't move say what they cover.
   await expect(page.getByRole('heading', { name: 'Loop progress All time' })).toBeVisible();
@@ -516,15 +618,15 @@ async function expectWholePage(page: Page, sessions: Session[], loops: LoopRow[]
   const earned = earnedBadges(sessions, loops);
   await expect(page.locator('[data-testid="badge"][data-earned="true"]')).toHaveText(earned);
   // Three more are "Next up"; the rest wait behind the disclosure.
-  await expect(page.getByTestId('badge')).toHaveCount(Math.min(earned.length + 3, 11));
+  await expect(page.getByTestId('badge')).toHaveCount(Math.min(earned.length + 3, BADGE_COUNT));
   const showAll = page.getByRole('button', { name: 'Show all badges' });
-  if (earned.length + 3 >= 11) {
+  if (earned.length + 3 >= BADGE_COUNT) {
     // Nothing is left to wait behind it.
     await expect(showAll).toHaveCount(0);
     return;
   }
   await showAll.click();
-  await expect(page.getByTestId('badge')).toHaveCount(11);
+  await expect(page.getByTestId('badge')).toHaveCount(BADGE_COUNT);
   await page.getByRole('button', { name: 'Show fewer badges' }).click();
 }
 
@@ -538,6 +640,8 @@ test('every number on the seed user’s page is what their sessions in the datab
   // The seed logs sessions of both kinds; a test on none would pass on zeros.
   expect(sessions.filter((session) => session.loop_id !== null).length).toBeGreaterThan(0);
   expect(sessions.filter((session) => session.song !== null).length).toBeGreaterThan(0);
+  // ...and practice added by hand (Unit 22).
+  expect(sessions.filter((session) => session.outside).length).toBeGreaterThan(0);
   const loops = await loopsWithSongOf(demo);
 
   await signInAsSeedUser(page, demo, '/stats');
@@ -661,8 +765,11 @@ test('a try at full speed is not a day at full speed, and nothing overflows', as
 }) => {
   const { verse } = await seedPractice(user);
   await signIn(page, user, '/');
-  // Today, yesterday and the day before, in the Songs header.
-  await expect(page.getByTestId('streak')).toHaveText('Practice streak: 3 days');
+  // Today, yesterday and the day before, in the Songs header; and the weeks they make with the
+  // session nine days ago, which depends on the weekday this runs on.
+  const header = headerStreakText(await everySessionOf(user));
+  expect(header).toMatch(/^Practice streak: 3 days, [23] weeks$/);
+  await expect(page.getByTestId('streak')).toHaveText(header);
 
   await navLink(page, 'Stats').click();
   await choosePeriod(page, 'All time');
@@ -957,7 +1064,7 @@ test('seven songs and loops: five songs then Other (a lone sixth by name), six l
 
   // With everything open nothing widens the page or leaves its box, at this size.
   await page.getByRole('button', { name: 'Show all badges' }).click();
-  await expect(page.getByTestId('badge')).toHaveCount(11);
+  await expect(page.getByTestId('badge')).toHaveCount(BADGE_COUNT);
   expect(await sidewaysScroll(page), 'sideways page scroll').toBeLessThanOrEqual(0);
   expect(await textSpillingOutOf(page.getByRole('main'))).toEqual([]);
 
@@ -1368,7 +1475,7 @@ async function addYearsOfPractice(user: E2eUser): Promise<Session[]> {
     if (inserted.error) throw inserted.error;
   }
   return rows
-    .map((row): Session => ({ ...row, song: null }))
+    .map((row): Session => ({ ...row, song: null, outside: false }))
     .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
 }
 
@@ -1435,6 +1542,11 @@ for (const { locale, june8, thousand } of [
         'On a 1,100-day streak. Your longest yet.',
       );
       await expect(page.getByTestId('record-streak')).toHaveText('1,100 days');
+      // 1,100 days running (157 weeks and a day) always touch 158 calendar weeks.
+      await expect(page.getByTestId('week-streak-line')).toHaveText(
+        /^On a 158-week streak\. Your longest yet\.$/,
+      );
+      await expect(page.getByTestId('record-week-streak')).toHaveText(/^158 weeks$/);
       await expect(page.getByTestId('neglected-when')).toHaveText('last practised 1,099 days ago');
       await expect(page.getByText('120 of 1,000 passes')).toBeVisible();
 
@@ -1477,13 +1589,18 @@ for (const { locale, june8, thousand } of [
           .getByRole('img')
           .evaluateAll((images) => images.map((image) => image.getAttribute('aria-label') ?? ''))),
         ...(await Promise.all(
-          ['streak-line', 'daily-summary', 'heatmap-days', 'heatmap-best-week'].map(async (id) =>
-            ((await page.getByTestId(id).textContent()) ?? '').trim(),
-          ),
+          [
+            'streak-line',
+            'week-streak-line',
+            'week-streak-note',
+            'daily-summary',
+            'heatmap-days',
+            'heatmap-best-week',
+          ].map(async (id) => ((await page.getByTestId(id).textContent()) ?? '').trim()),
         )),
       ];
-      // The two-week chart, the map and the loop's chart, and the four lines.
-      expect(sentences).toHaveLength(7);
+      // The two-week chart, the map and the loop's chart, and the six lines.
+      expect(sentences).toHaveLength(9);
       for (const sentence of sentences) expect(sentence).toMatch(/[^.]\.$/);
       // Every count from a thousand has its comma: no run of four digits but a year, and no other mark.
       const ungrouped = written.filter((piece) =>
@@ -1494,11 +1611,10 @@ for (const { locale, june8, thousand } of [
 
       // The Songs header's streak is the same count, grouped the same way.
       await navLink(page, 'Songs').click();
-      await expect(page.getByTestId('streak')).toHaveText('Practice streak: 1,100 days');
-      await expect(page.getByTestId('streak')).toHaveAttribute(
-        'title',
-        'Practice streak: 1,100 days',
-      );
+      const header = headerStreakText(sessions);
+      expect(header).toMatch(/^Practice streak: 1,100 days, 158 weeks$/);
+      await expect(page.getByTestId('streak')).toHaveText(header);
+      await expect(page.getByTestId('streak')).toHaveAttribute('title', header);
     });
   });
 }

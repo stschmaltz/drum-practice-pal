@@ -42,6 +42,12 @@ export const SESSION_MAX_DURATION_SECONDS = 24 * 60 * 60;
 /** What a whole-song session was played along to (Unit 21): the tab, or a YouTube recording. */
 export const SONG_SESSION_SOURCES = Constants.public.Enums.song_session_source;
 
+/** outside_practice.minutes (Unit 22): at least a minute, at most a day. */
+export const OUTSIDE_MINUTES_MIN = 1;
+export const OUTSIDE_MINUTES_MAX = 24 * 60;
+/** outside_practice.note can't be longer ("Drumeo: paradiddles"). */
+export const OUTSIDE_NOTE_MAX_LENGTH = 80;
+
 /** Object path inside the gp-files bucket. Storage policies only accept this shape. */
 export function songFilePath(userId: string, songId: string): string {
   return `${userId}/${songId}.gp`;

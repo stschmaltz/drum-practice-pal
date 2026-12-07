@@ -1,10 +1,12 @@
 /**
  * How each loop's speed has moved over the days it was practised: the Stats
  * page's "Loop progress" list and the chart under a row (Unit 17). Pure.
- * Loops' sessions only: whole-song sessions (Unit 21) are skipped.
+ * Loops' sessions only: whole-song sessions (Unit 21) and practice added by
+ * hand (Unit 22) are skipped.
  */
 import { ratioToPercent } from '@/features/player/speed';
 import { dateOfDayKey, dayKeyOfIso, type DayKey } from './days';
+import { isLoopPractice } from './sessionDay';
 import { latestSessionTimes, type StatsLoop, type StatsSession } from './totals';
 
 export interface SpeedDay {
@@ -27,8 +29,8 @@ export interface SpeedDay {
 export function dailySpeeds(sessions: readonly StatsSession[], loopId: string): SpeedDay[] {
   const days = new Map<DayKey, { total: number; byPercent: Map<number, number> }>();
   for (const session of sessions) {
-    // Loops only: a whole song played through says nothing of a loop's speed.
-    if (session.kind === 'song' || session.loop_id !== loopId) continue;
+    // Loops only: a whole song played through, or time added by hand, says nothing of a loop's speed.
+    if (!isLoopPractice(session) || session.loop_id !== loopId) continue;
     const key = dayKeyOfIso(session.started_at);
     const day = days.get(key) ?? { total: 0, byPercent: new Map<number, number>() };
     const percent = ratioToPercent(session.speed_ratio);

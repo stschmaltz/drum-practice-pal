@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { daysBetween } from './days';
@@ -231,5 +232,18 @@ describe('neglectedLoops, whole-song sessions (Unit 21)', () => {
   it('playing the song through is no practice of its loops', () => {
     const sessions: StatsSession[] = [session('verse', daysAgo(10)), songStatsSession(daysAgo(0))];
     expect(found(sessions, [loop('verse')])).toEqual([['verse', 10]]);
+  });
+});
+
+describe('practice added by hand (Unit 22)', () => {
+  it('names no loop and keeps none from being named', () => {
+    const loops: NeglectedInput[] = [
+      { id: 'verse', status: 'active', created_at: daysAgo(30).toISOString() },
+    ];
+    const sessions: StatsSession[] = [
+      session('verse', daysAgo(10)),
+      outsideStatsSession('2026-11-26', 60),
+    ];
+    expect(neglectedLoops(sessions, loops, now).map((each) => each.loop.id)).toEqual(['verse']);
   });
 });

@@ -6,13 +6,17 @@
  */
 import { songMastery } from '@/features/loops/mastery';
 import { countLabel } from './statLabels';
-import { longestStreak } from './streak';
-import type { LoopStatsSession, SongStatsSession, StatsLoop } from './totals';
+import { isLoopPractice } from './sessionDay';
+import { longestStreak, longestWeekStreak } from './streak';
+import type { LoopStatsSession, OutsideStatsSession, SongStatsSession, StatsLoop } from './totals';
 
 export type BadgeId =
   | 'streak-3'
   | 'streak-7'
   | 'streak-30'
+  | 'week-streak-4'
+  | 'week-streak-12'
+  | 'week-streak-52'
   | 'hours-1'
   | 'hours-10'
   | 'hours-50'
@@ -22,7 +26,8 @@ export type BadgeId =
   | 'mastered-5'
   | 'song-mastered';
 
-type Measure = 'streakDays' | 'hours' | 'passes' | 'loopsMastered' | 'songsMastered';
+type Measure =
+  'streakDays' | 'streakWeeks' | 'hours' | 'passes' | 'loopsMastered' | 'songsMastered';
 
 interface BadgeDefinition {
   id: BadgeId;
@@ -35,6 +40,9 @@ export const BADGES: readonly BadgeDefinition[] = [
   { id: 'streak-3', label: '3-day streak', measure: 'streakDays', target: 3 },
   { id: 'streak-7', label: '7-day streak', measure: 'streakDays', target: 7 },
   { id: 'streak-30', label: '30-day streak', measure: 'streakDays', target: 30 },
+  { id: 'week-streak-4', label: '4-week streak', measure: 'streakWeeks', target: 4 },
+  { id: 'week-streak-12', label: '12-week streak', measure: 'streakWeeks', target: 12 },
+  { id: 'week-streak-52', label: '52-week streak', measure: 'streakWeeks', target: 52 },
   { id: 'hours-1', label: '1 hour practised', measure: 'hours', target: 1 },
   { id: 'hours-10', label: '10 hours practised', measure: 'hours', target: 10 },
   { id: 'hours-50', label: '50 hours practised', measure: 'hours', target: 50 },
@@ -58,12 +66,14 @@ export interface BadgeProgress {
 
 export interface BadgeInput {
   /**
-   * Both kinds: streaks and hours count a whole song's sessions (Unit 21);
-   * passes count loops' alone, which are the only ones with passes.
+   * Every kind: streaks (in days and in weeks) and hours count a whole song's
+   * sessions (Unit 21) and practice added by hand (Unit 22); passes count
+   * loops' alone, which are the only ones with passes.
    */
   sessions: readonly (
     | Pick<LoopStatsSession, 'kind' | 'started_at' | 'duration_seconds' | 'repeats'>
     | Pick<SongStatsSession, 'kind' | 'started_at' | 'duration_seconds'>
+    | Pick<OutsideStatsSession, 'kind' | 'practised_on' | 'duration_seconds'>
   )[];
   loops: readonly Pick<StatsLoop, 'song_id' | 'status'>[];
 }
@@ -74,9 +84,10 @@ function measures(input: BadgeInput): Record<Measure, number> {
   return {
     // Longest, not current: a badge once earned isn't lost by a day off.
     streakDays: longestStreak(input.sessions),
+    streakWeeks: longestWeekStreak(input.sessions),
     hours: seconds / 3600,
     passes: input.sessions.reduce(
-      (total, session) => total + (session.kind === 'song' ? 0 : session.repeats),
+      (total, session) => total + (isLoopPractice(session) ? session.repeats : 0),
       0,
     ),
     loopsMastered: input.loops.filter((loop) => loop.status === 'finished').length,
@@ -88,6 +99,8 @@ function progressLabel(measure: Measure, current: number, target: number): strin
   switch (measure) {
     case 'streakDays':
       return `${countLabel(current)} of ${countLabel(target)} days in a row`;
+    case 'streakWeeks':
+      return `${countLabel(current)} of ${countLabel(target)} weeks in a row`;
     case 'hours':
       // In minutes below the first hour, where "0 of 1 hours" says nothing.
       return target === 1

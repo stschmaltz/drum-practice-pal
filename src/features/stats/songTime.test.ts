@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { barShare, otherSongsLabel, songBarScale, timeBySong, type SongTimeLoop } from './songTime';
 import type { StatsSession } from './totals';
@@ -79,6 +80,7 @@ describe('timeBySong', () => {
     expect(timeBySong([session('verse', at(2026, 1, 1), 60)], loops, 'week', now)).toEqual({
       songs: [],
       other: null,
+      outside: null,
       totalSeconds: 0,
     });
   });
@@ -400,5 +402,50 @@ describe('timeBySong, whole-song sessions (Unit 21)', () => {
     );
     expect(time.songs).toEqual([{ songId: 'x', title: 'Song x', seconds: 60 }]);
     expect(time.other).toEqual({ songs: 0, seconds: 30 });
+  });
+});
+
+describe('timeBySong, practice added by hand (Unit 22)', () => {
+  const loops = [loop('verse', 'x')];
+
+  it('is a row of its own, never in Other, and the rows add up to the total', () => {
+    const time = timeBySong(
+      [
+        session('verse', at(2026, 11, 25), 300),
+        session('gone', at(2026, 11, 25), 30),
+        outsideStatsSession('2026-11-24', 20),
+        outsideStatsSession('2026-11-26', 10),
+        outsideStatsSession('2026-11-01', 60),
+      ],
+      loops,
+      'week',
+      now,
+    );
+    expect(time.outside).toEqual({ seconds: 1800 });
+    expect(time.other).toEqual({ songs: 0, seconds: 30 });
+    expect(time.songs).toEqual([{ songId: 'x', title: 'Song x', seconds: 300 }]);
+    expect(time.totalSeconds).toBe(300 + 30 + 1800);
+    expect(
+      time.songs.reduce((total, song) => total + song.seconds, 0) +
+        (time.other?.seconds ?? 0) +
+        (time.outside?.seconds ?? 0),
+    ).toBe(time.totalSeconds);
+  });
+
+  it('scales the bars to the longest named song, never to outside time', () => {
+    const time = timeBySong(
+      [session('verse', at(2026, 11, 25), 300), outsideStatsSession('2026-11-24', 60)],
+      loops,
+      'week',
+      now,
+    );
+    expect(songBarScale(time)).toBe(300);
+    expect(barShare(3600, songBarScale(time))).toBe(1);
+  });
+
+  it('is the scale when it is all there is', () => {
+    const time = timeBySong([outsideStatsSession('2026-11-24', 60)], loops, 'week', now);
+    expect(time.songs).toEqual([]);
+    expect(songBarScale(time)).toBe(3600);
   });
 });

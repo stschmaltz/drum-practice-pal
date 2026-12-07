@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import type { LoopStatsSession, StatsSession } from './totals';
 import { visitSummaryExtras } from './visitSummary';
@@ -26,6 +27,20 @@ describe('visitSummaryExtras', () => {
   it('counts today in the streak before the sitting has reached the list of sessions', () => {
     const sessions = [session(at(25)), session(at(26))];
     expect(visitSummaryExtras(beganAt, sessions, [], now).streakDays).toBe(3);
+  });
+
+  // 27 November 2026 is a Friday: its week began on Monday the 23rd.
+  it('counts this week in the weekly streak before the sitting has reached the list', () => {
+    const sessions = [session(at(10)), session(at(22))];
+    expect(visitSummaryExtras(beganAt, sessions, [], now)).toMatchObject({
+      streakDays: 1,
+      streakWeeks: 3,
+    });
+  });
+
+  it('counts this week once however many of its days were practised', () => {
+    const sessions = [session(at(25)), session(at(26)), session(at(27, 18, 5))];
+    expect(visitSummaryExtras(beganAt, sessions, [], now).streakWeeks).toBe(1);
   });
 
   it('counts today once when its session is in the list', () => {
@@ -56,5 +71,23 @@ describe('visitSummaryExtras, whole-song sessions (Unit 21)', () => {
     expect(visitSummaryExtras(at(27, 18).getTime(), sessions, [], at(27, 18, 30)).streakDays).toBe(
       3,
     );
+  });
+});
+
+describe('visitSummaryExtras, practice added by hand (Unit 22)', () => {
+  const beganAt = at(27, 18).getTime();
+  const now = at(27, 18, 30);
+
+  it('counts its day in the streak line', () => {
+    const sessions: StatsSession[] = [
+      outsideStatsSession('2026-11-25', 30),
+      outsideStatsSession('2026-11-26', 30),
+    ];
+    expect(visitSummaryExtras(beganAt, sessions, [], now).streakDays).toBe(3);
+  });
+
+  it('is never what a sitting earned: it was added on Stats, not played', () => {
+    const sessions: StatsSession[] = [outsideStatsSession('2026-11-27', 70)];
+    expect(visitSummaryExtras(beganAt, sessions, [], now).earned).toEqual([]);
   });
 });

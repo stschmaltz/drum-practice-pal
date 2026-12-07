@@ -3,7 +3,8 @@
  * time, with its summary, its month names and its text alternative. Pure:
  * whatever needs today takes `now`.
  */
-import { addDays, dayKeyOf, daysBetween, startOfDay } from './days';
+import { addDays, dateOfDayKey, dayKeyOf, daysBetween, mondayOf, startOfDay } from './days';
+import { sessionDay, type PracticeDated } from './sessionDay';
 import { daysLabel } from './statLabels';
 import { secondsByDay, type PracticeDay, type StatsSession } from './totals';
 
@@ -30,24 +31,18 @@ export function heatLevel(seconds: number): HeatLevel {
 export const HEATMAP_MIN_WEEKS = 12;
 export const HEATMAP_MAX_WEEKS = 26;
 
-/** The Monday that begins the date's week, at midnight. */
-function mondayOf(date: Date): Date {
-  // getDay(): 0 is Sunday. Days since this week's Monday.
-  return addDays(date, -((date.getDay() + 6) % 7));
-}
-
 /**
  * How many weeks the map spans: from the week of the first session to this
  * one, but never fewer than twelve nor more than twenty-six (17 QA issue 7:
  * three weeks of practice were a corner of colour in 160 empty squares).
  */
-export function heatmapWeekCount(
-  sessions: readonly Pick<StatsSession, 'started_at'>[],
-  now: Date,
-): number {
+export function heatmapWeekCount(sessions: readonly PracticeDated[], now: Date): number {
   if (sessions.length === 0) return HEATMAP_MIN_WEEKS;
-  const first = Math.min(...sessions.map((session) => Date.parse(session.started_at)));
-  const weeks = daysBetween(mondayOf(new Date(first)), mondayOf(now)) / 7 + 1;
+  // Every kind, by its day (`sessionDay`): practice added by hand has no instant.
+  const first = sessions
+    .map(sessionDay)
+    .reduce((earliest, day) => (day < earliest ? day : earliest));
+  const weeks = daysBetween(mondayOf(dateOfDayKey(first)), mondayOf(now)) / 7 + 1;
   return Math.min(Math.max(weeks, HEATMAP_MIN_WEEKS), HEATMAP_MAX_WEEKS);
 }
 

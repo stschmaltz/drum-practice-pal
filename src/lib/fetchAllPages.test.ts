@@ -1,4 +1,4 @@
-import { fetchAllPages, PAGE_SIZE } from './fetchAllPages';
+import { fetchAllPages, PAGE_SIZE, uniqueById } from './fetchAllPages';
 
 /** A fake table of `total` rows served `.range()`-style. */
 function pagedTable(total: number) {
@@ -50,5 +50,15 @@ describe('fetchAllPages', () => {
     const config = readFileSync('supabase/config.toml', 'utf8');
     const maxRows = Number(/^max_rows = (\d+)/m.exec(config)?.[1]);
     expect(PAGE_SIZE).toBeLessThanOrEqual(maxRows);
+  });
+});
+
+describe('uniqueById', () => {
+  it('keeps the first copy and the order', () => {
+    expect(uniqueById([{ id: 'a' }, { id: 'b' }, { id: 'a' }, { id: 'c' }])).toEqual([
+      { id: 'a' },
+      { id: 'b' },
+      { id: 'c' },
+    ]);
   });
 });
