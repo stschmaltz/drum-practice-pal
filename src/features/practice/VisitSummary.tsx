@@ -1,7 +1,8 @@
 import { Icon } from '@/components/icons';
 import { ghostButtonClass } from '@/components/styles';
 import { usePracticeLoops } from '@/features/loops/useLoops';
-import { daysLabel } from '@/features/stats/statLabels';
+import { runningStreaksLabel } from '@/features/stats/statLabels';
+import { useToday } from '@/features/stats/useToday';
 import { visitSummaryExtras } from '@/features/stats/visitSummary';
 import { sittingFacts, sittingLines, sittingSeparator, type Sitting } from './sittings';
 import { useAllSessions } from './useSessions';
@@ -11,7 +12,8 @@ import { VISIT_SUMMARY_ATTRIBUTES } from './visitSummaryFocus';
  * What was practised on this song in this visit, on its overview: one line
  * per loop (time, and the speed it was opened at and left at) and per source
  * of the whole song played ("Whole song · 12 min", "Original · 8 min"), then the
- * streak and any badge earned since the first sitting began. It takes the
+ * streak (its days, and its weeks from two) and any badge earned since the
+ * first sitting began. It takes the
  * place of the Session complete sheet, which came up at every pause (Shane,
  * 2026-11-27): nothing is said while practising, this once on the way out.
  *
@@ -50,10 +52,14 @@ function Summary({
 }) {
   const sessions = useAllSessions();
   const loops = usePracticeLoops();
+  // Drawn again when the day or the zone changes (Copilot review on #58): an overview left
+  // open past a day off, or past a week off, must not go on saying a streak that has ended.
+  const now = useToday();
   const extras =
     sessions.data && loops.data
-      ? visitSummaryExtras(beganAt, sessions.data, loops.data, new Date())
+      ? visitSummaryExtras(beganAt, sessions.data, loops.data, now)
       : null;
+  const streak = extras && runningStreaksLabel(extras.streakDays, extras.streakWeeks);
 
   return (
     <section
@@ -81,10 +87,10 @@ function Summary({
           className="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1"
           data-testid="visit-extras"
         >
-          {extras && (
-            <span className="inline-flex items-center gap-1">
+          {streak && (
+            <span className="inline-flex items-center gap-1" data-testid="visit-streak">
               <Icon name="flame" className="size-4 text-warning" />
-              Streak: {daysLabel(extras.streakDays)}
+              Streak: {streak}
             </span>
           )}
           {extras?.earned.map((badge) => (

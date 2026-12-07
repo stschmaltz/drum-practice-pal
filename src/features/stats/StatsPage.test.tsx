@@ -242,6 +242,131 @@ describe('StatsPage', () => {
     });
   });
 
+  // Seven days back is always last week and fourteen the week before, whatever today is.
+  describe('the weekly streak line', () => {
+    const weekly = (...daysBack: number[]) =>
+      daysBack.map((days) => session(daysAgo(days), 600, 0.7));
+
+    it('gives the weekly streak running now under the daily one, with what counts as a week', async () => {
+      serve({ sessions: weekly(0, 7, 14), loops });
+      await openStats();
+      expect(text('streak-line')).toBe('On a 1-day streak. Your longest yet.');
+      expect(text('week-streak-line')).toBe('On a 3-week streak. Your longest yet.');
+      expect(text('week-streak-note')).toBe(
+        'A week counts with one practice day in it, Monday to Sunday.',
+      );
+    });
+
+    it('gives the longest beside a shorter one running now, a week with none between them', async () => {
+      serve({ sessions: weekly(0, 7, 28, 35, 42, 49), loops });
+      await openStats();
+      expect(text('week-streak-line')).toBe('On a 2-week streak. Your longest is 4 weeks.');
+    });
+
+    it('still runs on last week’s practice, with no daily streak beside it', async () => {
+      serve({ sessions: weekly(7, 14), loops });
+      await openStats();
+      expect(text('streak-line')).toBe('No streak running. Your longest is 1 day.');
+      expect(text('week-streak-line')).toBe('On a 2-week streak. Your longest yet.');
+    });
+
+    it('says when none is running, two weeks with no practice on', async () => {
+      serve({ sessions: weekly(21, 28, 35), loops });
+      await openStats();
+      expect(text('week-streak-line')).toBe('No weekly streak running. Your longest is 3 weeks.');
+    });
+
+    it('says nothing of weeks while no weekly streak has reached two', async () => {
+      // Two weeks with one between them: two streaks of one week.
+      serve({ sessions: weekly(0, 14), loops });
+      await openStats();
+      expect(text('streak-line')).toBe('On a 1-day streak. Your longest yet.');
+      expect(screen.queryByTestId('week-streak-line')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('week-streak-note')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('record-week-streak')).not.toBeInTheDocument();
+    });
+
+    it('counts a week of only whole-song play', async () => {
+      const [thisWeek, twoWeeksAgo] = weekly(0, 14);
+      serve({
+        sessions: [thisWeek, twoWeeksAgo],
+        loops,
+        songSessions: [
+          {
+            id: 'song-session-1',
+            song_id: GROOVE_SONG.id,
+            source: 'tab',
+            started_at: daysAgo(7),
+            duration_seconds: 300,
+            speed_ratio: 1,
+            song: { title: GROOVE_SONG.title },
+          },
+        ],
+      });
+      await openStats();
+      expect(text('week-streak-line')).toBe('On a 3-week streak. Your longest yet.');
+    });
+
+    it('lists the longest weekly streak among the records, with its first and last practice day', async () => {
+      serve({ sessions: weekly(0, 7, 14), loops });
+      await openStats();
+      expect(text('record-week-streak')).toBe('3 weeks');
+      expect(text('record-week-streak-when')).toMatch(/.+ – .+/);
+      // The daily record is still its own: a day a week is one day running.
+      expect(text('record-streak')).toBe('1 day');
+    });
+
+    it('is words a screen reader gets, its calendar a drawing beside them', async () => {
+      serve({ sessions: weekly(0, 7, 14), loops });
+      await openStats();
+      for (const id of ['week-streak-line', 'week-streak-note', 'record-week-streak']) {
+        expect(screen.getByTestId(id).closest('[aria-hidden="true"]')).toBeNull();
+      }
+      const icon = screen.getByTestId('week-streak-line').closest('p')?.querySelector('svg');
+      expect(icon).toHaveAttribute('aria-hidden', 'true');
+    });
+  });
+
+  describe('the Songs header’s streak', () => {
+    const weekly = (...daysBack: number[]) =>
+      daysBack.map((days) => session(daysAgo(days), 600, 0.7));
+    const renderBadge = () =>
+      renderRoutes(<Route path="/" element={<StreakBadge />} />, { path: '/' });
+
+    it('is the days alone while the weekly streak is under two weeks', async () => {
+      serve({ sessions: weekly(0), loops });
+      renderBadge();
+      expect(await screen.findByTestId('streak')).toHaveTextContent(/^Practice streak: 1 day$/);
+      expect(screen.queryByTestId('streak-weeks')).not.toBeInTheDocument();
+    });
+
+    it('adds the weeks in words from two, in its text and its title', async () => {
+      serve({ sessions: weekly(0, 7, 14), loops });
+      renderBadge();
+      const badge = await screen.findByTestId('streak');
+      expect(badge).toHaveTextContent(/^Practice streak: 1 day, 3 weeks$/);
+      expect(badge).toHaveAttribute('title', 'Practice streak: 1 day, 3 weeks');
+      expect(screen.getByTestId('streak-weeks')).toHaveTextContent('3 weeks');
+    });
+
+    it('shows the weeks alone when no daily streak is running but a weekly one is', async () => {
+      serve({ sessions: weekly(7, 14), loops });
+      renderBadge();
+      const badge = await screen.findByTestId('streak');
+      expect(badge).toHaveTextContent(/^Practice streak: 2 weeks$/);
+      expect(badge).toHaveAttribute('title', 'Practice streak: 2 weeks');
+    });
+
+    it('is nothing with neither: last week alone is no weekly streak', async () => {
+      serve({ sessions: weekly(7), loops });
+      renderBadge();
+      // The sessions were read, and still nothing is drawn.
+      await waitFor(() => expect(queryResult).toHaveBeenCalled());
+      await settle();
+      expect(screen.queryByTestId('streak')).not.toBeInTheDocument();
+    });
+  });
+
   it('draws the two-week and practice-day graphics with their numbers in words', async () => {
     serve();
     renderStats();
@@ -729,12 +854,15 @@ describe('StatsPage, edges', () => {
     const nextUp = within(screen.getByRole('list', { name: 'Next up' }))
       .getAllByRole('listitem')
       .map((item) => item.textContent ?? '');
-    // 1 of 3 days, 1 of 7 days, 12 of 100 passes: ahead of 5 of 60 minutes.
+    // 1 of 3 days, 1 of 4 weeks, 1 of 7 days: ahead of 12 of 100 passes.
     expect(nextUp.map((label) => label.replace(/, not earned yet.*/, ''))).toEqual([
       '3-day streak',
+      '4-week streak',
       '7-day streak',
-      '100 passes',
     ]);
+    // One week of practice is no weekly streak yet.
+    expect(screen.queryByTestId('week-streak-line')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('week-streak-note')).not.toBeInTheDocument();
   });
 
   describe('loop progress', () => {
@@ -1675,6 +1803,29 @@ describe('StatsPage, copy and locale', () => {
       lookAgain();
       expect(screen.queryByTestId('streak')).not.toBeInTheDocument();
       expect(queryResult.mock.calls).toHaveLength(reads);
+    });
+
+    // 29 November 2026 is a Sunday, the last day of its week.
+    it('moves the weekly streak on with the week: held through the week after, gone the Monday after that', async () => {
+      vi.setSystemTime(at(29, 23, 50));
+      serve({
+        sessions: [22, 29].map((day) => session(at(day, 20).toISOString(), 600, 0.7)),
+        loops: [activeGroove],
+      });
+      await openStats();
+      expect(text('week-streak-line')).toBe('On a 2-week streak. Your longest yet.');
+
+      // Monday: last week's practice still holds it, all that week.
+      vi.setSystemTime(at(30, 0, 5));
+      lookAgain();
+      expect(text('week-streak-line')).toBe('On a 2-week streak. Your longest yet.');
+      vi.setSystemTime(new Date(2026, 11, 6, 23, 55));
+      lookAgain();
+      expect(text('week-streak-line')).toBe('On a 2-week streak. Your longest yet.');
+
+      vi.setSystemTime(new Date(2026, 11, 7, 0, 5));
+      lookAgain();
+      expect(text('week-streak-line')).toBe('No weekly streak running. Your longest is 2 weeks.');
     });
 
     it('keeps the period chosen and a chart left open when the day changes', async () => {

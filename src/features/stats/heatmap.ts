@@ -3,7 +3,7 @@
  * time, with its summary, its month names and its text alternative. Pure:
  * whatever needs today takes `now`.
  */
-import { addDays, dateOfDayKey, dayKeyOf, daysBetween, startOfDay } from './days';
+import { addDays, dateOfDayKey, dayKeyOf, daysBetween, mondayOf, startOfDay } from './days';
 import { sessionDay, type PracticeDated } from './sessionDay';
 import { daysLabel } from './statLabels';
 import { secondsByDay, type PracticeDay, type StatsSession } from './totals';
@@ -30,12 +30,6 @@ export function heatLevel(seconds: number): HeatLevel {
 /** The map's fewest and most weeks. */
 export const HEATMAP_MIN_WEEKS = 12;
 export const HEATMAP_MAX_WEEKS = 26;
-
-/** The Monday that begins the date's week, at midnight. */
-function mondayOf(date: Date): Date {
-  // getDay(): 0 is Sunday. Days since this week's Monday.
-  return addDays(date, -((date.getDay() + 6) % 7));
-}
 
 /**
  * How many weeks the map spans: from the week of the first session to this

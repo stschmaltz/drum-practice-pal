@@ -722,6 +722,58 @@ describe('SongOverviewPage', () => {
       expect(within(summary()).getByText('Badge earned: 3-day streak')).toBeVisible();
     });
 
+    it('adds the weekly streak to the line from two weeks', async () => {
+      practised();
+      serve();
+      const served = queryResult.getMockImplementation()!;
+      queryResult.mockImplementation(async (call) =>
+        call.table === 'practice_sessions'
+          ? // The Friday of last week and of the week before; today is the Friday after.
+            ok([session(13), session(20), session(27, 18)])
+          : served(call),
+      );
+      renderOverview();
+      await screen.findByRole('heading', { level: 1, name: 'Groove 120' });
+
+      expect(await within(summary()).findByText('Streak: 1 day, 3 weeks')).toBeVisible();
+    });
+
+    // Copilot review on #58: the summary read the clock once, at its last render.
+    it('follows the calendar while the overview stays open: a day off, then a week off', async () => {
+      /** The page is looked at again: a phone unlocked, a tab come back to. */
+      const lookAgain = () => act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      practised();
+      serve();
+      const served = queryResult.getMockImplementation()!;
+      queryResult.mockImplementation(async (call) =>
+        call.table === 'practice_sessions'
+          ? ok([session(13), session(20), session(27, 18)])
+          : served(call),
+      );
+      renderOverview();
+      await screen.findByRole('heading', { level: 1, name: 'Groove 120' });
+      const streak = () => within(summary()).getByTestId('visit-streak').textContent;
+      await within(summary()).findByText('Streak: 1 day, 3 weeks');
+
+      // Saturday: yesterday's practice still holds the day streak.
+      vi.setSystemTime(new Date(2026, 10, 28, 0, 5));
+      lookAgain();
+      expect(streak()).toBe('Streak: 1 day, 3 weeks');
+      // Sunday: a day off ended it; the week's practice still counts.
+      vi.setSystemTime(new Date(2026, 10, 29, 0, 5));
+      lookAgain();
+      expect(streak()).toBe('Streak: 3 weeks');
+      // All of the week after, last week's practice holds the weekly streak.
+      vi.setSystemTime(new Date(2026, 11, 6, 23, 55));
+      lookAgain();
+      expect(streak()).toBe('Streak: 3 weeks');
+      // The Monday after that, no streak is running: the line says none, and keeps its room.
+      vi.setSystemTime(new Date(2026, 11, 7, 0, 5));
+      lookAgain();
+      expect(within(summary()).queryByTestId('visit-streak')).not.toBeInTheDocument();
+      expect(within(summary()).getByTestId('visit-extras')).toHaveClass('min-h-5');
+    });
+
     it('leaves the streak and badges out when the sessions can’t be read', async () => {
       practised();
       serve();

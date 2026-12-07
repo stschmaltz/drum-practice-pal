@@ -30,6 +30,12 @@ export function addDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
+/** The Monday that begins the date's calendar week (Monday to Sunday), at midnight. */
+export function mondayOf(date: Date): Date {
+  // getDay(): 0 is Sunday. Days since this week's Monday.
+  return addDays(date, -((date.getDay() + 6) % 7));
+}
+
 /**
  * Calendar days from one date's day to another's (negative when `to` is the
  * earlier): counted on the calendar, so a 23- or 25-hour day is still one.

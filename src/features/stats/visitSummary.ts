@@ -1,17 +1,19 @@
 /**
  * What the song overview's practice summary adds to its sittings: the streak
- * as it stands, and the badges earned since the first sitting began. Pure.
+ * as it stands, in days and in weeks, and the badges earned since the first sitting began. Pure.
  * The sittings' last session may not have reached the list of every session
  * yet (it joins the cache as it is logged), so the day the sittings began
  * counts towards the streak either way; a badge waits for the list.
  */
 import { newlyEarned, type BadgeProgress } from './badges';
 import { isOutsidePractice } from './sessionDay';
-import { currentStreak } from './streak';
+import { currentStreak, currentWeekStreak } from './streak';
 import type { StatsLoop, StatsSession } from './totals';
 
 export interface VisitSummaryExtras {
   streakDays: number;
+  /** The weekly streak, this week counted for the sitting's day like the daily one. */
+  streakWeeks: number;
   earned: BadgeProgress[];
 }
 
@@ -27,8 +29,10 @@ export function visitSummaryExtras(
     (session) => isOutsidePractice(session) || Date.parse(session.started_at) < beganAt,
   );
   const sittingDay = { started_at: new Date(beganAt).toISOString() };
+  const withSitting = [...sessions, sittingDay];
   return {
-    streakDays: currentStreak([...sessions, sittingDay], now),
+    streakDays: currentStreak(withSitting, now),
+    streakWeeks: currentWeekStreak(withSitting, now),
     earned: newlyEarned({ sessions: before, loops }, { sessions, loops }),
   };
 }
