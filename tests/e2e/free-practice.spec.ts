@@ -38,6 +38,7 @@ import {
   tapButton,
   tempoStep,
   todayLine,
+  todayLineFor,
   typeBpm,
   volumeSlider,
 } from './freePracticePage';
@@ -130,13 +131,15 @@ test('the BPM and the meter change live, and the session is logged at the ones m
   expect(await sessionsOf(user)).toEqual([]);
   expect(await songSessionsOf(user)).toEqual([]);
 
-  await expect(todayLine(page)).toHaveText('Today: <1 min of free practice');
+  // On the day it began (a run across midnight reads nothing: `todayLineFor`).
+  const counted = () => todayLineFor(page, session!.started_at, 'Today: <1 min of free practice');
+  await expect(todayLine(page)).toHaveText(await counted());
 
   // Where it was left: the page opens at the session's BPM and meter, on this device or another.
   await page.reload();
   await expect(bpm(page)).toHaveText('114');
   await expect(metronome(page).getByRole('radio', { name: '3/4', exact: true })).toBeChecked();
-  await expect(todayLine(page)).toHaveText('Today: <1 min of free practice');
+  await expect(todayLine(page)).toHaveText(await counted());
 });
 
 test('a short go logs nothing, and tapping sets the tempo', async ({ page, user }) => {
@@ -207,7 +210,7 @@ test('left running with nothing pressed, it pauses itself, says so, and the sess
   await expect(playButton(page)).toHaveText('Pause');
 
   await expect(playButton(page)).toHaveText('Play', { timeout: 10_000 });
-  await expect(idlePausedLine(page)).toHaveText('Paused after an hour. Press Play to carry on.');
+  await expect(idlePausedLine(page)).toHaveText('Paused after an hour. Press Play.');
   await freeSessionCount(user).toBe(1);
   const [session] = await freeSessionsOf(user);
   // Two seconds, then the four of the idle stop.
@@ -264,7 +267,9 @@ test('a real minute at the real 30-second minimum: 20 seconds logs nothing until
   // It began when the first go did, not the second.
   expect(Math.abs(Date.parse(session!.started_at) - firstPress)).toBeLessThan(5_000);
   expect(await sentSessions(page)).toEqual([{ id: session!.id, keepalive: false }]);
-  await expect(todayLine(page)).toHaveText('Today: 1 min of free practice');
+  await expect(todayLine(page)).toHaveText(
+    await todayLineFor(page, session!.started_at, 'Today: 1 min of free practice'),
+  );
   expect(await sessionsOf(user)).toEqual([]);
   expect(await songSessionsOf(user)).toEqual([]);
 });
@@ -417,7 +422,12 @@ test('a machine asleep with the click on is not practice: five seconds of click 
   // What was heard, give or take the press: nowhere near the 1,806 seconds of the clock.
   expect(session!.duration_seconds).toBeGreaterThanOrEqual(3);
   expect(session!.duration_seconds).toBeLessThanOrEqual(Math.ceil(heardMs / 1000) + 3);
-  await expect(todayLine(page)).toHaveText('Today: <1 min of free practice');
+  // Today's line claims the seconds and never the half hour. The page's clock is now half
+  // an hour on, which from 23:30 is tomorrow: there the session is yesterday's, and the
+  // line is rightly empty (the test failed in that half hour: 23 Readability).
+  await expect(todayLine(page)).toHaveText(
+    await todayLineFor(page, session!.started_at, 'Today: <1 min of free practice'),
+  );
 });
 
 test('awake again with the click still going, the session carries on: one row with both stretches and none of the sleep', async ({
@@ -622,7 +632,9 @@ test('with the sound taken away while the player says it plays, presses add no t
   await page.waitForTimeout(1_500);
   expect(await sentSessions(page)).toEqual([{ id: session!.id, keepalive: false }]);
   expect(await freeSessionsOf(user)).toHaveLength(1);
-  await expect(todayLine(page)).toHaveText('Today: <1 min of free practice');
+  await expect(todayLine(page)).toHaveText(
+    await todayLineFor(page, session!.started_at, 'Today: <1 min of free practice'),
+  );
 });
 
 // The other side: real practice must not go uncounted. Everything that holds the reports

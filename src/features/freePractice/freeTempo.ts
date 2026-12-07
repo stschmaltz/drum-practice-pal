@@ -28,15 +28,12 @@ export function clampBpm(bpm: number): number {
 
 /**
  * The speed ratio that plays the click at `bpm`. Exact for every whole BPM in
- * the bounds: `bpmOfRatio` gives the same BPM back.
+ * the bounds: the ratio times the click score's tempo rounds back to it. One
+ * way only, on purpose: a BPM is what the user set, kept and logged as that
+ * number, and is never worked back out of a ratio.
  */
 export function ratioOfBpm(bpm: number): number {
   return bpmToRatio(clampBpm(bpm), CLICK_SCORE_BPM) ?? 1;
-}
-
-/** The BPM a speed ratio plays the click at. */
-export function bpmOfRatio(ratio: number): number {
-  return clampBpm(ratio * CLICK_SCORE_BPM);
 }
 
 /** `bpm` moved by `delta`, kept inside the bounds: a step at an end does nothing. */

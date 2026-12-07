@@ -31,6 +31,22 @@ export const beatDisplay = (page: Page) => page.getByTestId('beat-display');
 export const beatMarks = (page: Page) => page.getByTestId('beat-mark');
 export const todayLine = (page: Page) => page.getByTestId('free-today');
 export const idlePausedLine = (page: Page) => page.getByTestId('idle-paused');
+/**
+ * What today's line reads for a session that began at `startedAt`: `counted`
+ * while the page's clock is still on the local day the session began, and
+ * nothing once it is on the next. The app counts a session on the day it
+ * began, so a spec that plays across midnight, or moves the page's clock on
+ * (a machine asleep for half an hour, run after 23:30), would otherwise fail
+ * for the hour it ran at (23 Readability). Read from the page: its clock and
+ * its zone are what the line goes by.
+ */
+export function todayLineFor(page: Page, startedAt: string, counted: string): Promise<string> {
+  return page.evaluate(
+    ([began, text]) => (new Date(began!).toDateString() === new Date().toDateString() ? text! : ''),
+    [startedAt, counted],
+  );
+}
+
 /** The line said in today's row while the click runs at volume 0. */
 export const uncountedLine = (page: Page) => page.getByTestId('free-uncounted');
 export const volumeSlider = (page: Page) =>
@@ -209,6 +225,30 @@ export const refuseSessions = (page: Page) =>
       status: 400,
       contentType: 'application/json',
       body: JSON.stringify({ code: '23514', message: 'refused', details: null, hint: null }),
+    });
+  });
+
+/**
+ * The meter's choices as they are drawn: each one's name, its width, and how
+ * far it runs outside its track or the window (0 when it is inside both).
+ */
+export const meterSegments = (page: Page) =>
+  page.evaluate(() => {
+    const group = document.querySelector('section[aria-label="Metronome"] [role="radiogroup"]');
+    if (!group) throw new Error('No meter on the page');
+    const track = group.getBoundingClientRect();
+    return Array.from(group.querySelectorAll('label')).map((label) => {
+      const box = label.getBoundingClientRect();
+      return {
+        name: (label.textContent ?? '').trim(),
+        width: Math.round(box.width),
+        outside: Math.max(
+          0,
+          Math.round(box.right - track.right),
+          Math.round(track.left - box.left),
+          Math.round(box.right - document.documentElement.clientWidth),
+        ),
+      };
     });
   });
 
@@ -470,7 +510,8 @@ export function drawnLines(page: Page): Promise<DrawnLines> {
       lines: {
         uncounted: words(panel.querySelector('[data-testid="free-uncounted"]')),
         today: words(panel.querySelector('[data-testid="free-today"]')),
-        idle: words(panel.querySelector('[data-testid="idle-paused"]')),
+        // Its words, not the box of the paragraph they are in: one line of text is one line here.
+        idle: words(panel.querySelector('[data-testid="idle-paused"] p')),
         notice,
       },
       marks: placed(marks.map((mark) => mark.getBoundingClientRect())),

@@ -62,5 +62,8 @@ export function isIdleAt(now: number, deadline: number | null): boolean {
 /**
  * What the page says once it has paused itself. Fixed copy: it names the
  * length in words, so a test keeps it in step with `FREE_PRACTICE_IDLE_MINUTES`.
+ * Short on purpose: its row is one line tall and can't grow (freeLayout.ts),
+ * and "…Press Play to carry on." wrapped onto the session's line under it in a
+ * 360 px window with text at 125% (23 Test round 2, bug 3).
  */
-export const IDLE_PAUSED_COPY = 'Paused after an hour. Press Play to carry on.';
+export const IDLE_PAUSED_COPY = 'Paused after an hour. Press Play.';

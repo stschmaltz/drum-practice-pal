@@ -473,6 +473,27 @@ describe('the meter', () => {
     expect(beatDisplay()).toHaveAttribute('data-beat', '');
     expect(marksOn()).toEqual(['false', 'false', 'false', 'false']);
   });
+
+  // 23 QA round 2, issue 7. With the sound refused (a phone that won't start the audio) the
+  // player still says it plays and reports where it moved to at every change of tempo: the
+  // display took that for beat one and stood on "1" with nothing sounding.
+  it('shows no beat for a move the synth reports: only for a position it played', async () => {
+    const { engine, user, play } = await openPage();
+    await play();
+    const { startTick } = sectionTicks(FOUR_FOUR);
+
+    // Nothing has sounded yet. A step of the tempo is reported as a move to the bar's start.
+    await user.click(screen.getByRole('button', { name: 'Faster by 5 BPM' }));
+    act(() => engine.fire('position', { tick: startTick, seek: true }));
+    expect(beatDisplay()).toHaveAttribute('data-beat', '');
+    expect(screen.getByTestId('beat-number')).not.toHaveTextContent('1');
+
+    // The click really sounding is shown, and a move reported mid-bar doesn't take it back.
+    act(() => engine.fire('position', { tick: startTick + 2 * QUARTER_TICKS }));
+    expect(beatDisplay()).toHaveAttribute('data-beat', '3');
+    act(() => engine.fire('position', { tick: startTick, seek: true }));
+    expect(beatDisplay()).toHaveAttribute('data-beat', '3');
+  });
 });
 
 describe('Play and Pause', () => {
@@ -537,6 +558,22 @@ describe('Play and Pause', () => {
     expect(bpm()).toHaveTextContent('120');
     // The keys that are the page's are cancelled, so nothing scrolls under them.
     expect(fireEvent.keyDown(document.body, { key: 'ArrowUp' })).toBe(false);
+  });
+
+  it('takes the keyup of a Space it took, so a focused button isn’t pressed by it, and only that one', async () => {
+    const { engine, answer } = await openPage();
+    // Focus on Tap, as after a tap of it: in some browsers Space's keyup presses the button.
+    const tap = screen.getByRole('button', { name: 'Tap tempo' });
+    tap.focus();
+
+    act(() => {
+      expect(fireEvent.keyDown(tap, { key: ' ' })).toBe(false);
+    });
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    answer(true);
+    // Its keyup is the page's too; only that one.
+    expect(fireEvent.keyUp(tap, { key: ' ' })).toBe(false);
+    expect(fireEvent.keyUp(tap, { key: ' ' })).toBe(true);
   });
 
   it('the arrows are a focused control’s own: the meter’s radios and the volume slider keep them', async () => {

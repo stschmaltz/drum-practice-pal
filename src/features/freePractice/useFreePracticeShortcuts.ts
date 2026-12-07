@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { readCharacterKeysOn } from '@/features/shortcuts/characterKeysPreference';
 import { focusKindOfTarget } from '@/features/shortcuts/keyTarget';
 import { resolveShortcut, type ShortcutHelpEntry } from '@/features/shortcuts/shortcuts';
+import { createSpaceKeyupGuard } from '@/features/shortcuts/spaceKeyup';
 
 /**
  * The keys that work on the Free practice page, in its own words: the overlay
@@ -45,11 +46,10 @@ export function useFreePracticeShortcuts({ togglePlay, stepTempo }: FreePractice
 
   useEffect(() => {
     // Space's keyup on a button presses it in some browsers even when its keydown was taken.
-    let swallowSpaceKeyup = false;
+    const spaceKeyup = createSpaceKeyupGuard();
 
     const onKeyDown = (event: KeyboardEvent) => {
-      // Only for the press whose keydown this is (see useSongShortcuts).
-      if (event.key === ' ') swallowSpaceKeyup = false;
+      spaceKeyup.keydown(event);
       const resolved = resolveShortcut(event, {
         focus: focusKindOfTarget(event.target),
         helpOpen: latest.current.helpOpen,
@@ -69,24 +69,19 @@ export function useFreePracticeShortcuts({ togglePlay, stepTempo }: FreePractice
       }
       // The key is ours even when this press does nothing: no page scroll or button press under it.
       event.preventDefault();
-      if (event.key === ' ') swallowSpaceKeyup = true;
+      spaceKeyup.taken(event);
       if (!resolved.run) return;
       if (action === 'closeHelp') setHelpOpen(false);
       else if (action === 'help') setHelpOpen((open) => !open);
       else if (action === 'togglePlay') latest.current.togglePlay();
       else latest.current.stepTempo(action === 'speedUp' ? 1 : -1);
     };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key !== ' ' || !swallowSpaceKeyup) return;
-      swallowSpaceKeyup = false;
-      event.preventDefault();
-    };
 
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keyup', spaceKeyup.keyup);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keyup', spaceKeyup.keyup);
     };
   }, []);
 

@@ -5,7 +5,6 @@ import { CLICK_SCORE_BPM } from './clickScore';
 import {
   BPM_FINE_STEP,
   BPM_STEP,
-  bpmOfRatio,
   clampBpm,
   DEFAULT_FREE_BPM,
   nudgeBpm,
@@ -25,7 +24,10 @@ describe('the BPM bounds', () => {
   });
 });
 
-describe('ratioOfBpm and bpmOfRatio', () => {
+describe('ratioOfBpm', () => {
+  /** The whole BPM the click plays at for a ratio: what the app itself never works out (a BPM is what was set). */
+  const playedBpm = (ratio: number) => Math.round(ratio * CLICK_SCORE_BPM);
+
   it.each([
     [30, 0.25],
     [60, 0.5],
@@ -40,14 +42,14 @@ describe('ratioOfBpm and bpmOfRatio', () => {
     [124, 1.033333],
   ])('%i BPM is a ratio of %f', (bpm, ratio) => {
     expect(ratioOfBpm(bpm)).toBe(ratio);
-    expect(bpmOfRatio(ratio)).toBe(bpm);
+    expect(playedBpm(ratio)).toBe(bpm);
   });
 
   it('gives every whole BPM in the bounds back exactly, as a ratio the player takes', () => {
     for (let bpm = FREE_BPM_MIN; bpm <= FREE_BPM_MAX; bpm++) {
       const ratio = ratioOfBpm(bpm);
       expect(clampSpeedRatio(ratio)).toBe(ratio);
-      expect(bpmOfRatio(ratio)).toBe(bpm);
+      expect(playedBpm(ratio)).toBe(bpm);
     }
   });
 

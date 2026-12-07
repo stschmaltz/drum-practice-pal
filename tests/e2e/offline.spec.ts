@@ -28,6 +28,7 @@ import {
   recordedBeats,
   tempoStep,
   todayLine,
+  todayLineFor,
 } from './freePracticePage';
 import { openFixture, openSongOverview, playButton, visibleBottom } from './playerPage';
 import {
@@ -298,7 +299,9 @@ test('offline, free practice opens and plays with no request, and its session re
   expect(session).toMatchObject({ bpm: 115, beats_per_bar: 3, beat_unit: 4 });
   expect(Math.abs(session!.duration_seconds - playedMs / 1000)).toBeLessThanOrEqual(1.5);
   // Once it is in, the page counts it and opens where the session was played.
-  await expect(todayLine(reopened)).toHaveText('Today: <1 min of free practice');
+  await expect(todayLine(reopened)).toHaveText(
+    await todayLineFor(reopened, session!.started_at, 'Today: <1 min of free practice'),
+  );
 
   // Opened again online: nothing is sent twice, and it was never a loop's or a song's.
   await reopened.reload();

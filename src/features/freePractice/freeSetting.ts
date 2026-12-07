@@ -5,8 +5,8 @@
  * most of that session was played at.
  */
 import type { FreeSession } from '@/features/practice/freeSessions';
-import { dayKeyOf, dayKeyOfIso } from '@/features/stats/days';
-import { isFreePractice } from '@/features/stats/sessionDay';
+import { dayKeyOf } from '@/features/stats/days';
+import { isFreePractice, sessionDay } from '@/features/stats/sessionDay';
 import { minutesLabel } from '@/features/stats/statLabels';
 import { DEFAULT_FREE_METER, offeredMeter, type FreeMeter } from './clickScore';
 import { clampBpm, DEFAULT_FREE_BPM } from './freeTempo';
@@ -58,7 +58,8 @@ export function freeSecondsToday(sessions: readonly MaybeFree[] | undefined, now
   const today = dayKeyOf(now);
   let seconds = 0;
   for (const session of sessions ?? []) {
-    if (isFreePractice(session) && dayKeyOfIso(session.started_at) === today) {
+    // The one answer to "which day was this on" (stats/sessionDay.ts), as Stats counts it.
+    if (isFreePractice(session) && sessionDay(session) === today) {
       seconds += session.duration_seconds;
     }
   }

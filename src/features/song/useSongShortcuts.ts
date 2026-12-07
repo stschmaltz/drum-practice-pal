@@ -4,6 +4,7 @@ import { loopsInPanelOrder, type Loop } from '@/features/loops/loopForm';
 import type { LoopPractice } from '@/features/loops/useLoopPractice';
 import { readCharacterKeysOn } from '@/features/shortcuts/characterKeysPreference';
 import { focusKindOfTarget } from '@/features/shortcuts/keyTarget';
+import { createSpaceKeyupGuard } from '@/features/shortcuts/spaceKeyup';
 import {
   canChangeOptions,
   canPlay,
@@ -101,12 +102,12 @@ export function useSongShortcuts({
 
   useEffect(() => {
     // Space's keyup on a button presses it in some browsers even when its keydown was taken.
-    let swallowSpaceKeyup = false;
+    const spaceKeyup = createSpaceKeyupGuard();
 
     const onKeyDown = (event: KeyboardEvent) => {
       // Only for the press whose keydown this is: a keyup lost to another window must not
       // cancel a later Space the page leaves alone (the shortcut list's Close).
-      if (event.key === ' ') swallowSpaceKeyup = false;
+      spaceKeyup.keydown(event);
       const { off, recordingSpace } = latest.current;
       if (off && !recordingSpace) return;
       const resolved = resolveShortcut(event, {
@@ -121,12 +122,12 @@ export function useSongShortcuts({
         if (resolved.action !== 'togglePlay') return;
         if (resolved.run && !recordingSpace?.()) return;
         event.preventDefault();
-        swallowSpaceKeyup = true;
+        spaceKeyup.taken(event);
         return;
       }
       // The key is ours even when this press does nothing: no page scroll or button press under it.
       event.preventDefault();
-      if (event.key === ' ') swallowSpaceKeyup = true;
+      spaceKeyup.taken(event);
       if (!resolved.run) return;
       if (resolved.action === 'closeHelp') {
         setHelpOpen(false);
@@ -144,17 +145,12 @@ export function useSongShortcuts({
         if (said !== null) setAnnouncement((last) => ({ text: said, count: last.count + 1 }));
       }
     };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key !== ' ' || !swallowSpaceKeyup) return;
-      swallowSpaceKeyup = false;
-      event.preventDefault();
-    };
 
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keyup', spaceKeyup.keyup);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keyup', spaceKeyup.keyup);
     };
   }, []);
 

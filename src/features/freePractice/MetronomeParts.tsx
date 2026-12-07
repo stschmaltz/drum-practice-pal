@@ -96,7 +96,14 @@ export function StatusRows({
   );
 }
 
-/** The meters the click score has a section for, as one choice. */
+/**
+ * The meters the click score has a section for, as one choice. Six options in
+ * a phone's width: below 768 px each keeps only a sliver of padding as its
+ * least width (they still share the track equally), and under 360 px the gaps
+ * are halved, so every one is inside the track on a 320 px phone and with the
+ * reader's text a quarter larger (23 QA round 2, issue 3: "7/8" ran 10 px past
+ * the track at 320 px, and at 125% the last two ran past the window's edge).
+ */
 export function MeterChoice({
   className,
   meter,
@@ -111,7 +118,8 @@ export function MeterChoice({
   return (
     <SegmentedControl
       label="Meter"
-      className={className}
+      className={`${className} max-[22.5rem]:gap-0.5`}
+      optionClassName="max-md:px-1"
       options={FREE_METERS.map((offered) => ({
         value: meterLabel(offered),
         label: meterLabel(offered),

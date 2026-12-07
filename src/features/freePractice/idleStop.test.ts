@@ -14,7 +14,7 @@ describe('the idle stop', () => {
   it('is an hour, and says so', () => {
     expect(FREE_PRACTICE_IDLE_MINUTES).toBe(60);
     expect(FREE_PRACTICE_IDLE_MS).toBe(HOUR);
-    expect(IDLE_PAUSED_COPY).toBe('Paused after an hour. Press Play to carry on.');
+    expect(IDLE_PAUSED_COPY).toBe('Paused after an hour. Press Play.');
   });
 
   it('has no deadline before the click has ever sounded', () => {

@@ -30,6 +30,7 @@ import {
   soundsFields,
   soundsToggle,
   todayLine,
+  todayLineFor,
   uncountedLine,
   volumeSlider,
 } from './freePracticePage';
@@ -472,12 +473,15 @@ test('nothing on the free practice page moves when a line arrives: silent time, 
   await expectWellDrawn(page, 'free practice, silent time said');
 
   // Heard again: the line goes, and three seconds are a session, so today's line arrives.
+  const heardFrom = new Date().toISOString();
   await volumeSlider(page).fill('60');
   await expect(uncountedLine(page)).toHaveText('');
   await page.waitForTimeout(3_000);
   await playButton(page).click();
   await expect(playButton(page)).toHaveText('Play');
-  await expect(todayLine(page)).toHaveText('Today: <1 min of free practice');
+  await expect(todayLine(page)).toHaveText(
+    await todayLineFor(page, heardFrom, 'Today: <1 min of free practice'),
+  );
   await unmoved('today’s line arrived');
 
   // Left running untouched, it pauses itself and says so.

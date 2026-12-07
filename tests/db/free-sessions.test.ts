@@ -367,3 +367,45 @@ describe('the user’s account', () => {
     expect(await rowAsAdmin(kept.id)).not.toBeNull();
   });
 });
+
+// Accepted 21.1 in docs/plan.md, for Unit 23's kind (23 Review): what a page of a build from
+// before this unit does with a free session it finds in the outbox. It reads every `session`
+// entry that isn't a whole song's as a loop's, so it sends the record's id, start and length
+// to practice_sessions with no loop. Pinned as what happens today: the table refuses it, and
+// nothing is written anywhere.
+describe('a free session replayed by a page of an older build', () => {
+  it('is refused as a loop’s session with no loop (23502), by the upsert and by the keepalive request, and leaves no row', async () => {
+    const id = crypto.randomUUID();
+    // sessionInsert(userId, record) for a record with no loopId, speedRatio or repeats: the
+    // undefined fields drop out of the JSON.
+    const asLoops = { id, user_id: a.id, started_at: fromNow(-60_000), duration_seconds: 60 };
+
+    const upserted = await a.client
+      .from('practice_sessions')
+      // The row an older build really sends: it lacks what the table's type asks for.
+      .upsert(asLoops as never, { onConflict: 'id', ignoreDuplicates: true });
+    expect(upserted.error?.code).toBe(PG.NOT_NULL_VIOLATION);
+
+    const env = localSupabaseEnv();
+    const session = await a.client.auth.getSession();
+    if (session.error) throw session.error;
+    const response = await fetch(`${env.url}/rest/v1/practice_sessions?on_conflict=id`, {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        apikey: env.publishableKey,
+        Authorization: `Bearer ${session.data.session?.access_token}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=ignore-duplicates,return=minimal',
+      },
+      body: JSON.stringify(asLoops),
+    });
+    expect(response.ok).toBe(false);
+    expect(((await response.json()) as { code?: string }).code).toBe(PG.NOT_NULL_VIOLATION);
+
+    const inLoops = await admin.from('practice_sessions').select('id').eq('id', id);
+    if (inLoops.error) throw inLoops.error;
+    expect(inLoops.data).toEqual([]);
+    expect(await rowAsAdmin(id)).toBeNull();
+  });
+});

@@ -13,8 +13,10 @@ import {
   FREE_CONTROLS,
   FREE_PRACTICE_PATH,
   FREE_ROWS,
+  beatOneSelect,
   idlePausedLine,
   metronome,
+  meterSegments,
   ONE_WINDOW_SIZES,
   only,
   openFreePractice,
@@ -23,6 +25,7 @@ import {
   refuseSessions,
   shortIdleStop,
   SMALL_WINDOW_SIZES,
+  soundSelect,
   soundsFields,
   soundsToggle,
   startClick,
@@ -141,6 +144,26 @@ test('in every window a phone gives it, the longest today’s line, silent time,
     expect(tap.right - tap.left, `Tap's width ${at}`).toBeGreaterThanOrEqual(56);
     expect(play.left - tap.right, `from Tap to Play ${at}`).toBeGreaterThanOrEqual(24);
 
+    // The meter's six choices lie inside their track and inside the window, at both text
+    // sizes and down to 320 px (23 QA round 2, issue 3: the last one or two were drawn past
+    // the track's edge, and with larger text past the phone's); a thumb's width at the usual size.
+    const segments = await meterSegments(page);
+    expect(
+      segments.map(({ name }) => name),
+      `the meters ${at}`,
+    ).toEqual(['2/4', '3/4', '4/4', '5/4', '6/8', '7/8']);
+    expect(
+      segments.filter(({ outside }) => outside > 0),
+      `no meter is drawn outside the track ${at}`,
+    ).toEqual([]);
+    expect(reading.overflow.across, `no sideways scroll ${at}`).toBe(0);
+    if (percent === 100) {
+      expect(
+        Math.min(...segments.map(({ width }) => width)),
+        `each meter is a target ${at}`,
+      ).toBeGreaterThanOrEqual(44);
+    }
+
     // The heading is drawn only where the window has height for it, and is a heading everywhere.
     await expect(
       page.getByRole('heading', { level: 1, name: 'Free practice' }),
@@ -256,23 +279,29 @@ test('in every window a phone gives it, the longest today’s line, silent time,
       collisions(reading).filter((collision) => !collision.endsWith('over notice')),
       `no line lies over a control ${at}`,
     ).toEqual([]);
-    const overlapping = boxesOverlap(idle!, notice!);
-    // Bug 3 of this round: with text at 125% the pause's line wraps in a 360 px window and in
-    // a phone on its side, and its second line lies over the session's. Pinned; the fixme
-    // below is what should happen.
-    const wraps =
-      percent === 125 && (window[0] === 360 || !isUpright(window)) ? 'lies over' : 'is clear of';
+    // Bug 3 of Test round 2: with text at 125% the pause's line wrapped in a 360 px window
+    // and in a phone on its side, and its second line lay over the session's. Review
+    // shortened its words: it is one line in its row, clear of the card, in every upright
+    // window at both text sizes.
+    // What is left, pinned: a phone on its side with text at 125% and the longest today's
+    // line beside it (an hour or more of free practice today). The two share a row there,
+    // 514 px for 544 px of words, so the pause's still wraps onto the card under it.
+    const cramped = percent === 125 && !isUpright(window);
+    expect(idle!.textLines, `the pause’s line is ${cramped ? 'two lines' : 'one line'} ${at}`).toBe(
+      cramped ? 2 : 1,
+    );
     expect(
-      overlapping ? 'lies over' : 'is clear of',
-      `the pause’s line ${wraps} the session’s ${at}`,
-    ).toBe(wraps);
+      boxesOverlap(idle!, notice!) ? 'lies over' : 'is clear of',
+      `the pause’s line and the session’s ${at}`,
+    ).toBe(cramped ? 'lies over' : 'is clear of');
   }
   await textSize(page, 100);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-// Bug 3 of this round, as it should be (checklist 6, "Words in a box that can't grow").
-test.fixme('with text at 125% the pause nobody pressed and the session’s line are both readable: neither lies over the other, in a 360 px window or in a phone on its side', async ({
+// Bug 3 of Test round 2 (checklist 6, "Words in a box that can't grow"), a `test.fixme`
+// until Review shortened the pause's words to fit their row at this size.
+test('with text at 125% the pause nobody pressed and the session’s line are both readable: neither lies over the other, in a 360 px window or in a phone on its side', async ({
   page,
   user,
 }) => {
@@ -287,6 +316,7 @@ test.fixme('with text at 125% the pause nobody pressed and the session’s line 
   ] as const) {
     const reading = await readAt(page, window, 125);
     const { idle, notice } = reading.drawn.lines;
+    expect(idle!.textLines, `one line ${named(window, 125)}`).toBe(1);
     expect(boxesOverlap(idle!, notice!), named(window, 125)).toBe(false);
   }
   await textSize(page, 100);
@@ -357,6 +387,78 @@ test('“Metronome sounds” opened and closed in each window: nothing above it 
     const closed = await readAt(page, window);
     expect(closed.placed, `closed again ${at}`).toEqual(before.placed);
     expect(closed.overflow, `closed again ${at}`).toEqual({ down: 0, across: 0 });
+  }
+});
+
+// 23 QA round 2, issue 1. In a phone on its side the volume and "Metronome sounds" share a
+// row. The volume's box could shrink under its own slider and words (`min-w-0`), which
+// don't shrink, so they were drawn under the sounds' summary whenever that was long (a long
+// sound name, or the sounds open), and a tap on the slider's middle opened or closed the
+// sounds. The spec above measures that row with the default sound and by the slider's box
+// alone, which can't see it: this asks what is at the slider's middle, with the longest
+// name the sounds can have.
+test('in a phone on its side the volume is never under “Metronome sounds”: with the longest sound name, closed and open, a tap on the slider’s middle lands on the slider', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  // The longest summary there is, chosen on the page itself: the player's voice, not a setting.
+  await soundsToggle(page).click();
+  await soundSelect(page).selectOption({ label: 'Woodblock (high)' });
+  await beatOneSelect(page).selectOption({ label: 'Woodblock (low), louder' });
+  await metronome(page).getByRole('radio', { name: '4 per beat' }).dispatchEvent('click');
+  await expect(soundsToggle(page)).toContainText(
+    'Woodblock (high), beat one Woodblock (low), 4 per beat',
+  );
+  await soundsToggle(page).click();
+  await expect(soundsFields(page)).toBeHidden();
+
+  for (const window of [
+    [667, 375],
+    [740, 360],
+    [844, 390],
+    [915, 412],
+  ] as const) {
+    for (const open of [false, true]) {
+      await page.setViewportSize({ width: window[0], height: window[1] });
+      if (open) {
+        await soundsToggle(page).click();
+        await expect(soundsFields(page)).toBeVisible();
+      }
+      const at = `${named(window)}, the sounds ${open ? 'open' : 'closed'}`;
+      const row = await page.evaluate(() => {
+        scrollTo(0, 0);
+        const panel = document.querySelector('section[aria-label="Metronome"]')!;
+        const slider = panel.querySelector<HTMLInputElement>('input[type="range"]')!;
+        const sounds = panel.querySelector('details')!;
+        // The volume's own box (its icon, slider and readout) inside the row's first cell.
+        const volume = sounds.parentElement!.previousElementSibling!.firstElementChild!;
+        const box = (element: Element) => element.getBoundingClientRect();
+        const middle = box(slider);
+        const hit = document.elementFromPoint(
+          middle.left + middle.width / 2,
+          middle.top + middle.height / 2,
+        );
+        return {
+          hitsSlider: hit === slider,
+          hit: hit ? `${hit.tagName.toLowerCase()} "${(hit.textContent ?? '').slice(0, 40)}"` : '',
+          // Side by side, or one under the other: never sharing a pixel.
+          apart:
+            box(volume).right <= box(sounds).left + 0.5 ||
+            box(volume).bottom <= box(sounds).top + 0.5,
+          sliderWidth: Math.round(middle.width),
+          inWindow: middle.top >= 0 && middle.bottom <= innerHeight,
+        };
+      });
+      expect(row.inWindow, `the slider is in the window ${at}`).toBe(true);
+      expect(row.hitsSlider, `what is at the slider’s middle ${at}: ${row.hit}`).toBe(true);
+      expect(row.apart, `the volume and the sounds share no pixel ${at}`).toBe(true);
+      expect(row.sliderWidth, `the slider is a thumb’s width ${at}`).toBeGreaterThanOrEqual(44);
+      if (open) {
+        await soundsToggle(page).click();
+        await expect(soundsFields(page)).toBeHidden();
+      }
+    }
   }
 });
 
