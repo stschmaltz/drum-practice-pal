@@ -132,7 +132,7 @@ const today = () => screen.getByTestId('free-today');
 
 /** Opens the page; `loaded` false leaves the player still loading its sounds. */
 async function openPage({ loaded = true, queryClient = testQueryClient() } = {}) {
-  renderRoutes(<Route path="/practice" element={<FreePracticePage />} />, {
+  const view = renderRoutes(<Route path="/practice" element={<FreePracticePage />} />, {
     path: '/practice',
     queryClient,
   });
@@ -161,7 +161,49 @@ async function openPage({ loaded = true, queryClient = testQueryClient() } = {})
     },
     /** Moves the clock; nothing else is on a timer. */
     seconds: (count: number) => vi.setSystemTime(Date.now() + count * 1000),
+    /**
+     * Another route is opened: the page goes, the signed-in app stays. The
+     * client is mounted again by hand, since the test's provider went with the
+     * page and a write sent as the screen leaves still needs it.
+     */
+    leave: () => {
+      view.unmount();
+      queryClient.mount();
+    },
   };
+}
+
+/** Types a tempo into the BPM's own field and commits it with Enter. */
+async function typeBpm(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.click(screen.getByRole('button', { name: /^Type a tempo/ }));
+  const field = screen.getByRole('textbox', { name: 'BPM' });
+  await user.clear(field);
+  await user.type(field, `${text}{Enter}`);
+}
+
+const volumeSlider = () => screen.getByRole('slider', { name: 'Metronome volume' });
+/** Moves the metronome's volume slider to a percent, as a drag or an arrow key ends up doing. */
+const setVolume = (percent: number) =>
+  fireEvent.change(volumeSlider(), { target: { value: String(percent) } });
+
+/** The page as a hidden tab or a locked phone has it, or back on show. */
+function setVisibility(state: 'hidden' | 'visible') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+/** Every session row sent with `keepalive` (a hidden or leaving page), read from the stubbed fetch. */
+function stubKeepalive() {
+  const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 201 }));
+  vi.stubGlobal('fetch', fetchMock);
+  return () =>
+    fetchMock.mock.calls.map(([url, init]) => {
+      expect(String(url)).toContain('/rest/v1/free_sessions');
+      expect(init).toMatchObject({ keepalive: true });
+      return JSON.parse(init?.body as string) as Record<string, unknown>;
+    });
 }
 
 beforeEach(() => {
@@ -175,6 +217,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   delete window.__drumPalFreeIdleMs;
   Reflect.deleteProperty(document, 'visibilityState');
 });
@@ -724,6 +767,174 @@ describe('left running', () => {
     expect(engine.stop).toHaveBeenCalledTimes(1);
     expect(idleLine()).toHaveTextContent('');
   });
+
+  it('what is no press: moving the mouse, scrolling, a key let go, the page hidden and shown, the click itself', async () => {
+    const { engine, play } = await openPage();
+    await play();
+
+    minutes(40);
+    fireEvent.mouseMove(document.body);
+    fireEvent.pointerMove(document.body);
+    fireEvent.wheel(document.body);
+    fireEvent.scroll(window);
+    fireEvent.keyUp(document.body, { key: 'Shift' });
+    fireEvent.focus(window);
+    setVisibility('hidden');
+    setVisibility('visible');
+    // The click's own events are nobody's press.
+    act(() => engine.fire('position', { tick: sectionTicks(FOUR_FOUR).startTick }));
+
+    minutes(19);
+    expect(engine.stop).not.toHaveBeenCalled();
+    minutes(1);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('what is a press: a tap or click anywhere on the page, and any key', async () => {
+    const { engine, play } = await openPage();
+    await play();
+
+    minutes(40);
+    // A touch on nothing in particular (the heading), as a thumb resting on the phone gives.
+    fireEvent.pointerDown(screen.getByRole('heading', { level: 1 }));
+    minutes(40);
+    expect(engine.stop).not.toHaveBeenCalled();
+    // A pedal's key, with nothing here for it to do.
+    fireEvent.keyDown(document.body, { key: 'PageDown' });
+    minutes(59);
+    expect(engine.stop).not.toHaveBeenCalled();
+    minutes(1);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('the hour runs from when the click starts sounding, not from the press that asked for it', async () => {
+    const { engine, user, answer } = await openPage();
+
+    await user.click(playButton());
+    // The sounds are slow to start: two minutes between the press and the click.
+    minutes(2);
+    answer(true);
+
+    // An hour from the press, 58 minutes of click: not yet.
+    minutes(58);
+    expect(engine.stop).not.toHaveBeenCalled();
+    minutes(1);
+    expect(engine.stop).not.toHaveBeenCalled();
+    minutes(1);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('a press made while it was paused gives no extra time to the next run', async () => {
+    const { engine, user, play, pause } = await openPage();
+    await play();
+    minutes(1);
+    await pause();
+    minutes(30);
+    await user.click(step('Faster by 1 BPM'));
+    minutes(30);
+
+    await play();
+    minutes(59);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+    minutes(1);
+    expect(engine.stop).toHaveBeenCalledTimes(2);
+  });
+
+  it('with the page hidden the whole hour it still pauses itself, and the hour is logged from the hidden page', async () => {
+    const sentWithKeepalive = stubKeepalive();
+    const { engine, play, answer } = await openPage();
+    await play();
+    minutes(1);
+    setVisibility('hidden');
+
+    minutes(58);
+    expect(engine.stop).not.toHaveBeenCalled();
+    minutes(1);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+    answer(false);
+
+    await waitFor(() => expect(sentWithKeepalive()).toHaveLength(1));
+    expect(sentWithKeepalive()[0]).toMatchObject({ duration_seconds: 3600, bpm: 120 });
+    // Nothing more, however long the tab stays in the background.
+    minutes(600);
+    setVisibility('visible');
+    await settle();
+    expect(sentWithKeepalive()).toHaveLength(1);
+    expect(logged()).toEqual([]);
+    expect(idleLine()).toHaveTextContent(IDLE_PAUSED_COPY);
+  });
+
+  it('a press after the hour is up takes nothing back: the session still ends at the hour', async () => {
+    const { engine, user, play, answer } = await openPage();
+    await play();
+
+    // The laptop slept with the click on. Eight hours later it wakes, and the first thing
+    // to happen is the drummer pressing Pause, before any timer of the page has run.
+    vi.setSystemTime(T0 + 8 * 60 * 60 * 1000);
+    await user.click(playButton());
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+    answer(false);
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 3600 });
+  });
+
+  it('nor does any other press after the hour: the click is paused at the next check, and an hour is logged', async () => {
+    const { engine, user, play, answer } = await openPage();
+    await play();
+
+    vi.setSystemTime(T0 + 8 * 60 * 60 * 1000);
+    // A step of the tempo, not a pause: it must not start a ninth hour.
+    await user.click(step('Faster by 1 BPM'));
+    minutes(1);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+    answer(false);
+
+    expect(idleLine()).toHaveTextContent(IDLE_PAUSED_COPY);
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 3600, bpm: 120 });
+  });
+
+  it('after it has paused itself nothing more is recorded, and leaving the page adds nothing', async () => {
+    const { play, answer, leave } = await openPage();
+    await play();
+    minutes(60);
+    answer(false);
+    await waitFor(() => expect(logged()).toHaveLength(1));
+
+    minutes(600);
+    leave();
+    await settle();
+    expect(logged()).toHaveLength(1);
+    expect(logged()[0]).toMatchObject({ duration_seconds: 3600 });
+  });
+
+  it('a press restarts the hour, not the session: an hour, a press and another hour are one session', async () => {
+    const { engine, user, play, answer } = await openPage();
+    await play();
+    minutes(59);
+    await user.click(step('Faster by 1 BPM'));
+    await user.click(step('Slower by 1 BPM'));
+    minutes(60);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+    answer(false);
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    const [session] = logged();
+    // 59 minutes, the press, then the hour of the idle stop.
+    expect(Number(session!.duration_seconds)).toBeGreaterThanOrEqual(119 * 60);
+    expect(Number(session!.duration_seconds)).toBeLessThan(119 * 60 + 5);
+  });
+
+  it('the page left while it plays takes the timer with it: nothing is paused later', async () => {
+    const { engine, play, leave } = await openPage();
+    await play();
+    minutes(10);
+    leave();
+    const stops = engine.stop.mock.calls.length;
+    minutes(120);
+    expect(engine.stop.mock.calls.length).toBe(stops);
+  });
 });
 
 describe('before the player opens', () => {
@@ -780,5 +991,711 @@ describe('before the player opens', () => {
       ),
     ).toBeVisible();
     await waitFor(() => expect(engines[0]?.loadScore).toHaveBeenCalled());
+  });
+});
+
+describe('what is recorded: the BPM and meter most of it was played at', () => {
+  it('60 seconds at 105 and then a step to 106 for 10 is a session at 105', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await typeBpm(user, '105');
+
+    await play();
+    seconds(60);
+    // 105 and 106 are both "88%" of the click score: the page still tells them apart.
+    await user.click(step('Faster by 1 BPM'));
+    expect(bpm()).toHaveTextContent('106');
+    seconds(10);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 70, bpm: 105 });
+  });
+
+  it('a tie goes to the BPM played later', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await typeBpm(user, '105');
+
+    await play();
+    seconds(20);
+    await user.click(step('Faster by 1 BPM'));
+    seconds(20);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 40, bpm: 106 });
+  });
+
+  it('a BPM typed mid-click is live, and is the session’s once most of it was played there', async () => {
+    const { engine, user, play, pause, seconds } = await openPage();
+    await play();
+    seconds(20);
+    const restarts = engine.restartCalls();
+
+    await typeBpm(user, '96');
+    await waitFor(() => expect(engine.setSpeed).toHaveBeenLastCalledWith(0.8));
+    // Typing stopped nothing: not the field opening, not a key in it, not Enter.
+    expect(engine.restartCalls()).toBe(restarts);
+    expect(playButton()).toHaveAccessibleName('Pause');
+    seconds(45);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 65, bpm: 96 });
+  });
+
+  it('a BPM tapped mid-click is the session’s once most of it was played there', async () => {
+    const { engine, user, play, pause, seconds } = await openPage();
+    await play();
+    seconds(20);
+    const restarts = engine.restartCalls();
+
+    await user.click(step('Tap tempo'));
+    seconds(0.6);
+    await user.click(step('Tap tempo'));
+    expect(bpm()).toHaveTextContent('100');
+    expect(engine.restartCalls()).toBe(restarts);
+    seconds(45);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    // 20.6 s at 120, then 45 s at the 100 that was tapped.
+    expect(logged()[0]).toMatchObject({ duration_seconds: 66, bpm: 100 });
+  });
+
+  it('a last few seconds at a tapped, typed and stepped BPM leave the session where it was played', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await typeBpm(user, '84');
+    await play();
+    seconds(50);
+
+    await user.click(step('Tap tempo'));
+    seconds(0.4);
+    await user.click(step('Tap tempo'));
+    expect(bpm()).toHaveTextContent('150');
+    seconds(5);
+    await typeBpm(user, '200');
+    seconds(5);
+    await user.click(step('Faster by 5 BPM'));
+    await user.keyboard('{ArrowUp}');
+    expect(bpm()).toHaveTextContent('210');
+    seconds(5);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ bpm: 84, beats_per_bar: 4, beat_unit: 4 });
+  });
+
+  it.each([
+    { typed: '30', bpmShown: '30', ratio: 0.25 },
+    { typed: '240', bpmShown: '240', ratio: 2 },
+    // Past either end goes to the end, and that is what is played and logged.
+    { typed: '7', bpmShown: '30', ratio: 0.25 },
+    { typed: '999', bpmShown: '240', ratio: 2 },
+  ])(
+    'typed $typed plays and is logged at $bpmShown, the player’s own limit',
+    async ({ typed, bpmShown, ratio }) => {
+      const { engine, user, play, pause, seconds } = await openPage();
+      await typeBpm(user, typed);
+      expect(bpm()).toHaveTextContent(bpmShown);
+      await waitFor(() => expect(engine.setSpeed).toHaveBeenLastCalledWith(ratio));
+
+      await play();
+      seconds(60);
+      await pause();
+
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({ duration_seconds: 60, bpm: Number(bpmShown) });
+    },
+  );
+
+  it('a step past 30 does nothing: no slower speed is sent, and a key says nothing', async () => {
+    const { engine, user } = await openPage();
+    await typeBpm(user, '32');
+    await user.click(step('Slower by 5 BPM'));
+    expect(bpm()).toHaveTextContent('30');
+    await waitFor(() => expect(engine.setSpeed).toHaveBeenLastCalledWith(0.25));
+    const sent = engine.setSpeed.mock.calls.length;
+
+    await user.click(step('Slower by 1 BPM'));
+    await user.click(step('Slower by 5 BPM'));
+    await user.keyboard('{ArrowDown}');
+    await settle();
+
+    expect(bpm()).toHaveTextContent('30');
+    expect(engine.setSpeed.mock.calls.length).toBe(sent);
+    for (const [ratioSent] of engine.setSpeed.mock.calls as [number][]) {
+      expect(ratioSent).toBeGreaterThanOrEqual(0.25);
+      expect(ratioSent).toBeLessThanOrEqual(2);
+    }
+    // The key changed nothing, so it has nothing to say.
+    expect(screen.getByTestId('tempo-announcement')).toHaveTextContent('');
+  });
+
+  it('a change of meter mid-click: the session is in the meter most of it was played in', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await play();
+    seconds(20);
+    await user.click(meterRadio('6/8'));
+    seconds(45);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({
+      duration_seconds: 65,
+      bpm: 120,
+      beats_per_bar: 6,
+      beat_unit: 8,
+    });
+  });
+
+  it('a last try in another meter leaves the session in the meter it was played in', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await user.click(meterRadio('5/4'));
+    await play();
+    seconds(40);
+    await user.click(meterRadio('7/8'));
+    seconds(10);
+    await user.click(meterRadio('2/4'));
+    seconds(10);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 60, beats_per_bar: 5, beat_unit: 4 });
+  });
+
+  it('opened where it was left and played at once, the session is at what was on show', async () => {
+    const queryClient = testQueryClient();
+    queryClient.setQueryData(sessionKeys.every(USER), [{ ...freeRow(), kind: 'free' }]);
+    serve({ free: [freeRow()] });
+    const { play, pause, seconds } = await openPage({ queryClient });
+    expect(bpm()).toHaveTextContent('104');
+
+    await play();
+    seconds(60);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ bpm: 104, beats_per_bar: 6, beat_unit: 8 });
+  });
+
+  it('where it was left, with only the meter changed, keeps its BPM; with only the BPM, its meter', async () => {
+    const queryClient = testQueryClient();
+    queryClient.setQueryData(sessionKeys.every(USER), [{ ...freeRow(), kind: 'free' }]);
+    serve({ free: [freeRow()] });
+    const { user, play, pause, seconds } = await openPage({ queryClient });
+
+    await user.click(meterRadio('3/4'));
+    expect(bpm()).toHaveTextContent('104');
+    await play();
+    seconds(60);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ bpm: 104, beats_per_bar: 3, beat_unit: 4 });
+
+    await user.click(step('Faster by 1 BPM'));
+    expect(meterRadio('3/4')).toBeChecked();
+    await play();
+    seconds(60);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(2));
+    expect(logged()[1]).toMatchObject({ bpm: 105, beats_per_bar: 3, beat_unit: 4 });
+  });
+});
+
+describe('what is never recorded', () => {
+  it('nothing before the sounds are in: Play and Space do nothing, and no time counts', async () => {
+    const { engine, user, seconds, leave } = await openPage({ loaded: false });
+
+    await user.click(playButton());
+    await user.keyboard(' ');
+    seconds(600);
+    await settle();
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(playButton()).toHaveAccessibleName('Play');
+
+    // The sounds arrive ten minutes on: the presses made before are not remembered.
+    act(() => engine.finishLoading(loadedScore));
+    await waitFor(() => expect(playButton()).toBeEnabled());
+    expect(engine.play).not.toHaveBeenCalled();
+    seconds(600);
+    leave();
+    await settle();
+
+    expect(logged()).toEqual([]);
+  });
+
+  it('nothing between the press and the click really starting', async () => {
+    const { user, answer, pause, seconds } = await openPage();
+
+    await user.click(playButton());
+    // The engine takes five seconds to say it plays.
+    seconds(5);
+    answer(true);
+    seconds(31);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({
+      started_at: new Date(T0 + 5000).toISOString(),
+      duration_seconds: 31,
+    });
+  });
+
+  it('a press that never became sound is no session, however long it is waited for', async () => {
+    const { user, seconds, leave } = await openPage();
+
+    await user.click(playButton());
+    seconds(3600);
+    // Pause before the engine ever said "playing".
+    await user.click(playButton());
+    seconds(60);
+    leave();
+    await settle();
+
+    expect(logged()).toEqual([]);
+  });
+
+  it('nothing while paused: only the two stretches that sounded add up', async () => {
+    const { play, pause, seconds } = await openPage();
+    await play();
+    seconds(20);
+    await pause();
+    seconds(3600);
+    await play();
+    seconds(15);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({
+      started_at: new Date(T0).toISOString(),
+      duration_seconds: 35,
+    });
+  });
+
+  it('nothing with the page hidden and the click paused', async () => {
+    const sentWithKeepalive = stubKeepalive();
+    const { play, pause, seconds, leave } = await openPage();
+    await play();
+    seconds(20);
+    await pause();
+
+    setVisibility('hidden');
+    seconds(7200);
+    setVisibility('visible');
+    seconds(60);
+    leave();
+    await settle();
+
+    expect(logged()).toEqual([]);
+    expect(sentWithKeepalive()).toEqual([]);
+  });
+
+  it('but the page hidden and the click sounding is practice: all of it, in one session', async () => {
+    const sentWithKeepalive = stubKeepalive();
+    const { play, pause, seconds } = await openPage();
+    await play();
+    seconds(20);
+    setVisibility('hidden');
+    seconds(600);
+    await settle();
+    // Hiding ended nothing and sent nothing.
+    expect(logged()).toEqual([]);
+    expect(sentWithKeepalive()).toEqual([]);
+
+    setVisibility('visible');
+    seconds(10);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 630 });
+    expect(sentWithKeepalive()).toEqual([]);
+  });
+
+  it('a player that fails mid-click ends the session there: nothing after the failure counts', async () => {
+    const { engine, play, seconds, leave } = await openPage();
+    await play();
+    seconds(40);
+    act(() => engine.fire('error', { error: new Error('the audio device went away') }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("The metronome couldn't start.");
+
+    seconds(3600);
+    leave();
+    await settle();
+
+    expect(logged()).toHaveLength(1);
+    expect(logged()[0]).toMatchObject({ duration_seconds: 40 });
+  });
+
+  it('a player that fails 20 seconds in logs nothing, then or later', async () => {
+    const { engine, user, play, seconds, leave } = await openPage();
+    await play();
+    seconds(20);
+    act(() => engine.fire('error', { error: new Error('the audio device went away') }));
+    await screen.findByRole('alert');
+
+    // Every way to start again is off, so nothing can add to it.
+    expect(playButton()).toBeDisabled();
+    await user.keyboard(' ');
+    seconds(3600);
+    leave();
+    await settle();
+
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    expect(logged()).toEqual([]);
+  });
+
+  it('nothing with the metronome’s volume at 0: a silent click is not practice', async () => {
+    serve({ settings: { ...settingsRow, metronome_volume: 0 } });
+    const { engine, play, pause, seconds } = await openPage();
+    expect(engine.setMetronomeVolume).toHaveBeenLastCalledWith(0);
+    expect(volumeSlider()).toHaveValue('0');
+
+    await play();
+    seconds(600);
+    await pause();
+    await settle();
+
+    expect(logged()).toEqual([]);
+    expect(today()).toHaveTextContent('');
+  });
+
+  it('the volume taken to 0 mid-click stops the time, and raising it carries the session on', async () => {
+    const { play, pause, seconds } = await openPage();
+    await play();
+    seconds(20);
+    setVolume(0);
+    // Ten minutes of a click nobody can hear.
+    seconds(600);
+    await settle();
+    expect(logged()).toEqual([]);
+
+    setVolume(50);
+    seconds(15);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({
+      started_at: new Date(T0).toISOString(),
+      duration_seconds: 35,
+    });
+  });
+
+  it('a session opens when the click is first heard, not while it ran silent', async () => {
+    serve({ settings: { ...settingsRow, metronome_volume: 0 } });
+    const { play, pause, seconds } = await openPage();
+    await play();
+    seconds(300);
+    setVolume(40);
+    seconds(45);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({
+      started_at: new Date(T0 + 300_000).toISOString(),
+      duration_seconds: 45,
+    });
+  });
+
+  it('time at 0 is no BPM’s share: the session is at the BPM that was heard', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await play();
+    seconds(40);
+    setVolume(0);
+    await user.click(step('Faster by 5 BPM'));
+    // Ten silent minutes at 125.
+    seconds(600);
+    setVolume(80);
+    seconds(10);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 50, bpm: 120 });
+  });
+
+  it('the quietest step above 0 is sound, and counts', async () => {
+    const { play, pause, seconds } = await openPage();
+    setVolume(5);
+    await play();
+    seconds(60);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 60 });
+  });
+
+  it('leaving the page ends the session: the time after it is nobody’s', async () => {
+    const { engine, play, seconds, leave } = await openPage();
+    await play();
+    seconds(45);
+    leave();
+    expect(engine.destroy).toHaveBeenCalledTimes(1);
+    seconds(3600);
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 45 });
+    await settle();
+    expect(logged()).toHaveLength(1);
+  });
+
+  it('leaving 20 seconds in logs nothing', async () => {
+    const { play, seconds, leave } = await openPage();
+    await play();
+    seconds(20);
+    leave();
+    await settle();
+    expect(logged()).toEqual([]);
+  });
+});
+
+describe('while something else is going on', () => {
+  it('a BPM and a meter set while the sounds load are what plays once they are in', async () => {
+    const { engine, user } = await openPage({ loaded: false });
+
+    await user.click(step('Slower by 5 BPM'));
+    await user.click(meterRadio('7/8'));
+    expect(bpm()).toHaveTextContent('115');
+    act(() => engine.finishLoading(loadedScore));
+    await waitFor(() => expect(playButton()).toBeEnabled());
+
+    await waitFor(() =>
+      expect(engine.setPlaybackRange).toHaveBeenLastCalledWith(
+        sectionTicks({ beatsPerBar: 7, beatUnit: 8 }),
+      ),
+    );
+    expect(engine.setSpeed).toHaveBeenLastCalledWith(0.958333);
+    expect(engine.setLooping).toHaveBeenLastCalledWith(true);
+  });
+
+  it('the page left while the sounds load takes its player with it, and logs nothing', async () => {
+    const { engine, seconds, leave } = await openPage({ loaded: false });
+    leave();
+    expect(engine.destroy).toHaveBeenCalledTimes(1);
+    seconds(600);
+    // The sounds arrive for a page that has gone.
+    act(() => engine.finishLoading(loadedScore));
+    await settle();
+
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(logged()).toEqual([]);
+  });
+
+  it('a Space before the sounds are in is no touch: the last session’s BPM still arrives', async () => {
+    let answerSessions: (rows: FakeResult) => void = () => {};
+    const held = new Promise<FakeResult>((resolve) => {
+      answerSessions = resolve;
+    });
+    queryResult.mockImplementation(async (call: QueryCall) => {
+      if (call.table === 'user_settings') return ok(settingsRow);
+      if (call.table === 'free_sessions' && !opArgs(call, 'upsert')) return held;
+      return ok([]);
+    });
+    const { user } = await openPage({ loaded: false });
+
+    await user.keyboard(' ');
+    await user.click(playButton());
+    await act(async () =>
+      answerSessions(ok([freeRow({ bpm: 92, beats_per_bar: 3, beat_unit: 4 })])),
+    );
+
+    await waitFor(() => expect(bpm()).toHaveTextContent('92'));
+    expect(meterRadio('3/4')).toBeChecked();
+  });
+
+  it('after a change of meter, a position still on its way from the old one marks no beat', async () => {
+    const { engine, user, play } = await openPage();
+    const display = () => screen.getByTestId('beat-display');
+    await play();
+    const fourFour = sectionTicks(FOUR_FOUR);
+    act(() => engine.fire('position', { tick: fourFour.startTick + 3 * QUARTER_TICKS }));
+    expect(display()).toHaveAttribute('data-beat', '4');
+
+    await user.click(meterRadio('3/4'));
+    expect(screen.getAllByTestId('beat-mark')).toHaveLength(3);
+    // No beat of the old bar is carried over to the new marks.
+    expect(display()).toHaveAttribute('data-beat', '');
+    // Posted before the change: beat four of a bar that is no longer the one playing.
+    act(() => engine.fire('position', { tick: fourFour.startTick + 3 * QUARTER_TICKS + 40 }));
+    expect(display()).toHaveAttribute('data-beat', '');
+
+    const threeFour = sectionTicks({ beatsPerBar: 3, beatUnit: 4 });
+    act(() => engine.fire('position', { tick: threeFour.startTick + QUARTER_TICKS }));
+    expect(display()).toHaveAttribute('data-beat', '2');
+  });
+
+  it('with the BPM’s field open Space is a space, and Play takes what was typed', async () => {
+    const { engine, user, answer, pause, seconds } = await openPage();
+    await user.click(screen.getByRole('button', { name: 'Type a tempo, now 120 BPM' }));
+    const field = screen.getByRole('textbox', { name: 'BPM' });
+    await user.clear(field);
+    await user.type(field, '9 ');
+    // The key went to the field, not to the click.
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(field).toHaveValue('9 ');
+    await user.type(field, '{Backspace}0');
+
+    // Play pressed with the field still open: the field commits as it loses focus, then it plays.
+    await user.click(playButton());
+    answer(true);
+    expect(bpm()).toHaveTextContent('90');
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(engine.setSpeed).toHaveBeenLastCalledWith(0.75));
+    seconds(60);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 60, bpm: 90 });
+  });
+
+  it('a metronome sound changed mid-click stops nothing, and the session is one', async () => {
+    const { engine, user, play, pause, seconds } = await openPage();
+    await play();
+    seconds(20);
+    const restarts = engine.restartCalls();
+
+    await user.click(screen.getByText('Metronome sounds'));
+    await user.selectOptions(screen.getByLabelText('Metronome sound'), 'cowbell');
+    expect(engine.setMetronomeVoice).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sound: 'cowbell' }),
+    );
+    expect(engine.restartCalls()).toBe(restarts);
+    expect(playButton()).toHaveAccessibleName('Pause');
+    seconds(40);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 60, bpm: 120 });
+  });
+
+  it('a failed player turns the volume and the sounds off too, and no key changes the tempo', async () => {
+    const { engine, user } = await openPage({ loaded: false });
+    act(() => engine.fire('error', { error: new Error('alphaTab says something') }));
+    await screen.findByRole('alert');
+    const volumeCalls = engine.setMetronomeVolume.mock.calls.length;
+    const speedCalls = engine.setSpeed.mock.calls.length;
+
+    expect(volumeSlider()).toBeDisabled();
+    await user.click(screen.getByText('Metronome sounds'));
+    expect(screen.getByLabelText('Metronome sound')).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Type a tempo/ })).toBeDisabled();
+    await user.keyboard('{ArrowUp}');
+    await user.keyboard(' ');
+    fireEvent.click(step('Tap tempo'));
+    fireEvent.click(step('Tap tempo'));
+    await settle();
+
+    expect(bpm()).toHaveTextContent('120');
+    expect(screen.getByTestId('tempo-announcement')).toHaveTextContent('');
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(engine.setMetronomeVolume.mock.calls.length).toBe(volumeCalls);
+    expect(engine.setSpeed.mock.calls.length).toBe(speedCalls);
+  });
+
+  it('a session the server refuses is said, and Try again sends that one session again', async () => {
+    let refuse = true;
+    queryResult.mockImplementation(async (call: QueryCall) => {
+      if (call.table === 'user_settings') return ok(settingsRow);
+      if (call.table === 'free_sessions' && opArgs(call, 'upsert') && refuse) {
+        return { data: null, error: { message: 'new row violates a check', code: '23514' } };
+      }
+      return ok([]);
+    });
+    const { user, play, pause, seconds } = await openPage();
+    await play();
+    seconds(60);
+    await pause();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't save your last practice session.");
+    // The server's own words are never shown.
+    expect(alert).not.toHaveTextContent('violates');
+    const refused = logged();
+    expect(refused).toHaveLength(1);
+
+    refuse = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(logged()).toHaveLength(2);
+    expect(logged()[1]).toEqual(refused[0]);
+  });
+
+  it('a second session ending while the first is still being sent: both are logged, each once', async () => {
+    let answerFirst: () => void = () => {};
+    let held = false;
+    queryResult.mockImplementation(async (call: QueryCall) => {
+      if (call.table === 'user_settings') return ok(settingsRow);
+      if (call.table === 'free_sessions' && opArgs(call, 'upsert')) {
+        const sent = opArgs(call, 'upsert')?.[0] as FreeRow;
+        if (!held) {
+          held = true;
+          await new Promise<void>((resolve) => {
+            answerFirst = resolve;
+          });
+        }
+        served.free = [...served.free, sent];
+        return ok(null);
+      }
+      if (call.table === 'free_sessions') return ok(served.free);
+      return ok([]);
+    });
+    served.free = [];
+    const { user, play, pause, seconds } = await openPage();
+
+    await play();
+    seconds(40);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+
+    await user.click(step('Faster by 5 BPM'));
+    await play();
+    seconds(80);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(2));
+    await act(async () => answerFirst());
+
+    await waitFor(() => expect(today()).toHaveTextContent('Today: 2 min of free practice'));
+    await settle();
+    expect(logged()).toHaveLength(2);
+    expect(logged().map((row) => [row.duration_seconds, row.bpm])).toEqual([
+      [40, 120],
+      [80, 125],
+    ]);
+    expect(new Set(logged().map((row) => row.id)).size).toBe(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('what a screen reader is told', () => {
+  it('the same tempo said twice is still a change, so it is read again', async () => {
+    const { user } = await openPage();
+    const region = () => screen.getByTestId('tempo-announcement');
+    expect(region()).toHaveAttribute('role', 'status');
+
+    await user.keyboard('{ArrowUp}');
+    const first = region().textContent;
+    expect(first).toContain('125 BPM');
+    // Back by the button, which says nothing, then the key again: the same words.
+    await user.click(step('Slower by 5 BPM'));
+    await user.keyboard('{ArrowUp}');
+
+    expect(region()).toHaveTextContent('125 BPM');
+    expect(region().textContent).not.toBe(first);
+  });
+
+  it('the pause nobody pressed is said in a region that was there, empty, from the start', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    vi.setSystemTime(T0);
+    window.__drumPalFreeIdleMs = 60 * 60 * 1000;
+    const { play, answer } = await openPage();
+    const region = screen.getByTestId('idle-paused');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+
+    await play();
+    act(() => vi.advanceTimersByTime(60 * 60_000));
+    answer(false);
+
+    // The same element, now with its words: a change a screen reader reads.
+    expect(screen.getByTestId('idle-paused')).toBe(region);
+    expect(region).toHaveTextContent(IDLE_PAUSED_COPY);
   });
 });

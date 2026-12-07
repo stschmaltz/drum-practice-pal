@@ -170,6 +170,47 @@ describe('matches the migrations', () => {
     expect(freeSessions).toContain(`check (beat_unit in (${FREE_BEAT_UNITS.join(', ')}))`);
   });
 
+  it('free sessions: the migration is additive, so the build before it runs unchanged on the new schema', () => {
+    const sql = readMigration('20261206010000_free_sessions.sql')
+      // Comments say what other tables do; only statements count.
+      .replace(/--.*$/gm, '');
+    // The trigger function's body has semicolons of its own: keep it in one piece.
+    const statements = sql
+      .replace(/\$\$[\s\S]*?\$\$/g, (body) => body.replaceAll(';', '\u0000'))
+      .split(';')
+      .map((statement) => statement.replaceAll('\u0000', ';').trim().replace(/\s+/g, ' '))
+      .filter((statement) => statement !== '');
+
+    // Something was read: an empty list would pass everything below.
+    expect(statements.length).toBeGreaterThanOrEqual(10);
+    for (const statement of statements) {
+      // Every statement makes or guards something of this table's own.
+      expect(statement).toMatch(/free_sessions/);
+      // Nothing that exists is dropped, renamed, rewritten or given new rows.
+      expect(statement).not.toMatch(/^(drop|truncate|update|delete|insert|comment)\b/i);
+      expect(statement).not.toMatch(/\b(rename|drop column|drop constraint|or replace)\b/i);
+      if (/^alter\b/i.test(statement)) {
+        expect(statement).toBe('alter table public.free_sessions enable row level security');
+      }
+    }
+    // No other table of the app is named in a statement at all: no trigger on it, no column for it.
+    for (const other of [
+      'songs',
+      'loops',
+      'practice_sessions',
+      'song_sessions',
+      'song_links',
+      'user_settings',
+    ]) {
+      expect(statements.join('\n')).not.toMatch(new RegExp(`public\\.${other}\\b`));
+    }
+    // What a client may do with it: read its own, insert its own columns, and nothing else.
+    expect(statements).toContain('revoke all on public.free_sessions from anon, authenticated');
+    expect(statements.some((statement) => /^grant (update|delete|all)\b/i.test(statement))).toBe(
+      false,
+    );
+  });
+
   it('song link kinds and URL length', () => {
     const links = readMigration('20261130000000_song_links.sql');
     const kinds = SONG_LINK_KINDS.map((kind) => `'${kind}'`).join(', ');

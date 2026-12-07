@@ -145,6 +145,48 @@ describe('what the app writes', () => {
     expect(await rowAsAdmin(row.id)).toMatchObject({ duration_seconds: 60 });
   });
 
+  // Every meter the page offers (clickScore.ts, FREE_METERS), at both ends of its tempo: what
+  // a session at the page's extremes sends, by both of the app's ways, and reads back as.
+  it.each(
+    (
+      [
+        [2, 4],
+        [3, 4],
+        [4, 4],
+        [5, 4],
+        [6, 8],
+        [7, 8],
+      ] as const
+    ).flatMap(([beats, unit]) => [FREE_BPM_MIN, FREE_BPM_MAX].map((bpm) => ({ beats, unit, bpm }))),
+  )(
+    'takes $bpm BPM in $beats/$unit by the upsert and by keepalive, and reads each back as sent',
+    async ({ beats, unit, bpm }) => {
+      const sent = { bpm, beats_per_bar: beats, beat_unit: unit };
+      const upserted = freeSessionRow(a.id, sent);
+      expect((await upsertAsApp(a, upserted)).error).toBeNull();
+      const keptAlive = freeSessionRow(a.id, sent);
+      expect((await keepaliveAs(a, keptAlive)).status).toBe(201);
+
+      const { data, error } = await a.client
+        .from('free_sessions')
+        .select(FREE_SESSION_SELECT)
+        .in('id', [upserted.id, keptAlive.id]);
+      expect(error).toBeNull();
+      expect(data).toHaveLength(2);
+      for (const row of data!) expect(row).toMatchObject({ ...sent, duration_seconds: 60 });
+    },
+  );
+
+  it('a session of the 30-second minimum and one of the idle stop’s hour both go in whole', async () => {
+    const shortest = freeSessionRow(a.id, { duration_seconds: 30 });
+    const anHour = freeSessionRow(a.id, { duration_seconds: 3600 });
+    expect((await upsertAsApp(a, shortest)).error).toBeNull();
+    expect((await upsertAsApp(a, anHour)).error).toBeNull();
+
+    expect(await rowAsAdmin(shortest.id)).toMatchObject({ duration_seconds: 30 });
+    expect(await rowAsAdmin(anHour.id)).toMatchObject({ duration_seconds: 3600 });
+  });
+
   it("is read back by the app's select, the owner's rows only, in start order", async () => {
     const early = freeSessionRow(a.id, { started_at: '2026-11-01T10:00:00.000Z', bpm: 88 });
     const late = freeSessionRow(a.id, { started_at: '2026-11-02T10:00:00.000Z', bpm: 99 });

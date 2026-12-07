@@ -450,6 +450,9 @@ export function recordingPhase(playing: boolean, buffering: boolean): TrackerPha
  * running from being recorded for hours is the page's idle stop
  * (freePractice/idleStop.ts), not the page's visibility.
  */
-export function freePhase(status: PlayerStatus): TrackerPhase {
-  return trackerPhase(status, false);
+export function freePhase(status: PlayerStatus, silent = false): TrackerPhase {
+  const phase = trackerPhase(status, false);
+  // The click is all that sounds there. Running at volume 0 it is silence, and silence
+  // isn't practice (23 Test): a gap, so raising the volume carries the session on.
+  return silent && phase === 'sounding' ? 'countingIn' : phase;
 }

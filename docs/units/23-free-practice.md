@@ -74,10 +74,10 @@
 - **The migration was applied to the shared local stack with `psql`**, not `supabase migration up`: that command refuses in this worktree because the stack already has Unit 22's migration (`20261206000000`, from another worktree), which this branch lacks. The version was not recorded in `schema_migrations`, so the other worktree's CLI is not disturbed. `database.types.ts` was regenerated from that stack and Unit 22's `outside_practice` table taken out by hand; CI regenerates from this branch's migrations alone and should agree.
 - **Migration order with Unit 22:** this unit's version is `20261206010000`, later than Unit 22's. If Unit 23 merges first, Unit 22's migration needs a later version before it merges (written into `docs/release.md`).
 - **The seed was not run** (the stack is shared). `tests/e2e/stats.spec.ts`'s seed-user test now expects free sessions and fails with "run npm run db:seed" until the stack is reseeded; `tests/db/seed.test.ts` was not run either. A throwaway-user spec covers the same sums with free sessions.
-- No e2e for offline (the service worker case) or for a real minute at the real 30-second minimum: left to Test.
+- No e2e for offline (the service worker case) or for a real minute at the real 30-second minimum: left to Test. (Both written there.)
 - No page-level StrictMode test (the engine mock doesn't load twice, as noted in Unit 19); the tracker's StrictMode case is on the hook.
 - A phone of 360 x 640 scrolls by about 50 px and one of 320 x 568 by about 110 (the "Metronome sounds" row is below the fold); 667 x 375 on its side by about 4. The sizes in the acceptance fit.
-- A metronome volume of 0 in Settings opens the page silent, and silent time counts; the slider shows it.
+- A metronome volume of 0 in Settings opens the page silent, and silent time counts; the slider shows it. (No longer: fixed in Test, bug 1.)
 - A real background tab, a sleeping laptop, an iPhone, Safari and how the click sounds are all unverified (Open human checks, row 23).
 - `free_sessions.bpm` is checked 30 to 240. Unit 25's grooves at a home tempo over 120 could pass 240 at double speed; its migration would loosen the check.
 
@@ -108,3 +108,97 @@
 6. **The idle stop counts presses on the app's page only.** A drummer working from a lesson in another window for over an hour without touching the app is paused at the hour. The app can't see other windows; the other ways are a longer limit or none.
 7. **Volume and sounds changed here are not saved to the account** (as on a song's screens). Other way: save them, which would also change them for songs.
 8. **Small things:** beat one's number is orange; nothing is shown in the number's place while stopped; Tap averages the last five taps; Stats' empty state gained a "Free practice" link beside "Go to Songs"; the sidebar is tighter in a short window on every page.
+
+## Test
+
+### Summary
+
+Tests for every acceptance criterion and for the checklist's classes, written from two lists: Build's "Async windows and inputs", and the ways the page could record practice that didn't happen (`docs/product.md`, The numbers have to be true; checklist 5, "Practice recorded that didn't happen"). Trying to make it record what didn't happen found two ways that worked, and the e2e Build left for this stage found a third bug, in the engine. All three were a few lines each and are fixed here, each with the test that failed first. A fourth is logged, not fixed.
+
+**App code changed by this stage** (30 lines added and 7 taken out in six files, comments included; Review should read them as it reads Build's):
+
+- `sessionTracker.ts` `freePhase(status, silent)`, `trackerFeed.ts` `FreePractice.silent`, `usePracticeTracker.ts` (`clickSilent`, in the feed and in the effect's dependencies), `MetronomePanel.tsx` (`silent: snapshot.metronomeVolume <= 0`): bug 1.
+- `useIdleStop.ts`, `onInput`: bug 2.
+- `alphaTabEngine.ts`, `setVoice`: bug 3.
+
+No test ids were needed.
+
+### Bugs found
+
+1. **A silent click was recorded as practice. High. Fixed.** With the metronome's volume at 0 (from Settings, or the slider on the page) the click runs unheard, and every second of it was logged: ten silent minutes gave "Today: 10 min of free practice", a day on the streak and a BPM nobody heard. Build listed it under Known gaps ("silent time counts; the slider shows it"); the product rule added today says a volume at zero needs a guard. Now a click running at volume 0 is a gap, like a count-in: no time, no BPM's share, no end to what was heard before. A session opens when the click is first heard, and raising the volume carries the session on rather than splitting it in two. Repro before the fix: Settings, metronome volume 0, Free practice, Play, wait a minute, Pause: one row. Tests: "what is never recorded" (four cases) in `FreePracticePage.test.tsx`, `freePhase` and `trackerFeed`'s tables, three hook cases, and an e2e at each size.
+   - A choice for Shane inside the fix: nothing on the page says "this isn't being counted" beyond the slider standing at 0. The other way is a line ("Turn the metronome up to count this as practice"), which is one more thing on a page that is meant to be one screen.
+   - Only exactly 0 is silence. The slider's next step, 5%, counts (a channel gain of 0.0125: very quiet, not provably unheard).
+2. **A press after the hour was up started a new hour, with everything since the deadline counted. High. Fixed.** The idle stop's limit moved with every press, including one made after the limit had passed and before the timer that enforces it had run. A laptop closed with the click on and opened eight hours later: if the first thing to happen was a press on the page (Pause, most likely, since the click starts again), the limit became "an hour from now" and the session was logged with all eight hours. Timers run late exactly then: on macOS and Linux a timer doesn't count time asleep, so the 60-second re-check can come up to a minute after waking. Build's "a timer that fires late ends the session at the hour" passed because its timer ran before any press. Now a press made once the hour is up moves nothing; the session ends at the hour, and the click is paused by that press or by the next check. Tests: "a press after the hour is up takes nothing back" and "nor does any other press after the hour" (`FreePracticePage.test.tsx`), "a press once the hour is up moves nothing" (`useIdleStop.test.tsx`).
+3. **Two changes of the metronome's sounds about half a second apart stopped the click. Medium. Fixed.** Not Unit 23's code: the engine's live sound change (`createMetronomeTrack`), on every screen with "Metronome sounds". Found by the e2e this stage was asked for, three runs out of three at every size: choose a sound, then beat one's sound as soon as the first new MIDI has gone to the synth, and the click stops with the page showing Play. On this page that is a metronome that stops when its sound is changed; on a song's screens it ends the session and unfolds the controls. The second change landed after the engine had asked alphaTab to play again and before alphaTab had said it was playing: neither of the two things that mark "start again after this rebuild" was true, so the second rebuild stopped playback and nothing restarted it; the first restart's late "playing" then ended the hiding, and the stop was passed on as a pause. Now a change made while a rebuild is still under way starts the rebuild again, from the tick the first one kept. Tests: five cases in `alphaTabEngine.voiceReload.test.ts` (two failed before the fix), and the e2e.
+4. **Offline on a phone the page is not one screen, and the line that says the practice is safe is behind the tab bar. Medium-low. Open** (a layout change, not a few lines). The page is as tall as the window (`max-md:min-h-[calc(100dvh-6rem-…)]`) and offline the app's banner is added above it, so at 390 x 844 the page scrolls by 122 px (the banner's 106 px and its gap). Play and the tempo's steps stay in the window (Play's lower edge at 706 px, the tab bar's top at 787), the volume slider ends at 784, "Metronome sounds" is under the tab bar, and after a session "Practice saved on this device. It's logged when you're back online." is drawn at 818 to 858 px: not seen without a scroll, at the one moment it matters. Also measured with that line on show: 41 px of scroll at 844 x 390, 11 px at 1440 x 900, none on the tablet. The acceptance ("the whole page fits a 390 x 844 window … without scrolling") holds online and fails offline, which is the jam space. Repro: open Free practice, go offline, reload. Pinned as it is today in the offline spec (the scroll is the banner's box and no more, and Play is in the window), with a `test.fixme` beside it for what should happen.
+5. **A sound changed mid-click restarts the bar. Low. Open, for the Human check.** After a change the beats go 1 2 3, 1 2 3 4: the range is sent again once the new MIDI is in, and alphaTab goes to the range's first bar, so the bar being played is cut short. Every bar of the click is the same, so it is one short bar and then time again. Not measured on a song's loop, where the same code would go back to the loop's first bar. Left alone: by ear it may not matter, and it is the engine's.
+6. **A test of Build's said something untrue. Fixed in the test.** "123 and 124 BPM … both 103%": 123 of 120 is 102.49999999999999% in floating point and shows as 102%. The test passed for the right reason all the same (clicks are told apart by BPM). It now uses 122 and 123 and asserts that premise before it uses it, and a table beside it covers every such pair.
+
+### What is not guarded, and could not be tested here
+
+Read from the code, not seen on a device. Each is bounded by the hour, now that bug 2 is fixed, and each is in the plan's Open human checks row for this unit.
+
+- **A laptop that sleeps inside the hour.** Closed at minute 10 and opened at minute 40, then paused: 40 minutes are logged, 30 of them asleep. The page can't tell that it was asleep. A guard is possible (the 60-second re-check arriving many minutes late means the machine slept, and a background tab is never throttled past about a minute), but it is a rule of its own with its own cases, not a few lines. Medium: at most an hour of false time each time it happens.
+- **A phone locked with the click on.** If iOS stops the sound without alphaTab reporting a stop, the time until the phone is opened again counts, up to the hour. Whether that happens needs an iPhone. The same guard would cover it; so would taking the player's `position` events, which stop when the audio does, as the evidence of sound.
+- **A real background tab for ten minutes**, Safari, an installed PWA, and how any of it sounds.
+- **A page-level StrictMode test**, for the reason Build gives. The tracker's and the idle stop's StrictMode cases are on the hooks.
+- **The seed user's Stats** e2e, and `tests/db/seed.test.ts`: the stack is shared and was not reseeded.
+
+### Tests added
+
+**Vitest, pure** (`sessionTracker.test.ts`, `trackerFeed.test.ts`, `schema.test.ts`)
+
+- The minimum to the millisecond (29.999 s is nothing though it rounds to 30; 30.000 s is a session; two goes that only reach 30 with the gap between them counted are nothing).
+- What must not count: nothing sounding however long the page is open, a pause's time and the BPM shown during it, a gap, a gap by itself, a clock set back, the day's cap, a click at volume 0.
+- A change of meter mid-session: the same BPM in two meters is two buckets; a meter gone back to adds to what it had; ties between meters; both numbers of the meter are the key (one case built so that keying on either alone logs another meter); the BPM logged is one that was played in the meter logged.
+- The ends: a minute at 30 and at 240; a step in from each end is its own bucket; one BPM is one bucket whatever ratio came with it.
+- **Every pair of neighbouring BPMs that one percent of the click score hides**, found from the app's own sums (35 pairs, from 33 and 34 up to 237 and 238, 105 and 106 among them): 60 s then 10 s logs the first, both ways round, and a tie logs the later. 105 cases.
+- Loops and whole songs keep the percent rule: two ratios of one percent are one bucket at the later ratio, for a loop and for a whole song; the same times as clicks are three buckets with another winner; a loop's session ended by free practice takes neither the BPM nor the ratio that arrived with it.
+- The migration is additive, by its text: every statement names `free_sessions`, none drops, renames, replaces or alters anything else, no other table is named, and a client gets no update or delete.
+
+**Vitest, hooks** (`useIdleStop.test.tsx`, new, 16; `usePracticeTracker.test.tsx`, 13; `alphaTabEngine.voiceReload.test.ts`, 5)
+
+- The idle stop alone over a real player: no limit before the first start; the limit set by the time the player says it plays; a press moves it, also one whose event a handler stopped; a press after the hour doesn't; the page shown again and a page back from the cache ask the clock at once; stopped by hand it never calls and the limit stays that run's; each start has its own hour; StrictMode; one `countsUntil` for the screen's life; a player handed over late; after unmount no timer and no listener is left.
+- The tracker's free cases: silent mid-click, silent throughout (on show and hidden), a BPM set while silent; paused and hidden for hours then `pagehide`; the limit on every way out (pause, `pagehide`, unmount) and under the minimum, and a limit that a press moved; a keepalive that failed sent again by the page as the same row; a refusal kept for "Try again" though the click has changed since; a dropped request sent again by itself; a sign-out the server forces mid-click (kept on the device under its user, sent by nobody, logged once at their next sign-in, never for another user).
+
+**Vitest, the page** (`FreePracticePage.test.tsx`, 35 tests to 85)
+
+- The BPM and meter most played, through the page: stepped (the 105 and 106 case, and the tie), typed mid-click, tapped mid-click, a last few seconds of all three; typed 30, 240, 7 and 999; a step past 30 sends no slower speed and its key says nothing; a meter changed mid-click, and a last try in other meters; opened where it was left and played at once; where it was left with only the meter changed keeps its BPM, and the other way round.
+- What is never recorded: before the sounds are in (Play and Space pressed, ten minutes, then loaded); between the press and the click starting; a press that never became sound; paused; hidden and paused; hidden and sounding (all of it, one session); a player that fails mid-click (the session ends there) and one that fails 20 seconds in; volume 0 (four cases); the page left, long and short.
+- Left running: what is no press (mouse and pointer moves, wheel, scroll, key up, focus, hidden and shown, the click's own events) and what is one (a touch on nothing in particular, any key); the hour runs from the click starting, not from the press; a press while paused gives no extra time; hidden for the whole hour it still pauses itself and the hour goes with keepalive, once; a press after the hour (two cases); after it has paused itself nothing more is recorded; a press restarts the hour and not the session; the page left takes the timer with it.
+- While something else is going on: a BPM and meter set while the sounds load are what plays; the page left while they load; a Space before the sounds are in is no touch (the last session's BPM still arrives); a position still on its way from the old meter marks no beat; with the BPM's field open Space is a space and Play takes what was typed; a sound changed mid-click; a failed player turns everything off and no key changes the tempo; a refused session and "Try again"; a second session ending while the first is still being sent.
+- What a screen reader is told: the same tempo said twice is still a change; the idle line arrives in a region that was there, empty, from the start.
+
+**Database** (`tests/db/free-sessions.test.ts`, 39 tests to 52): every meter the page offers at 30 and at 240 BPM, by the upsert and by the keepalive request, read back through the app's select; a session of the 30-second minimum and one of the idle stop's hour.
+
+**Playwright** (each at phone, tablet and desktop)
+
+- `offline.spec.ts`: offline from the start (the page, the click score and the sounds come from the device), the BPM and meter set and the click really playing (its beats come up), the session saved on the device, **the page closed** and the app opened again still offline, nothing even tried while offline, then one row after reconnecting with the BPM and meter played, the page counting it and opening there, and nothing sent twice on a later reload. Plus bug 4's pin (phone) and its `test.fixme`.
+- `free-practice.spec.ts`: **a real minute at the real 30 seconds** (20 s logs nothing, sends nothing and claims nothing; 41 s more is one row of 60 to 63 s that began at the first go, sent once, not with keepalive); **typed to its ends** with the click's real rate measured from the beat display (250 ms a beat at 240, 2 s at 30, typed while playing, statuses never leaving "playing"); **a sound changed mid-click** (each change reaches the synth as a new MIDI, the synth is told to play again, the beats keep coming, no stop is seen, one row); **volume 0** (five silent seconds are nothing, then three heard seconds are a session without them).
+
+### Break checks
+
+Each new test was run against the code with its rule taken out, by scripts that copy the file, apply one edit, run the tests and put the file back. 28 edits to app code for the Vitest tests (bucket by percent, ties to the earlier, the meter left out of the key, the silent rule in each of the three places it lives, the press-after-the-hour guard, hidden stops free practice, a refused Play latching the setting, the minimum on rounded seconds, the old meter's beat carried over, the limit not applied, a failed player counting, a mouse move as a press, a key as no press, the hour from the press, each of the idle hook's listeners and timers, and more); the migration's test against two bad statements; the engine's two new cases against the code before bug 3's fix; and one broken build for three e2e (the replay skipping free sessions, a 10-second minimum, the page never saying it is silent), each of which failed at the line that names its rule. The sound-change e2e failed three times out of three before bug 3's fix.
+
+Two tests did not fail when first broken and were rewritten until they did: "the hour runs from Play" passed with the rule gone because Play is itself a press (it now starts the click two minutes after the press), and "nothing listens" after unmount could not see the window's listeners (it now checks each one added was taken off).
+
+Not broken, and why: the hook's sign-out, keepalive-fallback and retry cases run shared machinery from Units 09, 11 and 20, which has its own break checks; they are here to prove a free record goes through it whole.
+
+### Results
+
+- `npm run check`: typecheck, lint and format clean. Vitest: 178 files and 7,782 tests pass (7,559 after Build; 223 added), 2 skipped as before. The same three files fail as in Build's note, for the same reason and no other (this worktree has no `node_modules` of its own): `tests/unit/sweep-cli.test.ts` (29 tests that can't start `tsx`), `alphaTabEngine.metronome.test.ts` and `alphaTabEngine.cymbals.test.ts` (two suites that can't read the soundfont). So the command exits 1 here and is green otherwise.
+- `tests/db/free-sessions.test.ts`, run alone against the shared local stack: 52 pass (39 after Build). `npm run test:db` whole was not run (its seed test replaces the seed users).
+- `npm run e2e` on port 4323, after a rebuild: 746 passed, 80 skipped (the specs' own size-bound skips, and bug 4's `test.fixme` at each size), 5 failed. Three are the seed-user Stats test at each size, on "The seed user has no free practice sessions (Unit 23): run npm run db:seed": known, the stack was not reseeded. Two were `AuthRetryableFetchError: fetch failed` from the shared stack's auth server while a throwaway user was being made (tablet: `practice.spec.ts` "a loop’s History is a row per day…" and `recordings.spec.ts` "nothing of YouTube’s is asked for…"); neither reached the app, and both pass run again alone. The 15 new runs (five specs at three sizes) pass.
+- Six screenshots under `docs/units/14-shots/` were rewritten by the run and put back.
+
+### Docs
+
+- `AGENTS.md`, Free practice: what the page must not record and the three guards; the test patterns of this stage. Metronome sounds: a second change during a rebuild.
+- `docs/review-checklist.md`: a row for a limit enforced by a timer and moved by an input that came after it (bug 2), and a sentence in "Hand-overs" for work asked for again inside its own hidden restart (bug 3).
+- `docs/plan.md`: the Open human checks row for this unit gained the lid closed inside the hour and the bar cut short by a change of sound.
+
+### For QA and Review
+
+- Bug 4 (the phone offline) is the one thing here that fails an acceptance criterion as written. Its fix takes the `test.fixme` off in `offline.spec.ts`.
+- The three fixes are small, but two of them change shared code: the tracker's feed (`freePhase`, used only by free practice) and the engine's sound change (every screen). The engine's has unit tests for each window of two changes and one e2e on this page; a song's screens were not walked.
+- By ear and on a device: everything in "What is not guarded", and whether a sound changed mid-click is heard as a hiccup (bug 5).

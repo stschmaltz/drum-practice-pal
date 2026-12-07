@@ -708,8 +708,12 @@ function createMetronomeTrack(api: alphaTab.AlphaTabApi) {
       if (isSameVoice(voice, next)) return;
       voice = next;
       if (channel === null || !api.score) return;
-      const tick = api.tickPosition;
-      if (api.playerState === alphaTab.synth.PlayerState.Playing || startRequested) {
+      // A rebuild still under way holds the tick to go back to: alphaTab's own may not be it yet.
+      const tick = reload?.tick ?? api.tickPosition;
+      // Also with a rebuild under way that has asked alphaTab to play and not heard it say so
+      // (23 Test): a second change then stops it again, and nothing else would start it.
+      const restarting = reload !== null;
+      if (api.playerState === alphaTab.synth.PlayerState.Playing || startRequested || restarting) {
         reload = { tick, resumed: false };
       }
       api.loadMidiForScore();

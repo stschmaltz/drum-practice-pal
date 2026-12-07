@@ -83,3 +83,87 @@ export const pageOverflow = (page: Page) =>
       across: root.scrollWidth - window.innerWidth,
     };
   });
+
+/** Types a tempo into the BPM's own field (tap the BPM, type, Enter). */
+export async function typeBpm(page: Page, text: string): Promise<void> {
+  await metronome(page)
+    .getByRole('button', { name: /^Type a tempo/ })
+    .click();
+  const field = metronome(page).getByRole('textbox', { name: 'BPM' });
+  await field.fill(text);
+  await field.press('Enter');
+  await expect(field).toHaveCount(0);
+}
+
+interface BeatTimesWindow {
+  __beatTimes?: number[];
+  __beatTimesObserver?: MutationObserver;
+}
+
+/**
+ * The moment of every change of beat from now on (ms on the page's clock), a
+ * new list at each call: the gaps between them are how fast the click really
+ * goes. Read them with `beatGapsMs`.
+ */
+export async function recordBeatTimes(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const display = document.querySelector('[data-testid="beat-display"]');
+    if (!display) throw new Error('No beat display on the page');
+    const record = window as unknown as BeatTimesWindow;
+    record.__beatTimesObserver?.disconnect();
+    const times: number[] = [];
+    record.__beatTimes = times;
+    let last = display.getAttribute('data-beat') ?? '';
+    record.__beatTimesObserver = new MutationObserver(() => {
+      const beat = display.getAttribute('data-beat') ?? '';
+      if (beat === last) return;
+      last = beat;
+      if (beat !== '') times.push(performance.now());
+    });
+    record.__beatTimesObserver.observe(display, {
+      attributes: true,
+      attributeFilter: ['data-beat'],
+    });
+  });
+}
+
+/** The gaps between the beats recorded since `recordBeatTimes`, in ms, in order. */
+export const beatGapsMs = (page: Page) =>
+  page.evaluate(() => {
+    const times = (window as unknown as BeatTimesWindow).__beatTimes ?? [];
+    return times.slice(1).map((time, index) => time - times[index]!);
+  });
+
+interface SynthCommandsWindow {
+  __synthCommands?: string[];
+}
+
+/**
+ * Records, from the page's next load on, every command alphaTab posts to its
+ * synth worker (`alphaSynth.loadMidi`, `alphaSynth.play`…), in order. These
+ * names are alphaTab's internals: a spec that reads them first asserts
+ * something it must have recorded (the first `loadMidi`), so an empty log
+ * fails rather than passes.
+ */
+export async function recordSynthCommands(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const commands: string[] = [];
+    (window as unknown as SynthCommandsWindow).__synthCommands = commands;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const cmd = (args[0] as { cmd?: unknown } | null)?.cmd;
+      // The audio output's own traffic (sample requests, several a second) is left out.
+      if (
+        typeof cmd === 'string' &&
+        cmd.startsWith('alphaSynth.') &&
+        !cmd.startsWith('alphaSynth.output.')
+      ) {
+        commands.push(cmd);
+      }
+      return (post as (...postArgs: unknown[]) => void).apply(this, args);
+    } as typeof Worker.prototype.postMessage;
+  });
+}
+
+export const synthCommands = (page: Page) =>
+  page.evaluate(() => (window as unknown as SynthCommandsWindow).__synthCommands ?? []);

@@ -48,6 +48,8 @@ export interface WholeSong {
 export interface FreePractice {
   /** What the click is set to now: it is logged with the session, as a loop's speed is. */
   click: ClickSetting;
+  /** The metronome's volume is at 0: the click runs unheard, and its time doesn't count (`freePhase`). */
+  silent?: boolean;
 }
 
 export interface TrackerFeedInput {
@@ -109,7 +111,9 @@ export function trackerFeed({
   pageHidden,
 }: TrackerFeedInput): TrackerFeed {
   const target = practiceTargetOf(loopId, wholeSong, free);
-  if (free !== null) return { target, phase: freePhase(status), speedRatio, click: free.click };
+  if (free !== null) {
+    return { target, phase: freePhase(status, free.silent), speedRatio, click: free.click };
+  }
   const recording = wholeSong?.recording ?? null;
   if (recording !== null) {
     return {

@@ -1778,19 +1778,27 @@ describe('free practice (Unit 23)', () => {
   /** The tracker as the Free practice page wires it: no loop, no song, the click as a prop. */
   function renderFree(
     initial: Click = click(120),
-    { strict = false, countsUntil }: { strict?: boolean; countsUntil?: () => number | null } = {},
+    {
+      strict = false,
+      countsUntil,
+      silent: silentAtFirst = false,
+    }: { strict?: boolean; countsUntil?: () => number | null; silent?: boolean } = {},
   ) {
     const { engine, player } = loopPlayer();
     const queryClient = testQueryClient();
     const hook = renderHook(
-      ({ click: now }: { click: Click }) =>
+      ({ click: now, silent = false }: { click: Click; silent?: boolean }) =>
         usePracticeTracker(player, usePlayerSnapshot(player), null, null, {
           click: now,
+          silent,
           countsUntil,
         }),
       {
         wrapper: wrapperFor(queryClient, signedInAs(USER)),
-        initialProps: { click: initial },
+        initialProps: { click: initial, silent: silentAtFirst } as {
+          click: Click;
+          silent?: boolean;
+        },
         reactStrictMode: strict,
       },
     );
@@ -2028,5 +2036,253 @@ describe('free practice (Unit 23)', () => {
       beat_unit: 4,
     });
     await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]));
+  });
+
+  describe('what must not be recorded', () => {
+    it('a click running at volume 0 counts nothing, and raising it carries the session on', async () => {
+      const view = renderFree();
+      view.play();
+      view.seconds(20);
+      view.hook.rerender({ click: click(120), silent: true });
+      view.seconds(3600);
+      view.hook.rerender({ click: click(120), silent: false });
+      view.seconds(15);
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({
+        started_at: '2026-11-23T18:00:00.000Z',
+        duration_seconds: 35,
+      });
+    });
+
+    it('silent from the start to the end, on show or hidden, it is never a session', async () => {
+      const view = renderFree(click(120), { silent: true });
+      view.play();
+      view.seconds(600);
+      setVisibility('hidden');
+      view.seconds(600);
+      setVisibility('visible');
+      view.seconds(600);
+      view.pause();
+      view.hook.unmount();
+      await settle();
+
+      expect(freeLogged()).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(await outboxEntries(USER)).toEqual([]);
+    });
+
+    it('a BPM set while it ran silent has none of the session’s time', async () => {
+      const view = renderFree(click(100));
+      view.play();
+      view.seconds(40);
+      view.hook.rerender({ click: click(180), silent: true });
+      view.seconds(3600);
+      view.hook.rerender({ click: click(180), silent: false });
+      view.seconds(10);
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 50, bpm: 100 });
+    });
+
+    it('paused with the page hidden for hours, nothing is sent from the hidden page or after', async () => {
+      const view = renderFree();
+      view.play();
+      view.seconds(20);
+      view.pause();
+      setVisibility('hidden');
+      view.seconds(5 * 60 * 60);
+      firePageEvent('pagehide');
+      await settle();
+
+      expect(freeLogged()).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('the limit holds on every way out: a page left hours late sends only what came before it', async () => {
+      const left = renderFree(click(120), { countsUntil: () => T0 + 40_000 });
+      left.play();
+      left.seconds(3 * 60 * 60);
+      firePageEvent('pagehide');
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(keptAlive()).toEqual([expect.objectContaining({ duration_seconds: 40 })]);
+    });
+
+    it('and a screen that goes hours late logs only what came before it', async () => {
+      const view = renderFree(click(120), { countsUntil: () => T0 + 40_000 });
+      view.play();
+      view.seconds(3 * 60 * 60);
+      view.hook.unmount();
+      view.queryClient.mount();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 40 });
+      view.queryClient.unmount();
+    });
+
+    it('a limit that falls under the minimum leaves no session, however long the click ran on', async () => {
+      const view = renderFree(click(120), { countsUntil: () => T0 + 20_000 });
+      view.play();
+      view.seconds(3 * 60 * 60);
+      view.pause();
+      view.hook.unmount();
+      await settle();
+
+      expect(freeLogged()).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('a limit that moves on (a press) counts up to where it stands when the stop is heard', async () => {
+      let limit = T0 + 40_000;
+      const view = renderFree(click(120), { countsUntil: () => limit });
+      view.play();
+      view.seconds(30);
+      // A press 30 seconds in: the hour starts again.
+      limit = T0 + 30_000 + 40_000;
+      view.seconds(3 * 60 * 60);
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 70 });
+    });
+  });
+
+  describe('a log that does not get through', () => {
+    it('a keepalive from the hidden page that failed is sent again by the page, the same row, once', async () => {
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      const view = renderFree(click(96, 6, 8));
+      view.play();
+      view.seconds(20);
+      setVisibility('hidden');
+      view.seconds(40);
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(keptAlive()).toHaveLength(1);
+      expect(freeLogged()[0]).toEqual(keptAlive()[0]);
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 60, bpm: 96, beats_per_bar: 6 });
+      await settle();
+      expect(freeLogged()).toHaveLength(1);
+      await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]));
+    });
+
+    it('a refusal is kept for Try again, which sends the row that failed though the click has changed since', async () => {
+      queryResult.mockResolvedValueOnce({
+        data: null,
+        error: { message: 'new row violates a check', code: '23514' },
+      });
+      const view = renderFree(click(96));
+      view.play();
+      view.seconds(60);
+      view.pause();
+      await waitFor(() => expect(view.hook.result.current.unsaved).toHaveLength(1));
+      const refused = freeLogged()[0]!;
+
+      view.hook.rerender({ click: click(200, 7, 8) });
+      act(() => view.hook.result.current.retryUnsaved());
+
+      await waitFor(() => expect(view.hook.result.current.unsaved).toEqual([]));
+      expect(freeLogged()).toHaveLength(2);
+      expect(freeLogged()[1]).toEqual(refused);
+      expect(freeLogged()[1]).toMatchObject({ bpm: 96, beats_per_bar: 4 });
+    });
+
+    it('a request the connection dropped is sent again by itself, the same session', async () => {
+      queryResult.mockResolvedValueOnce({
+        data: null,
+        error: { message: 'TypeError: Failed to fetch', code: '' },
+      });
+      const view = renderFree();
+      view.play();
+      view.seconds(60);
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(2), { timeout: 5000 });
+      expect(freeLogged()[1]).toEqual(freeLogged()[0]);
+      expect(view.hook.result.current.unsaved).toEqual([]);
+      await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]));
+    });
+  });
+
+  describe('a sign-out the server forces while the click plays', () => {
+    function signedIn(userId = USER) {
+      localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession(userId)));
+      fakeSupabase.auth.getSession.mockResolvedValue({
+        data: { session: fakeSession(userId) },
+        error: null,
+      });
+    }
+    function serverSignsOut(queryClient: ReturnType<typeof testQueryClient>) {
+      localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+      fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+      queryClient.clear();
+      void clearOfflineData();
+    }
+
+    it('keeps the session on the device under its user, sends nothing, and logs it once when they sign in again', async () => {
+      signedIn();
+      const view = renderFree(click(132, 5, 4));
+      view.play();
+      view.seconds(45);
+
+      serverSignsOut(view.queryClient);
+      view.hook.unmount();
+      await settle();
+      await settle();
+
+      expect(freeLogged()).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const kept = await offlineDb.outbox.toArray();
+      expect(kept).toEqual([
+        expect.objectContaining({
+          kind: 'session',
+          userId: USER,
+          record: expect.objectContaining({
+            kind: 'free',
+            durationSeconds: 45,
+            bpm: 132,
+            beatsPerBar: 5,
+            beatUnit: 4,
+          }) as unknown,
+        }),
+      ]);
+
+      signedIn();
+      renderHook(() => useOutboxReplay(), {
+        wrapper: wrapperFor(testQueryClient(), signedInAs(USER)),
+      });
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({
+        id: kept[0]!.id,
+        user_id: USER,
+        duration_seconds: 45,
+        bpm: 132,
+      });
+      await waitFor(async () => expect(await offlineDb.outbox.count()).toBe(0));
+      await settle();
+      expect(freeLogged()).toHaveLength(1);
+    });
+
+    it('is never sent for another user who signs in on the page', async () => {
+      signedIn();
+      const view = renderFree();
+      view.play();
+      view.seconds(45);
+      serverSignsOut(view.queryClient);
+      view.hook.unmount();
+      await settle();
+
+      signedIn('user-2');
+      renderHook(() => useOutboxReplay(), {
+        wrapper: wrapperFor(testQueryClient(), signedInAs('user-2')),
+      });
+      await settle();
+      await settle();
+
+      expect(freeLogged()).toEqual([]);
+      expect((await offlineDb.outbox.toArray()).map((entry) => entry.userId)).toEqual([USER]);
+    });
   });
 });

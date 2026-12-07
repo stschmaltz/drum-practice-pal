@@ -6,6 +6,7 @@
 // alphaTab plays a score whose element nobody can see.
 import { expect, signIn, test } from './auth';
 import {
+  beatGapsMs,
   beatMarks,
   bpm,
   chooseMeter,
@@ -15,12 +16,16 @@ import {
   openFreePractice,
   pageOverflow,
   recordBeats,
+  recordBeatTimes,
   recordedBeats,
+  recordSynthCommands,
   shortIdleStop,
   shownBeat,
+  synthCommands,
   tapButton,
   tempoStep,
   todayLine,
+  typeBpm,
 } from './freePracticePage';
 import { playButton, recordedStatuses, recordStatuses } from './playerPage';
 import {
@@ -217,4 +222,177 @@ test('the page fits a phone on its side without scrolling', async ({ page, user 
   await playButton(page).click();
   await expect(playButton(page)).toHaveText('Pause');
   expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+});
+
+// From 23 Test. The specs above shorten the 30 seconds a session needs; this one doesn't.
+test('a real minute at the real 30-second minimum: 20 seconds logs nothing until it is added to, then it is one row', async ({
+  page,
+  user,
+}) => {
+  test.setTimeout(180_000);
+  await recordSentSessions(page, 'free_sessions');
+  await openFreePractice(page, user);
+  await tempoStep(page, 'Slower by 1 BPM').click();
+  await expect(bpm(page)).toHaveText('119');
+  await chooseMeter(page, '5/4');
+
+  const firstPress = Date.now();
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await page.waitForTimeout(20_000);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  // Under the 30 seconds: nothing is sent, nothing is stored, nothing is claimed.
+  await page.waitForTimeout(3_000);
+  expect(await sentSessions(page)).toEqual([]);
+  expect(await freeSessionsOf(user)).toEqual([]);
+  await expect(todayLine(page)).toHaveText('');
+
+  // Added to: 41 more seconds make a minute, though neither go was one.
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await page.waitForTimeout(41_000);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+
+  await freeSessionCount(user).toBe(1);
+  const [session] = await freeSessionsOf(user);
+  expect(session).toMatchObject({ bpm: 119, beats_per_bar: 5, beat_unit: 4 });
+  // 61 seconds of sound; the three seconds paused between the goes are not in it.
+  expect(session!.duration_seconds).toBeGreaterThanOrEqual(60);
+  expect(session!.duration_seconds).toBeLessThanOrEqual(63);
+  // It began when the first go did, not the second.
+  expect(Math.abs(Date.parse(session!.started_at) - firstPress)).toBeLessThan(5_000);
+  expect(await sentSessions(page)).toEqual([{ id: session!.id, keepalive: false }]);
+  await expect(todayLine(page)).toHaveText('Today: 1 min of free practice');
+  expect(await sessionsOf(user)).toEqual([]);
+  expect(await songSessionsOf(user)).toEqual([]);
+});
+
+test('typed to its ends the click really goes there: four beats a second at 240, one every two seconds at 30', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await recordStatuses(page);
+
+  // Past the end goes to the end.
+  await typeBpm(page, '999');
+  await expect(bpm(page)).toHaveText('240');
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await recordBeatTimes(page);
+  await expect
+    .poll(async () => (await beatGapsMs(page)).length, { timeout: 15_000 })
+    .toBeGreaterThan(9);
+  // The first gap is from whenever the recording began; the rest are whole beats.
+  const fast = (await beatGapsMs(page)).slice(1);
+  const meanFast = fast.reduce((sum, gap) => sum + gap, 0) / fast.length;
+  expect(Math.abs(meanFast - 250)).toBeLessThan(40);
+
+  // Typed while it plays: live, with no stop.
+  await typeBpm(page, '30');
+  await expect(bpm(page)).toHaveText('30');
+  await recordBeatTimes(page);
+  await expect
+    .poll(async () => (await beatGapsMs(page)).length, { timeout: 20_000 })
+    .toBeGreaterThan(1);
+  const slow = (await beatGapsMs(page)).slice(1);
+  expect(Math.abs(slow[0]! - 2000)).toBeLessThan(200);
+  expect(await recordedStatuses(page)).toEqual(['ready', 'playing']);
+
+  await typeBpm(page, '5');
+  await expect(bpm(page)).toHaveText('30');
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+});
+
+test('a metronome sound changed mid-click reaches the synth and carries on: no stop is seen, the beats keep coming, the session is one', async ({
+  page,
+  user,
+}) => {
+  await shortSessions(page, 4);
+  await recordSentSessions(page, 'free_sessions');
+  await recordSynthCommands(page);
+  await openFreePractice(page, user);
+  await recordStatuses(page);
+  const loads = async () =>
+    (await synthCommands(page)).filter((command) => command === 'alphaSynth.loadMidi').length;
+  // The recorder works: the click score's own MIDI went to the synth as the page opened.
+  const loadsAtOpen = await loads();
+  expect(loadsAtOpen).toBeGreaterThan(0);
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await recordBeats(page);
+  await expect.poll(() => recordedBeats(page), { timeout: 10_000 }).toContain('3');
+  await page.waitForTimeout(1500);
+
+  // Another sound for the beats, another for beat one, and two clicks a beat: each a new MIDI.
+  await metronome(page).getByText('Metronome sounds').click();
+  await metronome(page).getByLabel('Metronome sound').selectOption('cowbell');
+  await expect.poll(loads, { timeout: 10_000 }).toBe(loadsAtOpen + 1);
+  await metronome(page).getByLabel('Beat one').selectOption('claves');
+  await expect.poll(loads, { timeout: 10_000 }).toBe(loadsAtOpen + 2);
+  await expect(metronome(page).getByText('Metronome sounds')).toContainText('Cowbell');
+
+  // The synth was told to play again after the last new MIDI, and the beats come round again.
+  await expect
+    .poll(async () => {
+      const commands = await synthCommands(page);
+      return commands
+        .slice(commands.lastIndexOf('alphaSynth.loadMidi'))
+        .some((command) => /^alphaSynth\.play/.test(command));
+    })
+    .toBe(true);
+  const beatsBefore = (await recordedBeats(page)).length;
+  await expect
+    .poll(async () => (await recordedBeats(page)).length, { timeout: 10_000 })
+    .toBeGreaterThan(beatsBefore + 4);
+  await page.waitForTimeout(1500);
+  // None of it was a stop the page or the tracker saw.
+  expect(await recordedStatuses(page)).toEqual(['ready', 'playing']);
+  expect(await sentSessions(page)).toEqual([]);
+  await expect(playButton(page)).toHaveText('Pause');
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  await freeSessionCount(user).toBe(1);
+  const [session] = await freeSessionsOf(user);
+  // All of it, the stretch before the change included, in the one row.
+  expect(session!.duration_seconds).toBeGreaterThanOrEqual(5);
+  expect(await sentSessions(page)).toEqual([{ id: session!.id, keepalive: false }]);
+});
+
+test('with the volume at 0 the click runs unheard and nothing is recorded; raised, the time counts from there', async ({
+  page,
+  user,
+}) => {
+  await shortSessions(page, 2);
+  await recordSentSessions(page, 'free_sessions');
+  await openFreePractice(page, user);
+  const volume = metronome(page).getByRole('slider', { name: 'Metronome volume' });
+
+  await volume.fill('0');
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await page.waitForTimeout(5_000);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  await page.waitForTimeout(1_500);
+  expect(await sentSessions(page)).toEqual([]);
+  expect(await freeSessionsOf(user)).toEqual([]);
+  await expect(todayLine(page)).toHaveText('');
+
+  // Heard again: three seconds of it are a session, and the silent five are not in it.
+  await volume.fill('60');
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await page.waitForTimeout(3_000);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  await freeSessionCount(user).toBe(1);
+  const [session] = await freeSessionsOf(user);
+  expect(session!.duration_seconds).toBeGreaterThanOrEqual(2);
+  expect(session!.duration_seconds).toBeLessThanOrEqual(5);
 });

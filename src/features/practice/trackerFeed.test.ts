@@ -118,4 +118,32 @@ describe('free practice (Unit 23)', () => {
     expect(feed({ loopId: 'loop-a', status: 'playing' })).not.toHaveProperty('click');
     expect(feed({ wholeSong: TAB, status: 'playing' })).not.toHaveProperty('click');
   });
+
+  it('a click running at volume 0 is a gap, not sound: on show or hidden', () => {
+    const silent = { click, silent: true };
+    expect(feed({ free: silent, status: 'playing' })).toEqual({
+      target: freeTarget(),
+      phase: 'countingIn',
+      speedRatio: 1,
+      click,
+    });
+    expect(feed({ free: silent, status: 'playing', pageHidden: true }).phase).toBe('countingIn');
+    // Heard again, it sounds again.
+    expect(feed({ free: { click, silent: false }, status: 'playing' }).phase).toBe('sounding');
+  });
+
+  it('silence never keeps a stopped click open: paused, loading and failed are stopped all the same', () => {
+    const silent = { click, silent: true };
+    expect(feed({ free: silent, status: 'ready' }).phase).toBe('stopped');
+    expect(feed({ free: silent, status: 'loading' }).phase).toBe('stopped');
+    expect(feed({ free: silent, status: 'error' }).phase).toBe('stopped');
+  });
+
+  it.each(['loading', 'ready', 'error'] as const)(
+    'a %s player never sounds, whatever the page shows',
+    (status) => {
+      expect(feed({ free: { click }, status }).phase).toBe('stopped');
+      expect(feed({ free: { click }, status, pageHidden: true }).phase).toBe('stopped');
+    },
+  );
 });

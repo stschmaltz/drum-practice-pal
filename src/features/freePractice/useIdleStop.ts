@@ -29,7 +29,12 @@ export function useIdleStop(player: PlayerService | null, onIdle: () => void) {
 
   useEffect(() => {
     const onInput = () => {
-      clock.current = { ...clock.current, lastInputAt: Date.now() };
+      const now = Date.now();
+      // A press once the hour is up takes nothing back (23 Test): on a laptop that slept
+      // with the click on, the first press can come before any timer has run, and it
+      // would otherwise start a new hour from now and count the night in between.
+      if (isIdleAt(now, idleDeadline(clock.current, freePracticeIdleMs()))) return;
+      clock.current = { ...clock.current, lastInputAt: now };
     };
     window.addEventListener('pointerdown', onInput, true);
     window.addEventListener('keydown', onInput, true);

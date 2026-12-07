@@ -101,6 +101,8 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
 
   const tracker = usePracticeTracker(player, snapshot, null, null, {
     click: { bpm, beatsPerBar, beatUnit },
+    // Nothing else sounds here: at volume 0 the click runs unheard, and that time isn't practice.
+    silent: snapshot.metronomeVolume <= 0,
     countsUntil,
   });
 
