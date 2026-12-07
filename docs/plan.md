@@ -153,48 +153,25 @@ Eight tables, all owned by `user_id` with row-level security (`song_sessions` fr
 
 ## Agent workflow
 
-Every unit runs through five agents in order, each starting cold and picking up from files in the repo, not chat history.
+A unit runs through the stages its size needs, each agent starting cold and picking up from files in the repo, not chat history. The sizes (Small, Standard, Full), what each stage is for and how a cycle is kept short are in AGENTS.md, Stage workflow; the steps are `.claude/commands/unit.md`, and each stage's prompt is its agent in `.claude/agents/`.
 
-1. **Build**: implements the unit to its acceptance criteria.
-2. **Test**: writes tests that prove each criterion.
-3. **QA**: runs the app at phone, tablet and desktop sizes and tries to break it.
-4. **Readability**: refactors for clarity with no behavior change.
-5. **Review**: reviews the full branch diff at PR-reviewer level (ignored errors, pagination, partial failures, test teardown) and fixes what it confirms.
+1. **Build**: implements the unit to its acceptance criteria, with the tests that prove each one.
+2. **Test** (Full only: a migration, something newly recorded, or shared machinery): attacks the risky pieces.
+3. **QA** (Standard and Full): runs the app at phone, tablet and desktop sizes and tries to break it.
+4. **Review** (Standard and Full; by hand at Small): reviews the full branch diff at PR-reviewer level (ignored errors, pagination, partial failures, test teardown), fixes what it confirms and tidies as it goes. There is no Readability stage (Shane, 2026-12-07).
 
-If QA finds a real bug, a Build agent fixes it from QA's notes, then Test and QA re-run on the affected area before Readability. Merge after Review with all checks green.
+If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA checks those issues again before Review. Merge after Review with all checks green.
 
 **Repo conventions**
 
 - `AGENTS.md` at the root: stack, commands, folder structure, naming and patterns. Later units update it when a pattern is set.
-- `docs/units/NN-name.md`: one handoff note per unit. Each agent appends its own section: what it did, decisions, open issues, how to verify.
+- `docs/units/NN-name.md`: one handoff note per unit. Each agent appends its own section, about a page: what it did, decisions, open issues, how to verify.
 - One branch and one PR per unit; one commit per stage.
-- Every stage ends green: `npm run check`, and `npm run e2e` once e2e covers real flows.
-- An open issue that a stage hands to a later unit gets a line in that unit's **Carried forward** list below, with the note it came from. Handoff notes are long; a later agent shouldn't have to find the issue by rereading all of them. The unit that picks an item up deletes its line.
+- Every stage ends green: `npm run check`, and the e2e specs for what it changed. CI runs the whole e2e suite on the PR.
+- An open issue that a stage hands to a later unit gets a line in that unit's **Carried forward** list below, with the note it came from, so a later agent doesn't have to find the issue by rereading the notes. The unit that picks an item up deletes its line.
 - Carried forward lists are kept short (AGENTS.md, Stage workflow): a question for Shane is asked in the unit's report with a recommendation, never parked as a line; nothing is carried a third time (the next Review fixes it, moves it to the Accepted section with its reason, moves it to Open human checks, or deletes it); a unit that changes a screen rewrites the lines about that screen.
 - Every unit's section says what it does for a drummer and what it can't, and lists what the agent decided without asking (`docs/product.md`: What the app is for; What a unit's section says).
 - **Human check** items are for Shane on a real device (mostly iOS audio). Agents can't hear playback.
-
-**Prompt templates** (swap in the unit number and name)
-
-```text
-BUILD: You are the Build agent for Unit NN: <name>. Read AGENTS.md, the Unit NN section of docs/plan.md, and earlier notes in docs/units/. Implement only this unit's scope and meet every acceptance criterion. Add unit tests for any pure logic you write. Finish with typecheck, lint and tests green. Create docs/units/NN-<name>.md with a Build section: summary, files touched, decisions, known gaps, manual verify steps. Don't start the next unit.
-```
-
-```text
-TEST: You are the Test agent for Unit NN: <name>. Read the Unit NN section and docs/units/NN-<name>.md. Write tests that prove each acceptance criterion: Vitest for logic, Testing Library for components, Playwright across phone, tablet and desktop profiles for user flows. Test behavior, not implementation. Don't change app code except adding test ids. Fix a bug only if the fix is a few lines; log anything bigger under Bugs found. Append a Test section to the handoff note.
-```
-
-```text
-QA: You are the QA agent for Unit NN: <name>. Run the app against local Supabase. Walk every acceptance criterion and the unit's QA focus at 390x844, 820x1180 and 1440x900, saving Playwright screenshots to docs/units/NN-shots/. Try edge cases, bad input, slow network and offline. Append a QA section: pass or fail per criterion, issues with repro steps, severity. Fix only cosmetic issues yourself.
-```
-
-```text
-READABILITY: You are the Readability agent for Unit NN: <name>. Read AGENTS.md and the handoff note. Refactor this unit's code for clarity with zero behavior change: naming, file placement per AGENTS.md, small focused functions, shared helpers, dead code removed, comments only where the why isn't obvious, consistency with earlier units. All checks green before and after. Update AGENTS.md if you set a new pattern. Append a Readability section.
-```
-
-```text
-REVIEW: You are the Review agent for Unit NN: <name>. Read AGENTS.md and the handoff note, then every line of git diff main...HEAD, tests and scripts included. Review as a strict PR reviewer: ignored errors, pagination, partial failures, test teardown, races, leaks, 1-based vs 0-based bars, anything that breaks AGENTS.md. Verify each finding before acting. Fix what is small and in scope; log the rest under Open issues, and add a Carried forward line to the unit of docs/plan.md that should own it. All checks green after. Append a Review section.
-```
 
 ## Units of work
 
@@ -1331,7 +1308,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 | alphaTab loop seam artifacts                                       | Listen in 01; report upstream if drums are affected                    |
 | Count-in drift                                                     | AudioContext scheduling; pure scheduler tests; human check             |
 | Songsterr export variation                                         | Test real exports locally in 04; null drum track handled               |
-| Agent drift from earlier patterns                                  | `AGENTS.md`, handoff notes, one PR per unit, Readability every unit    |
+| Agent drift from earlier patterns                                  | `AGENTS.md`, handoff notes, one PR per unit, Review tidies every unit  |
 | Two devices edit one loop offline                                  | Last write wins on `updated_at`; sessions append-only                  |
 | Copyrighted tabs committed                                         | Synthetic fixtures in git; real exports gitignored                     |
 | Repeats in a file (a bar plays more than once)                     | Repeat fixture (`repeats.gp`, 08); ranges and current bar tested on it |

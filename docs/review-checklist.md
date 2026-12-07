@@ -1,6 +1,6 @@
 # Review checklist
 
-The defects outside reviewers (Copilot) keep finding after our five stages pass. Build designs against it, Test writes a test per applicable row, Review walks every row against the diff. Each row names the miss that taught it.
+The defects outside reviewers (Copilot) keep finding after our stages pass. Build designs against it and writes a test per applicable row, Test (at Full size) attacks those rows, Review walks every row against the diff. Each row names the miss that taught it.
 
 When an outside review finds something this list doesn't cover, add a row for the general class, not the specific bug (see `.claude/commands/unit.md`, step 8).
 

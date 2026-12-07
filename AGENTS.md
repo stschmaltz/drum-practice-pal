@@ -443,8 +443,8 @@ docs/
 Every change to this repo ships the way `/unit` (`.claude/commands/unit.md`) ships a unit, whether or not it is a unit: a fix, a dependency upgrade, a Dependabot or code-scanning alert, a docs or agent change. The work is finished when it is merged and GitHub shows the result, not when it passes locally, and none of these steps is a question for Shane:
 
 1. A branch from `origin/main` (a worktree when the checkout holds other work), never the branch that happens to be checked out.
-2. The change, with `npm run check` green (and `npm run build` for a dependency or config change, `npm run e2e` when behaviour changes). Commit only that change.
-3. A review of the whole `git diff main...HEAD` against `docs/review-checklist.md` (the `reviewer` subagent, or the same pass by hand for a small diff); fix what it confirms.
+2. The change, with `npm run check` green (and `npm run build` for a dependency or config change, the e2e specs for what changed when behaviour changes; CI runs the whole suite on the PR). Commit only that change.
+3. A review of the whole `git diff main...HEAD` against `docs/review-checklist.md` (the `reviewer` subagent, or the same pass by hand for a Small change, Stage workflow below); fix what it confirms.
 4. Push, `gh pr create`, request Copilot's review and confirm it (unit.md, step 8).
 5. Copilot's comments: verify each, fix it with a failing test first, reply on the thread and resolve it, and add a checklist row for any class no row covers. CI green.
 6. Merge, then confirm the outcome on GitHub (alerts closed, the check green on `main`).
@@ -453,11 +453,37 @@ Never push a commit you didn't make without saying so first.
 
 ## Stage workflow
 
-Each unit runs Build, Test, QA, Readability, Review (see `docs/plan.md`). Each stage:
+A change runs only the stages its size needs (Shane, 2026-12-07, after Unit 23 took nine agent sessions: "You can't be spending this many hours on every feature"). The orchestrator picks the size before it starts and says which and why in one line; `.claude/commands/unit.md` has the steps.
 
-1. Reads this file, its unit section in `docs/plan.md`, earlier notes in `docs/units/`, and `docs/review-checklist.md` (the defect classes outside reviewers keep finding: interleavings, gates, gestures, round trips, validated paths). Build designs against it, Test proves its rows, Review walks every row.
+| Size     | When                                                                                                                                                                                                                  | Stages                                                               |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Small    | A fix, copy, one screen's layout, a dependency, a docs or agent change. No migration, nothing newly recorded, no shared machinery                                                                                     | `builder` (the change and its tests), then the diff reviewed by hand |
+| Standard | A feature or unit that is neither of the other rows. The default                                                                                                                                                      | `builder`, `qa`, `reviewer`                                          |
+| Full     | It adds a table or a migration, records something new about practice (time, a tempo, a streak), or changes shared machinery: the player service or engine, the session tracker, queued writes and the outbox, sign-in | `builder`, `tester`, `qa`, `reviewer`                                |
+
+Between two sizes take the smaller. A stage that finds the change is bigger than its size (it records something, or reaches into shared machinery) says so, and the orchestrator steps up.
+
+**What each stage is for**, so none does another's work again:
+
+- **Build** builds the change and writes the tests that prove each acceptance criterion, the failing test first. At Small and Standard these are the unit's tests.
+- **Test** (Full only) doesn't prove the criteria again. It attacks the risky pieces: interleavings, gates, and every way the unit could record what didn't happen or lose what did.
+- **QA** runs the app, tries to break it and judges it as a product (`docs/product.md`).
+- **Review** reads the whole branch diff against the checklist, and does the clean-up that used to be a Readability stage of its own: naming, file placement, copies made into one helper, dead code out, with no change in behaviour. The `readability` agent is for a refactor Shane asks for, or one Review hands off as too large to do in passing.
+
+**Keeping a cycle short:**
+
+- **Read what the unit touches.** The orchestrator's task names this file's sections for the unit's area. A stage reads those with Project, Conventions, How every change ships and this section, then its unit's section of `docs/plan.md`, the unit's handoff note and `docs/review-checklist.md`; `docs/product.md` when a user touches the change. Not this whole file, and not other units' notes unless the task names one.
+- **Run what the unit touches.** Every stage ends with `npm run check` green and the e2e specs for the screens and flows it changed, at the three sizes. The whole e2e suite runs in CI on the PR; run it whole locally only to reproduce a failure CI found.
+- **A fix round is narrow.** After a QA blocker or major, Build fixes exactly those with the failing test first, and QA checks those issues again, not the unit. At most twice, then stop and report to Shane.
+- **One unit to an area at a time.** Don't start a unit while an open branch changes the same feature folders or tables, and merge `origin/main` at the start of each stage when it has moved, never saved for the end (Units 22 and 23 each added a kind of session to Stats at once: 31 conflicts).
+- **Keep the record short.** A stage's section of the handoff note is about a page: what changed, what was decided, what is open, how to verify. Measurements go in only when a later stage or Shane needs them. A rule added to this file is the rule, in a line or two; how it was found stays in the handoff note. QA saves one screenshot of each new or changed screen at each size and one per issue it reports, not one per state.
+- **Break checks where they count.** A new test is checked to fail without its code when it covers a rule that records, gates or orders something; not every test.
+
+Each stage:
+
+1. Reads what the unit touches (above). The checklist is the defect classes outside reviewers keep finding (interleavings, gates, gestures, round trips, validated paths): Build designs against it and tests its rows, Test (at Full size) attacks them, Review walks every row.
 2. Stays inside its unit's scope, and holds the unit to `docs/product.md`: if the unit as written forces an order on the user, assumes a piece a song may lack (a tab, a link, loops), or adds a chore, stop and raise it rather than build it. The same when it fails that doc's own test: the unit does none of the four things for practice its section claims, it would record practice that didn't happen, or a screen says more than the app can know.
-3. Ends with `npm run check` green (and `npm run e2e` from Unit 03 on).
+3. Ends with `npm run check` green and the e2e specs for what it changed.
 4. Appends its section to `docs/units/NN-name.md`.
 5. Updates this file when it sets a pattern later units should copy.
 6. Adds a line to the owning unit's **Carried forward** list in `docs/plan.md` for each open issue it hands to a later unit, and deletes the lines its own unit dealt with.
