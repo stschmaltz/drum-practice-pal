@@ -1073,11 +1073,11 @@ Shane (2026-12-06): "I want to be able to free practice to metronome and have th
 - _Five seconds of tolerance._ Built: five
 - _A click at the slider's quietest step (5%)._ Built: it counts; only 0 is silence
 - _Silent time said only while the click runs._ Built: yes
-- _A click left running and paused by the idle stop._ Built: the whole hour is logged
+- _A click left running and paused by the idle stop._ Built: the whole hour is logged. Answered 2026-12-07, and it stays: "obviously log the full hour, be user first". The click sounded for that hour, and the app doesn't trim practice because nothing was pressed
 - _Two tabs both playing the click._ Built: each counts its own time, so the same minutes are counted twice
 - _Offline in a window with no height to spare._ Built: the banner as on every page, which pushes the controls there (Accepted 23.1)
 - _Which door Stats' empty state draws largest._ Built: "Add practice" as the button, "Go to Songs" and "Free practice" as links
-- _The same closed-lid fault on loops, the tab's whole song and recordings_ (on `main` since Units 09 and 21, found by 23 QA: five seconds of play, the clock half an hour on with nothing run, Pause, and about 1,805 s are logged). Not built, and not changed by this unit: they count by the clock as before
+- _The same closed-lid fault on loops, the tab's whole song and recordings_ (on `main` since Units 09 and 21, found by 23 QA: five seconds of play, the clock half an hour on with nothing run, Pause, and about 1,805 s are logged). Not built, and not changed by this unit: they count by the clock as before. Answered 2026-12-07: "a nice to have", so it is not built next; Accepted 23.10
 
 **Carried forward**
 
@@ -1367,6 +1367,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 - **23.7** A press made after the idle hour is up, before the page's timer has run (a laptop woken past the hour, the click sounding again), does not pause the click at once: it plays on, uncounted, until the next check, at most a minute, and then pauses itself with its line (23 Review). The time is counted less, never more. Pausing at that press would turn a press on Pause into a pause and a start. Revisit if a click is seen to stop by itself a moment after a press.
 - **23.8** Free practice was only ever run in Chromium. If Safari or a slow phone ever went five seconds between two reports of samples played while the click really sounded, that practice would go uncounted (23 fix round, "Not verified"). It errs on the side of less. In the "Free practice" row of Open human checks; revisit if a real session there comes out short.
 - **23.9** A free session that is waiting to be sent (offline, "Practice saved on this device…") is not in "Today: … of free practice", nor is it where the page opens after a reload, until it has reached the server: both are worked out from the sessions read, as a loop's History is (23 QA, the offline walk; 23 Review). The page's own line says the practice is kept, and it is counted the moment it lands. To see it: offline, play ten minutes at 90, close the app, open it offline again. Revisit if Shane practises offline for whole sittings; the fix reads the outbox's sessions beside the list.
+- **23.10** Loops, the tab's whole song and recordings count by the clock, so time with the device asleep is recorded as practice: five seconds of play, the lid closed for half an hour, then Pause, logs about 1,805 s (on `main` since Units 09 and 21; found by 23 QA, which measured it with a moved clock). Free practice has a guard (a stretch counts only while the player keeps reporting sound); these three don't. Shane, 2026-12-07: "a nice to have". It needs a laptop closed mid-play and opened again later; on a phone, locking it hides the page, which already ends a loop's or the tab's session (Unit 20, D3). Revisit if a session is ever seen with time in it that wasn't played, or when the tracker is next opened for another reason: the guard is free practice's proof of sound (`needsProof`) for loops and the tab, and "no more than the video's own clock moved" for a recording.
 
 ## Risks and mitigations
 
