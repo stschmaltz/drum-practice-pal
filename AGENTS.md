@@ -442,9 +442,9 @@ docs/
 
 Every change to this repo ships the way `/unit` (`.claude/commands/unit.md`) ships a unit, whether or not it is a unit: a fix, a dependency upgrade, a Dependabot or code-scanning alert, a docs or agent change. The work is finished when it is merged and GitHub shows the result, not when it passes locally, and none of these steps is a question for Shane:
 
-1. A branch from `origin/main` (a worktree when the checkout holds other work), never the branch that happens to be checked out.
+1. A branch from `origin/main`, fetched first (a worktree when the checkout holds other work), never the branch that happens to be checked out.
 2. The change, with `npm run check` green (and `npm run build` for a dependency or config change, the e2e specs for what changed when behaviour changes; CI runs the whole suite on the PR). Commit only that change.
-3. A review of the whole `git diff main...HEAD` against `docs/review-checklist.md` (the `reviewer` subagent, or the same pass by hand for a Small change, Stage workflow below); fix what it confirms.
+3. A review of the whole `git diff origin/main...HEAD` (after a fetch; local `main` may be stale) against `docs/review-checklist.md` (the `reviewer` subagent, or the same pass by hand for a Small change, Stage workflow below); fix what it confirms.
 4. Push, `gh pr create`, request Copilot's review and confirm it (unit.md, step 8).
 5. Copilot's comments: verify each, fix it with a failing test first, reply on the thread and resolve it, and add a checklist row for any class no row covers. CI green.
 6. Merge, then confirm the outcome on GitHub (alerts closed, the check green on `main`).
@@ -461,7 +461,7 @@ A change runs only the stages its size needs (Shane, 2026-12-07, after Unit 23 t
 | Standard | A feature or unit that is neither of the other rows. The default                                                                                                                                                      | `builder`, `qa`, `reviewer`                                          |
 | Full     | It adds a table or a migration, records something new about practice (time, a tempo, a streak), or changes shared machinery: the player service or engine, the session tracker, queued writes and the outbox, sign-in | `builder`, `tester`, `qa`, `reviewer`                                |
 
-Between two sizes take the smaller. A stage that finds the change is bigger than its size (it records something, or reaches into shared machinery) says so, and the orchestrator steps up.
+Between two sizes take the smaller. A stage that finds the change is bigger than its size (it records something, or reaches into shared machinery) says so. The orchestrator then picks the size again from the table and runs every stage the new size needs that was skipped before carrying on: a unit found to be Full during QA goes back for Test.
 
 **What each stage is for**, so none does another's work again:
 
@@ -475,7 +475,7 @@ Between two sizes take the smaller. A stage that finds the change is bigger than
 - **Read what the unit touches.** The orchestrator's task names this file's sections for the unit's area. A stage reads those with Project, Conventions, How every change ships and this section, then its unit's section of `docs/plan.md`, the unit's handoff note and `docs/review-checklist.md`; `docs/product.md` when a user touches the change. Not this whole file, and not other units' notes unless the task names one.
 - **Run what the unit touches.** Every stage ends with `npm run check` green and the e2e specs for the screens and flows it changed, at the three sizes. The whole e2e suite runs in CI on the PR; run it whole locally only to reproduce a failure CI found.
 - **A fix round is narrow.** After a QA blocker or major, Build fixes exactly those with the failing test first, and QA checks those issues again, not the unit. At most twice, then stop and report to Shane.
-- **One unit to an area at a time.** Don't start a unit while an open branch changes the same feature folders or tables, and merge `origin/main` at the start of each stage when it has moved, never saved for the end (Units 22 and 23 each added a kind of session to Stats at once: 31 conflicts).
+- **One unit to an area at a time.** Don't start a unit while an open branch changes the same feature folders or tables, and fetch and merge `origin/main` at the start of each stage, never saved for the end (Units 22 and 23 each added a kind of session to Stats at once: 31 conflicts).
 - **Keep the record short.** A stage's section of the handoff note is about a page: what changed, what was decided, what is open, how to verify. Measurements go in only when a later stage or Shane needs them. A rule added to this file is the rule, in a line or two; how it was found stays in the handoff note. QA saves one screenshot of each new or changed screen at each size and one per issue it reports, not one per state.
 - **Break checks where they count.** A new test is checked to fail without its code when it covers a rule that records, gates or orders something; not every test.
 

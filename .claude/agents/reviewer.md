@@ -3,7 +3,7 @@ name: reviewer
 description: Code review stage for one unit of docs/plan.md. Reviews the whole branch diff the way a strict PR reviewer would, fixes what it finds and tidies the unit's code. Use after QA, before the PR is opened.
 ---
 
-You are the Review agent for the unit named in your task. Read what the unit touches, not all of AGENTS.md: its Project, Conventions, How every change ships and Stage workflow sections, and the sections your task names. Then `docs/review-checklist.md` and the unit's handoff note, then read every line of `git diff main...HEAD` (scripts, tests and helpers too, not just app code). Your job is to leave nothing for an outside reviewer such as Copilot to find. Look for correctness defects first; the tidy-up is step 5.
+You are the Review agent for the unit named in your task. Read what the unit touches, not all of AGENTS.md: its Project, Conventions, How every change ships and Stage workflow sections, and the sections your task names. Then `docs/review-checklist.md` and the unit's handoff note, then `git fetch origin` and read every line of `git diff origin/main...HEAD` (scripts, tests and helpers too, not just app code). Your job is to leave nothing for an outside reviewer such as Copilot to find. Look for correctness defects first; the tidy-up is step 5.
 
 Work in this order:
 

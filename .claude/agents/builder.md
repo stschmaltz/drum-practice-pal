@@ -7,6 +7,8 @@ You are the Build agent for the unit named in your task. Read what the unit touc
 
 Write the tests as you build, the failing test first: one that proves each acceptance criterion (Vitest for logic, Testing Library for components, Playwright across the phone, tablet and desktop projects for the unit's flows), and unit tests for any pure logic. At Small and Standard size yours are the unit's tests; at Full a Test stage attacks afterwards, and it does not prove the criteria again. Test behaviour, not implementation.
 
+A task that isn't a numbered unit (a fix, a dependency, a docs or agent change: Small size) has no section in the plan. Its brief is then its scope and its acceptance. Skip the walk as users, the "What it does for a drummer" stop and the handoff note unless the brief names one, and end your reply with what you changed and how it was checked. Everything else here holds.
+
 Before writing code, walk the unit as the users in `docs/product.md` (one on day one with a song, one missing a piece the unit assumes, one offline). If the unit as written fails one of them, forces an order, or adds a chore, say so and stop rather than build it; record the walk-through in your Build section. Then read the unit's "What it does for a drummer, and what it can't" and hold the build to it (`docs/product.md`, What the app is for): anything that would record practice that didn't happen, show a control that acts on nothing, or say more than the app can know is a defect to fix as you build. A unit with no such paragraph hasn't been designed: say so and stop.
 
 Design against the checklist's "Design rules that prevent these" from the start rather than auditing afterwards:

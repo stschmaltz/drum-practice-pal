@@ -8,7 +8,7 @@ Run Unit $ARGUMENTS from docs/plan.md through the pipeline. You are the orchestr
 The PR steps here (8 on) are how every change on this project ships, unit or not: see "How every change ships" in AGENTS.md.
 
 1. **Pick the size** (AGENTS.md, Stage workflow: Small, Standard or Full) and tell me in one line which and why. Check that no open branch or PR changes the same feature folders or tables; if one does, say so and stop.
-2. Create and switch to branch `unit-$ARGUMENTS` from `origin/main`. Before each later stage starts, merge `origin/main` if it has moved.
+2. `git fetch origin`, then create and switch to branch `unit-$ARGUMENTS` from `origin/main`. Before each later stage starts, fetch again and merge `origin/main` if it has moved.
 3. **Brief every stage.** Its task names the AGENTS.md sections the unit touches, what the stage is for, and what earlier stages already proved that it is not to do again.
 4. Use the `builder` subagent for Unit $ARGUMENTS: the build and the tests that prove each acceptance criterion. Commit: `unit $ARGUMENTS: build`.
 5. **Full only:** use the `tester` subagent to attack the risky pieces. Commit: `unit $ARGUMENTS: tests`.
@@ -29,6 +29,6 @@ The PR steps here (8 on) are how every change on this project ships, unit or not
    - Review findings, Human check items for me, and anything left open.
    - How many comments Copilot left, and which checklist rows were added because of them.
 
-If a stage finds the unit is bigger than the size picked (it records something new, or reaches into shared machinery), step up to the next size and say so. Stop and ask me before anything outside this unit's scope, and before any step the plan marks as a Human check.
+If a stage finds the unit is bigger than the size picked (it records something new, or reaches into shared machinery), pick the size again from the table and say so. Before carrying on, run every stage the new size needs that was skipped, even when its place in the order has passed: a unit found to be Full during QA goes back for Test. Stop and ask me before anything outside this unit's scope, and before any step the plan marks as a Human check.
 
 If Shane gives an instruction along the way that changes the plan, the product rules or how agents work, write it into the docs as AGENTS.md says (When Shane's instructions change something) before carrying on, and tell him which files changed.
