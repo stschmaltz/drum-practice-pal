@@ -7,7 +7,7 @@ import { EmptyState, LoadingLine } from '@/components/StatusMessages';
 import { linkClass, sectionHeadingClass } from '@/components/styles';
 import { usePracticeLoops } from '@/features/loops/useLoops';
 import { AddedByYou } from '@/features/outside/AddedByYou';
-import { AddPracticeButton } from '@/features/outside/AddPracticeButton';
+import { AddPracticeButton, AddPracticeOutcome } from '@/features/outside/AddPracticeButton';
 import { AddPracticeForm } from '@/features/outside/AddPracticeForm';
 import { findAddPractice } from '@/features/outside/outsideFocus';
 import { DAY_SPEED_NOTE } from '@/features/practice/sessions';
@@ -103,11 +103,14 @@ export function StatsPage() {
       <EmptyState
         icon="chart"
         action={
-          <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-            <AddPracticeButton onOpen={adder.open} />
-            <Link to={SONGS_PATH} className={linkClass}>
-              Go to Songs
-            </Link>
+          <div className="flex flex-col items-start gap-2">
+            <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+              <AddPracticeButton onOpen={adder.open} />
+              <Link to={SONGS_PATH} className={linkClass}>
+                Go to Songs
+              </Link>
+            </div>
+            <AddPracticeOutcome />
           </div>
         }
       >
@@ -181,7 +184,11 @@ function Stats({ sessions, loops, now, adder }: StatsData & { now: Date; adder: 
             {!adder.adding && <AddPracticeButton onOpen={adder.open} />}
           </div>
         </div>
-        {adder.adding && <AddPracticeForm sessions={sessions} now={now} onDone={adder.done} />}
+        {adder.adding ? (
+          <AddPracticeForm sessions={sessions} now={now} onDone={adder.done} />
+        ) : (
+          <AddPracticeOutcome />
+        )}
         <PeriodTotals sessions={sessions} loops={loops} range={range} now={now} />
         <StreakLine sessions={sessions} now={now} />
         <AddedByYou

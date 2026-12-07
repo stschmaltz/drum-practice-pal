@@ -255,3 +255,47 @@ No behaviour change. `npm run check` was green before (178 files, 7487 tests) an
 ### AGENTS.md
 
 `uniqueById`'s home in "Lists, files and ids" and Unit 09's test patterns; `PracticeTime` and `isOutsidePractice` in "Practice outside the app".
+
+## Review
+
+Read AGENTS.md, `docs/review-checklist.md` (with the four rows `origin/main` has added since this branch was cut) and every line of `git diff fb48419...HEAD`: the migration, scripts, tests and docs as well as the app code. The local `main` is behind `origin/main`, so the diff was taken from the merge base, `fb48419`. `origin/main` has moved on since (plan, product, AGENTS.md and the checklist: Units 23 to 25 planned), so the branch needs `origin/main` merged before its PR.
+
+### Inventory
+
+- Migration `20261206000000_outside_practice.sql`: table, checks, the before-insert trigger (the day bound, `created_at`), RLS select / insert / delete own, revokes, `grant select, delete` and a column insert grant.
+- `outsideApi.ts`: `fetchAllOutsidePractice` (paged, `uniqueById`), `addOutsidePractice` (23505 read back), `deleteOutsidePractice`.
+- `useOutsidePractice.ts`: `useAddOutsidePractice`, `useDeleteOutsidePractice` (online only, not optimistic, each cancelling a read of every session and putting the cache right), and from this review `useOutsideAdds`.
+- `AddPracticeForm` (draft, a press ref, a lock while saving, the day lines), `AddPracticeButton` (online gate), `AddedByYou` (paging, `ConfirmDelete` with its own delete mutation, focus hand-overs), `StatsPage`'s `adder` (form open, focus).
+- `fetchAllSessions` (three tables), `AnySession` / `StatsSession` with the third kind, `sessionDay` and every stats reader that buckets by day; `useDeleteLoop`'s cache filter; `unsentFilters` / `unqueuedFilters`.
+- Seed (`seedOutsideRows`, `seedOutside`), `tests/db/outside-practice.test.ts`, the e2e specs and `deviceCache.ts`'s `persistedCacheHasQueries`.
+
+### Behaviour pass
+
+- **Migration additive, grants, RLS.** The build before it never names the table; the new build's read of it is covered by release.md's push-by-hand note (the new build on the old schema). `anon` gets nothing; `authenticated` select and delete, insert by column (no `created_at`), no update; the trigger function's execute is revoked. Checked against the db tests (25, every refusal asserted by its code). Fine.
+- **The third kind in every reader of `useAllSessions`.** Walked every reader: totals and ranges (`practiceInRange`; `rangeStart` is a local midnight, so a timed session's range is unchanged), days, streak (Stats, `StreakBadge`, `visitSummaryExtras`), heatmap, last two weeks, records (sorted, so a tie doesn't depend on the list's order), `timeBySong`, hours and streak badges count it; `dailySpeeds`, `latestSessionTimes`, passes, `neglectedLoops` and `useDeleteLoop`'s filter go through `isLoopPractice`. `visitSummaryExtras` counts an entry as before the sitting. No reader that should skip it counts it.
+- **Outside entries and sign-out.** `outsideKeys.writes` is in `unsentFilters` and `unqueuedFilters` (prefix match), so Sign out waits for an add or delete in flight and "Sign out anyway" lists it as "A save that is still in progress". Nothing is queued, so nothing reaches the outbox. Fine.
+- **Interleavings.** An add's answer appends to the cached list out of its sorted place (as `sessionLogged` already does); every reader that cares sorts or buckets, and the invalidation reads it again. A delete's answer for an entry another device removed first succeeds. Fine.
+- **Gates.** "Add practice", Save and the delete's confirm: `disabled` on `!online`, the handler on `isOnline()`, an `OfflineNote`; Test reached each round the button. Fine.
+- **Round trips / validated paths.** No edit, so no round trip. The note is trimmed and capped in UTF-16 units, stricter than Postgres's code points; minutes are refused, never clamped; the day is refused after the device's today and after the server's tomorrow. Fine.
+
+### Findings
+
+1. **A save whose page was left before it answered, then failed, said nothing** (`AddPracticeForm.tsx`, `useOutsidePractice.ts`; checklist 1, "A failure only the sender can say"; Build's known gap). AGENTS.md (Songs with recordings) already says any form whose page can be left while it saves reads its state from the mutation cache. Not optimistic, so nothing was shown wrongly, but the user pressed Save and left, and on return the entry was simply missing, with nothing to say so; and with nothing saying it was still on its way, the same practice could be added again. **Fixed**, tests first (two of the three new tests failed before the fix; the third, Cancel, guards against the fix saying a failure twice and failed when its line was taken out): the add has its own key under `writes` (`outsideKeys.adds`), `useOutsideAdds` reads every add from the mutation cache, and `AddPracticeOutcome` (beside "Add practice", in the full page and the empty state, while no form is open) says "Saving the practice you added…" while one is out and "Couldn't add the practice. …" with Dismiss once the latest failed; Dismiss hands focus to "Add practice" first. Cancel on a form that showed its own failure forgets it, so it isn't said again. Tests: `StatsPage.test.tsx`, "when the page was left before the save answered" (3).
+2. **A delete in the same case** (its question gone, then failed) says nothing. **Accepted** as 22.2 in the plan: the entry is still listed with its Delete, which is the failure's own evidence and its retry. Both are said only while TanStack keeps the failed write (five minutes after its last observer).
+3. **The day lines move the controls below them by 28 px** (QA after fix round 1, issue 1; AGENTS.md, "sized in its first render"). **Accepted** as 22.1: they move in the render of the tap that chose the day, never under the control tapped, as the date field already does for "Another day"; only a refetch while the form is open (another device adding to that day) moves them late, and holding both rows would leave empty lines under most days.
+4. **Hygiene.** Every supabase-js call in the API, seed, db tests and e2e helpers checks its `error`; every list read pages (`fetchAllPages`), and the oracle's one unranged read is the seed user's three rows. `tests/db`'s `afterAll` deletes both users; no leaks (no listeners or timers added). Nothing to fix.
+
+No checklist row added: finding 1 is the class "A failure only the sender can say" already names. AGENTS.md's "Practice outside the app" says how an add's state is read.
+
+### Carried forward
+
+Every Carried forward list in `docs/plan.md` (this branch's and `origin/main`'s) says "None left" or "None yet": nothing to settle. Added to the plan: Accepted 22.1 and 22.2 (a new "Practice outside the app" group), and a row for Unit 22's human check in Open human checks.
+
+### Open issues
+
+- `src/features/auth/forcedSignOut.test.tsx`, "three writes and the reads refused in one burst…", failed once at line 569 (the writes sent after signing in again) in a full `npm run check` under load, then passed three times alone and in the next full run. Not this unit's code; the same file's other test was made steady by Test. Left for whoever next sees it fail. The same goes for the one e2e failure under Runs.
+
+### Runs
+
+- `npm run check`: green (178 files, 7490 tests) on the second run; the first had the flake above.
+- `E2E_PORT=4186 npm run e2e` (4186 checked free first): 723 passed, 77 skipped, 1 failed: `recordings.spec.ts` "lining up once marks the bar…" on the phone (Space didn't start the stub video within 5 s; Unit 19's, nothing of this unit's). It then passed 9 of 9 with `--repeat-each=3` at every size. The database was not reset or reseeded.

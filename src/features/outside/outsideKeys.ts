@@ -8,4 +8,6 @@ export const outsideKeys = {
   forUser: (userId: string) => [...outsideKeys.all, userId] as const,
   /** Every add and delete: the mutations, not a query. */
   writes: (userId: string) => [...outsideKeys.forUser(userId), 'write'] as const,
+  /** The adds alone, under `writes`: a failed one is said by the page once its form has gone. */
+  adds: (userId: string) => [...outsideKeys.writes(userId), 'add'] as const,
 };

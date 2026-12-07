@@ -27,7 +27,7 @@ import {
   type OutsideDraft,
   type OutsideFormErrors,
 } from './outsideForm';
-import { useAddOutsidePractice } from './useOutsidePractice';
+import { useAddOutsidePractice, useOutsideAdds } from './useOutsidePractice';
 
 const DAY_CHOICES: readonly DayChoice[] = ['today', 'yesterday', 'picked'];
 
@@ -54,6 +54,7 @@ export function AddPracticeForm({
   onDone: () => void;
 }) {
   const add = useAddOutsidePractice();
+  const { forgetFailure } = useOutsideAdds();
   const online = useOnline();
   const [entryId] = useState(() => randomUuid());
   const [draft, setDraft] = useState<OutsideDraft>(() => emptyOutsideDraft(now));
@@ -133,7 +134,10 @@ export function AddPracticeForm({
           className={buttonClass}
           aria-disabled={saving || undefined}
           onClick={() => {
-            if (!saving) onDone();
+            if (saving) return;
+            // A failure this form said goes with it, not on to the page (AddPracticeOutcome).
+            forgetFailure();
+            onDone();
           }}
         >
           Cancel

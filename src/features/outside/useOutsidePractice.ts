@@ -1,4 +1,10 @@
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import {
+  useMutation,
+  useMutationState,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import type { AnySession } from '@/features/practice/songSessions';
 import { useSignedInUser } from '@/lib/auth';
@@ -40,7 +46,7 @@ export function useAddOutsidePractice() {
   const user = useSignedInUser();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationKey: outsideKeys.writes(user.id),
+    mutationKey: outsideKeys.adds(user.id),
     networkMode: 'always',
     mutationFn: (entry: NewOutsidePractice) => addOutsidePractice(user.id, entry),
     onSuccess: (row) =>
@@ -65,4 +71,37 @@ export function useDeleteOutsidePractice() {
         sessions.filter((session) => session.id !== entryId),
       ),
   });
+}
+
+/**
+ * How the adds are going, read from the mutation cache rather than the form's
+ * own `useMutation` (22 Review): the nav and Back can't be locked, so a save
+ * can outlive its form, and its failure is then said by the page, as
+ * `useSongLinkSaves` does for a song's recordings. `saving` while any add is
+ * out; `error` while the latest one failed, until `forgetFailure`.
+ */
+export function useOutsideAdds() {
+  const user = useSignedInUser();
+  const queryClient = useQueryClient();
+  // In the order they were sent.
+  const adds = useMutationState({
+    filters: { mutationKey: outsideKeys.adds(user.id) },
+    select: (mutation) => ({ status: mutation.state.status, error: mutation.state.error }),
+  });
+  const latest = adds.at(-1);
+  /** The failure has been read (Dismiss, or Cancel on the form that showed it): said once more nowhere. */
+  const forgetFailure = useCallback(() => {
+    const cache = queryClient.getMutationCache();
+    for (const mutation of cache.findAll({
+      mutationKey: outsideKeys.adds(user.id),
+      status: 'error',
+    })) {
+      cache.remove(mutation);
+    }
+  }, [queryClient, user.id]);
+  return {
+    saving: adds.some((add) => add.status === 'pending'),
+    error: latest?.status === 'error' ? latest.error : null,
+    forgetFailure,
+  };
 }

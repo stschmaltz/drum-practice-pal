@@ -2522,6 +2522,100 @@ describe('practice outside the app (Unit 22)', () => {
       expect(text('total-time')).toBe('1 h');
     });
 
+    // 22 Review: the form's own error went with the form, so a save whose page was left
+    // before it failed said nothing, and the entry was simply missing on return.
+    describe('when the page was left before the save answered', () => {
+      function holdInserts() {
+        const answer = queryResult.getMockImplementation()!;
+        const held: ((result: FakeResult | null) => void)[] = [];
+        queryResult.mockImplementation(async (call) => {
+          if (call.table === 'outside_practice' && opArgs(call, 'insert')) {
+            const result = await new Promise<FakeResult | null>((resolve) => held.push(resolve));
+            if (result) return result;
+          }
+          return answer(call);
+        });
+        return {
+          fail: () =>
+            act(async () =>
+              held.shift()!({
+                data: null,
+                error: { message: 'TypeError: Failed to fetch', code: '' },
+              }),
+            ),
+          succeed: () => act(async () => held.shift()!(null)),
+        };
+      }
+
+      async function saveThenLeave() {
+        const inserting = holdInserts();
+        const view = await openStats();
+        await view.user.click(screen.getByRole('button', { name: 'Add practice' }));
+        await view.user.click(screen.getByRole('radio', { name: '30 min' }));
+        await view.user.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(inserts()).toHaveLength(1));
+        cleanup();
+        return { inserting, queryClient: view.queryClient };
+      }
+
+      async function comeBack(queryClient: QueryClient) {
+        const view = renderStats('/stats', queryClient);
+        await screen.findByTestId('stats-totals');
+        return view;
+      }
+
+      it('says on return that it is still being saved, then that it couldn’t be added, until dismissed', async () => {
+        serveWithOutside([]);
+        const { inserting, queryClient } = await saveThenLeave();
+        const { user } = await comeBack(queryClient);
+        expect(screen.getByText('Saving the practice you added…')).toBeVisible();
+
+        await inserting.fail();
+        expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't add the practice\. /);
+        expect(screen.queryByText('Saving the practice you added…')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('added-entry')).not.toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /^Dismiss/ }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus(),
+        );
+      });
+
+      it('says it once it has failed while away, and nothing for one that was saved', async () => {
+        serveWithOutside([]);
+        const { inserting, queryClient } = await saveThenLeave();
+        await inserting.fail();
+        await comeBack(queryClient);
+        expect(screen.getByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+        cleanup();
+
+        resetFakeSupabase();
+        serveWithOutside([]);
+        const second = await saveThenLeave();
+        await second.inserting.succeed();
+        await comeBack(second.queryClient);
+        await settle();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByTestId('added-entry')).toHaveTextContent('Today · 30 min');
+      });
+
+      it('says nothing more once the form that showed the failure is cancelled', async () => {
+        serveWithOutside([]);
+        const inserting = holdInserts();
+        const { user } = await openStats();
+        await user.click(screen.getByRole('button', { name: 'Add practice' }));
+        await user.click(screen.getByRole('radio', { name: '30 min' }));
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(inserts()).toHaveLength(1));
+        await inserting.fail();
+        expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        await settle();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      });
+    });
+
     it('leaves every number on the page as it was before the entry was added, once it is deleted', async () => {
       serveWithOutside([]);
       const { user, choosePeriod } = await openStats();
