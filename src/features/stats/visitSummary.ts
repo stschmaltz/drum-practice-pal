@@ -5,6 +5,7 @@
  * yet (it joins the cache as it is logged), so the day the sittings began
  * counts towards the streak either way; a badge waits for the list.
  */
+import type { WeekStartDay } from '@/lib/schema';
 import { newlyEarned, type BadgeProgress } from './badges';
 import { isOutsidePractice } from './sessionDay';
 import { currentStreak, currentWeekStreak } from './streak';
@@ -23,6 +24,7 @@ export function visitSummaryExtras(
   sessions: readonly StatsSession[],
   loops: readonly Pick<StatsLoop, 'song_id' | 'status'>[],
   now: Date,
+  weekStartsOn: WeekStartDay,
 ): VisitSummaryExtras {
   // Practice added by hand has no start; it was added on Stats, never by a sitting, so it is before.
   const before = sessions.filter(
@@ -32,7 +34,10 @@ export function visitSummaryExtras(
   const withSitting = [...sessions, sittingDay];
   return {
     streakDays: currentStreak(withSitting, now),
-    streakWeeks: currentWeekStreak(withSitting, now),
-    earned: newlyEarned({ sessions: before, loops }, { sessions, loops }),
+    streakWeeks: currentWeekStreak(withSitting, now, weekStartsOn),
+    earned: newlyEarned(
+      { sessions: before, loops, weekStartsOn },
+      { sessions, loops, weekStartsOn },
+    ),
   };
 }

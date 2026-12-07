@@ -1,12 +1,14 @@
 import {
   SETTINGS_FIELDS,
   SETTINGS_SELECT,
+  WEEK_START_CHOICES,
   changedSettings,
   percentToVolume,
   validateSettings,
   volumeToPercent,
   type Settings,
 } from './settingsForm';
+import { isWeekStartDay } from '@/lib/schema';
 
 const defaults: Settings = {
   metronome_on: true,
@@ -18,6 +20,7 @@ const defaults: Settings = {
   metronome_accent_sound: 'click',
   metronome_subdivision: 1,
   drums_muted_default: false,
+  week_starts_on: 1,
 };
 
 describe('validateSettings', () => {
@@ -88,4 +91,28 @@ describe('volume percent', () => {
 
 it('SETTINGS_SELECT lists exactly SETTINGS_FIELDS', () => {
   expect(SETTINGS_SELECT.split(', ')).toEqual([...SETTINGS_FIELDS]);
+});
+
+describe('the day the week starts on', () => {
+  it('offers days the column takes, Monday first', () => {
+    expect(WEEK_START_CHOICES[0]).toBe(1);
+    expect(new Set(WEEK_START_CHOICES).size).toBe(WEEK_START_CHOICES.length);
+    for (const day of WEEK_START_CHOICES) expect(isWeekStartDay(day)).toBe(true);
+  });
+
+  it.each([-1, 7, 1.5])('refuses %j, which is not a day', (day) => {
+    expect(validateSettings({ ...defaults, week_starts_on: day })).toEqual({
+      week_starts_on: 'Choose the day your week starts on.',
+    });
+  });
+
+  it.each([0, 1, 6])('takes %i', (day) => {
+    expect(validateSettings({ ...defaults, week_starts_on: day })).toEqual({});
+  });
+
+  it('is sent alone when it alone changed', () => {
+    expect(changedSettings(defaults, { ...defaults, week_starts_on: 0 })).toEqual({
+      week_starts_on: 0,
+    });
+  });
 });

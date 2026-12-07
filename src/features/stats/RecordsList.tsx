@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { smallHeadingClass, statValueClass } from '@/components/styles';
 import { outsideEntryName } from '@/features/outside/outsideForm';
 import { songSourceName } from '@/features/practice/songSessions';
+import type { WeekStartDay } from '@/lib/schema';
 import { dateSpan, shortDate, weekdayDate } from './dateLabels';
 import { practiceRecords, type LongestSessionOf } from './records';
 import { daysLabel, minutesLabel, weeksLabel } from './statLabels';
@@ -12,13 +13,18 @@ import type { StatsData } from './statsData';
  * practice in a day, longest single session, each with when. Drawn once `hasRecords` says there is more than one day to
  * choose between.
  */
-export function RecordsList({ sessions, loops, now }: StatsData & { now: Date }) {
+export function RecordsList({
+  sessions,
+  loops,
+  now,
+  weekStartsOn,
+}: StatsData & { now: Date; weekStartsOn: WeekStartDay }) {
   const {
     longestStreak: streak,
     longestWeekStreak: weekStreak,
     bestDay,
     longestSession,
-  } = practiceRecords(sessions);
+  } = practiceRecords(sessions, weekStartsOn);
   if (!streak || !bestDay || !longestSession) return null;
   const what = longestSessionName(longestSession.of, loops);
   const sessionDay = shortDate(longestSession.day, now);

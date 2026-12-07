@@ -5,6 +5,7 @@
  * added by hand (Unit 22), whose longest is named "Outside the app".
  */
 import type { SongSource } from '@/features/practice/sessionTracker';
+import type { WeekStartDay } from '@/lib/schema';
 import { dateOfDayKey } from './days';
 import { compareSessions, sessionDay, type PracticeDated } from './sessionDay';
 import { isWeekStreak, longestStreakRun, longestWeekStreakRun, practiceDayKeys } from './streak';
@@ -50,9 +51,12 @@ export type LongestSessionOf =
   | { kind: 'song'; songId: string; source: SongSource; title: string | null }
   | { kind: 'outside'; note: string | null };
 
-export function practiceRecords(sessions: readonly StatsSession[]): PracticeRecords {
+export function practiceRecords(
+  sessions: readonly StatsSession[],
+  weekStartsOn: WeekStartDay,
+): PracticeRecords {
   const run = longestStreakRun(sessions);
-  const weekRun = longestWeekStreakRun(sessions);
+  const weekRun = longestWeekStreakRun(sessions, weekStartsOn);
 
   let bestDay: PracticeRecords['bestDay'] = null;
   // Day keys sort in date order, so the earlier of two equal days is met first and kept.

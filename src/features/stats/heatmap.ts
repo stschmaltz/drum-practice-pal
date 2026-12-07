@@ -3,7 +3,8 @@
  * time, with its summary, its month names and its text alternative. Pure:
  * whatever needs today takes `now`.
  */
-import { addDays, dateOfDayKey, dayKeyOf, daysBetween, mondayOf, startOfDay } from './days';
+import type { WeekStartDay } from '@/lib/schema';
+import { addDays, dateOfDayKey, dayKeyOf, daysBetween, startOfDay, weekStartOf } from './days';
 import { sessionDay, type PracticeDated } from './sessionDay';
 import { daysLabel } from './statLabels';
 import { secondsByDay, type PracticeDay, type StatsSession } from './totals';
@@ -36,33 +37,39 @@ export const HEATMAP_MAX_WEEKS = 26;
  * one, but never fewer than twelve nor more than twenty-six (17 QA issue 7:
  * three weeks of practice were a corner of colour in 160 empty squares).
  */
-export function heatmapWeekCount(sessions: readonly PracticeDated[], now: Date): number {
+export function heatmapWeekCount(
+  sessions: readonly PracticeDated[],
+  now: Date,
+  weekStartsOn: WeekStartDay,
+): number {
   if (sessions.length === 0) return HEATMAP_MIN_WEEKS;
   // Every kind, by its day (`sessionDay`): practice added by hand has no instant.
   const first = sessions
     .map(sessionDay)
     .reduce((earliest, day) => (day < earliest ? day : earliest));
-  const weeks = daysBetween(mondayOf(dateOfDayKey(first)), mondayOf(now)) / 7 + 1;
+  const firstWeek = weekStartOf(dateOfDayKey(first), weekStartsOn);
+  const weeks = daysBetween(firstWeek, weekStartOf(now, weekStartsOn)) / 7 + 1;
   return Math.min(Math.max(weeks, HEATMAP_MIN_WEEKS), HEATMAP_MAX_WEEKS);
 }
 
 /**
  * The last `weeks` weeks (`heatmapWeekCount` unless told) as columns of seven
- * days, Monday first, oldest week first. The last column is this week, with
- * the days after today marked `future`.
+ * days, the week's first day (`weekStartsOn`) first, oldest week first. The
+ * last column is this week, with the days after today marked `future`.
  */
 export function practiceHeatmap(
   sessions: readonly StatsSession[],
   now: Date,
-  weeks = heatmapWeekCount(sessions, now),
+  weekStartsOn: WeekStartDay,
+  weeks = heatmapWeekCount(sessions, now, weekStartsOn),
 ): HeatmapDay[][] {
   const byDay = secondsByDay(sessions);
   const today = startOfDay(now);
   const todayKey = dayKeyOf(now);
-  const firstMonday = addDays(mondayOf(today), -(weeks - 1) * 7);
+  const firstWeek = addDays(weekStartOf(today, weekStartsOn), -(weeks - 1) * 7);
   return Array.from({ length: weeks }, (_, week) =>
     Array.from({ length: 7 }, (_, weekday) => {
-      const date = addDays(firstMonday, week * 7 + weekday);
+      const date = addDays(firstWeek, week * 7 + weekday);
       const key = dayKeyOf(date);
       const future = date.getTime() > today.getTime();
       const seconds = future ? 0 : (byDay.get(key) ?? 0);
@@ -71,9 +78,9 @@ export function practiceHeatmap(
   );
 }
 
-/** One calendar week of the map, Monday to Sunday. */
+/** One calendar week of the map. */
 export interface HeatmapWeek {
-  /** Its Monday, at midnight. */
+  /** Its first day, at midnight. */
   start: Date;
   /** Days of it that were practised. */
   days: number;
@@ -86,11 +93,11 @@ export interface HeatmapWeek {
  */
 export function heatmapWeekRows(weeks: readonly (readonly HeatmapDay[])[]): HeatmapWeek[] {
   return weeks.flatMap((week) => {
-    const monday = week[0];
-    if (!monday) return [];
+    const firstDay = week[0];
+    if (!firstDay) return [];
     return [
       {
-        start: monday.date,
+        start: firstDay.date,
         days: week.filter((day) => day.seconds > 0).length,
         seconds: week.reduce((total, day) => total + day.seconds, 0),
       },
@@ -152,16 +159,16 @@ export function heatmapMonths(
 ): { column: number; date: Date; anchor: 'start' | 'end' }[] {
   const labels: { column: number; date: Date; anchor: 'start' | 'end' }[] = [];
   weeks.forEach((week, column) => {
-    const monday = week[0]?.date;
+    const firstDay = week[0]?.date;
     const before = weeks[column - 1]?.[0]?.date;
-    if (!monday) return;
-    if (column === 0 || (before && before.getMonth() !== monday.getMonth())) {
+    if (!firstDay) return;
+    if (column === 0 || (before && before.getMonth() !== firstDay.getMonth())) {
       // A name needs the width of a few columns. With fewer than that from its own column
       // to the map's right edge it would be cut off there, so it ends at its column's
       // right edge instead of starting at its left.
       const columnsToEdge = weeks.length - column;
       const anchor = columnsToEdge < MONTH_LABEL_MIN_COLUMNS ? 'end' : 'start';
-      labels.push({ column, date: monday, anchor });
+      labels.push({ column, date: firstDay, anchor });
     }
   });
   const [first, second] = labels;

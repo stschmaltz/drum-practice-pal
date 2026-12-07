@@ -1,6 +1,7 @@
 import { Icon } from '@/components/icons';
 import { ghostButtonClass } from '@/components/styles';
 import { usePracticeLoops } from '@/features/loops/useLoops';
+import { useWeekStart } from '@/features/settings/useWeekStart';
 import { runningStreaksLabel } from '@/features/stats/statLabels';
 import { useToday } from '@/features/stats/useToday';
 import { visitSummaryExtras } from '@/features/stats/visitSummary';
@@ -55,9 +56,10 @@ function Summary({
   // Drawn again when the day or the zone changes (Copilot review on #58): an overview left
   // open past a day off, or past a week off, must not go on saying a streak that has ended.
   const now = useToday();
+  const weekStartsOn = useWeekStart();
   const extras =
-    sessions.data && loops.data
-      ? visitSummaryExtras(beganAt, sessions.data, loops.data, now)
+    sessions.data && loops.data && weekStartsOn !== undefined
+      ? visitSummaryExtras(beganAt, sessions.data, loops.data, now, weekStartsOn)
       : null;
   const streak = extras && runningStreaksLabel(extras.streakDays, extras.streakWeeks);
 
@@ -82,7 +84,7 @@ function Summary({
             </li>
           ))}
         </ul>
-        {/* Always a line high, empty until the sessions and loops are read. */}
+        {/* Always a line high, empty until the sessions, the loops and the week's first day are read. */}
         <p
           className="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1"
           data-testid="visit-extras"

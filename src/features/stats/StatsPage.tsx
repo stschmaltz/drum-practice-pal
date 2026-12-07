@@ -13,9 +13,11 @@ import { newAddPractice, type AddPracticeState } from '@/features/outside/outsid
 import { findAddPractice } from '@/features/outside/outsideFocus';
 import { DAY_SPEED_NOTE } from '@/features/practice/sessions';
 import { useAllSessions } from '@/features/practice/useSessions';
+import { useWeekStart } from '@/features/settings/useWeekStart';
 import { failureCopy } from '@/lib/errorCopy';
 import { waitsForNetwork } from '@/lib/network';
 import { SONGS_PATH } from '@/lib/routes';
+import type { WeekStartDay } from '@/lib/schema';
 import { useFocusWhenReady, type FocusWhenReady } from '@/lib/useFocusWhenReady';
 import { badgeProgress } from './badges';
 import { BadgeSection } from './BadgeSection';
@@ -56,6 +58,9 @@ const RANGE_PARAM = 'range';
 export function StatsPage() {
   const sessions = useAllSessions();
   const loops = usePracticeLoops();
+  // Undefined while the settings are first read: the page waits, so no week is counted from
+  // Monday and then counted again.
+  const weekStartsOn = useWeekStart();
   const now = useToday();
   // "Add practice" (Unit 22) is kept here, above both the empty state and the full page, so
   // the first entry a new user adds keeps the form's hand-over as the page fills in, and a
@@ -105,7 +110,7 @@ export function StatsPage() {
         {failureCopy(sessions.isLoadingError ? sessions.error : loops.error)}
       </LoadErrorAlert>
     );
-  } else if (!sessions.data || !loops.data) {
+  } else if (!sessions.data || !loops.data || weekStartsOn === undefined) {
     body = <LoadingLine>Loading your stats…</LoadingLine>;
   } else if (!hasPracticeHistory(sessions.data, loops.data)) {
     // 16 QA issue 5: not four zeros, empty charts and ten locked badges. Practice added by
@@ -137,6 +142,7 @@ export function StatsPage() {
         sessions={sessions.data}
         loops={loops.data}
         now={now}
+        weekStartsOn={weekStartsOn}
         adder={adder}
         addPracticeForm={addPracticeForm(sessions.data)}
       />
@@ -189,11 +195,17 @@ function Stats({
   sessions,
   loops,
   now,
+  weekStartsOn,
   adder,
   addPracticeForm,
-}: StatsData & { now: Date; adder: Adder; addPracticeForm: ReactNode }) {
+}: StatsData & {
+  now: Date;
+  weekStartsOn: WeekStartDay;
+  adder: Adder;
+  addPracticeForm: ReactNode;
+}) {
   const [range, setRange] = useStatsRange();
-  const heatmapWeeks = practiceHeatmap(sessions, now);
+  const heatmapWeeks = practiceHeatmap(sessions, now, weekStartsOn);
 
   return (
     <>
@@ -214,7 +226,7 @@ function Stats({
         </div>
         {adder.form ? addPracticeForm : <AddPracticeOutcome />}
         <PeriodTotals sessions={sessions} loops={loops} range={range} now={now} />
-        <StreakLine sessions={sessions} now={now} />
+        <StreakLine sessions={sessions} now={now} weekStartsOn={weekStartsOn} />
         <AddedByYou
           entries={sessions.filter(isOutsidePractice)}
           now={now}
@@ -252,13 +264,13 @@ function Stats({
         {/* Not on day one, when every record would be that day's one session (17 QA issue 7). */}
         {hasRecords(sessions) && (
           <StatsSection id="records-heading" title="Records" aside={ALL_TIME}>
-            <RecordsList sessions={sessions} loops={loops} now={now} />
+            <RecordsList sessions={sessions} loops={loops} now={now} weekStartsOn={weekStartsOn} />
           </StatsSection>
         )}
       </div>
 
       <StatsSection id="badges-heading" title="Badges" aside={ALL_TIME}>
-        <BadgeSection badges={badgeProgress({ sessions, loops })} />
+        <BadgeSection badges={badgeProgress({ sessions, loops, weekStartsOn })} />
       </StatsSection>
     </>
   );
