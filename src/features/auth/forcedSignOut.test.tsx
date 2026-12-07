@@ -6,7 +6,7 @@
  * anyway" is asking (13.05b).
  */
 import { AuthApiError, AuthRetryableFetchError, type Session } from '@supabase/supabase-js';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -33,6 +33,7 @@ import {
   type QueryCall,
 } from '@/test/fakeSupabase';
 import { FakePlayerEngine } from '@/test/fakePlayerEngine';
+import { followWrites } from '@/test/leftRetrying';
 import { loopRow, loopTable } from '@/test/loopTable';
 import { settle } from '@/test/render';
 
@@ -196,6 +197,9 @@ function Where() {
   );
 }
 
+/** What ends the writes of each client a test opened: called when the test is over (below). */
+const endWritesOfTest: (() => void)[] = [];
+
 /** The app at `path`, signed in, on a client wired as queryClient.ts wires the app's. */
 function openApp(
   path: string,
@@ -209,6 +213,9 @@ function openApp(
       mutations: { retry: false },
     },
   });
+  // From before anything is sent: a sign-out clears the client's mutation cache, and a write
+  // it listed goes on retrying in memory.
+  endWritesOfTest.push(followWrites(client));
   cached(client);
   localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(session));
   // As auth-js does: the session leaves storage, then every subscriber hears SIGNED_OUT.
@@ -241,6 +248,16 @@ const SIGN_IN_RAN_OUT =
   "Couldn't load your songs. Your sign-in has run out. Sign in again to carry on.";
 
 beforeEach(resetFakeSupabase);
+// Several tests here end with a write still unsent, on purpose: dropped by the connection, or
+// refused for its token with no word on the session. Such a write is tried again 1, 2, 4, …
+// seconds later, on real timers, and every test's page shares the one fake Supabase client: left
+// alone, its next try is one more write to whichever test is running by then, counted as that
+// test's or the first thing to meet that test's dead session. So a test's writes end with it.
+afterEach(() => {
+  // The screen first: its unmount can start a write of its own.
+  cleanup();
+  for (const endWrites of endWritesOfTest.splice(0)) endWrites();
+});
 
 describe('a read refused for its token, on the Songs page', () => {
   // QA issue 3: the red "Couldn't load… Sign in again" used to show for as long as the
@@ -722,7 +739,6 @@ describe('a sign-out the server forces while a loop is playing', () => {
     return server;
   }
 
-  // Only this test's loop: a write an earlier test left retrying in memory can land here.
   const sessionsSent = () =>
     queryResult.mock.calls
       .map(([call]) => opArgs(call, 'upsert')?.[0] as Record<string, unknown> | undefined)
@@ -732,6 +748,13 @@ describe('a sign-out the server forces while a loop is playing', () => {
       .map(([call]) => call)
       .filter((call) => call.ops.some((op) => op.method === 'eq' && op.args[1] === 'verse'))
       .flatMap((call) => opArgs(call, 'update') ?? []);
+
+  // The play screen is a lazy route, and the first import of it and all it draws takes about a
+  // second cold, more on a busy machine: longer than a wait's default second. Loaded here, with
+  // time to spare, the waits in the test cover only what the page does.
+  beforeAll(async () => {
+    await import('@/features/song/SongPage');
+  }, 60_000);
 
   beforeEach(() => {
     engines.length = 0;
@@ -772,6 +795,8 @@ describe('a sign-out the server forces while a loop is playing', () => {
     // The speed went once, under the dead token; the session was sent by nobody.
     expect(speedsSent()).toEqual([{ speed_ratio: 0.75 }]);
     expect(sessionsSent()).toEqual([]);
+    // And that one write is all the server was sent: nothing of an earlier test's arrives here.
+    expect(writesSent()).toEqual(['loops: {"speed_ratio":0.75}']);
     const kept = await offlineDb.outbox.toArray();
     expect(kept.map((entry) => `${entry.kind} of ${entry.userId}`).sort()).toEqual([
       'loopEdit of user-1',
@@ -791,6 +816,7 @@ describe('a sign-out the server forces while a loop is playing', () => {
       expect.objectContaining({ id: practice.id, user_id: 'user-1', duration_seconds: 45 }),
     ]);
     expect(speedsSent()).toEqual([{ speed_ratio: 0.75 }, { speed_ratio: 0.75 }]);
+    expect(writesSent()).toHaveLength(3);
     expect(where()).toBe(`/songs/${SONG}/play`);
   });
 });
