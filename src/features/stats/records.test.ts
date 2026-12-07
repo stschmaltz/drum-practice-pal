@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { hasRecords, practiceRecords } from './records';
@@ -50,7 +51,7 @@ describe('practiceRecords', () => {
       longestStreak: { days: 1, start: new Date(2026, 10, 3), end: new Date(2026, 10, 3) },
       bestDay: { date: new Date(2026, 10, 3), seconds: 400 },
       longestSession: {
-        startedAt: at(2026, 11, 3, 18, 30),
+        day: new Date(2026, 10, 3),
         seconds: 400,
         of: { kind: 'loop', loopId: 'verse' },
       },
@@ -116,7 +117,7 @@ describe('practiceRecords', () => {
     ]);
     expect(records.bestDay).toEqual({ date: new Date(2026, 10, 2), seconds: 800 });
     expect(records.longestSession).toEqual({
-      startedAt: at(2026, 11, 7),
+      day: new Date(2026, 10, 7),
       seconds: 700,
       of: { kind: 'loop', loopId: 'b' },
     });
@@ -172,7 +173,7 @@ describe('practiceRecords, ties and edges', () => {
     expect(records.bestDay).toEqual({ date: new Date(2026, 10, 6), seconds: 900 });
     expect(records.longestSession).toMatchObject({
       seconds: 500,
-      startedAt: at(2026, 11, 3, 23, 59),
+      day: new Date(2026, 10, 3),
     });
     // 3 and 4 November run on; the 6th stands alone.
     expect(records.longestStreak).toEqual({
@@ -230,7 +231,7 @@ describe('practiceRecords, whole-song sessions (Unit 21)', () => {
       }),
     ]);
     expect(longestSession).toEqual({
-      startedAt: at(2026, 11, 4),
+      day: new Date(2026, 10, 4),
       seconds: 900,
       of: { kind: 'song', songId: 'song-1', source: 'original', title: 'Back in Black' },
     });
@@ -243,5 +244,35 @@ describe('practiceRecords, whole-song sessions (Unit 21)', () => {
       songStatsSession(at(2026, 11, 4, 18), { duration_seconds: 400 }),
     ]);
     expect(bestDay?.seconds).toBe(700);
+  });
+});
+
+describe('practiceRecords, practice added by hand (Unit 22)', () => {
+  it('names the longest session "outside" with its note and its day', () => {
+    const { longestSession, bestDay } = practiceRecords([
+      session(at(2026, 11, 3), 600),
+      outsideStatsSession('2026-11-04', 40, { note: 'Drumeo' }),
+    ]);
+    expect(longestSession).toEqual({
+      day: new Date(2026, 10, 4),
+      seconds: 2400,
+      of: { kind: 'outside', note: 'Drumeo' },
+    });
+    expect(bestDay).toEqual({ date: new Date(2026, 10, 4), seconds: 2400 });
+  });
+
+  it('keeps the earlier of two equal sessions, by day', () => {
+    const { longestSession } = practiceRecords([
+      session(at(2026, 11, 5), 1800),
+      outsideStatsSession('2026-11-04', 30),
+    ]);
+    expect(longestSession).toMatchObject({ of: { kind: 'outside', note: null } });
+  });
+
+  it('adds into the best day with the app’s own time, and makes a second day for hasRecords', () => {
+    const sessions = [session(at(2026, 11, 3), 600), outsideStatsSession('2026-11-03', 5)];
+    expect(practiceRecords(sessions).bestDay?.seconds).toBe(900);
+    expect(hasRecords(sessions)).toBe(false);
+    expect(hasRecords([...sessions, outsideStatsSession('2026-11-02', 5)])).toBe(true);
   });
 });

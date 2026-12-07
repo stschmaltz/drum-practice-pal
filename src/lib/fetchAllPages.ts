@@ -21,3 +21,17 @@ export async function fetchAllPages<T>(
     if (page.length < pageSize) return rows;
   }
 }
+
+/**
+ * Pages are read by offset, one request each. A row added between two of them
+ * that sorts earlier (a session replayed from the outbox, an entry added for
+ * an earlier day) moves every later row along by one, so the next page starts
+ * with the last row of the page before: counted twice, it would double its
+ * time on the Stats page. The first copy of each id is kept. The row that
+ * slipped in is not in this read; whoever added it puts it in the cache and
+ * invalidates, which reads again.
+ */
+export function uniqueById<T extends { id: string }>(rows: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
+}

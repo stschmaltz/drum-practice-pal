@@ -1,5 +1,6 @@
 import { Icon } from '@/components/icons';
 import { smallHeadingClass, statValueClass } from '@/components/styles';
+import type { PracticeDated } from './sessionDay';
 import { countLabel, dayCountAdjective, daysLabel, minutesLabel } from './statLabels';
 import type { StatsData } from './statsData';
 import { currentStreak, longestStreak } from './streak';
@@ -9,7 +10,6 @@ import {
   statsTotals,
   totalChange,
   type StatsRange,
-  type StatsSession,
   type StatsTotals,
 } from './totals';
 
@@ -65,13 +65,7 @@ export function PeriodTotals({
 }
 
 /** The streak running now and the longest there has been. */
-export function StreakLine({
-  sessions,
-  now,
-}: {
-  sessions: readonly Pick<StatsSession, 'started_at'>[];
-  now: Date;
-}) {
+export function StreakLine({ sessions, now }: { sessions: readonly PracticeDated[]; now: Date }) {
   const current = currentStreak(sessions, now);
   const longest = longestStreak(sessions);
   if (longest === 0) return null;

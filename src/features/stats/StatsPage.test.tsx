@@ -1,10 +1,16 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import {
+  persistQueryClientRestore,
+  persistQueryClientSave,
+} from '@tanstack/react-query-persist-client';
+import { persistOptions, restoredCacheIsStale } from '@/features/offline/queryPersister';
 import { Route } from 'react-router';
 import { opArgs, queryResult, resetFakeSupabase, type FakeResult } from '@/test/fakeSupabase';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import { loopRow } from '@/test/loopTable';
+import { expectLocked, expectUnlocked } from '@/test/locked';
 import { inBrowserLocale } from '@/test/browserLocale';
 import { inTimeZone } from '@/test/timeZone';
 import { renderRoutes, settle, testQueryClient } from '@/test/render';
@@ -55,14 +61,21 @@ const loops = [
 
 /** The user's rows by table; whole-song sessions (Unit 21) none unless a test gives some. */
 function serve(
-  served: { sessions: unknown[]; loops: unknown[]; songSessions?: unknown[] } = { sessions, loops },
+  served: {
+    sessions: unknown[];
+    loops: unknown[];
+    songSessions?: unknown[];
+    outside?: unknown[];
+  } = { sessions, loops },
 ) {
   queryResult.mockImplementation(async (call) =>
-    call.table === 'song_sessions'
-      ? ok(served.songSessions ?? [])
-      : call.table === 'practice_sessions'
-        ? ok(served.sessions)
-        : ok(served.loops),
+    call.table === 'outside_practice'
+      ? ok(served.outside ?? [])
+      : call.table === 'song_sessions'
+        ? ok(served.songSessions ?? [])
+        : call.table === 'practice_sessions'
+          ? ok(served.sessions)
+          : ok(served.loops),
   );
 }
 
@@ -944,7 +957,7 @@ describe('StatsPage, edges', () => {
 
     it('says in fixed copy when the first read fails, and "Try again" reads only what failed', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
+        call.table === 'song_sessions' || call.table === 'outside_practice'
           ? ok([])
           : call.table === 'practice_sessions'
             ? lost
@@ -1409,7 +1422,7 @@ describe('StatsPage, copy and locale', () => {
     const everyDay = Array.from({ length: DAYS }, (_, index) => session(daysAgo(index), 3600, 0.8));
     // More rows than one page of the read: answer each page with its own rows.
     queryResult.mockImplementation(async (call) => {
-      if (call.table === 'song_sessions') return ok([]);
+      if (call.table === 'song_sessions' || call.table === 'outside_practice') return ok([]);
       if (call.table !== 'practice_sessions') return ok([activeGroove]);
       const [from, to] = (opArgs(call, 'range') ?? [0, DAYS]) as [number, number];
       return ok(everyDay.slice(from, to + 1));
@@ -1453,7 +1466,7 @@ describe('StatsPage, copy and locale', () => {
       const cache = testQueryClient();
       cache.setQueryData(sessionKeys.every('user-1'), sessions);
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
+        call.table === 'song_sessions' || call.table === 'outside_practice'
           ? ok([])
           : call.table === 'practice_sessions'
             ? lost
@@ -1477,7 +1490,7 @@ describe('StatsPage, copy and locale', () => {
 
     it('gives the loops read’s reason when only it failed', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
+        call.table === 'song_sessions' || call.table === 'outside_practice'
           ? ok([])
           : call.table === 'practice_sessions'
             ? ok(sessions)
@@ -1491,7 +1504,7 @@ describe('StatsPage, copy and locale', () => {
 
     it('gives the sessions read’s reason when both failed to load', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
+        call.table === 'song_sessions' || call.table === 'outside_practice'
           ? ok([])
           : call.table === 'practice_sessions'
             ? refused
@@ -1512,7 +1525,7 @@ describe('StatsPage, copy and locale', () => {
 
       beforeEach(() => {
         queryResult.mockImplementation(async (call) =>
-          call.table === 'song_sessions'
+          call.table === 'song_sessions' || call.table === 'outside_practice'
             ? ok([])
             : call.table === 'practice_sessions'
               ? answers.sessions
@@ -2041,7 +2054,7 @@ describe('StatsPage, copy and locale', () => {
         session(daysAgo(index), 3600, 0.8),
       );
       queryResult.mockImplementation(async (call) => {
-        if (call.table === 'song_sessions') return ok([]);
+        if (call.table === 'song_sessions' || call.table === 'outside_practice') return ok([]);
         if (call.table !== 'practice_sessions') return ok([activeGroove]);
         const [from, to] = (opArgs(call, 'range') ?? [0, DAYS]) as [number, number];
         return ok(everyDay.slice(from, to + 1));
@@ -2106,5 +2119,795 @@ describe('BadgeSection', () => {
         .getAllByRole('listitem')
         .map((item) => (item.textContent ?? '').replace(/, not earned yet.*/, '')),
     ).toEqual(['3-day streak', '7-day streak', '30-day streak']);
+  });
+});
+
+describe('practice outside the app (Unit 22)', () => {
+  const localDay = (daysBack: number) => {
+    const now = new Date();
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack);
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  };
+  const outsideRow = (
+    id: string,
+    practised_on: string,
+    minutes: number,
+    note: string | null = null,
+  ) => ({
+    id,
+    practised_on,
+    minutes,
+    note,
+    created_at: new Date().toISOString(),
+  });
+
+  type OutsideRow = ReturnType<typeof outsideRow>;
+
+  /**
+   * The user's rows, with outside_practice as a small table: an insert answers
+   * the row it made (23505 on an id it has), a delete takes the row away, and
+   * a select lists what is there now.
+   */
+  function serveWithOutside(
+    rows: OutsideRow[],
+    served: { sessions: unknown[]; loops: unknown[] } = { sessions, loops },
+  ) {
+    const table = { rows: [...rows] };
+    queryResult.mockImplementation(async (call) => {
+      if (call.table === 'outside_practice') {
+        const inserted = opArgs(call, 'insert')?.[0] as Record<string, unknown> | undefined;
+        if (inserted) {
+          if (table.rows.some((row) => row.id === inserted.id)) {
+            return { data: null, error: { message: 'duplicate key', code: '23505' } };
+          }
+          const fields = inserted as Omit<OutsideRow, 'created_at'>;
+          const row: OutsideRow = {
+            id: fields.id,
+            practised_on: fields.practised_on,
+            minutes: fields.minutes,
+            note: fields.note,
+            created_at: new Date().toISOString(),
+          };
+          table.rows = [...table.rows, row];
+          return ok(row);
+        }
+        if (call.ops.some((op) => op.method === 'delete')) {
+          const id = call.ops.find((op) => op.method === 'eq' && op.args[0] === 'id')?.args[1];
+          table.rows = table.rows.filter((row) => row.id !== id);
+          return ok(null);
+        }
+        return ok(table.rows);
+      }
+      if (call.table === 'song_sessions') return ok([]);
+      return ok(call.table === 'practice_sessions' ? served.sessions : served.loops);
+    });
+    return table;
+  }
+
+  const inserts = () =>
+    queryResult.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.table === 'outside_practice' && opArgs(call, 'insert'));
+
+  it('adds 30 minutes for today: the form closes, the totals move and the entry is listed', async () => {
+    const table = serveWithOutside([]);
+    const { user } = await openStats();
+    expect(text('total-time')).toBe('15 min');
+
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    const form = screen.getByRole('form', { name: 'Add practice' });
+    expect(form).toHaveFocus();
+    // The app's own ten minutes this morning, so they aren't added twice.
+    expect(within(form).getByTestId('in-app-that-day')).toHaveTextContent(
+      'In the app that day: 10 min',
+    );
+    await user.click(within(form).getByRole('radio', { name: '30 min' }));
+    await user.type(within(form).getByRole('textbox', { name: 'What (optional)' }), 'Drumeo');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+    expect(text('total-time')).toBe('45 min');
+    expect(within(screen.getByTestId('added-by-you')).getByTestId('added-entry')).toHaveTextContent(
+      'Today · 30 min · Drumeo',
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus());
+    expect(inserts()).toHaveLength(1);
+    expect(opArgs(inserts()[0]!, 'insert')).toEqual([
+      {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
+        user_id: 'user-1',
+        practised_on: localDay(0),
+        minutes: 30,
+        note: 'Drumeo',
+      },
+    ]);
+    expect(table.rows).toHaveLength(1);
+  });
+
+  it('counts it in "Where the time went" as a row of its own', async () => {
+    serveWithOutside([outsideRow('o1', localDay(1), 20)]);
+    await openStats();
+    const rows = within(screen.getByRole('list', { name: 'Practice time by song' })).getAllByTestId(
+      'song-time',
+    );
+    expect(rows.at(-1)).toHaveTextContent('Outside the app20 min');
+  });
+
+  it.each([
+    ['text that is no time', 'a while', 'Type a time like 90, 1h 30 or 1:30.'],
+    ['no time at all', '0', 'Add a minute or more.'],
+    ['more than a day', '25h', 'Add a day or less (24 h at most).'],
+  ])('refuses %s in fixed copy and sends nothing', async (_name, typed, copy) => {
+    serveWithOutside([]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    await user.type(screen.getByRole('textbox', { name: 'Or type a time' }), typed);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(copy)).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Or type a time' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await settle();
+    expect(inserts()).toHaveLength(0);
+  });
+
+  it('refuses a day after today', async () => {
+    serveWithOutside([]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    await user.click(screen.getByRole('radio', { name: '15 min' }));
+    await user.click(screen.getByRole('radio', { name: 'Another day' }));
+    const day = screen.getByLabelText('Day');
+    await user.clear(day);
+    await user.type(day, localDay(-1));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Pick today or an earlier day.')).toBeVisible();
+    await settle();
+    expect(inserts()).toHaveLength(0);
+  });
+
+  it('adds one entry for a save pressed twice', async () => {
+    serveWithOutside([]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    await user.click(screen.getByRole('radio', { name: '45 min' }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    act(() => {
+      save.click();
+      save.click();
+    });
+    await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+    await settle();
+    expect(inserts()).toHaveLength(1);
+    expect(screen.getAllByTestId('added-entry')).toHaveLength(1);
+  });
+
+  it('deletes an entry after asking, every number back as it was, focus on "Add practice"', async () => {
+    serveWithOutside([outsideRow('o1', localDay(0), 60, 'Pad')]);
+    const { user } = await openStats();
+    expect(text('total-time')).toBe('1 h 15 min');
+
+    await user.click(screen.getByRole('button', { name: /^Delete Today · 1 h · Pad/ }));
+    const question = screen.getByRole('group', { name: 'Delete Today · 1 h · Pad' });
+    expect(question).toHaveFocus();
+    await user.click(within(question).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen.queryByTestId('added-by-you')).not.toBeInTheDocument());
+    expect(text('total-time')).toBe('15 min');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus());
+  });
+
+  it('"Keep it" keeps the entry and hands focus back to its Delete', async () => {
+    serveWithOutside([outsideRow('o1', localDay(1), 20)]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+    await user.click(screen.getByRole('button', { name: 'Keep it' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^Delete Yesterday/ })).toHaveFocus(),
+    );
+    expect(screen.getAllByTestId('added-entry')).toHaveLength(1);
+  });
+
+  it('lists three, then twenty more at a time, focus on the first row each press added (QA fix round 1)', async () => {
+    serveWithOutside(
+      Array.from({ length: 25 }, (_, n) => outsideRow(`o${n + 1}`, localDay(n + 1), n + 1)),
+    );
+    const { user } = await openStats();
+    const entries = () => screen.getAllByTestId('added-entry');
+    expect(entries()).toHaveLength(3);
+    expect(entries()[0]).toHaveTextContent('Yesterday · 1 min');
+    const added = () => within(screen.getByTestId('added-by-you'));
+    expect(added().queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show 20 more' }));
+    expect(entries()).toHaveLength(23);
+    await waitFor(() => expect(entries()[3]).toHaveFocus());
+
+    await user.click(screen.getByRole('button', { name: 'Show 2 more' }));
+    expect(entries()).toHaveLength(25);
+    await waitFor(() => expect(entries()[23]).toHaveFocus());
+    expect(added().queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
+
+    await user.click(added().getByRole('button', { name: 'Show fewer' }));
+    expect(entries()).toHaveLength(3);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show 20 more' })).toHaveFocus());
+    expect(added().queryByRole('button', { name: 'Show fewer' })).not.toBeInTheDocument();
+  });
+
+  it('says what was already added by hand that day, beside the app’s own time (QA fix round 1)', async () => {
+    serveWithOutside([outsideRow('o1', localDay(0), 30), outsideRow('o2', localDay(0), 15)]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    const form = screen.getByRole('form', { name: 'Add practice' });
+    expect(within(form).getByTestId('in-app-that-day')).toHaveTextContent(
+      'In the app that day: 10 min',
+    );
+    expect(within(form).getByTestId('added-that-day')).toHaveTextContent('Added that day: 45 min');
+
+    // Nothing was added yesterday, nor played in the app: neither line.
+    await user.click(within(form).getByRole('radio', { name: 'Yesterday' }));
+    expect(within(form).queryByTestId('added-that-day')).not.toBeInTheDocument();
+  });
+
+  it('"Added that day" follows the day picked, an add and a delete (22 QA after fix round 1)', async () => {
+    serveWithOutside([outsideRow('o1', localDay(0), 30, 'Pad'), outsideRow('o2', localDay(5), 25)]);
+    const { user } = await openStats();
+    const openForm = async () => {
+      await user.click(screen.getByRole('button', { name: 'Add practice' }));
+      return screen.getByRole('form', { name: 'Add practice' });
+    };
+    const addedLine = (form: HTMLElement) => within(form).queryByTestId('added-that-day');
+
+    let form = await openForm();
+    expect(addedLine(form)).toHaveTextContent('Added that day: 30 min');
+    // A day picked by date reads that day's entries.
+    await user.click(within(form).getByRole('radio', { name: 'Another day' }));
+    const date = within(form).getByLabelText('Day');
+    fireEvent.change(date, { target: { value: localDay(5) } });
+    expect(addedLine(form)).toHaveTextContent('Added that day: 25 min');
+    fireEvent.change(date, { target: { value: localDay(6) } });
+    expect(addedLine(form)).not.toBeInTheDocument();
+
+    // An add for today: the next form says the new sum.
+    await user.click(within(form).getByRole('radio', { name: 'Today' }));
+    await user.click(within(form).getByRole('radio', { name: '15 min' }));
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+    form = await openForm();
+    expect(addedLine(form)).toHaveTextContent('Added that day: 45 min');
+
+    // A delete while the form is open: the line goes down with it.
+    await user.click(screen.getByRole('button', { name: /^Delete Today · 30 min · Pad/ }));
+    await user.click(
+      within(screen.getByRole('group', { name: /^Delete Today · 30 min · Pad/ })).getByRole(
+        'button',
+        { name: 'Delete' },
+      ),
+    );
+    await waitFor(() => expect(addedLine(form)).toHaveTextContent('Added that day: 15 min'));
+  });
+
+  it('a delete while entries are paged in keeps the count shown: the next one moves up (22 QA after fix round 1)', async () => {
+    serveWithOutside(
+      Array.from({ length: 25 }, (_, n) => outsideRow(`o${n + 1}`, localDay(n + 1), n + 1)),
+    );
+    const { user } = await openStats();
+    const entries = () => screen.getAllByTestId('added-entry');
+    await user.click(screen.getByRole('button', { name: 'Show 20 more' }));
+    expect(entries()).toHaveLength(23);
+
+    await user.click(screen.getByRole('button', { name: /^Delete .* · 2 min$/ }));
+    await user.click(
+      within(screen.getByRole('group', { name: /^Delete .* · 2 min$/ })).getByRole('button', {
+        name: 'Delete',
+      }),
+    );
+    await waitFor(() => expect(entries()).toHaveLength(23));
+    expect(entries()[22]).toHaveTextContent('24 min');
+    expect(screen.getByRole('button', { name: 'Show 1 more' })).toBeInTheDocument();
+    // Focus went to the next entry's Delete, as before paging.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^Delete .* · 3 min$/ })).toHaveFocus(),
+    );
+  });
+
+  it('is off offline, with its note, and the handler refuses too', async () => {
+    serveWithOutside([]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    await user.click(screen.getByRole('radio', { name: '15 min' }));
+    act(() => onlineManager.setOnline(false));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByText(/Practice can be added once you're back online/)).toBeVisible();
+    // Enter in a field: the disabled Save submits nothing, so reach the handler round it.
+    fireEvent.submit(screen.getByRole('form', { name: 'Add practice' }));
+    await settle();
+    expect(inserts()).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Add practice' })).toBeDisabled();
+    expect(screen.getByText('Adding practice needs a connection.')).toBeVisible();
+
+    act(() => onlineManager.setOnline(true));
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    await user.click(screen.getByRole('radio', { name: '15 min' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+  });
+
+  it('starts a new user’s stats from the empty state, before any song', async () => {
+    serveWithOutside([], { sessions: [], loops: [] });
+    const { user } = renderStats();
+    await user.click(await screen.findByRole('button', { name: 'Add practice' }));
+    await user.click(screen.getByRole('radio', { name: '30 min' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await screen.findByTestId('stats-totals');
+    expect(text('total-time')).toBe('30 min');
+    expect(screen.getByTestId('streak-line')).toHaveTextContent('On a 1-day streak.');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus());
+  });
+
+  // Unit 22 Test: the async windows the build note lists, and the gates reached round the button.
+  describe('while a save or a delete is out', () => {
+    it('keeps every field and Cancel locked while the save is out, and takes no Enter', async () => {
+      serveWithOutside([]);
+      const answer = queryResult.getMockImplementation()!;
+      let release: () => void = () => undefined;
+      queryResult.mockImplementation(async (call) => {
+        if (call.table === 'outside_practice' && opArgs(call, 'insert')) {
+          await new Promise<void>((resolve) => (release = resolve));
+        }
+        return answer(call);
+      });
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: 'Add practice' }));
+      const form = screen.getByRole('form', { name: 'Add practice' });
+      await user.click(within(form).getByRole('radio', { name: '30 min' }));
+      await user.type(within(form).getByRole('textbox', { name: 'What (optional)' }), 'Pad');
+      await user.click(within(form).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(inserts()).toHaveLength(1));
+
+      const saving = within(form).getByRole('button', { name: 'Saving…' });
+      expect(saving).toHaveAttribute('aria-disabled', 'true');
+      await user.type(within(form).getByRole('textbox', { name: 'What (optional)' }), 'X');
+      await user.type(within(form).getByRole('textbox', { name: 'Or type a time' }), '90');
+      await user.click(within(form).getByRole('radio', { name: '60 min' }));
+      await user.click(within(form).getByRole('radio', { name: 'Yesterday' }));
+      await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+      fireEvent.submit(form);
+      await settle();
+      expect(screen.getByRole('form', { name: 'Add practice' })).toBe(form);
+      expect(within(form).getByRole('textbox', { name: 'What (optional)' })).toHaveValue('Pad');
+      expect(within(form).getByRole('textbox', { name: 'Or type a time' })).toHaveValue('');
+      expect(within(form).getByRole('radio', { name: '30 min' })).toBeChecked();
+      expect(within(form).getByRole('radio', { name: 'Today' })).toBeChecked();
+      expect(inserts()).toHaveLength(1);
+
+      await act(async () => release());
+      await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+      expect(screen.getAllByTestId('added-entry')).toHaveLength(1);
+      expect(screen.getByTestId('added-entry')).toHaveTextContent('Today · 30 min · Pad');
+    });
+
+    it('after a lost answer, Save again sends the same id and lists the entry once', async () => {
+      const table = serveWithOutside([]);
+      const answer = queryResult.getMockImplementation()!;
+      let lose = true;
+      queryResult.mockImplementation(async (call) => {
+        const result = await answer(call);
+        if (lose && call.table === 'outside_practice' && opArgs(call, 'insert')) {
+          lose = false;
+          // The server kept the row; the answer never arrived.
+          return { data: null, error: { message: 'TypeError: Failed to fetch', code: '' } };
+        }
+        return result;
+      });
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: 'Add practice' }));
+      await user.click(screen.getByRole('radio', { name: '45 min' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+      // The form, and what was in it, are still there to send again.
+      expect(screen.getByRole('radio', { name: '45 min' })).toBeChecked();
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+      const [first, second] = inserts().map((call) => opArgs(call, 'insert')?.[0]);
+      expect(second).toEqual(first);
+      expect(table.rows).toHaveLength(1);
+      await settle();
+      expect(screen.getAllByTestId('added-entry')).toHaveLength(1);
+      expect(text('total-time')).toBe('1 h');
+    });
+
+    // 22 Review: the form's own error went with the form, so a save whose page was left
+    // before it failed said nothing, and the entry was simply missing on return.
+    describe('when the page was left before the save answered', () => {
+      function holdInserts() {
+        const answer = queryResult.getMockImplementation()!;
+        const held: ((result: FakeResult | null) => void)[] = [];
+        queryResult.mockImplementation(async (call) => {
+          if (call.table === 'outside_practice' && opArgs(call, 'insert')) {
+            const result = await new Promise<FakeResult | null>((resolve) => held.push(resolve));
+            if (result) return result;
+          }
+          return answer(call);
+        });
+        return {
+          fail: () =>
+            act(async () =>
+              held.shift()!({
+                data: null,
+                error: { message: 'TypeError: Failed to fetch', code: '' },
+              }),
+            ),
+          succeed: () => act(async () => held.shift()!(null)),
+        };
+      }
+
+      async function saveThenLeave() {
+        const inserting = holdInserts();
+        const view = await openStats();
+        await view.user.click(screen.getByRole('button', { name: 'Add practice' }));
+        await view.user.click(screen.getByRole('radio', { name: '30 min' }));
+        await view.user.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(inserts()).toHaveLength(1));
+        cleanup();
+        return { inserting, queryClient: view.queryClient };
+      }
+
+      async function comeBack(queryClient: QueryClient) {
+        const view = renderStats('/stats', queryClient);
+        await screen.findByTestId('stats-totals');
+        return view;
+      }
+
+      it('says on return that it is still being saved, then that it couldn’t be added, until dismissed', async () => {
+        serveWithOutside([]);
+        const { inserting, queryClient } = await saveThenLeave();
+        const { user } = await comeBack(queryClient);
+        expect(screen.getByText('Saving the practice you added…')).toBeVisible();
+
+        await inserting.fail();
+        expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't add the practice\. /);
+        expect(screen.queryByText('Saving the practice you added…')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('added-entry')).not.toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /^Dismiss/ }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus(),
+        );
+      });
+
+      it('says it once it has failed while away, and nothing for one that was saved', async () => {
+        serveWithOutside([]);
+        const { inserting, queryClient } = await saveThenLeave();
+        await inserting.fail();
+        await comeBack(queryClient);
+        expect(screen.getByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+        cleanup();
+
+        resetFakeSupabase();
+        serveWithOutside([]);
+        const second = await saveThenLeave();
+        await second.inserting.succeed();
+        await comeBack(second.queryClient);
+        await settle();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByTestId('added-entry')).toHaveTextContent('Today · 30 min');
+      });
+
+      it('says nothing more once the form that showed the failure is cancelled', async () => {
+        serveWithOutside([]);
+        const inserting = holdInserts();
+        const { user } = await openStats();
+        await user.click(screen.getByRole('button', { name: 'Add practice' }));
+        await user.click(screen.getByRole('radio', { name: '30 min' }));
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(inserts()).toHaveLength(1));
+        await inserting.fail();
+        expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        await settle();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      });
+
+      // Copilot on #59: a second form opened over the save still on its way hid the line
+      // saying so, and watched only its own save, so the first one's failure went unsaid.
+      it('keeps "Add practice" locked on return until that save has answered, so its failure is still said', async () => {
+        serveWithOutside([]);
+        const { inserting, queryClient } = await saveThenLeave();
+        const { user } = await comeBack(queryClient);
+        const opener = screen.getByRole('button', { name: 'Add practice' });
+        expectLocked(opener);
+        await user.click(opener);
+        await settle();
+        expect(screen.queryByRole('form')).not.toBeInTheDocument();
+        expect(screen.getByText('Saving the practice you added…')).toBeVisible();
+
+        await inserting.fail();
+        expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+        expectUnlocked(screen.getByRole('button', { name: 'Add practice' }));
+        await user.click(screen.getByRole('button', { name: 'Add practice' }));
+        expect(screen.getByRole('form', { name: 'Add practice' })).toBeInTheDocument();
+      });
+    });
+
+    // Copilot on #59: the empty page and the full one draw the form in different places, so
+    // a switch between them while it was open made a new form, with a new id and nothing in it.
+    describe('when the page switches between empty and full under the open form', () => {
+      it('keeps what was in the form when its last entry is deleted', async () => {
+        serveWithOutside([outsideRow('o1', localDay(1), 20)], { sessions: [], loops: [] });
+        const { user } = await openStats();
+        await user.click(screen.getByRole('button', { name: 'Add practice' }));
+        await user.click(screen.getByRole('radio', { name: '45 min' }));
+        await user.type(screen.getByRole('textbox', { name: 'What (optional)' }), 'Pad');
+
+        await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+        await user.click(
+          within(screen.getByRole('group', { name: /^Delete Yesterday/ })).getByRole('button', {
+            name: 'Delete',
+          }),
+        );
+        await waitFor(() => expect(screen.queryByTestId('stats-totals')).not.toBeInTheDocument());
+        const form = screen.getByRole('form', { name: 'Add practice' });
+        expect(within(form).getByRole('radio', { name: '45 min' })).toBeChecked();
+        expect(within(form).getByRole('textbox', { name: 'What (optional)' })).toHaveValue('Pad');
+      });
+
+      it('sends the same id again after a lost answer, once the first entry has arrived by a read', async () => {
+        const table = serveWithOutside([], { sessions: [], loops: [] });
+        const answer = queryResult.getMockImplementation()!;
+        let lose = true;
+        queryResult.mockImplementation(async (call) => {
+          const result = await answer(call);
+          if (lose && call.table === 'outside_practice' && opArgs(call, 'insert')) {
+            lose = false;
+            // The server kept the row; the answer never arrived.
+            return { data: null, error: { message: 'TypeError: Failed to fetch', code: '' } };
+          }
+          return result;
+        });
+        const { user, readAgain } = renderStats();
+        await user.click(await screen.findByRole('button', { name: 'Add practice' }));
+        await user.click(screen.getByRole('radio', { name: '45 min' }));
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+
+        // A read (another tab, the window's focus) brings the row the server kept.
+        await readAgain();
+        await screen.findByTestId('stats-totals');
+        const form = screen.getByRole('form', { name: 'Add practice' });
+        expect(within(form).getByRole('radio', { name: '45 min' })).toBeChecked();
+        expect(within(form).getByRole('alert')).toHaveTextContent(/^Couldn't add the practice\./);
+
+        await user.click(within(form).getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+        const [first, second] = inserts().map((call) => opArgs(call, 'insert')?.[0]);
+        expect(second).toEqual(first);
+        expect(table.rows).toHaveLength(1);
+        await settle();
+        expect(text('total-time')).toBe('45 min');
+      });
+    });
+
+    it('leaves every number on the page as it was before the entry was added, once it is deleted', async () => {
+      serveWithOutside([]);
+      const { user, choosePeriod } = await openStats();
+      await choosePeriod('All time');
+      const page = () => document.body.textContent;
+      const before = page();
+
+      // Yesterday already has the app's own five minutes: the entry adds to a day, not a new one.
+      await user.click(screen.getByRole('button', { name: 'Add practice' }));
+      await user.click(screen.getByRole('radio', { name: 'Yesterday' }));
+      await user.type(screen.getByRole('textbox', { name: 'Or type a time' }), '10h');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(text('total-time')).toBe('10 h 35 min'));
+      // It moved the time-based sections: the best day and the longest session.
+      expect(text('record-day')).toBe('10 h 5 min');
+      expect(text('record-session-when')).toMatch(/Outside the app/);
+      expect(page()).not.toBe(before);
+
+      await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+      await user.click(
+        within(screen.getByRole('group', { name: /^Delete Yesterday/ })).getByRole('button', {
+          name: 'Delete',
+        }),
+      );
+      await waitFor(() => expect(screen.queryByTestId('added-by-you')).not.toBeInTheDocument());
+      await settle();
+      expect(page()).toBe(before);
+    });
+
+    it('hands focus to the next entry’s Delete when one is deleted', async () => {
+      serveWithOutside([outsideRow('o1', localDay(1), 20), outsideRow('o2', localDay(2), 10)]);
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+      await user.click(
+        within(screen.getByRole('group', { name: /^Delete Yesterday/ })).getByRole('button', {
+          name: 'Delete',
+        }),
+      );
+      await waitFor(() => expect(screen.getAllByTestId('added-entry')).toHaveLength(1));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /^Delete .* · 10 min$/ })).toHaveFocus(),
+      );
+    });
+
+    it('locks the confirm and "Keep it" while the delete is out, and sends one delete for two presses', async () => {
+      const table = serveWithOutside([outsideRow('o1', localDay(1), 20)]);
+      const answer = queryResult.getMockImplementation()!;
+      let release: () => void = () => undefined;
+      queryResult.mockImplementation(async (call) => {
+        if (call.table === 'outside_practice' && call.ops.some((op) => op.method === 'delete')) {
+          await new Promise<void>((resolve) => (release = resolve));
+        }
+        return answer(call);
+      });
+      const deletes = () =>
+        queryResult.mock.calls.filter(
+          ([call]) =>
+            call.table === 'outside_practice' && call.ops.some((op) => op.method === 'delete'),
+        );
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+      const question = screen.getByRole('group', { name: /^Delete Yesterday/ });
+      await user.click(within(question).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(deletes()).toHaveLength(1));
+      const deleting = within(question).getByRole('button', { name: 'Deleting…' });
+      expect(deleting).toHaveAttribute('aria-disabled', 'true');
+      await user.click(deleting);
+      await user.click(within(question).getByRole('button', { name: 'Keep it' }));
+      await settle();
+      expect(deletes()).toHaveLength(1);
+      expect(screen.getByRole('group', { name: /^Delete Yesterday/ })).toBe(question);
+
+      await act(async () => release());
+      await waitFor(() => expect(screen.queryByTestId('added-by-you')).not.toBeInTheDocument());
+      expect(table.rows).toHaveLength(0);
+    });
+
+    it('deletes nothing for a confirm pressed in the moment the connection goes', async () => {
+      const table = serveWithOutside([outsideRow('o1', localDay(1), 20)]);
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: /^Delete Yesterday/ }));
+      const confirm = within(screen.getByRole('group', { name: /^Delete Yesterday/ })).getByRole(
+        'button',
+        { name: 'Delete' },
+      );
+      // Pressed before React has drawn it off: only the handler's own check stands.
+      act(() => {
+        onlineManager.setOnline(false);
+        confirm.click();
+      });
+      await settle();
+      expect(table.rows).toHaveLength(1);
+      expect(confirm).toBeDisabled();
+      expect(screen.getByText(/Practice can be deleted once you're back online/)).toBeVisible();
+
+      act(() => onlineManager.setOnline(true));
+      await user.click(confirm);
+      await waitFor(() => expect(table.rows).toHaveLength(0));
+    });
+
+    it('opens nothing for "Add practice" pressed in the moment the connection goes', async () => {
+      serveWithOutside([]);
+      await openStats();
+      const add = screen.getByRole('button', { name: 'Add practice' });
+      act(() => {
+        onlineManager.setOnline(false);
+        add.click();
+      });
+      await settle();
+      expect(screen.queryByRole('form', { name: 'Add practice' })).not.toBeInTheDocument();
+      expect(add).toBeDisabled();
+    });
+
+    it('saves what the form shows: a choice clears a typed time, and a typed time a choice', async () => {
+      serveWithOutside([]);
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: 'Add practice' }));
+      const typed = screen.getByRole('textbox', { name: 'Or type a time' });
+      await user.type(typed, '1h 30');
+      await user.click(screen.getByRole('radio', { name: '15 min' }));
+      expect(typed).toHaveValue('');
+      await user.type(typed, '1:10');
+      expect(screen.getByRole('radio', { name: '15 min' })).not.toBeChecked();
+      await user.click(screen.getByRole('radio', { name: 'Yesterday' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(inserts()).toHaveLength(1));
+      expect(opArgs(inserts()[0]!, 'insert')?.[0]).toMatchObject({
+        practised_on: localDay(1),
+        minutes: 70,
+        note: null,
+      });
+    });
+  });
+
+  // Unit 22 acceptance: an entry stays on its day after the device's zone changes.
+  describe('when the device changes time zone', () => {
+    // Fixed offsets (POSIX signs: Etc/GMT+7 is UTC-7), not places. West of UTC, where a day
+    // turned into an instant at UTC's or the old zone's midnight lands on the day before.
+    inTimeZone('UTC');
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      // 20:00 on the 27th in UTC, 13:00 on the 27th at UTC-7.
+      vi.setSystemTime(new Date('2026-11-27T20:00:00Z'));
+      forgetDateFormats();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      process.env.TZ = 'UTC';
+      forgetDateFormats();
+    });
+
+    const lastDays = (count: number) =>
+      within(screen.getByRole('table', { name: 'Minutes practised per day' }))
+        .getAllByRole('row')
+        .slice(-count)
+        .map((row) => row.textContent);
+    const entryLine = () => screen.getByTestId('added-entry').textContent;
+
+    it('keeps it on its day on a fresh read, where a timed session moves', async () => {
+      // 02:00 UTC on the 27th: the 27th in UTC, the evening of the 26th at UTC-7.
+      serveWithOutside([outsideRow('o1', '2026-11-26', 20, 'Pad')], {
+        sessions: [session('2026-11-27T02:00:00Z', 600, 0.7)],
+        loops: [practiceLoop(LOOP, 'Groove', GROOVE_SONG)],
+      });
+      const { readAgain } = await openStats();
+      expect(lastDays(2)).toEqual(['Nov 2620 min', 'Today10 min']);
+      expect(entryLine()).toMatch(/^Yesterday · 20 min · Pad/);
+      const reads = queryResult.mock.calls.length;
+
+      process.env.TZ = 'Etc/GMT+7';
+      await readAgain();
+      expect(queryResult.mock.calls.length).toBeGreaterThan(reads);
+      await waitFor(() => expect(lastDays(2)).toEqual(['Nov 2630 min', 'Today0 min']));
+      expect(entryLine()).toMatch(/^Yesterday · 20 min · Pad/);
+    });
+
+    it('keeps it on its day from the cache restored offline in a zone where the date has gone back', async () => {
+      // 03:00 on the 28th in UTC, 20:00 on the 27th at UTC-7.
+      vi.setSystemTime(new Date('2026-11-28T03:00:00Z'));
+      // 02:00 UTC on the 27th: the 27th in UTC, the evening of the 26th at UTC-7.
+      serveWithOutside([outsideRow('o1', '2026-11-26', 20, 'Pad')], {
+        sessions: [session('2026-11-27T02:00:00Z', 600, 0.7)],
+        loops: [practiceLoop(LOOP, 'Groove', GROOVE_SONG)],
+      });
+      const first = renderStats();
+      await screen.findByTestId('stats-totals');
+      expect(lastDays(3)).toEqual(['Nov 2620 min', 'Nov 2710 min', 'Today0 min']);
+      expect(entryLine()).toMatch(/^Nov 26 · 20 min · Pad/);
+      await persistQueryClientSave({
+        queryClient: first.queryClient,
+        persister: persistOptions.persister,
+        buster: persistOptions.buster,
+        dehydrateOptions: persistOptions.dehydrateOptions,
+      });
+      cleanup();
+
+      process.env.TZ = 'Etc/GMT+7';
+      const restored = testQueryClient();
+      await persistQueryClientRestore({
+        queryClient: restored,
+        persister: persistOptions.persister,
+        buster: persistOptions.buster,
+        maxAge: persistOptions.maxAge,
+      });
+      restoredCacheIsStale(restored);
+      act(() => onlineManager.setOnline(false));
+      const reads = queryResult.mock.calls.length;
+      renderStats('/stats', restored);
+      await screen.findByTestId('stats-totals');
+      // Today is the 27th here. The entry stays on the 26th, and the session joins it there.
+      expect(lastDays(2)).toEqual(['Nov 2630 min', 'Today0 min']);
+      expect(entryLine()).toMatch(/^Yesterday · 20 min · Pad/);
+      expect(queryResult.mock.calls).toHaveLength(reads);
+    });
   });
 });
