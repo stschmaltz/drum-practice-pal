@@ -283,3 +283,168 @@ export async function recordSynthCommands(page: Page): Promise<void> {
 
 export const synthCommands = (page: Page) =>
   page.evaluate(() => (window as unknown as SynthCommandsWindow).__synthCommands ?? []);
+
+interface SoundWindow {
+  __audioContexts?: AudioContext[];
+  __reports?: { at: number; seek: boolean }[];
+  __drumPalPlayer?: {
+    on(event: 'position', handler: (position: { seek?: boolean }) => void): () => void;
+  };
+}
+
+/**
+ * Keeps hold of every audio context the page makes from its next load on, so
+ * a spec can take the sound away with `takeSoundAway` while the player goes
+ * on saying it plays (23 Test round 2).
+ */
+export async function captureAudio(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const contexts: AudioContext[] = [];
+    (window as unknown as SoundWindow).__audioContexts = contexts;
+    const Real = window.AudioContext;
+    window.AudioContext = class extends Real {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        contexts.push(this);
+      }
+    };
+  });
+}
+
+/**
+ * The system takes the sound, as a phone does for a call or a lock: every
+ * audio context is suspended and asking for it back does nothing, so nothing
+ * is played from here on though alphaTab still says it plays. Needs
+ * `captureAudio` before the page loaded; throws if no context was running,
+ * since silence that was never sound proves nothing.
+ */
+export async function takeSoundAway(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const contexts = (window as unknown as SoundWindow).__audioContexts ?? [];
+    if (!contexts.some((context) => context.state === 'running')) {
+      throw new Error('No audio context was running: there is no sound to take away');
+    }
+    await Promise.all(contexts.map((context) => context.suspend()));
+    AudioContext.prototype.resume = () => Promise.resolve();
+  });
+}
+
+/**
+ * Records the moment of every position the player reports from now on (ms on
+ * the page's clock), and whether it was reported for a move (`seek`) or for
+ * samples played: the second kind is what free practice counts by. A new list
+ * at each call. Read it with `soundReports`.
+ */
+export async function recordSoundReports(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const debug = window as unknown as SoundWindow;
+    const player = debug.__drumPalPlayer;
+    if (!player) throw new Error('No player on window.__drumPalPlayer');
+    const reports: { at: number; seek: boolean }[] = [];
+    debug.__reports = reports;
+    player.on('position', ({ seek }) => {
+      if (debug.__reports === reports) reports.push({ at: performance.now(), seek: seek === true });
+    });
+  });
+}
+
+export const soundReports = (page: Page) =>
+  page.evaluate(() => (window as unknown as SoundWindow).__reports ?? []);
+
+/**
+ * The longest stretch with no report of samples played, in ms, between
+ * `fromMs` and `toMs` on the page's clock (`performance.now()`): from the
+ * start of the window to its first report, and between each two after it.
+ * Throws when there were none: a silence can't be measured from nothing.
+ */
+export async function longestSilenceMs(page: Page, fromMs: number, toMs: number): Promise<number> {
+  const played = (await soundReports(page))
+    .filter(({ at, seek }) => !seek && at >= fromMs && at <= toMs)
+    .map(({ at }) => at);
+  if (played.length === 0) throw new Error('Nothing was reported as played in that window');
+  let longest = played[0]! - fromMs;
+  for (let index = 1; index < played.length; index++) {
+    longest = Math.max(longest, played[index]! - played[index - 1]!);
+  }
+  return longest;
+}
+
+/** `performance.now()` in the page: the clock `recordSoundReports` and `recordBeatTimes` write in. */
+export const pageClock = (page: Page) => page.evaluate(() => performance.now());
+
+/** What the page says: each line as the box its words are drawn in, or null while it says nothing. */
+export type FreeLine = 'uncounted' | 'today' | 'idle' | 'notice';
+export interface DrawnLines {
+  lines: Record<FreeLine, (PlacedBox & { textLines: number }) | null>;
+  /** The beat's marks, all of them as one box. */
+  marks: PlacedBox;
+  /** The level-one heading's own box: a pixel when it is left to screen readers. */
+  heading: PlacedBox;
+}
+
+/**
+ * Where the words of each of the page's lines are drawn, in page coordinates
+ * like `placedParts`, read from the text's own line boxes: a line that is
+ * longer than its row is measured as far as it runs. `notice` is whatever the
+ * session's row holds (the kept-on-this-device line, or the refusal's card
+ * with its button, measured as the card).
+ */
+export function drawnLines(page: Page): Promise<DrawnLines> {
+  return page.evaluate(() => {
+    const panel = document.querySelector('section[aria-label="Metronome"]');
+    if (!panel) throw new Error('No metronome on the page');
+    const placed = (rects: DOMRect[]) => ({
+      top: Math.round(Math.min(...rects.map((rect) => rect.top)) + window.scrollY),
+      bottom: Math.round(Math.max(...rects.map((rect) => rect.bottom)) + window.scrollY),
+      left: Math.round(Math.min(...rects.map((rect) => rect.left)) + window.scrollX),
+      right: Math.round(Math.max(...rects.map((rect) => rect.right)) + window.scrollX),
+    });
+    const words = (element: Element | null | undefined) => {
+      if (!element || (element.textContent ?? '').trim() === '') return null;
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const rects = Array.from(range.getClientRects()).filter(
+        (rect) => rect.width > 1 && rect.height > 1,
+      );
+      if (rects.length === 0) return null;
+      const tops = new Set(rects.map((rect) => Math.round(rect.top)));
+      return { ...placed(rects), textLines: tops.size };
+    };
+    const rows = panel.querySelector('[data-testid="free-status"]')?.children;
+    const card = rows?.[2]?.querySelector('[role="alert"]');
+    const notice = card
+      ? { ...placed([card.getBoundingClientRect()]), textLines: 0 }
+      : words(rows?.[2]);
+    const marks = Array.from(panel.querySelectorAll('[data-testid="beat-mark"]'));
+    const heading = document.querySelector('h1');
+    if (marks.length === 0 || !heading)
+      throw new Error('The page draws no beat marks or no heading');
+    return {
+      lines: {
+        uncounted: words(panel.querySelector('[data-testid="free-uncounted"]')),
+        today: words(panel.querySelector('[data-testid="free-today"]')),
+        idle: words(panel.querySelector('[data-testid="idle-paused"]')),
+        notice,
+      },
+      marks: placed(marks.map((mark) => mark.getBoundingClientRect())),
+      heading: placed([heading.getBoundingClientRect()]),
+    };
+  });
+}
+
+/** Whether two boxes share any pixel. */
+export const boxesOverlap = (a: PlacedBox, b: PlacedBox) =>
+  a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right;
+
+/**
+ * The page's text at another size, as a browser's own text-size setting gives
+ * it (the root's font size; 100 puts it back). Media queries in rem follow
+ * the browser's setting, not this, so the `tall` and `short` variants stay as
+ * the window has them.
+ */
+export async function textSize(page: Page, percent: number): Promise<void> {
+  await page.evaluate((size) => {
+    document.documentElement.style.fontSize = size === 100 ? '' : `${size}%`;
+    window.scrollTo(0, 0);
+  }, percent);
+}

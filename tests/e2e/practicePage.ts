@@ -137,6 +137,26 @@ export async function addSessions(
 }
 
 /**
+ * Puts a free practice session (Unit 23) on the user's record, by the service
+ * role: time the page then counts in today's line without a spec playing it.
+ * Throws when the table refuses it.
+ */
+export async function addFreeSession(
+  user: E2eUser,
+  session: { startedAt: Date; seconds: number; bpm?: number },
+): Promise<void> {
+  const inserted = await admin.from('free_sessions').insert({
+    user_id: user.id,
+    started_at: session.startedAt.toISOString(),
+    duration_seconds: session.seconds,
+    bpm: session.bpm ?? 100,
+    beats_per_bar: 4,
+    beat_unit: 4,
+  });
+  if (inserted.error) throw inserted.error;
+}
+
+/**
  * Puts loops on the user's one song, by the service role: for a spec that
  * needs more loops than are worth saving one by one through the form (a list
  * long enough to scroll). The page reads them when the song is opened next.

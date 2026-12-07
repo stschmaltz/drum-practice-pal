@@ -58,6 +58,50 @@ describe('countUnsent', () => {
     expect(countUnsent([session('a'), session('b'), session('c')]).sessions).toBe(3);
   });
 
+  it('counts a whole song’s session (Unit 21) and free practice’s (Unit 23) like a loop’s: each is practice that would be lost', () => {
+    const entries: OutboxEntry[] = [
+      session('a-loop'),
+      {
+        kind: 'session',
+        id: 'a-song',
+        userId: 'u1',
+        queuedAt: 1,
+        record: {
+          kind: 'song',
+          id: 'a-song',
+          songId: 'song-1',
+          source: 'tab',
+          startedAt: '2026-11-23T18:00:00.000Z',
+          durationSeconds: 300,
+          speedRatio: 1,
+        },
+      },
+      {
+        kind: 'session',
+        id: 'free',
+        userId: 'u1',
+        queuedAt: 1,
+        record: {
+          kind: 'free',
+          id: 'free',
+          startedAt: '2026-11-23T18:00:00.000Z',
+          durationSeconds: 600,
+          bpm: 96,
+          beatsPerBar: 6,
+          beatUnit: 8,
+        },
+      },
+    ];
+
+    expect(countUnsent(entries)).toMatchObject({ sessions: 3, loopSpeeds: 0, songsPlayed: 0 });
+    expect(unsentLines(countUnsent(entries), false)).toEqual(['3 practice sessions']);
+    // Practice being added by hand (Unit 22) has no entry: it is the save in progress.
+    expect(unsentLines(countUnsent(entries), true)).toEqual([
+      '3 practice sessions',
+      'A save that is still in progress',
+    ]);
+  });
+
   it('counts a loop once however many of its speeds are waiting, since only the last would have stayed', () => {
     const counts = countUnsent([
       loopEdit('e1', 'verse', { speed_ratio: 0.7 }),

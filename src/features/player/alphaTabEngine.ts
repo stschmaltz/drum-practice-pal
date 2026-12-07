@@ -605,7 +605,10 @@ function subscribe<K extends keyof EngineEvents>(
     case 'position':
       // A rebuild's stop reports the range's start before the restart seeks back.
       api.playerPositionChanged.on((e) => {
-        if (!hidesPlayback(null)) emit({ tick: e.currentTick });
+        if (hidesPlayback(null)) return;
+        // alphaTab's synth reports a position for samples its output played, and one for
+        // every move too (`isSeek`): only the first kind is evidence that anything sounds.
+        emit(e.isSeek ? { tick: e.currentTick, seek: true } : { tick: e.currentTick });
       });
       return;
     case 'finished':

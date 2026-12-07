@@ -9,19 +9,25 @@ import {
   beatGapsMs,
   beatMarks,
   bpm,
+  captureAudio,
   chooseMeter,
   FREE_PRACTICE_PATH,
   idlePausedLine,
+  longestSilenceMs,
   metronome,
   openFreePractice,
+  pageClock,
   pageOverflow,
   recordBeats,
   recordBeatTimes,
   recordedBeats,
+  recordSoundReports,
   recordSynthCommands,
   shortIdleStop,
   shownBeat,
+  soundReports,
   synthCommands,
+  takeSoundAway,
   tapButton,
   tempoStep,
   todayLine,
@@ -561,4 +567,236 @@ test('with every timer of the page held back for eight seconds the click still p
   // All of it: had the proof hung on a timer, the eight held seconds would be missing.
   expect(session!.duration_seconds).toBeGreaterThanOrEqual(8);
   expect(Math.abs(session!.duration_seconds - playedMs / 1000)).toBeLessThanOrEqual(2);
+});
+
+// 23 Test, round 2. The proof of sound, from both sides, in a real browser.
+
+// The sound taken away while the player still says it plays (a phone's call, a lock): the
+// audio contexts are suspended and can't be had back, so nothing is played, and alphaTab's
+// status stays "playing". Presses then are presses, not practice. alphaTab reports a
+// position for each of them all the same (the place it moved to for the new tempo, the
+// start it went back to at a stop), and before this round each one stood as proof: a press
+// every few seconds kept the clock counting with nothing sounding.
+test('with the sound taken away while the player says it plays, presses add no time: stepping the tempo, changing the meter, Play and Pause', async ({
+  page,
+  user,
+}) => {
+  test.setTimeout(90_000);
+  await shortSessions(page, 2);
+  await recordSentSessions(page, 'free_sessions');
+  await captureAudio(page);
+  await openFreePractice(page, user);
+  await recordSoundReports(page);
+  await recordStatuses(page);
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect.poll(() => shownBeat(page), { timeout: 10_000 }).not.toBeNull();
+  await page.waitForTimeout(4_000);
+  await takeSoundAway(page);
+  const takenAt = await pageClock(page);
+  const heard = (await soundReports(page)).filter(({ seek }) => !seek);
+  // It really sounded first: a few hundred reports of samples played, over about four seconds.
+  expect(heard.length).toBeGreaterThan(100);
+  const heardMs = heard.at(-1)!.at - heard[0]!.at;
+  expect(heardMs).toBeGreaterThan(3_000);
+
+  // Longer than the tolerance, with the page saying Pause throughout and nothing reported.
+  await page.waitForTimeout(6_500);
+  await expect(playButton(page)).toHaveText('Pause');
+  expect(await recordedStatuses(page)).toEqual(['ready', 'playing']);
+  const playedSince = async (ms: number) =>
+    (await soundReports(page)).filter(({ at, seek }) => !seek && at > ms).length;
+  expect(await playedSince(takenAt + 500), 'nothing is played once the sound is gone').toBe(0);
+
+  // Six steps of the tempo a second and a half apart, then a meter, then nothing for longer
+  // than the tolerance. alphaTab reports where it moved to for each: the recorder has them.
+  const pressesFrom = await pageClock(page);
+  for (let press = 0; press < 6; press++) {
+    await tempoStep(page, 'Faster by 1 BPM').click();
+    await page.waitForTimeout(1_500);
+  }
+  await chooseMeter(page, '3/4');
+  await page.waitForTimeout(6_000);
+  const moves = (await soundReports(page)).filter(({ at, seek }) => seek && at > pressesFrom);
+  expect(moves.length, 'each press was reported as a move').toBeGreaterThanOrEqual(7);
+  // The first press shakes out one last report of samples played before the sound went
+  // (alphaTab's output flushes what it had not yet reported): one, and no more after it.
+  expect(await playedSince(pressesFrom)).toBeLessThanOrEqual(1);
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  await freeSessionCount(user).toBe(1);
+  const [session] = await freeSessionsOf(user);
+  // What was heard, and at most the first press's second and a half on trust: not the nine
+  // seconds of presses, and nothing of the silences. Logged at the tempo that was heard.
+  expect(session!.duration_seconds).toBeGreaterThanOrEqual(3);
+  expect(session!.duration_seconds).toBeLessThanOrEqual(Math.ceil(heardMs / 1000) + 3);
+  expect(session).toMatchObject({ bpm: 120, beats_per_bar: 4, beat_unit: 4 });
+
+  // Play and Pause with the sound still gone, four goes of three seconds: each stop reports
+  // the move back to the start, and none of the goes is a session or adds to one.
+  for (let go = 0; go < 4; go++) {
+    await playButton(page).click();
+    await expect(playButton(page)).toHaveText('Pause');
+    await page.waitForTimeout(3_000);
+    await playButton(page).click();
+    await expect(playButton(page)).toHaveText('Play');
+  }
+  expect(await playedSince(pressesFrom)).toBeLessThanOrEqual(1);
+  await page.waitForTimeout(1_500);
+  expect(await sentSessions(page)).toEqual([{ id: session!.id, keepalive: false }]);
+  expect(await freeSessionsOf(user)).toHaveLength(1);
+  await expect(todayLine(page)).toHaveText('Today: <1 min of free practice');
+});
+
+// The other side: real practice must not go uncounted. Everything that holds the reports
+// back for a moment while the click really sounds (the main thread busy for three seconds,
+// two changes of the metronome's sound and their rebuilds, a step of the tempo, a change
+// of meter) is inside the tolerance, and the row has all of it.
+test('real practice is not lost: the main thread held for three seconds, two sound changes, a tempo step and a meter change mid-click, and the row has every second', async ({
+  page,
+  user,
+}) => {
+  test.setTimeout(90_000);
+  await shortSessions(page, 2);
+  await recordSynthCommands(page);
+  await openFreePractice(page, user);
+  await recordSoundReports(page);
+  await recordStatuses(page);
+  const loads = async () =>
+    (await synthCommands(page)).filter((command) => command === 'alphaSynth.loadMidi').length;
+
+  // The moment the player says it plays, on the page's clock: where the session's time starts.
+  await page.evaluate(() => {
+    const debug = window as unknown as {
+      __playingAt?: number;
+      __drumPalPlayer: { getSnapshot(): { status: string }; subscribe(listener: () => void): void };
+    };
+    debug.__drumPalPlayer.subscribe(() => {
+      if (debug.__drumPalPlayer.getSnapshot().status === 'playing') {
+        debug.__playingAt ??= performance.now();
+      }
+    });
+  });
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect.poll(async () => (await soundReports(page)).length).toBeGreaterThan(0);
+  const playingAt = await page.evaluate(
+    () => (window as unknown as { __playingAt: number }).__playingAt,
+  );
+  const firstReport = (await soundReports(page)).find(({ seek }) => !seek)!.at;
+  // The first sample came inside the tolerance, so the stretch counts from "playing".
+  expect(firstReport - playingAt).toBeLessThan(2_500);
+  await page.waitForTimeout(2_000);
+
+  // A busy page: nothing of the page's own runs for three seconds, the reports included.
+  await page.evaluate(() => {
+    const until = performance.now() + 3_000;
+    while (performance.now() < until);
+  });
+  await page.waitForTimeout(1_500);
+  const loadsBefore = await loads();
+  await metronome(page).getByText('Metronome sounds').click();
+  await metronome(page).getByLabel('Metronome sound').selectOption('cowbell');
+  await expect.poll(loads, { timeout: 10_000 }).toBe(loadsBefore + 1);
+  await metronome(page).getByLabel('Beat one').selectOption('claves');
+  await expect.poll(loads, { timeout: 10_000 }).toBe(loadsBefore + 2);
+  await page.waitForTimeout(1_500);
+  await tempoStep(page, 'Faster by 5 BPM').click();
+  await page.waitForTimeout(1_000);
+  await chooseMeter(page, '6/8');
+  await page.waitForTimeout(2_000);
+
+  const pausedAt = await pageClock(page);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  const playedMs = pausedAt - playingAt;
+  // The hold really held the reports back for about its three seconds, and nothing else
+  // came near the tolerance: the longest silence of the run is the hold.
+  const longest = await longestSilenceMs(page, firstReport, pausedAt);
+  expect(longest).toBeGreaterThan(2_500);
+  expect(longest).toBeLessThan(4_500);
+  expect(await recordedStatuses(page)).toEqual(['ready', 'playing', 'ready']);
+
+  await freeSessionCount(user).toBe(1);
+  const [session] = await freeSessionsOf(user);
+  // Every second from "playing" to the Pause, give or take the rounding and the press: the
+  // hold's three seconds are in it (a tolerance of two would have left them out).
+  expect(session!.duration_seconds).toBeGreaterThanOrEqual(playedMs / 1000 - 1.5);
+  expect(session!.duration_seconds).toBeLessThanOrEqual(playedMs / 1000 + 1.5);
+});
+
+// How much room the five seconds have. While the click really sounds, alphaTab reports
+// samples played about a hundred times a second; the tracker takes a silence of more than
+// 5 s between two reports for a gap. This measures the longest silence around everything
+// that could stretch one, also with the page's main thread six times slower (a slow
+// phone), and holds each to under half the tolerance. If an alphaTab upgrade changed how
+// often it reports, or a rebuild grew slow, this fails before real practice is dropped.
+test('the click’s reports of sound leave the tolerance room: under a second around a start, a tempo step, a meter change and a sound change, and under half of it on a main thread six times slower', async ({
+  page,
+  user,
+}) => {
+  test.setTimeout(120_000);
+  const HALF_THE_TOLERANCE_MS = 2_500;
+  await openFreePractice(page, user);
+  await recordSoundReports(page);
+  /** The longest silence from now until `settleMs` after `act` has run. */
+  const silenceAround = async (act: () => Promise<unknown>, settleMs = 2_500) => {
+    const from = await pageClock(page);
+    await act();
+    await page.waitForTimeout(settleMs);
+    return longestSilenceMs(page, from, await pageClock(page));
+  };
+
+  const start = await silenceAround(async () => {
+    await playButton(page).click();
+    await expect(playButton(page)).toHaveText('Pause');
+  });
+  // From the press to the first sample: within the tolerance by a wide margin.
+  expect(start, 'from the press to the first report').toBeLessThan(HALF_THE_TOLERANCE_MS);
+  const steady = await silenceAround(() => page.waitForTimeout(1_000), 2_000);
+  expect(steady, 'while it simply plays').toBeLessThan(500);
+  const reports = (await soundReports(page)).filter(({ seek }) => !seek);
+  // About a hundred a second: at least twenty, or the tolerance's "about every 10 ms" is wrong.
+  expect(reports.length / ((reports.at(-1)!.at - reports[0]!.at) / 1000)).toBeGreaterThan(20);
+
+  expect(
+    await silenceAround(() => tempoStep(page, 'Faster by 5 BPM').click()),
+    'around a step of the tempo',
+  ).toBeLessThan(1_000);
+  expect(
+    await silenceAround(() => chooseMeter(page, '7/8')),
+    'around a change of meter',
+  ).toBeLessThan(1_000);
+  await metronome(page).getByText('Metronome sounds').click();
+  expect(
+    await silenceAround(
+      () => metronome(page).getByLabel('Metronome sound').selectOption('cowbell'),
+      4_000,
+    ),
+    'around a change of the metronome’s sound',
+  ).toBeLessThan(1_000);
+
+  // A slow phone: the page's main thread six times slower, for a sound change and after.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  try {
+    expect(
+      await silenceAround(
+        () => metronome(page).getByLabel('Metronome sound').selectOption('claves'),
+        8_000,
+      ),
+      'around a sound change at a sixth of the speed',
+    ).toBeLessThan(HALF_THE_TOLERANCE_MS);
+    expect(
+      await silenceAround(() => page.waitForTimeout(1_000), 3_000),
+      'while it simply plays at a sixth of the speed',
+    ).toBeLessThan(1_000);
+  } finally {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  }
+  await expect(playButton(page)).toHaveText('Pause');
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
 });

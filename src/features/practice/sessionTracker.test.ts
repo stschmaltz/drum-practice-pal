@@ -1693,3 +1693,460 @@ describe('proof of sound (23 QA issue 1: time asleep is not practice)', () => {
     });
   });
 });
+
+// 23 Test, round 2. The rule above was written before its tests, so these come at it from
+// the other side: every way a silence could still be counted, every way a real stretch
+// could be lost, and a table of made-up sittings checked against the rule restated.
+describe('proof of sound, attacked (23 Test round 2)', () => {
+  const FREE = freeTarget();
+  const click = (bpm: number, beatsPerBar = 4, beatUnit = 4) => ({ bpm, beatsPerBar, beatUnit });
+  const GAP = SOUND_PROOF_GAP_MS / SECOND;
+  const playing = (bpm = 120) =>
+    ({ target: FREE, phase: 'sounding', click: click(bpm), needsProof: true }) as const;
+
+  describe('silences never add up to a session: a stretch nothing was heard in counts nothing', () => {
+    it('started and stopped ten times, four seconds each, with nothing ever heard: no session, no time', () => {
+      const t = tracking();
+      for (let go = 0; go < 10; go++) {
+        t.at(go * 10, playing());
+        expect(t.at(go * 10 + 4, { phase: 'stopped' })).toBeNull();
+      }
+
+      expect(t.ended).toEqual([]);
+      expect(t.state()?.playedMs ?? 0).toBe(0);
+      // Nor is it waiting to be added to: a real half minute after it is a session of 30.
+      t.at(200, playing());
+      t.sounds(200.2, 230);
+      expect(t.at(230, { phase: 'stopped' })).toMatchObject({ durationSeconds: 30 });
+    });
+
+    it('after a sleep, the tempo stepped every four seconds for a minute with nothing heard: only what was heard before', () => {
+      const t = tracking();
+      t.at(0, playing(100));
+      t.sounds(0.2, 40);
+      // Awake, the sound gone (the system took it): each press is a press, not a proof.
+      for (let press = 0; press < 15; press++) {
+        t.at(1840 + press * 4, { click: click(101 + press) });
+      }
+
+      expect(t.at(1900, { phase: 'stopped' })).toMatchObject({ durationSeconds: 40, bpm: 100 });
+    });
+
+    it('tapped tempo with the sound gone from the start: every tap a new BPM, a minute of them, and nothing', () => {
+      const t = tracking();
+      t.at(0, playing(120));
+      for (let tap = 1; tap <= 120; tap++) t.at(tap * 0.5, { click: click(120 + (tap % 7)) });
+
+      expect(t.at(61, { phase: 'stopped' })).toBeNull();
+      expect(t.at(62, { target: null })).toBeNull();
+      expect(t.ended).toEqual([]);
+    });
+
+    it('a meter chosen again and again with nothing heard since the sleep: the same', () => {
+      const t = tracking();
+      t.at(0, playing());
+      t.sounds(0.2, 40);
+      for (let press = 0; press < 20; press++) {
+        t.at(1840 + press * 3, { click: click(120, 3 + (press % 3), 4) });
+      }
+
+      expect(t.at(1900, { phase: 'stopped' })).toMatchObject({
+        durationSeconds: 40,
+        beatsPerBar: 4,
+      });
+    });
+
+    it('the volume taken to 0 and back every few seconds with nothing heard: raising it proves nothing', () => {
+      const t = tracking();
+      t.at(0, playing());
+      t.sounds(0.2, 40);
+      for (let turn = 0; turn < 20; turn++) {
+        t.at(1840 + turn * 5, { phase: 'countingIn' });
+        t.at(1841 + turn * 5, { phase: 'sounding' });
+      }
+
+      expect(t.at(1940, { phase: 'stopped' })).toMatchObject({ durationSeconds: 40 });
+    });
+
+    it('29 seconds heard, then presses with the sound gone, never make up the minimum', () => {
+      const t = tracking();
+      t.at(0, playing());
+      t.sounds(0.2, 29);
+      // A sleep, then two presses four seconds apart and a stop: none of it was heard.
+      t.at(1000, { click: click(125) });
+      t.at(1004, { click: click(130) });
+
+      expect(t.at(1008, { phase: 'stopped' })).toBeNull();
+      expect(t.state()).toMatchObject({ playedMs: 29 * SECOND });
+    });
+  });
+
+  describe('a stretch that is heard counts from its start', () => {
+    it.each([
+      ['a first sample 4.9 seconds after "playing" still counts from "playing"', 4.9, 40],
+      ['one that takes exactly the tolerance: the same', GAP, 40],
+      ['one that takes a millisecond longer counts from the sample, not before', GAP + 0.001, 35],
+      ['one that takes a minute (a start the system held up) counts from the sample', 60, 30],
+    ])('%s', (_name, firstSample, counted) => {
+      const t = tracking({ minPlaySeconds: 2 });
+      const end = Math.max(40, firstSample + 30);
+      t.at(0, playing());
+      t.sounds(firstSample, end);
+
+      const expected = firstSample > GAP ? end - firstSample : counted + (end - 40);
+      expect(t.at(end, { phase: 'stopped' })).toMatchObject({
+        durationSeconds: Math.round(expected),
+      });
+    });
+
+    it('a proof in the same millisecond as the start is a proof', () => {
+      const t = tracking({ minPlaySeconds: 2 });
+      t.at(0, playing());
+      t.prove(0);
+
+      expect(t.at(4, { phase: 'stopped' })).toMatchObject({ durationSeconds: 4 });
+    });
+
+    it('a BPM stepped while it really sounds loses nothing: thirty seconds each side are a minute', () => {
+      const t = tracking();
+      t.at(0, playing(100));
+      t.sounds(0.01, 30, 0.01);
+      t.at(30, { click: click(105) });
+      t.sounds(30.01, 60, 0.01);
+
+      expect(t.at(60, { phase: 'stopped' })).toMatchObject({ durationSeconds: 60, bpm: 105 });
+    });
+
+    it('a stop that lands before the first report after a step loses only that sliver, and the step has no share', () => {
+      const t = tracking();
+      t.at(0, playing(100));
+      t.sounds(0.01, 40, 0.01);
+      t.at(40, { click: click(105) });
+
+      expect(t.at(40.005, { phase: 'stopped' })).toMatchObject({ durationSeconds: 40, bpm: 100 });
+    });
+
+    it('ten stalls of four seconds in a sitting, each inside the tolerance and each followed by sound, keep all their time', () => {
+      const t = tracking();
+      t.at(0, playing());
+      // Six seconds heard, four not, ten times over: a busy main thread, not a sleep.
+      for (let round = 0; round < 10; round++) t.sounds(round * 10 + 0.01, round * 10 + 6, 0.5);
+      t.prove(100);
+
+      expect(t.at(100, { phase: 'stopped' })).toMatchObject({ durationSeconds: 100 });
+    });
+  });
+
+  describe('the first thing after a gap, whatever it is, takes none of the gap', () => {
+    const heardFortyThenAsleep = () => {
+      const t = tracking();
+      t.at(0, playing(100));
+      t.sounds(0.2, 40);
+      return t;
+    };
+
+    it('another target (the screen changed to a loop): the free session is what was heard', () => {
+      const t = heardFortyThenAsleep();
+
+      expect(
+        t.at(1840, { loopId: 'loop-a', click: undefined, needsProof: false, phase: 'sounding' }),
+      ).toMatchObject({ kind: 'free', durationSeconds: 40 });
+      expect(t.at(1900, { phase: 'stopped' })).toMatchObject({
+        loopId: 'loop-a',
+        durationSeconds: 60,
+      });
+    });
+
+    it('the volume to 0: the stretch ends at its last proof, and what is heard after counts on', () => {
+      const t = heardFortyThenAsleep();
+      t.at(1840, { phase: 'countingIn' });
+      t.sounds(1840.2, 1900);
+      t.at(1900, { phase: 'sounding' });
+      t.sounds(1900.01, 1920);
+
+      expect(t.at(1920, { phase: 'stopped' })).toMatchObject({ durationSeconds: 60, bpm: 100 });
+    });
+
+    it('a stop reported twice, then a start: nothing of the gap, and the session carries on', () => {
+      const t = heardFortyThenAsleep();
+      expect(t.at(1840, { phase: 'stopped' })).toMatchObject({ durationSeconds: 40 });
+      expect(t.at(1841, { phase: 'stopped' })).toBeNull();
+      expect(t.state()).toBeNull();
+    });
+
+    it('a late report from before the stop, heard after it, starts nothing and proves nothing', () => {
+      const t = tracking();
+      t.at(0, playing());
+      t.sounds(0.2, 20);
+      t.at(20, { phase: 'stopped' });
+      const paused = t.state();
+
+      t.prove(20.004);
+      t.prove(4000);
+
+      expect(t.state()).toBe(paused);
+      t.at(4000, playing());
+      t.sounds(4000.01, 4010);
+      expect(t.at(4010, { phase: 'stopped' })).toMatchObject({ durationSeconds: 30 });
+    });
+
+    it('reports before any session is open (the player says it plays a render later) open nothing', () => {
+      const t = tracking();
+      t.prove(0);
+      t.prove(1);
+
+      expect(t.state()).toBeNull();
+      expect(t.ended).toEqual([]);
+    });
+  });
+
+  describe('the clock', () => {
+    it('set forward by less than the tolerance mid-click is a stall, and counted: at most the tolerance a step', () => {
+      const t = tracking();
+      t.at(0, playing());
+      t.sounds(0.01, 30, 0.5);
+      // The clock is corrected by three seconds between two reports.
+      t.sounds(33.01, 43, 0.5);
+
+      expect(t.at(43, { phase: 'stopped' })).toMatchObject({ durationSeconds: 43 });
+    });
+
+    it('set forward by an hour mid-click is a gap like any other', () => {
+      const t = tracking();
+      t.at(0, playing());
+      t.sounds(0.01, 30, 0.5);
+      t.sounds(3630.01, 3640, 0.5);
+
+      expect(t.at(3640, { phase: 'stopped' })).toMatchObject({ durationSeconds: 40 });
+    });
+
+    it('set back under a stretch, with the click sounding on: never more than the clock says, and nothing negative', () => {
+      const t = tracking({ minPlaySeconds: 1 });
+      t.at(100, playing());
+      t.sounds(100.01, 140, 0.5);
+      // An hour back; ten minutes of click follow, all before the stretch's own start.
+      t.sounds(-3460, -2860, 0.5);
+
+      const session = t.at(-2860, { phase: 'stopped' });
+      expect(session).toBeNull();
+      expect(t.state()).toMatchObject({ playedMs: 0 });
+    });
+
+    it('set back and then asleep: the sleep is still a gap on the new clock', () => {
+      const t = tracking({ minPlaySeconds: 1 });
+      t.at(0, playing());
+      t.sounds(0.01, 40, 0.5);
+      // Ten seconds back, sounding on to 60 on the new clock, then asleep to an hour.
+      t.sounds(30, 60, 0.5);
+
+      expect(t.at(3600, { phase: 'stopped' })).toMatchObject({ durationSeconds: 60 });
+    });
+  });
+
+  describe('with the 30 seconds a session needs', () => {
+    it('two sleeps and a pause between three short goes: they add up to a session of what was heard', () => {
+      const t = tracking();
+      t.at(0, playing());
+      t.sounds(0.2, 20);
+      t.sounds(1820, 1825);
+      expect(t.at(5000, { phase: 'stopped' })).toBeNull();
+      expect(t.ended).toEqual([]);
+
+      t.at(6000, playing());
+      t.sounds(6000.2, 6010);
+      expect(t.at(6010, { phase: 'stopped' })).toMatchObject({
+        id: 'session-1',
+        startedAt: new Date(T0).toISOString(),
+        durationSeconds: 35,
+      });
+    });
+
+    it('29.9 seconds heard and a night asleep is no session, on any way out', () => {
+      for (const out of [{ phase: 'stopped' }, { target: null }] as const) {
+        const t = tracking();
+        t.at(0, playing());
+        t.sounds(0.01, 29.9, 0.01);
+
+        expect(t.at(30_000, out)).toBeNull();
+        expect(t.ended).toEqual([]);
+      }
+    });
+
+    it('the tolerance is never added on: 28 seconds heard and a stop 5.001 seconds later is 28, not 33', () => {
+      const t = tracking();
+      t.at(0, playing());
+      t.sounds(0.01, 28, 0.01);
+
+      expect(t.at(28 + GAP + 0.001, { phase: 'stopped' })).toBeNull();
+      expect(t.state()).toMatchObject({ playedMs: 28 * SECOND });
+    });
+  });
+
+  // The rule restated as intervals, with none of the reducer's own steps: within a stretch
+  // (from a start, a change of click or the volume raised, to the next of those or a stop)
+  // time counts from the start if a report comes within the tolerance of it, between two
+  // reports no further apart than the tolerance, and from the last report to the stretch's
+  // end if that is within the tolerance. A stretch with no report counts nothing.
+  describe('made-up sittings, against the rule restated', () => {
+    /** A small seeded generator (mulberry32), so a failure can be run again. */
+    const random = (seed: number) => () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    interface Stretch {
+      start: number;
+      end: number | null;
+      proofs: number[];
+    }
+    const countedOf = ({ start, end, proofs }: Stretch): number => {
+      if (end === null || proofs.length === 0) return 0;
+      let ms = 0;
+      if (proofs[0]! - start <= SOUND_PROOF_GAP_MS) ms += proofs[0]! - start;
+      for (let i = 1; i < proofs.length; i++) {
+        if (proofs[i]! - proofs[i - 1]! <= SOUND_PROOF_GAP_MS) ms += proofs[i]! - proofs[i - 1]!;
+      }
+      if (end - proofs.at(-1)! <= SOUND_PROOF_GAP_MS) ms += end - proofs.at(-1)!;
+      return ms;
+    };
+
+    function sitting(seed: number) {
+      const next = random(seed);
+      const pick = (max: number) => Math.floor(next() * max);
+      let state: TrackerState = null;
+      let now = T0;
+      let running = false;
+      let silent = false;
+      let bpm = 120;
+      const stretches: Stretch[] = [];
+      const heard = { ms: 0 };
+      const logged: TrackedRecord[] = [];
+      const open = () => stretches.at(-1) ?? null;
+      const closeStretch = () => {
+        const stretch = open();
+        if (stretch && stretch.end === null) stretch.end = now;
+      };
+      const feed = () => {
+        const phase = !running ? 'stopped' : silent ? 'countingIn' : 'sounding';
+        const step = observe(
+          state,
+          { now, target: FREE, phase, speedRatio: 1, click: click(bpm), needsProof: true },
+          { newId: () => `s${seed}`, minPlaySeconds: 0.001 },
+        );
+        state = step.state;
+        if (step.ended) logged.push(step.ended);
+      };
+      const startStretch = () => {
+        closeStretch();
+        if (running && !silent) stretches.push({ start: now, end: null, proofs: [] });
+      };
+      const prove = () => {
+        state = proveSounding(state, now);
+        const stretch = open();
+        if (running && !silent && stretch && stretch.end === null) stretch.proofs.push(now);
+      };
+
+      for (let step = 0; step < 60; step++) {
+        const move = pick(9);
+        if (move === 0) {
+          // Play or Pause.
+          running = !running;
+          startStretch();
+          feed();
+        } else if (move === 1) {
+          bpm = 60 + pick(120);
+          startStretch();
+          feed();
+        } else if (move === 2) {
+          silent = !silent;
+          startStretch();
+          feed();
+        } else if (move === 3) {
+          // Asleep, or the sound taken: the clock alone.
+          now += SOUND_PROOF_GAP_MS + 1 + pick(3_600_000);
+        } else if (move === 4) {
+          // A stall inside the tolerance.
+          now += pick(SOUND_PROOF_GAP_MS + 1);
+        } else {
+          // Sounding (if it is): reports every 400 ms for a while. With the sound gone
+          // (`dead`), the clock moves and nothing is reported.
+          const reports = 1 + pick(40);
+          const dead = pick(6) === 0;
+          for (let report = 0; report < reports; report++) {
+            now += 400;
+            if (!dead) {
+              prove();
+              if (running && !silent) heard.ms += 400;
+            }
+          }
+        }
+      }
+      running = false;
+      closeStretch();
+      feed();
+      const counted = stretches.reduce((ms, stretch) => ms + countedOf(stretch), 0);
+      const recorded = logged.reduce((seconds, record) => seconds + record.durationSeconds, 0);
+      const stalls = stretches.length * 2 * SOUND_PROOF_GAP_MS;
+      return {
+        counted,
+        recorded,
+        heard: heard.ms,
+        logged,
+        proofs: stretches.flatMap((stretch) => stretch.proofs),
+        unheardStretches: stretches.filter(
+          (stretch) => stretch.proofs.length === 0 && stretch.end! > stretch.start,
+        ).length,
+        stalls,
+      };
+    }
+
+    const seeds = Array.from({ length: 400 }, (_, index) => index + 1);
+
+    it('every sitting is recorded as exactly what the rule counts, to the second', () => {
+      for (const seed of seeds) {
+        const { counted, recorded, logged } = sitting(seed);
+        // The minimum here is a millisecond, so every stop logs what it has: each row is
+        // rounded to a whole second, which is all the two sums may differ by.
+        expect(Math.abs(recorded - counted / 1000), `seed ${seed}`).toBeLessThanOrEqual(
+          0.5 * Math.max(1, logged.length),
+        );
+        if (counted === 0) expect(logged, `seed ${seed}`).toEqual([]);
+      }
+    });
+
+    it('the table is worth its name: sittings with sleeps, with stretches never heard, and with real minutes', () => {
+      const all = seeds.map(sitting);
+      expect(all.filter(({ heard }) => heard > 60_000).length).toBeGreaterThan(50);
+      expect(all.filter(({ unheardStretches }) => unheardStretches > 0).length).toBeGreaterThan(50);
+      expect(all.filter(({ recorded }) => recorded > 0).length).toBeGreaterThan(100);
+    });
+
+    it('a sitting in which nothing was ever reported records nothing, whatever was pressed', () => {
+      let silentSittings = 0;
+      for (const seed of seeds) {
+        const { proofs, recorded } = sitting(seed);
+        if (proofs.length > 0) continue;
+        silentSittings += 1;
+        expect(recorded, `seed ${seed}`).toBe(0);
+      }
+      // The table has such sittings: a rule that held for none of them proves nothing.
+      expect(silentSittings).toBeGreaterThan(0);
+    });
+
+    it('never more than was heard plus the tolerance either side of each stretch, and never less than was heard', () => {
+      for (const seed of seeds) {
+        const { recorded, heard, stalls, logged } = sitting(seed);
+        const slack = 0.5 * Math.max(1, logged.length);
+        expect(recorded * 1000, `seed ${seed}: more than heard`).toBeLessThanOrEqual(
+          heard + stalls + slack * 1000,
+        );
+        // Each run of reports starts 400 ms after the event before it, which the rule may not count.
+        expect(recorded * 1000, `seed ${seed}: real practice lost`).toBeGreaterThanOrEqual(
+          heard - 60 * 400 - slack * 1000,
+        );
+      }
+    });
+  });
+});

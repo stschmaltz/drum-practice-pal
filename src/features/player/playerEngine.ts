@@ -33,8 +33,12 @@ export type EngineEvents = {
   rendered: undefined;
   /** The synth started or stopped producing sound. */
   stateChanged: { playing: boolean };
-  /** Playback position; frequent while playing, and once after each seek. */
-  position: { tick: number };
+  /**
+   * Playback position; frequent while playing, and once after each seek. `seek` marks
+   * one reported for a move (a seek, a stop's return to the start, a change of speed):
+   * no sample was played for it, so it says nothing about sound (23 Test round 2).
+   */
+  position: { tick: number; seek?: boolean };
   /** The end of the song or range was reached. With looping on, once per pass. */
   finished: undefined;
   error: { error: unknown };

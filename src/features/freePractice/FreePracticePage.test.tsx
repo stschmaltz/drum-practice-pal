@@ -2029,3 +2029,265 @@ describe('every line has its row from the first render (QA issues 2 and 4)', () 
     ).toBe(true);
   });
 });
+
+// 23 Test, round 2: the fix round's guard, its line and its rows, from the other side.
+describe('with the sound gone while the player says it plays (23 Test round 2)', () => {
+  /** The clock alone moves and the synth reports nothing. */
+  const unheard = (count: number) => vi.setSystemTime(Date.now() + count * 1000);
+
+  it('Play and Pause ten times, four seconds each, with nothing ever reported: no session, and today’s line claims nothing', async () => {
+    const { user, answer, leave } = await openPage();
+    for (let go = 0; go < 10; go++) {
+      await user.click(playButton());
+      answer(true);
+      unheard(4);
+      await user.click(playButton());
+      answer(false);
+      unheard(3);
+    }
+    await settle();
+
+    expect(logged()).toEqual([]);
+    expect(today()).toHaveTextContent('');
+    leave();
+    await settle();
+    expect(logged()).toEqual([]);
+  });
+
+  it('the tempo tapped for a minute with the sound gone since the sleep: every tap sets the tempo, and none of them is practice', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await play();
+    seconds(40);
+    // Asleep, then awake with the sound taken; the drummer taps along to find out why it is quiet.
+    unheard(30 * 60);
+    const tempos = new Set<string>();
+    for (let tap = 0; tap < 70; tap++) {
+      await user.click(step('Tap tempo'));
+      tempos.add(bpm().textContent ?? '');
+      unheard(tap % 2 === 0 ? 0.4 : 0.6);
+    }
+    // The taps really moved the tempo: each change is a new stretch the tracker hears of.
+    expect(tempos.size).toBeGreaterThan(2);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 40, bpm: 120 });
+  });
+
+  it('the tempo stepped, the meter changed and the volume turned down and up, each a few seconds apart, with nothing reported: none of it is counted', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await play();
+    seconds(40);
+    unheard(30 * 60);
+    for (let round = 0; round < 5; round++) {
+      await user.click(step('Faster by 1 BPM'));
+      unheard(3);
+      await user.click(meterRadio(round % 2 === 0 ? '3/4' : '4/4'));
+      unheard(3);
+      setVolume(0);
+      unheard(1);
+      setVolume(60);
+      unheard(3);
+    }
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({
+      duration_seconds: 40,
+      bpm: 120,
+      beats_per_bar: 4,
+      beat_unit: 4,
+    });
+  });
+
+  it('heard again after all that, the session carries on from there: one row, of what was heard', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await play();
+    seconds(40);
+    unheard(30 * 60);
+    await user.click(step('Faster by 5 BPM'));
+    unheard(4);
+    // The sound is back at 125, four seconds after the press: inside the tolerance, so the
+    // stretch counts from the press now that it has been heard.
+    seconds(50);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 94, bpm: 125 });
+  });
+});
+
+describe('the silent line, attacked (23 Test round 2)', () => {
+  const uncounted = () => screen.getByTestId('free-uncounted');
+
+  it('is said anew each time the click runs at 0, and never while it is heard: down, up and down again are two sayings', async () => {
+    const { play, seconds } = await openPage();
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(uncounted(), { childList: true, characterData: true, subtree: true });
+    /** Whether the region's words changed since the last look: what a screen reader would read. */
+    const changed = () => observer.takeRecords().length > 0;
+    await play();
+    seconds(10);
+    expect(changed()).toBe(false);
+
+    setVolume(0);
+    expect([changed(), uncounted().textContent]).toEqual([true, SILENT_UNCOUNTED_COPY]);
+    seconds(10);
+    expect(changed()).toBe(false);
+    setVolume(35);
+    expect([changed(), uncounted().textContent]).toEqual([true, '']);
+    seconds(10);
+    setVolume(0);
+    expect([changed(), uncounted().textContent]).toEqual([true, SILENT_UNCOUNTED_COPY]);
+    // Standing at 0, or set to 0 again, changes nothing: it is not read a second time.
+    seconds(10);
+    setVolume(0);
+    expect(changed()).toBe(false);
+    observer.disconnect();
+  });
+
+  it('with the volume at 0 before Play, nothing is said until the player says it plays, and it is said from then', async () => {
+    const { user, answer } = await openPage();
+    setVolume(0);
+    expect(uncounted()).toBeEmptyDOMElement();
+
+    await user.click(playButton());
+    // Asked to play, not playing yet: nothing runs, so there is nothing to say.
+    expect(uncounted()).toBeEmptyDOMElement();
+    answer(true);
+
+    expect(uncounted()).toHaveTextContent(SILENT_UNCOUNTED_COPY);
+  });
+
+  it('paused while silent, the line goes with the click; Play again at 0 says it again', async () => {
+    const { play, pause, seconds } = await openPage();
+    setVolume(0);
+    await play();
+    seconds(30);
+    await pause();
+    expect(uncounted()).toBeEmptyDOMElement();
+
+    await play();
+    expect(uncounted()).toHaveTextContent(SILENT_UNCOUNTED_COPY);
+    await pause();
+    await settle();
+    expect(logged()).toEqual([]);
+  });
+
+  it('the line and the count agree at every step of a sitting: only the seconds it was not said, with the click running, are logged', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    let counted = 0;
+    /** Ten seconds pass; they count exactly when the click runs and the line is not said. */
+    const tenSeconds = (running: boolean) => {
+      const lineSaid = uncounted().textContent !== '';
+      expect(lineSaid, 'the line is only ever said while the click runs').toBe(lineSaid && running);
+      if (running && !lineSaid) counted += 10;
+      seconds(10);
+    };
+
+    await play();
+    tenSeconds(true);
+    setVolume(0);
+    tenSeconds(true);
+    await user.click(step('Faster by 5 BPM'));
+    tenSeconds(true);
+    setVolume(5);
+    tenSeconds(true);
+    await user.click(meterRadio('6/8'));
+    setVolume(0);
+    tenSeconds(true);
+    await pause();
+    tenSeconds(false);
+    setVolume(80);
+    tenSeconds(false);
+    await play();
+    tenSeconds(true);
+    setVolume(0);
+    tenSeconds(true);
+    setVolume(100);
+    tenSeconds(true);
+    await pause();
+
+    // 10 heard, 20 silent, 10 heard, 10 silent, paused for 20, 10 heard, 10 silent, 10 heard:
+    // 40 seconds, under the minimum until the second run, so one row.
+    expect(counted).toBe(40);
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    await settle();
+    expect(logged().map((row) => row.duration_seconds)).toEqual([40]);
+  });
+
+  describe('left running', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      vi.setSystemTime(T0);
+      window.__drumPalFreeIdleMs = 60 * 60 * 1000;
+    });
+    const minutes = (count: number) =>
+      act(() => engines[0]!.runFor(count * 60_000, (stepMs) => vi.advanceTimersByTime(stepMs)));
+
+    it('silent for the whole hour it still pauses itself: the silent line gives way to the pause’s, today’s line is back, and nothing is recorded', async () => {
+      serve({ free: [freeRow({ started_at: new Date(T0 - 3_600_000).toISOString() })] });
+      const { engine, play, answer } = await openPage();
+      await waitFor(() => expect(today()).toHaveTextContent(todayLine(600)!));
+      setVolume(0);
+      await play();
+      expect(uncounted()).toHaveTextContent(SILENT_UNCOUNTED_COPY);
+      expect(today()).not.toBeVisible();
+
+      minutes(60);
+      expect(engine.stop).toHaveBeenCalledTimes(1);
+      answer(false);
+
+      expect(screen.getByTestId('idle-paused')).toHaveTextContent(IDLE_PAUSED_COPY);
+      expect(uncounted()).toBeEmptyDOMElement();
+      expect(today()).toBeVisible();
+      expect(today()).toHaveTextContent(todayLine(600)!);
+      await settle();
+      expect(logged()).toEqual([]);
+    });
+
+    it('every row full at once: today’s line, the pause nobody pressed and a session kept on this device, each in its own row', async () => {
+      const queryClient = testQueryClient();
+      queryClient.setQueryData(['settings', USER], settingsRow);
+      queryClient.setQueryData(sessionKeys.every(USER), [
+        { kind: 'free', ...freeRow({ started_at: new Date(T0 - 3_600_000).toISOString() }) },
+      ]);
+      act(() => onlineManager.setOnline(false));
+      const { engine, play, answer } = await openPage({ queryClient });
+      const [todayRow, idleRow, noticeRow] = Array.from(screen.getByTestId('free-status').children);
+
+      await play();
+      minutes(60);
+      expect(engine.stop).toHaveBeenCalledTimes(1);
+      answer(false);
+
+      const kept = await screen.findByTestId('session-waiting');
+      expect(todayRow).toContainElement(today());
+      expect(today()).toHaveTextContent(todayLine(600)!);
+      expect(idleRow).toHaveTextContent(IDLE_PAUSED_COPY);
+      expect(noticeRow).toContainElement(kept);
+      // Three rows, three lines, and no line in another's row.
+      expect(todayRow).not.toHaveTextContent(IDLE_PAUSED_COPY);
+      expect(idleRow).not.toContainElement(kept);
+      expect(Array.from(screen.getByTestId('free-status').children).slice(0, 3)).toEqual([
+        todayRow,
+        idleRow,
+        noticeRow,
+      ]);
+      act(() => onlineManager.setOnline(true));
+    });
+  });
+});
+
+describe('the page’s heading (23 Test round 2)', () => {
+  it('is a level-one heading for a screen reader whatever the window: left out of the drawing only by a class', async () => {
+    await openPage();
+    const heading = screen.getByRole('heading', { level: 1, name: 'Free practice' });
+
+    // Drawn in a tall window, a pixel in any other: never `hidden`, never out of the tree.
+    expect(heading).toHaveClass('sr-only', 'tall:not-sr-only');
+    expect(heading).not.toHaveAttribute('hidden');
+    expect(heading).not.toHaveAttribute('aria-hidden');
+    expect(heading.closest('[inert], [aria-hidden="true"], [hidden]')).toBeNull();
+  });
+});

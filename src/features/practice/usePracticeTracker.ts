@@ -359,7 +359,10 @@ export function usePracticeTracker(
   // not through a render: a hidden page may draw nothing for minutes.
   useEffect(() => {
     if (!player || !isFree) return;
-    return player.on('position', () => {
+    return player.on('position', ({ seek }) => {
+      // The synth also reports where it moved to (a change of tempo, a stop's return to
+      // the start), sound or no sound: only a position for samples played is proof.
+      if (seek) return;
       tracker.current = proveSounding(tracker.current, trackerNow());
     });
   }, [player, isFree, trackerNow]);

@@ -157,7 +157,8 @@ export interface PlayerSnapshot extends PlayerOptions {
 export type CountInCause = 'start' | 'repeat';
 
 export type PlayerEvents = {
-  position: { tick: number; barNumber: number | null };
+  /** `seek`: reported for a move, not for sound played (`EngineEvents.position`). */
+  position: { tick: number; barNumber: number | null; seek?: boolean };
   barChanged: { barNumber: number | null };
   /**
    * A loop pass ended and playback went back to the range start. With a
@@ -815,12 +816,12 @@ export class PlayerService {
       this.update({ status: playing ? 'playing' : 'ready', countIn: null });
       this.wakeLock.setActive(playing);
     });
-    engine.on('position', ({ tick }) => {
+    engine.on('position', ({ tick, seek }) => {
       if (this.disposed || this.isOutsideRange(tick) || this.isStaleAfterSeek(tick)) return;
       this.lastTick = tick;
       const barIndex = barIndexAtTick(this.bars, tick);
       const barNumber = barIndex === null ? this.snapshot.barNumber : barIndex + 1;
-      this.events.emit('position', { tick, barNumber });
+      this.events.emit('position', seek ? { tick, barNumber, seek } : { tick, barNumber });
       this.moveToBar(barNumber);
     });
     engine.on('finished', () => {

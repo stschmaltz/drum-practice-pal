@@ -2,7 +2,7 @@ import { AuthRetryableFetchError } from '@supabase/supabase-js';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { onlineManager } from '@tanstack/react-query';
 import { clearOfflineData } from '@/features/offline/offlineData';
-import { offlineDb } from '@/features/offline/offlineDb';
+import { offlineDb, type OutboxEntry } from '@/features/offline/offlineDb';
 import { outboxEntries } from '@/features/offline/outbox';
 import { useOutboxReplay } from '@/features/offline/useOutboxReplay';
 import { hasUnsentWrites, useHasUnsentWrites } from '@/features/offline/unsentWrites';
@@ -21,6 +21,7 @@ import { loopPlayer, usePlayerSnapshot } from '@/test/loopPlayer';
 import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import { sessionKeys } from './sessionKeys';
 import type { PracticeSession } from './sessions';
+import type { TrackedRecord } from './sessionTracker';
 import type { WholeSong } from './trackerFeed';
 import { usePracticeTracker } from './usePracticeTracker';
 
@@ -2041,6 +2042,104 @@ describe('free practice (Unit 23)', () => {
     await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]));
   });
 
+  // 23 Test, round 2 (after the merge with Unit 22): one outbox, every kind of session in it.
+  it.each([false, true])(
+    'a loop’s, a whole song’s and a free session left by an earlier page are each sent to their own table by the replay, once (StrictMode: %s)',
+    async (strict) => {
+      const startedAt = '2026-11-22T18:00:00.000Z';
+      const left = (record: TrackedRecord, userId = USER): OutboxEntry => ({
+        kind: 'session',
+        id: record.id,
+        userId,
+        queuedAt: T0,
+        record,
+      });
+      await offlineDb.outbox.bulkPut([
+        // A loop's record as every build has written it: no `kind` at all.
+        left({
+          id: 'loop-left',
+          loopId: 'loop-a',
+          startedAt,
+          durationSeconds: 120,
+          speedRatio: 0.8,
+          repeats: 9,
+        }),
+        left({
+          kind: 'free',
+          id: 'free-left',
+          startedAt,
+          durationSeconds: 300,
+          bpm: 88,
+          beatsPerBar: 5,
+          beatUnit: 4,
+        }),
+        left({
+          kind: 'song',
+          id: 'song-left',
+          songId: 'song-1',
+          source: 'original',
+          startedAt,
+          durationSeconds: 200,
+          speedRatio: 1,
+        }),
+        // Another user's free practice on the same device: not this sign-in's to send.
+        left(
+          {
+            kind: 'free',
+            id: 'free-theirs',
+            startedAt,
+            durationSeconds: 60,
+            bpm: 60,
+            beatsPerBar: 4,
+            beatUnit: 4,
+          },
+          'user-2',
+        ),
+      ]);
+      const queryClient = testQueryClient();
+      renderHook(() => useOutboxReplay(), {
+        wrapper: wrapperFor(queryClient, signedInAs(USER)),
+        reactStrictMode: strict,
+      });
+
+      const sentTo = (table: string) =>
+        queryResult.mock.calls
+          .map(([call]) => call)
+          .filter((call) => call.table === table && opArgs(call, 'upsert'))
+          .map((call) => opArgs(call, 'upsert')?.[0] as Record<string, unknown>);
+      await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]));
+      await settle();
+
+      expect(sentTo('practice_sessions')).toEqual([
+        {
+          id: 'loop-left',
+          user_id: USER,
+          loop_id: 'loop-a',
+          started_at: '2026-11-22T18:00:00.000Z',
+          duration_seconds: 120,
+          speed_ratio: 0.8,
+          repeats: 9,
+        },
+      ]);
+      expect(sentTo('free_sessions')).toEqual([
+        {
+          id: 'free-left',
+          user_id: USER,
+          started_at: '2026-11-22T18:00:00.000Z',
+          duration_seconds: 300,
+          bpm: 88,
+          beats_per_bar: 5,
+          beat_unit: 4,
+        },
+      ]);
+      expect(sentTo('song_sessions')).toEqual([
+        expect.objectContaining({ id: 'song-left', user_id: USER, source: 'original' }),
+      ]);
+      // The other user's stays where it is, unsent and unread.
+      expect((await offlineDb.outbox.toArray()).map((entry) => entry.id)).toEqual(['free-theirs']);
+    },
+  );
+
   describe('what must not be recorded', () => {
     it('a click running at volume 0 counts nothing, and raising it carries the session on', async () => {
       const view = renderFree();
@@ -2492,6 +2591,319 @@ describe('free practice (Unit 23)', () => {
 
       expect(freeLogged()).toEqual([]);
       expect((await offlineDb.outbox.toArray()).map((entry) => entry.userId)).toEqual([USER]);
+    });
+  });
+
+  // 23 Test, round 2. The proof of sound from the other side: what could still be counted
+  // with nothing sounding, and what real practice could be lost.
+  describe('proof of sound, attacked (23 Test round 2)', () => {
+    /** The clock alone moves and the synth reports nothing: the sound is gone, the player says it plays. */
+    const unheard = (view: ReturnType<typeof renderFree>, count: number) => view.asleep(count);
+    /** A position the engine reports for a move (a seek, a stop, a change of tempo): no samples played. */
+    const seekReported = (view: ReturnType<typeof renderFree>) =>
+      act(() => view.engine.fire('position', { tick: 0, seek: true }));
+
+    it('the sound gone from the first Play: ten goes of four seconds are no session, and nothing waits on the device', async () => {
+      const view = renderFree();
+      for (let go = 0; go < 10; go++) {
+        view.play();
+        unheard(view, 4);
+        view.pause();
+        unheard(view, 6);
+      }
+      view.hook.unmount();
+      await settle();
+
+      expect(freeLogged()).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(await outboxEntries(USER)).toEqual([]);
+    });
+
+    it('after a sleep with the sound gone, the tempo stepped every four seconds for a minute: the session is what was heard, at the BPM it was heard at', async () => {
+      const view = renderFree(click(100));
+      view.play();
+      view.seconds(40);
+      view.asleep(30 * 60);
+      for (let press = 0; press < 15; press++) {
+        view.hook.rerender({ click: click(101 + press) });
+        unheard(view, 4);
+      }
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 40, bpm: 100 });
+    });
+
+    it('a change of tempo is reported by the synth as a move, and a move is no proof: the same presses with those reports add nothing', async () => {
+      const view = renderFree(click(100));
+      view.play();
+      view.seconds(40);
+      view.asleep(30 * 60);
+      for (let press = 0; press < 15; press++) {
+        view.hook.rerender({ click: click(101 + press) });
+        // alphaTab reports the position it moved to for the new tempo, sound or no sound.
+        seekReported(view);
+        unheard(view, 4);
+      }
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 40, bpm: 100 });
+    });
+
+    it('nor is the move back to the start that a stop reports: Play and Pause with the sound gone, each stop’s report landing first', async () => {
+      const view = renderFree();
+      for (let go = 0; go < 10; go++) {
+        view.play();
+        unheard(view, 4);
+        // The stop's own report reaches the page before the page has drawn the stop.
+        seekReported(view);
+        view.pause();
+        unheard(view, 6);
+      }
+      view.hook.unmount();
+      await settle();
+
+      expect(freeLogged()).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('with effects run twice (StrictMode) a move is still no proof, and the sound still is', async () => {
+      const view = renderFree(click(100), { strict: true });
+      view.play();
+      view.seconds(40);
+      view.asleep(30 * 60);
+      for (let press = 0; press < 10; press++) {
+        view.hook.rerender({ click: click(101 + press) });
+        seekReported(view);
+        unheard(view, 4);
+      }
+      view.seconds(20);
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      await settle();
+      // Forty seconds at 100, then the last press's stretch once it was heard: its four
+      // seconds of trust and twenty of sound at 110. One row, sent once.
+      expect(freeLogged()).toEqual([expect.objectContaining({ duration_seconds: 64, bpm: 100 })]);
+    });
+
+    it('a move reported while it really sounds changes nothing: a minute with a seek every second is a minute', async () => {
+      const view = renderFree();
+      view.play();
+      for (let second = 0; second < 60; second++) {
+        view.seconds(1);
+        seekReported(view);
+      }
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 60 });
+    });
+
+    it('the volume turned down and up again and again with the sound gone adds nothing', async () => {
+      const view = renderFree();
+      view.play();
+      view.seconds(40);
+      view.asleep(30 * 60);
+      for (let turn = 0; turn < 12; turn++) {
+        view.hook.rerender({ click: click(120), silent: true });
+        unheard(view, 1);
+        view.hook.rerender({ click: click(120), silent: false });
+        unheard(view, 4);
+      }
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 40 });
+    });
+
+    it('a stall inside the tolerance keeps its time, and one outside it loses only itself', async () => {
+      const view = renderFree();
+      view.play();
+      view.seconds(20);
+      // A metronome sound's rebuild, a busy main thread: nothing reported for four seconds.
+      unheard(view, 4);
+      view.seconds(20);
+      // And for six: longer than anything measured with the click really going.
+      unheard(view, 6);
+      view.seconds(20);
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 64 });
+    });
+
+    it('three short goes with two sleeps and a pause between them add up to one session of what was heard', async () => {
+      const view = renderFree();
+      view.play();
+      view.seconds(20);
+      view.asleep(30 * 60);
+      view.seconds(5);
+      view.asleep(60 * 60);
+      view.pause();
+      await settle();
+      // 25 seconds heard: nothing yet, however long the clock ran.
+      expect(freeLogged()).toEqual([]);
+
+      view.play();
+      view.seconds(10);
+      view.pause();
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({
+        started_at: '2026-11-23T18:00:00.000Z',
+        duration_seconds: 35,
+      });
+    });
+
+    it('hidden as the first thing after the sleep, then the page left: the keepalive row is what was heard', async () => {
+      const view = renderFree();
+      view.play();
+      view.seconds(45);
+      view.asleep(30 * 60);
+      setVisibility('hidden');
+      await settle();
+      expect(fetchMock).not.toHaveBeenCalled();
+      firePageEvent('pagehide');
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(keptAlive()).toEqual([expect.objectContaining({ duration_seconds: 45 })]);
+    });
+
+    it('a sign-out the server forces as the first thing after the sleep keeps only what was heard, for that user', async () => {
+      localStorage.setItem(FAKE_AUTH_STORAGE_KEY, JSON.stringify(fakeSession(USER)));
+      const view = renderFree(click(132));
+      view.play();
+      view.seconds(45);
+      view.asleep(8 * 60 * 60);
+
+      localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+      fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+      view.queryClient.clear();
+      void clearOfflineData();
+      view.hook.unmount();
+      await settle();
+      await settle();
+
+      expect(freeLogged()).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(await offlineDb.outbox.toArray()).toEqual([
+        expect.objectContaining({
+          userId: USER,
+          record: expect.objectContaining({
+            kind: 'free',
+            durationSeconds: 45,
+            bpm: 132,
+          }) as unknown,
+        }),
+      ]);
+    });
+
+    it('a player handed over after the screen opened (alphaTab still loading) is listened to from then on', async () => {
+      const { engine, player } = loopPlayer();
+      const hook = renderHook(
+        ({ ready }: { ready: boolean }) =>
+          usePracticeTracker(ready ? player : null, usePlayerSnapshot(player), null, null, {
+            click: click(120),
+          }),
+        {
+          wrapper: wrapperFor(testQueryClient(), signedInAs(USER)),
+          initialProps: { ready: false },
+        },
+      );
+      hook.rerender({ ready: true });
+      act(() => {
+        player.play();
+        engine.fire('stateChanged', { playing: true });
+      });
+      act(() => engine.runFor(40_000));
+      act(() => {
+        player.pause();
+        engine.fire('stateChanged', { playing: false });
+      });
+
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 40 });
+    });
+
+    describe('loops, the tab and recordings are exactly as before: the clock, whatever the synth reports', () => {
+      it('a loop: reports, ten minutes with none, reports again, and all of it is counted', async () => {
+        const view = renderTracker();
+        view.loopBars5To8();
+        view.play();
+        act(() => view.engine.runFor(20_000));
+        view.seconds(600);
+        act(() => view.engine.runFor(20_000));
+        view.pause();
+
+        await waitFor(() => expect(logged()).toHaveLength(1));
+        expect(logged()[0]).toMatchObject({ duration_seconds: 640 });
+      });
+
+      it('a loop’s short goes still add up with nothing reported in any of them', async () => {
+        const view = renderTracker();
+        view.loopBars5To8();
+        for (let go = 0; go < 8; go++) view.playFor(4);
+
+        await waitFor(() => expect(logged()).toHaveLength(1));
+        expect(logged()[0]).toMatchObject({ duration_seconds: 32 });
+      });
+
+      it('the tab’s whole song: the same', async () => {
+        const { engine, player } = loopPlayer();
+        const hook = renderHook(
+          () =>
+            usePracticeTracker(player, usePlayerSnapshot(player), null, {
+              songId: 'song-1',
+              recording: null,
+            }),
+          { wrapper: wrapperFor(testQueryClient(), signedInAs(USER)) },
+        );
+        act(() => {
+          player.play();
+          engine.fire('stateChanged', { playing: true });
+        });
+        act(() => engine.runFor(20_000));
+        vi.setSystemTime(Date.now() + 600_000);
+        act(() => {
+          player.pause();
+          engine.fire('stateChanged', { playing: false });
+        });
+
+        const songRows = () =>
+          queryResult.mock.calls
+            .map(([call]) => call)
+            .filter((call) => call.table === 'song_sessions' && opArgs(call, 'upsert'))
+            .map((call) => opArgs(call, 'upsert')?.[0] as Record<string, unknown>);
+        await waitFor(() => expect(songRows()).toHaveLength(1));
+        expect(songRows()[0]).toMatchObject({ source: 'tab', duration_seconds: 620 });
+        hook.unmount();
+      });
+
+      it('a recording playing on a hidden page: its time is the video’s say, with the tab’s synth reporting nothing', async () => {
+        const { player } = loopPlayer();
+        const recording = (playing: boolean): WholeSong => ({
+          songId: 'song-1',
+          recording: { source: 'original', playing, buffering: false, rate: 1 },
+        });
+        const hook = renderHook(
+          ({ wholeSong }: { wholeSong: WholeSong }) =>
+            usePracticeTracker(player, usePlayerSnapshot(player), null, wholeSong),
+          {
+            wrapper: wrapperFor(testQueryClient(), signedInAs(USER)),
+            initialProps: { wholeSong: recording(true) },
+          },
+        );
+        setVisibility('hidden');
+        vi.setSystemTime(Date.now() + 600_000);
+        hook.rerender({ wholeSong: recording(false) });
+
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        expect(keptAlive()).toEqual([
+          expect.objectContaining({ source: 'original', duration_seconds: 600 }),
+        ]);
+      });
     });
   });
 });

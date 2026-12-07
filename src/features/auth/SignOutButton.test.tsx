@@ -15,10 +15,12 @@ import {
 } from '@/test/fakeSupabase';
 import { songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
+import { outsideKeys } from '@/features/outside/outsideKeys';
 import { songLinkKeys } from '@/features/recordings/songLinkKeys';
 import { offlineDb, type OutboxEntry } from '@/features/offline/offlineDb';
 import { settingsKeys } from '@/features/settings/useSettings';
 import { sessionKeys } from '@/features/practice/sessionKeys';
+import type { TrackedRecord } from '@/features/practice/sessionTracker';
 import { useLogSession } from '@/features/practice/useSessions';
 import { buttonClass, cardClass, dangerButtonClass, dangerPanelClass } from '@/components/styles';
 import { expectLocked, expectUnlocked } from '@/test/locked';
@@ -1120,5 +1122,162 @@ describe('Sign out anyway, where it is and what is said', () => {
       await settle();
       expect(elsewhere).toHaveFocus();
     });
+  });
+});
+
+// Units 21, 22 and 23 each added a kind of practice, and were merged after one another.
+// Signing out must lose none of them: a whole song's and free practice's sessions wait in
+// the outbox like a loop's, and practice added by hand (Unit 22) is a save with no entry.
+describe('Sign out with every kind of practice waiting (Units 21, 22 and 23 together)', () => {
+  const startedAt = '2026-12-06T18:00:00.000Z';
+  const loopRecord = (id: string): TrackedRecord => ({
+    id,
+    loopId: 'loop-1',
+    startedAt,
+    durationSeconds: 45,
+    speedRatio: 0.8,
+    repeats: 3,
+  });
+  const songRecord = (id: string): TrackedRecord => ({
+    kind: 'song',
+    id,
+    songId: 'song-1',
+    source: 'original',
+    startedAt,
+    durationSeconds: 240,
+    speedRatio: 1,
+  });
+  const freeRecord = (id: string): TrackedRecord => ({
+    kind: 'free',
+    id,
+    startedAt,
+    durationSeconds: 600,
+    bpm: 96,
+    beatsPerBar: 6,
+    beatUnit: 8,
+  });
+  const waiting = (record: TrackedRecord, userId = 'user-1'): OutboxEntry => ({
+    kind: 'session',
+    id: record.id,
+    userId,
+    queuedAt: 2,
+    record,
+  });
+  /** A write of `mutationKey` the server hasn't answered yet; `answer()` lets it land. */
+  function pendingWrite(queryClient: QueryClient, mutationKey: readonly unknown[]) {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    void queryClient
+      .getMutationCache()
+      .build(queryClient, { mutationKey, mutationFn: () => answered })
+      .execute(undefined);
+    return () => act(() => answer());
+  }
+  const question = () => screen.getByRole('group', { name: 'Sign out anyway' });
+  const lines = () =>
+    within(question())
+      .getAllByRole('listitem')
+      .map((line) => line.textContent);
+  const queuedIds = async () => (await offlineDb.outbox.toArray()).map((entry) => entry.id).sort();
+
+  it.each([
+    ['being added', outsideKeys.adds('user-1')],
+    ['being added or deleted', outsideKeys.writes('user-1')],
+  ])(
+    'Sign out is off while practice added by hand is still %s, and on once it has landed',
+    async (_case, key) => {
+      const queryClient = testQueryClient();
+      const answer = pendingWrite(queryClient, key);
+      renderRoutes(<Route path="/" element={<SignOutButton />} />, { queryClient });
+      const button = screen.getByRole('button', { name: 'Sign out' });
+      await waitFor(() => expect(button).toBeDisabled());
+      expect(screen.getByTestId('offline-note')).toHaveTextContent('still on their way');
+      fireEvent.click(button);
+      await settle();
+      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+
+      answer();
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+      await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+    },
+  );
+
+  it('a free session alone holds Sign out up, and is the one thing the question names', async () => {
+    await offlineDb.outbox.put(waiting(freeRecord('free-1')));
+    renderRoutes(<Route path="/" element={<SignOutButton />} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeDisabled();
+    await waitFor(() => expect(lines()).toEqual(['1 practice session']));
+  });
+
+  it('names a loop’s, a whole song’s and a free session as three practice sessions, and an entry still being added as a save in progress', async () => {
+    const queryClient = testQueryClient();
+    pendingWrite(queryClient, outsideKeys.adds('user-1'));
+    await offlineDb.outbox.bulkPut([
+      waiting(loopRecord('loop-session')),
+      waiting(songRecord('song-session')),
+      waiting(freeRecord('free-session')),
+      // Another user's free practice, kept on the same device: never counted here.
+      waiting(freeRecord('theirs'), 'u2'),
+    ]);
+    renderRoutes(<Route path="/" element={<SignOutButton />} />, { queryClient });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+
+    await waitFor(() =>
+      expect(lines()).toEqual(['3 practice sessions', 'A save that is still in progress']),
+    );
+  });
+
+  it('with only practice being added by hand, the question names the save and no session', async () => {
+    const queryClient = testQueryClient();
+    pendingWrite(queryClient, outsideKeys.adds('user-1'));
+    renderRoutes(<Route path="/" element={<SignOutButton />} />, { queryClient });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+
+    await waitFor(() => expect(lines()).toEqual(['A save that is still in progress']));
+  });
+
+  it('confirmed, it deletes the free session with the others it named, and leaves another user’s free session on the device', async () => {
+    await offlineDb.outbox.bulkPut([
+      waiting(loopRecord('loop-session')),
+      waiting(songRecord('song-session')),
+      waiting(freeRecord('free-session')),
+      waiting(freeRecord('theirs'), 'u2'),
+    ]);
+    renderRoutes(<Route path="/" element={<SignOutButton />} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+    await waitFor(() => expect(lines()).toEqual(['3 practice sessions']));
+    expect(await queuedIds()).toEqual(['free-session', 'loop-session', 'song-session', 'theirs']);
+
+    await userEvent.click(
+      within(question()).getByRole('button', { name: 'Sign out and lose them' }),
+    );
+
+    await waitFor(() =>
+      expect(fakeSupabase.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' }),
+    );
+    await waitFor(async () => expect(await queuedIds()).toEqual(['theirs']));
+  });
+
+  it('"Keep waiting" loses none of them: every kind is still on the device', async () => {
+    await offlineDb.outbox.bulkPut([
+      waiting(loopRecord('loop-session')),
+      waiting(songRecord('song-session')),
+      waiting(freeRecord('free-session')),
+    ]);
+    renderRoutes(<Route path="/" element={<SignOutButton />} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out anyway' }));
+    await waitFor(() => expect(lines()).toEqual(['3 practice sessions']));
+
+    await userEvent.click(within(question()).getByRole('button', { name: 'Keep waiting' }));
+    await settle();
+
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    expect(await queuedIds()).toEqual(['free-session', 'loop-session', 'song-session']);
   });
 });

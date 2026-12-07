@@ -267,3 +267,22 @@ describe('a metronome voice change while playing', () => {
     expect(api.play).not.toHaveBeenCalled();
   });
 });
+
+// 23 Test, round 2: free practice takes a position as proof that the click sounds, and
+// alphaTab reports one for every move too (a seek, a stop's return to the start, a change
+// of speed), with no sample played. The engine says which a position is.
+describe('what a reported position is', () => {
+  it('one for samples the output played is passed on as it is, and one for a move is marked a seek', () => {
+    const { engine, api, alphaTabPlays } = setup();
+    const reported: unknown[] = [];
+    engine.on('position', (position) => reported.push(position));
+    engine.play();
+    alphaTabPlays();
+
+    api.playerPositionChanged.fire({ currentTick: 960, isSeek: false });
+    api.playerPositionChanged.fire({ currentTick: 0, isSeek: true });
+    api.playerPositionChanged.fire({ currentTick: 10, isSeek: false });
+
+    expect(reported).toEqual([{ tick: 960 }, { tick: 0, seek: true }, { tick: 10 }]);
+  });
+});

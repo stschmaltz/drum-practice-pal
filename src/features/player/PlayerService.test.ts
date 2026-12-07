@@ -613,6 +613,23 @@ describe('PlayerService events', () => {
     expect(service.getSnapshot().barNumber).toBe(2);
   });
 
+  it('says which positions are a move’s (a seek, a stop, a change of speed) and not the sound’s', () => {
+    const { engine, service } = playing();
+    const positions = vi.fn();
+    service.on('position', positions);
+
+    engine.fire('position', { tick: 10 });
+    engine.fire('position', { tick: 0, seek: true });
+    engine.fire('position', { tick: 20, seek: false });
+
+    // Only a seek carries the mark: every other listener reads the position as before.
+    expect(positions.mock.calls).toEqual([
+      [{ tick: 10, barNumber: 1 }],
+      [{ tick: 0, barNumber: 1, seek: true }],
+      [{ tick: 20, barNumber: 1 }],
+    ]);
+  });
+
   it('reports a loop wrap while looping and finished otherwise', () => {
     const { engine, service } = playing();
     const wrapped = vi.fn();

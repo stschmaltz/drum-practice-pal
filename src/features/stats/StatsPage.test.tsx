@@ -3160,3 +3160,235 @@ describe('free practice on the Stats page (Unit 23)', () => {
     expect(alert).not.toHaveTextContent(/relation does not exist/);
   });
 });
+
+// Units 21, 22 and 23 were each tested on this page beside loops. After the merge the page
+// reads four tables into one list: this is all four at once (23 Test round 2).
+describe('every kind of practice on the Stats page at once (Units 21, 22 and 23 together)', () => {
+  const localDay = (daysBack: number) => {
+    const now = new Date();
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack);
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  };
+  const free = (id: string, started_at: string, duration_seconds: number) => ({
+    id,
+    started_at,
+    duration_seconds,
+    bpm: 96,
+    beats_per_bar: 6,
+    beat_unit: 8,
+  });
+  const outside = (id: string, daysBack: number, minutes: number, note: string | null = null) => ({
+    id,
+    practised_on: localDay(daysBack),
+    minutes,
+    note,
+    created_at: new Date().toISOString(),
+  });
+  const activeGroove = practiceLoop(LOOP, 'Groove', GROOVE_SONG);
+  // Six days running, three of them with no loop and no song:
+  // today a loop (10 min) and free practice (5); yesterday free practice alone (20);
+  // two days ago an entry alone (30); three days ago free practice (400 s) and an entry (20);
+  // four days ago the song played through (15); five days ago the loop (5).
+  const everyKind = () => ({
+    sessions: [session(daysAgo(0, 8), 600, 0.7, 20), session(daysAgo(5), 300, 0.6, 5)],
+    loops: [activeGroove],
+    songSessions: [
+      {
+        id: 'song-session-1',
+        song_id: GROOVE_SONG.id,
+        source: 'tab',
+        started_at: daysAgo(4),
+        duration_seconds: 900,
+        speed_ratio: 1,
+        song: { title: GROOVE_SONG.title },
+      },
+    ],
+    freeSessions: [
+      free('free-today', daysAgo(0, 9), 300),
+      free('free-yesterday', daysAgo(1), 1200),
+      free('free-3', daysAgo(3), 400),
+    ],
+    outside: [outside('out-2', 2, 30, 'Rehearsal'), outside('out-3', 3, 20)],
+  });
+  const timeRowTexts = () =>
+    within(screen.getByRole('list', { name: 'Practice time by song' }))
+      .getAllByRole('listitem')
+      .map((row) => row.textContent);
+
+  it('with nothing yet, offers all three ways on: add practice, go to Songs, or free practice', async () => {
+    serve({ sessions: [], loops: [] });
+    renderStats();
+
+    const emptyState = (await screen.findByText(/No practice yet/)).closest('div')!;
+    expect(screen.getByText(/No practice yet/)).toHaveTextContent(
+      'open a song and play it, practise a loop, play to the metronome in Free practice, or add practice you did away from the app.',
+    );
+    const addPractice = screen.getByRole('button', { name: 'Add practice' });
+    const songs = screen.getByRole('link', { name: 'Go to Songs' });
+    const freePractice = screen.getByRole('link', { name: 'Free practice' });
+    expect(songs).toHaveAttribute('href', '/');
+    expect(freePractice).toHaveAttribute('href', '/practice');
+    // In that order, and nothing else to press in the page's body.
+    const follows = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(addPractice, songs) && follows(songs, freePractice)).toBe(true);
+    expect(emptyState).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Period' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['only free practice', { freeSessions: [free('f', daysAgo(0, 9), 300)] }],
+    ['only practice added by hand', { outside: [outside('o', 0, 30)] }],
+    [
+      'only a whole song played through',
+      {
+        songSessions: [
+          {
+            id: 'ss',
+            song_id: 'gone',
+            source: 'original',
+            started_at: daysAgo(0, 9),
+            duration_seconds: 300,
+            speed_ratio: 1,
+            song: null,
+          },
+        ],
+      },
+    ],
+  ])('%s is history enough: the page is never the empty state for it', async (_name, rows) => {
+    serve({ sessions: [], loops: [], ...rows });
+    await openStats();
+
+    expect(screen.queryByText(/No practice yet/)).not.toBeInTheDocument();
+    expect(text('total-days')).toBe('1');
+    expect(screen.getByTestId('streak-line')).toHaveTextContent('On a 1-day streak.');
+  });
+
+  it('the week’s time and days are every kind’s, and the streak runs through the days with no loop and no song', async () => {
+    serve(everyKind());
+    await openStats();
+
+    // 600 + 300 + 1,200 + 1,800 + 400 + 1,200 + 900 + 300 seconds: 111 minutes, on six days.
+    expect([text('total-time'), text('total-days')]).toEqual(['1 h 51 min', '6']);
+    expect(text('streak-line')).toBe('On a 6-day streak. Your longest yet.');
+  });
+
+  it.each([
+    ['yesterday’s free practice (its only practice)', 'freeSessions', 'free-yesterday', '1-day'],
+    ['the entry of two days ago (its only practice)', 'outside', 'out-2', '2-day'],
+  ] as const)('without %s the streak ends at that day', async (_name, table, id, streak) => {
+    const rows = everyKind();
+    serve({ ...rows, [table]: rows[table].filter((row) => row.id !== id) });
+    await openStats();
+
+    expect(screen.getByTestId('streak-line')).toHaveTextContent(`On a ${streak} streak.`);
+  });
+
+  it('the day with free practice and an entry is one day, kept by either alone', async () => {
+    const rows = everyKind();
+    serve({ ...rows, outside: rows.outside.filter((row) => row.id !== 'out-3') });
+    await openStats();
+    expect(screen.getByTestId('streak-line')).toHaveTextContent('On a 6-day streak.');
+    expect(text('total-days')).toBe('6');
+  });
+
+  it('where the time went: free practice among the songs by its time, "Outside the app" last and muted, the bars scaled to the longest named row, and the rows add up to the total', async () => {
+    serve(everyKind());
+    await openStats();
+
+    // Free practice 1,900 s, the song 1,800 s (its loop twice and once played through), 50 min added by hand.
+    expect(timeRowTexts()).toEqual([
+      'Free practice31 min',
+      'Groove 12030 min',
+      'Outside the app50 min',
+    ]);
+    const list = screen.getByRole('list', { name: 'Practice time by song' });
+    expect(
+      within(list)
+        .getAllByTestId('song-bar')
+        .map((bar) => bar.style.width),
+    ).toEqual(['100%', '94.74%', '100%']);
+    expect(within(list).getAllByTestId('free-time')).toHaveLength(1);
+    expect(within(list).queryByText(/^Other/)).not.toBeInTheDocument();
+    // 1,900 + 1,800 + 3,000 seconds is the 6,700 the totals count.
+    expect(text('total-time')).toBe('1 h 51 min');
+  });
+
+  it('with "Other" there too: free practice, the songs, then "Other", then "Outside the app"', async () => {
+    const rows = everyKind();
+    // Seven more songs with a loop each, practised yesterday for 1 to 7 minutes.
+    const more = [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+      loop: practiceLoop(`bbbbbbbb-bbbb-4bbb-8bbb-00000000000${n}`, `Loop ${n}`, {
+        id: `song-${n}`,
+        title: `Song ${n}`,
+      }),
+      minutes: n,
+    }));
+    serve({
+      ...rows,
+      loops: [activeGroove, ...more.map(({ loop }) => loop)],
+      sessions: [
+        ...rows.sessions,
+        ...more.map(({ loop, minutes }) => session(daysAgo(1, 10), minutes * 60, 0.8, 1, loop.id)),
+      ],
+    });
+    await openStats();
+
+    expect(timeRowTexts()).toEqual([
+      'Free practice31 min',
+      'Groove 12030 min',
+      'Song 77 min',
+      'Song 66 min',
+      'Song 55 min',
+      'Song 44 min',
+      // Songs 3, 2 and 1: six minutes between them.
+      'Other (3 songs)6 min',
+      'Outside the app50 min',
+    ]);
+  });
+
+  it('the records name the longest session for what it was, and the best day adds every kind on it', async () => {
+    serve(everyKind());
+    await openStats('/stats?range=all');
+
+    // The half hour added by hand is the longest; three days ago was 400 s and 20 min: 26 min.
+    expect(text('record-session')).toBe('30 min');
+    expect(text('record-session-when')).toMatch(/^Outside the app · Rehearsal, /);
+    expect(text('record-day')).toBe('30 min');
+    expect(text('record-streak')).toBe('6 days');
+    // Loop progress is the loop's alone: two days, whatever else was practised.
+    expect(progressRows()).toHaveLength(1);
+    expect(progressRows()[0]).toHaveTextContent('2 days');
+  });
+
+  it('"Add practice" says the app’s own time that day with free practice in it, and what was already added', async () => {
+    serve(everyKind());
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    const form = screen.getByRole('form', { name: 'Add practice' });
+
+    // Today: the loop's ten minutes and five of free practice.
+    expect(within(form).getByTestId('in-app-that-day')).toHaveTextContent(
+      'In the app that day: 15 min',
+    );
+    expect(within(form).queryByTestId('added-that-day')).not.toBeInTheDocument();
+
+    // Yesterday was free practice and nothing else: all of it is the app's own.
+    await user.click(within(form).getByRole('radio', { name: 'Yesterday' }));
+    expect(within(form).getByTestId('in-app-that-day')).toHaveTextContent(
+      'In the app that day: 20 min',
+    );
+    expect(within(form).queryByTestId('added-that-day')).not.toBeInTheDocument();
+  });
+
+  it('"Added by you" lists the entries alone: free practice is the app’s, never the drummer’s word', async () => {
+    serve(everyKind());
+    await openStats();
+
+    const entries = within(screen.getByTestId('added-by-you')).getAllByTestId('added-entry');
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toHaveTextContent(/30 min · Rehearsal/);
+    expect(screen.getByTestId('added-by-you')).not.toHaveTextContent(/Free practice/);
+  });
+});
