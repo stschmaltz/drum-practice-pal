@@ -10,7 +10,7 @@ import { DAY_SPEED_NOTE } from '@/features/practice/sessions';
 import { useAllSessions } from '@/features/practice/useSessions';
 import { failureCopy } from '@/lib/errorCopy';
 import { waitsForNetwork } from '@/lib/network';
-import { SONGS_PATH } from '@/lib/routes';
+import { FREE_PRACTICE_PATH, SONGS_PATH } from '@/lib/routes';
 import { badgeProgress } from './badges';
 import { BadgeSection } from './BadgeSection';
 import { DailyMinutesChart } from './DailyMinutesChart';
@@ -80,13 +80,18 @@ export function StatsPage() {
       <EmptyState
         icon="chart"
         action={
-          <Link to={SONGS_PATH} className={linkClass}>
-            Go to Songs
-          </Link>
+          <div className="flex flex-wrap gap-x-6">
+            <Link to={SONGS_PATH} className={linkClass}>
+              Go to Songs
+            </Link>
+            <Link to={FREE_PRACTICE_PATH} className={linkClass}>
+              Free practice
+            </Link>
+          </div>
         }
       >
-        No practice yet. Your stats start with your first session: open a song and play it, or
-        practise a loop.
+        No practice yet. Your stats start with your first session: open a song and play it, practise
+        a loop, or play to the metronome in Free practice.
       </EmptyState>
     );
   } else {

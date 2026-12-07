@@ -12,6 +12,13 @@ import {
   textSpillingOutOf,
 } from './designPage';
 import {
+  idlePausedLine,
+  metronome,
+  openFreePractice,
+  shortIdleStop,
+  shownBeat,
+} from './freePracticePage';
+import {
   closeLoopPanel,
   loopPanelToggle,
   loopItem,
@@ -267,6 +274,45 @@ test('the library, the song page with its loops, and the home page with a loop',
   expect(await expectFocusRings(page, 'library'), 'library: rings measured on a label').toContain(
     '<label> "Upload a Guitar Pro file"',
   );
+});
+
+// Unit 23: the Free practice page, idle and with the click running, its sounds open, and
+// after it has paused itself: every target 44 px, every control named and ringed, text
+// on its surface, and no sideways scroll, down to a 320 px phone and a phone on its side.
+test('the free practice page: the metronome idle, playing, with its sounds open and paused by itself', async ({
+  user,
+  page,
+}) => {
+  await shortIdleStop(page, 2500);
+  await openFreePractice(page, user);
+  await expectWellDrawn(page, 'free practice');
+  await expectFocusRings(page, 'free practice');
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect.poll(() => shownBeat(page), { timeout: 10_000 }).not.toBeNull();
+  await expectWellDrawn(page, 'free practice, playing');
+
+  await expect(idlePausedLine(page)).toHaveText(/^Paused after an hour/, { timeout: 10_000 });
+  await expectWellDrawn(page, 'free practice, paused by itself');
+
+  await metronome(page).getByText('Metronome sounds').click();
+  await expect(metronome(page).getByLabel('Metronome sound')).toBeVisible();
+  await expectWellDrawn(page, 'free practice, sounds open');
+  await expectFocusRings(page, 'free practice, sounds open');
+  await metronome(page).getByText('Metronome sounds').click();
+
+  for (const [width, height] of [
+    [320, 568],
+    [844, 390],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expectWellDrawn(page, `free practice at ${width} x ${height}`);
+    expect(
+      await textSpillingOutOf(metronome(page)),
+      `free practice at ${width} x ${height}: text past the panel's edges`,
+    ).toEqual([]);
+  }
 });
 
 test('icons are hidden from screen readers and every control keeps its words', async ({

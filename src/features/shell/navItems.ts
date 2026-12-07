@@ -1,5 +1,5 @@
 import type { IconName } from '@/components/icons';
-import { SETTINGS_PATH, SONGS_PATH, STATS_PATH } from '@/lib/routes';
+import { FREE_PRACTICE_PATH, SETTINGS_PATH, SONGS_PATH, STATS_PATH } from '@/lib/routes';
 
 export interface NavItem {
   to: string;
@@ -14,6 +14,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: SONGS_PATH, label: 'Songs', icon: 'music', alsoFor: ['/songs/'] },
+  { to: FREE_PRACTICE_PATH, label: 'Free practice', icon: 'metronome', alsoFor: [] },
   { to: STATS_PATH, label: 'Stats', icon: 'chart', alsoFor: [] },
   { to: SETTINGS_PATH, label: 'Settings', icon: 'settings', alsoFor: [] },
 ];

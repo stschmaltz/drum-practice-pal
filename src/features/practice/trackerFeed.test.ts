@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loopTarget, wholeSongTarget } from './sessionTracker';
+import { freeTarget, loopTarget, wholeSongTarget } from './sessionTracker';
 import {
   practiceTargetOf,
   trackerFeed,
@@ -84,5 +84,38 @@ describe('trackerFeed', () => {
     expect(feed({ wholeSong: original(true, 4) }).speedRatio).toBe(2);
     expect(feed({ wholeSong: original(true, 0.1) }).speedRatio).toBe(0.25);
     expect(feed({ wholeSong: original(true, Number.NaN) }).speedRatio).toBe(1);
+  });
+});
+
+describe('free practice (Unit 23)', () => {
+  const click = { bpm: 96, beatsPerBar: 6, beatUnit: 8 };
+
+  it('is what the Free practice page practises, whatever else is given', () => {
+    expect(practiceTargetOf(null, null, { click })).toEqual(freeTarget());
+    expect(practiceTargetOf('loop-a', TAB, { click })).toEqual(freeTarget());
+    // Left out everywhere else, where nothing changes.
+    expect(practiceTargetOf(null, TAB)).toEqual(wholeSongTarget('song-1', 'tab'));
+    expect(practiceTargetOf(null, TAB, null)).toEqual(wholeSongTarget('song-1', 'tab'));
+  });
+
+  it('sounds while its player plays, and is banked under its click', () => {
+    expect(feed({ free: { click }, status: 'playing', speedRatio: 0.8 })).toEqual({
+      target: freeTarget(),
+      phase: 'sounding',
+      speedRatio: 0.8,
+      click,
+    });
+    expect(feed({ free: { click }, status: 'ready' }).phase).toBe('stopped');
+    expect(feed({ free: { click }, status: 'loading' }).phase).toBe('stopped');
+  });
+
+  it('a hidden page does not stop it: the exercise is often in another window', () => {
+    expect(feed({ free: { click }, status: 'playing', pageHidden: true }).phase).toBe('sounding');
+    expect(feed({ free: { click }, status: 'ready', pageHidden: true }).phase).toBe('stopped');
+  });
+
+  it('gives no click to a loop or a song', () => {
+    expect(feed({ loopId: 'loop-a', status: 'playing' })).not.toHaveProperty('click');
+    expect(feed({ wholeSong: TAB, status: 'playing' })).not.toHaveProperty('click');
   });
 });

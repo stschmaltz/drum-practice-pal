@@ -7,12 +7,19 @@ import { keepaliveInsert } from '@/lib/keepaliveInsert';
 import { PG } from '@/lib/postgresCodes';
 import { supabase } from '@/lib/supabase';
 import { throwIfError, unwrap } from '@/lib/supabaseResult';
-import { sessionInsert, SESSION_SELECT, type PracticeSession } from './sessions';
-import { isSongSessionRecord, type TrackedRecord } from './sessionTracker';
+import {
+  freeSessionInsert,
+  FREE_SESSION_SELECT,
+  type FreeSession,
+  type NewFreeSession,
+} from './freeSessions';
+import { sessionInsert, SESSION_SELECT, type NewSession, type PracticeSession } from './sessions';
+import { isFreeSessionRecord, isSongSessionRecord, type TrackedRecord } from './sessionTracker';
 import {
   songSessionInsert,
   SONG_SESSION_WITH_SONG_SELECT,
   type AnySession,
+  type NewSongSession,
   type SongSession,
 } from './songSessions';
 
@@ -20,6 +27,7 @@ import {
  * `logged`: the row is there (now, or from an earlier send of the same id).
  * `loopGone`: the loop (or, for a whole-song session, the song) was deleted,
  * and its history with it, so there is nothing to log to. Neither is a failure.
+ * A free session hangs on nothing that can be deleted, so it is never `loopGone`.
  */
 export type LogSessionResult = 'logged' | 'loopGone';
 
@@ -50,17 +58,19 @@ export async function fetchLoopSessions(
 }
 
 /**
- * Every session of the user, loops' and whole songs' (Unit 21) in one list,
- * oldest first: the Stats page, the streak and the overview's summary work
- * everything out from these. Both tables are read to the end.
+ * Every session of the user, loops', whole songs' (Unit 21) and free
+ * practice's (Unit 23) in one list, oldest first: the Stats page, the streak,
+ * the overview's summary and the Free practice page work everything out from
+ * these. Each table is read to the end.
  */
 export async function fetchAllSessions(userId: string): Promise<AnySession[]> {
-  const [loopSessions, songSessions] = await Promise.all([
+  const [loopSessions, songSessions, freeSessions] = await Promise.all([
     fetchAllLoopSessions(userId),
     fetchAllSongSessions(userId),
+    fetchAllFreeSessions(userId),
   ]);
   // By start. A stable sort, so each table's own order (by start, then id) holds within an instant.
-  return [...loopSessions, ...songSessions].sort(
+  return [...loopSessions, ...songSessions, ...freeSessions].sort(
     (a, b) => Date.parse(a.started_at) - Date.parse(b.started_at),
   );
 }
@@ -99,6 +109,23 @@ async function fetchAllSongSessions(userId: string): Promise<SongSession[]> {
   return uniqueById(rows).map((row) => ({ ...row, kind: 'song' as const }));
 }
 
+async function fetchAllFreeSessions(userId: string): Promise<FreeSession[]> {
+  const rows = await fetchAllPages(async (from, to) =>
+    unwrap(
+      await supabase
+        .from('free_sessions')
+        .select(FREE_SESSION_SELECT)
+        .eq('user_id', userId)
+        // A total order, so pages don't overlap or skip rows.
+        .order('started_at')
+        .order('id')
+        .range(from, to),
+      'free practice sessions',
+    ),
+  );
+  return uniqueById(rows).map((row) => ({ ...row, kind: 'free' as const }));
+}
+
 /**
  * Pages are read by offset, one request each. A session logged between two of
  * them with an earlier start (a replay from the outbox) moves every later row
@@ -112,18 +139,43 @@ export function uniqueById<T extends { id: string }>(rows: readonly T[]): T[] {
   return rows.filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
 }
 
+/** Where a record goes and as what row: one table per kind of session. */
+type SessionWrite =
+  | { table: 'practice_sessions'; row: NewSession }
+  | { table: 'song_sessions'; row: NewSongSession }
+  | { table: 'free_sessions'; row: NewFreeSession };
+
 /**
- * Logs a session, a loop's in practice_sessions or a whole song's in
- * song_sessions. The id is the tracker's, and a row that already has it is
- * left alone ("on conflict do nothing"), so a retry after a lost response
- * never logs twice. The database moves the loop's last_practiced_at, or the
- * song's last_played_at, itself.
+ * The one place a record's kind picks its table, for both ways of sending it
+ * (the upsert below and the keepalive request). A new kind of session joins here.
+ */
+function sessionWrite(userId: string, record: TrackedRecord): SessionWrite {
+  if (isFreeSessionRecord(record)) {
+    return { table: 'free_sessions', row: freeSessionInsert(userId, record) };
+  }
+  if (isSongSessionRecord(record)) {
+    return { table: 'song_sessions', row: songSessionInsert(userId, record) };
+  }
+  return { table: 'practice_sessions', row: sessionInsert(userId, record) };
+}
+
+/**
+ * Logs a session: a loop's in practice_sessions, a whole song's in
+ * song_sessions, free practice's in free_sessions. The id is the tracker's,
+ * and a row that already has it is left alone ("on conflict do nothing"), so a
+ * retry after a lost response never logs twice. The database moves the loop's
+ * last_practiced_at, or the song's last_played_at, itself.
  */
 export async function logSession(userId: string, record: TrackedRecord): Promise<LogSessionResult> {
   const options = { onConflict: 'id', ignoreDuplicates: true };
-  const result = isSongSessionRecord(record)
-    ? await supabase.from('song_sessions').upsert(songSessionInsert(userId, record), options)
-    : await supabase.from('practice_sessions').upsert(sessionInsert(userId, record), options);
+  const write = sessionWrite(userId, record);
+  // One call per table: supabase-js types a row by the table's literal name.
+  const result =
+    write.table === 'free_sessions'
+      ? await supabase.from(write.table).upsert(write.row, options)
+      : write.table === 'song_sessions'
+        ? await supabase.from(write.table).upsert(write.row, options)
+        : await supabase.from(write.table).upsert(write.row, options);
   if (result.error?.code === PG.FOREIGN_KEY_VIOLATION) return 'loopGone';
   throwIfError(result);
   return 'logged';
@@ -140,9 +192,8 @@ export async function logSessionOnExit(
   userId: string,
   record: TrackedRecord,
 ): Promise<LogSessionResult | 'failed'> {
-  const result = isSongSessionRecord(record)
-    ? await keepaliveInsert('song_sessions', songSessionInsert(userId, record), accessToken)
-    : await keepaliveInsert('practice_sessions', sessionInsert(userId, record), accessToken);
+  const write = sessionWrite(userId, record);
+  const result = await keepaliveInsert(write.table, write.row, accessToken);
   if (result.ok) return 'logged';
   return result.code === PG.FOREIGN_KEY_VIOLATION ? 'loopGone' : 'failed';
 }

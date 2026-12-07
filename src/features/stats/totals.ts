@@ -5,6 +5,7 @@
  * The practice-day map is heatmap.ts; how a time or a count is written,
  * statLabels.ts.
  */
+import type { FreeSession } from '@/features/practice/freeSessions';
 import type { PracticeSession } from '@/features/practice/sessions';
 import type { SongSession } from '@/features/practice/songSessions';
 import type { Loop } from '@/features/loops/loopForm';
@@ -23,18 +24,32 @@ export type SongStatsSession = Pick<
   'kind' | 'id' | 'song_id' | 'source' | 'started_at' | 'duration_seconds' | 'speed_ratio' | 'song'
 >;
 
+/** Free practice's session (Unit 23): the metronome with no song, so no loop, no song and no speed. */
+export type FreeStatsSession = Pick<
+  FreeSession,
+  'kind' | 'id' | 'started_at' | 'duration_seconds' | 'bpm' | 'beats_per_bar' | 'beat_unit'
+>;
+
 /**
  * Every session the page counts. Time, days, the streak, the heatmap, where
- * the time went, the records and the hours badges count both kinds; loop
+ * the time went, the records and the hours badges count every kind; loop
  * progress, "not practised lately", passes and the mastered badges read
  * loops' alone (each module says which it counts).
  */
-export type StatsSession = LoopStatsSession | SongStatsSession;
+export type StatsSession = LoopStatsSession | SongStatsSession | FreeStatsSession;
 
-/** A session as a loop-only reader needs it: a whole song's is told apart and skipped. */
+/** A loop's session among the others: the one kind with a loop, a speed and passes. */
+export function isLoopStatsSession<T extends { kind?: StatsSession['kind'] }>(
+  session: T,
+): session is Extract<T, { kind?: 'loop' }> {
+  return session.kind === undefined || session.kind === 'loop';
+}
+
+/** A session as a loop-only reader needs it: a whole song's or free practice's is told apart and skipped. */
 export type LoopDated =
   | Pick<LoopStatsSession, 'kind' | 'loop_id' | 'started_at'>
-  | Pick<SongStatsSession, 'kind' | 'started_at'>;
+  | Pick<SongStatsSession, 'kind' | 'started_at'>
+  | Pick<FreeStatsSession, 'kind' | 'started_at'>;
 export type StatsLoop = Pick<Loop, 'id' | 'song_id' | 'status' | 'finished_at'>;
 
 export const STATS_RANGES = ['week', 'month', 'all'] as const;
@@ -211,11 +226,11 @@ export function hasPracticeHistory(
   return sessions.length > 0 || loops.some((loop) => loop.status === 'finished');
 }
 
-/** When each loop's latest session began, in epoch ms, by loop id. Whole-song sessions have no loop. */
+/** When each loop's latest session began, in epoch ms, by loop id. Whole-song and free sessions have no loop. */
 export function latestSessionTimes(sessions: readonly LoopDated[]): Map<string, number> {
   const latest = new Map<string, number>();
   for (const session of sessions) {
-    if (session.kind === 'song') continue;
+    if (!isLoopStatsSession(session)) continue;
     const time = Date.parse(session.started_at);
     latest.set(session.loop_id, Math.max(latest.get(session.loop_id) ?? -Infinity, time));
   }

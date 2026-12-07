@@ -95,6 +95,13 @@
   /* The count-in number: a large share of the window, read from the throne. */
   --text-count-in: min(40vw, 45dvh);
   --text-count-in--line-height: 1;
+  /*
+   * Free practice's beat number (Unit 23): read from the throne like the
+   * count-in's, but it shares its screen with the controls, so it follows the
+   * window's smaller side and stops growing on a laptop.
+   */
+  --text-beat: clamp(5rem, min(30vw, 30dvh), 13rem);
+  --text-beat--line-height: 1;
 
   /*
    * Breakpoints, written out (they are Tailwind's defaults) because code reads

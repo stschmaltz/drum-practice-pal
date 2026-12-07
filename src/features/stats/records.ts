@@ -1,7 +1,8 @@
 /**
  * Records: the bests the Stats page lists (Unit 17). Pure, all time. A record
  * stands until it is beaten, so a tie stays with the earlier day or session.
- * Every record counts whole-song sessions as well as loops' (Unit 21).
+ * Every record counts whole-song sessions (Unit 21) and free practice's
+ * (Unit 23) as well as loops'.
  */
 import type { SongSource } from '@/features/practice/sessionTracker';
 import { dateOfDayKey } from './days';
@@ -25,14 +26,18 @@ export interface PracticeRecords {
   longestStreak: { days: number; start: Date; end: Date } | null;
   /** The local day with the most play time. */
   bestDay: { date: Date; seconds: number } | null;
-  /** The longest single session of either kind, and what it was: a loop, or a whole song from a source. */
+  /** The longest single session of any kind, and what it was: a loop, a whole song from a source, or free practice. */
   longestSession: { startedAt: Date; seconds: number; of: LongestSessionOf } | null;
 }
 
-/** What the longest session was practice of: a loop by its id, or a whole song by its id, source and name. */
+/**
+ * What the longest session was practice of: a loop by its id, a whole song by
+ * its id, source and name, or free practice.
+ */
 export type LongestSessionOf =
   | { kind: 'loop'; loopId: string }
-  | { kind: 'song'; songId: string; source: SongSource; title: string | null };
+  | { kind: 'song'; songId: string; source: SongSource; title: string | null }
+  | { kind: 'free' };
 
 export function practiceRecords(sessions: readonly StatsSession[]): PracticeRecords {
   const run = longestStreakRun(sessions);
@@ -79,6 +84,7 @@ export function practiceRecords(sessions: readonly StatsSession[]): PracticeReco
 }
 
 function sessionOf(session: StatsSession): LongestSessionOf {
+  if (session.kind === 'free') return { kind: 'free' };
   if (session.kind !== 'song') return { kind: 'loop', loopId: session.loop_id };
   const { song_id: songId, source, song } = session;
   return { kind: 'song', songId, source, title: song?.title ?? null };

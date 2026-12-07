@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { hasRecords, practiceRecords } from './records';
@@ -243,5 +244,37 @@ describe('practiceRecords, whole-song sessions (Unit 21)', () => {
       songStatsSession(at(2026, 11, 4, 18), { duration_seconds: 400 }),
     ]);
     expect(bestDay?.seconds).toBe(700);
+  });
+});
+
+describe('practiceRecords, free practice (Unit 23)', () => {
+  it('names the longest session as free practice when it was one', () => {
+    const { longestSession } = practiceRecords([
+      session(at(2026, 11, 3), 600),
+      freeStatsSession(at(2026, 11, 4), { duration_seconds: 900 }),
+    ]);
+    expect(longestSession).toEqual({
+      startedAt: at(2026, 11, 4),
+      seconds: 900,
+      of: { kind: 'free' },
+    });
+  });
+
+  it('adds every kind into the best day, and counts its days in the longest streak', () => {
+    const { bestDay, longestStreak } = practiceRecords([
+      session(at(2026, 11, 3), 600),
+      session(at(2026, 11, 4), 300),
+      freeStatsSession(at(2026, 11, 4, 18), { duration_seconds: 400 }),
+      freeStatsSession(at(2026, 11, 5), { duration_seconds: 100 }),
+    ]);
+    expect(bestDay?.seconds).toBe(700);
+    expect(longestStreak?.days).toBe(3);
+  });
+
+  it('is enough for records on its own from the second day', () => {
+    expect(hasRecords([freeStatsSession(at(2026, 11, 4))])).toBe(false);
+    expect(hasRecords([freeStatsSession(at(2026, 11, 4)), freeStatsSession(at(2026, 11, 5))])).toBe(
+      true,
+    );
   });
 });

@@ -385,3 +385,31 @@ describe('shortcutAnnouncement', () => {
     expect(shortcutAnnouncement(options, { ...options, speedRatio: 1.001 })).toBeNull();
   });
 });
+
+describe('shortcutHelp for a screen where only some keys work (Unit 23)', () => {
+  const entries = [
+    { actions: ['togglePlay'], label: 'Play or pause' },
+    { actions: ['speedUp', 'speedDown'], label: 'Tempo up or down 5 BPM' },
+    { actions: ['help'], label: 'Show or hide these shortcuts' },
+  ] as const;
+
+  it('lists the screen’s own rows in its own words, with the keys the bindings give them', () => {
+    expect(shortcutHelp({ entries })).toEqual([
+      { label: 'Play or pause', keys: ['Space'] },
+      { label: 'Tempo up or down 5 BPM', keys: ['↑', '↓'] },
+      { label: 'Show or hide these shortcuts', keys: ['?'] },
+    ]);
+  });
+
+  it('drops a row whose only key is a single letter when those are off', () => {
+    expect(shortcutHelp({ entries, characterKeys: false }).map((row) => row.label)).toEqual([
+      'Play or pause',
+      'Tempo up or down 5 BPM',
+    ]);
+  });
+
+  it('leaves the song screens’ list as it was when no rows are given', () => {
+    expect(shortcutHelp({}).length).toBe(shortcutHelp().length);
+    expect(shortcutHelp().length).toBeGreaterThan(entries.length);
+  });
+});

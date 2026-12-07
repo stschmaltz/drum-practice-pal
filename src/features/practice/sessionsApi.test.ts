@@ -6,6 +6,7 @@ import {
   type FakeResult,
   type QueryCall,
 } from '@/test/fakeSupabase';
+import { FREE_SESSION_SELECT } from './freeSessions';
 import { SESSION_SELECT, type PracticeSession } from './sessions';
 import { SONG_SESSION_WITH_SONG_SELECT } from './songSessions';
 import {
@@ -15,7 +16,7 @@ import {
   logSessionOnExit,
   uniqueById,
 } from './sessionsApi';
-import type { SessionRecord, SongSessionRecord } from './sessionTracker';
+import type { FreeSessionRecord, SessionRecord, SongSessionRecord } from './sessionTracker';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
 
@@ -81,7 +82,7 @@ describe('fetchAllSessions', () => {
     const repeated = firstPage[PAGE_SIZE - 1]!;
     const pages = [ok(firstPage), ok([repeated, session('last')])];
     queryResult.mockImplementation(async (call) =>
-      call.table === 'song_sessions' ? ok([]) : pages.shift()!,
+      call.table === 'practice_sessions' ? pages.shift()! : ok([]),
     );
 
     const sessions = await fetchAllSessions(USER);
@@ -102,7 +103,11 @@ describe('fetchAllSessions', () => {
       song: { title: 'Back in Black' },
     };
     queryResult.mockImplementation(async (call) =>
-      call.table === 'song_sessions' ? ok([songRow]) : ok([session('loop-session')]),
+      call.table === 'song_sessions'
+        ? ok([songRow])
+        : call.table === 'practice_sessions'
+          ? ok([session('loop-session')])
+          : ok([]),
     );
 
     const sessions = await fetchAllSessions(USER);
@@ -113,11 +118,69 @@ describe('fetchAllSessions', () => {
     expect(opArgs(songCall, 'select')).toEqual([SONG_SESSION_WITH_SONG_SELECT]);
   });
 
-  it('fails whole when either table fails', async () => {
+  it.each(['practice_sessions', 'song_sessions', 'free_sessions'])(
+    'fails whole when %s fails',
+    async (table) => {
+      queryResult.mockImplementation(async (call) =>
+        call.table === table
+          ? fail('boom')
+          : call.table === 'practice_sessions'
+            ? ok([session('a')])
+            : ok([]),
+      );
+      await expect(fetchAllSessions(USER)).rejects.toMatchObject({ message: 'boom' });
+    },
+  );
+
+  it('reads every free practice session too, marked as such, into the one list by start (Unit 23)', async () => {
+    const freeRow = {
+      id: 'free-session-1',
+      started_at: '2026-11-21T18:00:00.000Z',
+      duration_seconds: 600,
+      bpm: 96,
+      beats_per_bar: 6,
+      beat_unit: 8,
+    };
     queryResult.mockImplementation(async (call) =>
-      call.table === 'song_sessions' ? fail('boom') : ok([session('a')]),
+      call.table === 'free_sessions'
+        ? ok([freeRow])
+        : call.table === 'practice_sessions'
+          ? ok([session('loop-session')])
+          : ok([]),
     );
-    await expect(fetchAllSessions(USER)).rejects.toMatchObject({ message: 'boom' });
+
+    const sessions = await fetchAllSessions(USER);
+
+    expect(sessions).toEqual([{ ...freeRow, kind: 'free' }, session('loop-session')]);
+    const freeCall = calls().find((call) => call.table === 'free_sessions')!;
+    expect(eqs(freeCall)).toEqual([['user_id', USER]]);
+    expect(opArgs(freeCall, 'select')).toEqual([FREE_SESSION_SELECT]);
+    expect(freeCall.ops.filter((op) => op.method === 'order').map((op) => op.args)).toEqual([
+      ['started_at'],
+      ['id'],
+    ]);
+    expect(opArgs(freeCall, 'range')).toEqual([0, PAGE_SIZE - 1]);
+  });
+
+  it('reads every page of the free sessions, one copy of a row two pages both returned', async () => {
+    const free = (id: string) => ({
+      id,
+      started_at: '2026-11-21T18:00:00.000Z',
+      duration_seconds: 60,
+      bpm: 120,
+      beats_per_bar: 4,
+      beat_unit: 4,
+    });
+    const firstPage = Array.from({ length: PAGE_SIZE }, (_, i) => free(`p1-${i}`));
+    const pages = [ok(firstPage), ok([firstPage[PAGE_SIZE - 1]!, free('last')])];
+    queryResult.mockImplementation(async (call) =>
+      call.table === 'free_sessions' ? pages.shift()! : ok([]),
+    );
+
+    const sessions = await fetchAllSessions(USER);
+
+    expect(sessions).toHaveLength(PAGE_SIZE + 1);
+    expect(new Set(sessions.map((each) => each.id)).size).toBe(PAGE_SIZE + 1);
   });
 
   it('uniqueById keeps the first copy and the order', () => {
@@ -295,5 +358,67 @@ describe('a whole song’s session (Unit 21)', () => {
     expect(String(url)).toContain('/rest/v1/song_sessions?on_conflict=id');
     expect(init).toMatchObject({ keepalive: true });
     expect(JSON.parse(init?.body as string)).toEqual(songRow);
+  });
+});
+
+describe('a free practice session (Unit 23)', () => {
+  const freeRecord: FreeSessionRecord = {
+    kind: 'free',
+    id: 'free-session-1',
+    startedAt: '2026-11-23T18:00:00.000Z',
+    durationSeconds: 90,
+    bpm: 105,
+    beatsPerBar: 7,
+    beatUnit: 8,
+  };
+  const freeRow = {
+    id: 'free-session-1',
+    user_id: USER,
+    started_at: '2026-11-23T18:00:00.000Z',
+    duration_seconds: 90,
+    bpm: 105,
+    beats_per_bar: 7,
+    beat_unit: 8,
+  };
+
+  it('goes to free_sessions under its own id, leaving a row that already has it alone', async () => {
+    queryResult.mockResolvedValueOnce(ok(null));
+
+    expect(await logSession(USER, freeRecord)).toBe('logged');
+
+    const [call] = calls();
+    expect(call!.table).toBe('free_sessions');
+    expect(opArgs(call!, 'upsert')).toEqual([
+      freeRow,
+      { onConflict: 'id', ignoreDuplicates: true },
+    ]);
+  });
+
+  it.each([
+    ['a refused value', '23514'],
+    ['a missing grant', '42501'],
+  ])('throws on %s', async (_what, code) => {
+    queryResult.mockResolvedValueOnce(fail('nope', code));
+    await expect(logSession(USER, freeRecord)).rejects.toMatchObject({ message: 'nope' });
+  });
+
+  it('goes with keepalive to free_sessions from a page on its way out', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 201 }));
+
+    expect(await logSessionOnExit('the-token', USER, freeRecord)).toBe('logged');
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toContain('/rest/v1/free_sessions?on_conflict=id');
+    expect(init).toMatchObject({ keepalive: true });
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer the-token');
+    expect(JSON.parse(init?.body as string)).toEqual(freeRow);
+    expect(queryResult).not.toHaveBeenCalled();
+  });
+
+  it('reports a refusal from a page on its way out as failed', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: '23514' }), { status: 400 }),
+    );
+    expect(await logSessionOnExit('the-token', USER, freeRecord)).toBe('failed');
   });
 });

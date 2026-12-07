@@ -20,6 +20,12 @@ const SongPage = lazy(() =>
 const LoopPracticePage = lazy(() =>
   import('./features/song/LoopPracticePage').then((m) => ({ default: m.LoopPracticePage })),
 );
+// Free practice's metronome is the same player (Unit 23), so it is lazy with it.
+const FreePracticePage = lazy(() =>
+  import('./features/freePractice/FreePracticePage').then((m) => ({
+    default: m.FreePracticePage,
+  })),
+);
 
 const playerFallback = (
   <div className="p-6">
@@ -61,6 +67,7 @@ export function App() {
         <Route path="songs/:id" element={<SongOverviewPage />} />
         <Route path="songs/:id/play" element={withPlayer(<SongPage />)} />
         <Route path="songs/:id/loops/:loopId" element={withPlayer(<LoopPracticePage />)} />
+        <Route path="practice" element={withPlayer(<FreePracticePage />)} />
         <Route path="stats" element={<StatsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />

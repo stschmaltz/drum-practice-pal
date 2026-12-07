@@ -11,6 +11,7 @@ import {
 /** Postgres error codes the DB tests assert on. */
 export const PG = {
   CHECK_VIOLATION: '23514',
+  NOT_NULL_VIOLATION: '23502',
   FOREIGN_KEY_VIOLATION: '23503',
   UNIQUE_VIOLATION: '23505',
   /** Also what an unknown enum value raises. */

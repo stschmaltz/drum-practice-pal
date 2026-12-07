@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import {
@@ -262,6 +263,18 @@ describe('practiceHeatmap, whole-song sessions (Unit 21)', () => {
   it('marks a day of only whole-song play as practised', () => {
     const sessions: StatsSession[] = [
       songStatsSession(at(2026, 11, 26), { duration_seconds: 900 }),
+    ];
+    const today = practiceHeatmap(sessions, now)
+      .flat()
+      .find((day) => day?.today);
+    expect(today).toMatchObject({ seconds: 900 });
+  });
+});
+
+describe('practiceHeatmap, free practice (Unit 23)', () => {
+  it('marks a day of only free practice as practised', () => {
+    const sessions: StatsSession[] = [
+      freeStatsSession(at(2026, 11, 26), { duration_seconds: 900 }),
     ];
     const today = practiceHeatmap(sessions, now)
       .flat()

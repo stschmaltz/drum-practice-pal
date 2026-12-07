@@ -1,7 +1,7 @@
 /**
  * Seeds the local Supabase stack with two users, their songs (real files in
- * Storage, built from the synthetic fixtures), recordings, loops and practice sessions
- * (the data is in seed-data.ts).
+ * Storage, built from the synthetic fixtures), recordings, loops and practice sessions,
+ * and their free practice sessions (the data is in seed-data.ts).
  * Safe to re-run: the seed users are deleted first, which cascades to their rows.
  *
  * Run with: npm run db:seed (or npm run db:reset for migrations + seed)
@@ -17,8 +17,10 @@ import { localSupabaseEnv } from './local-supabase.ts';
 import { GP_FILES_BUCKET, songFilePath } from '../src/lib/schema.ts';
 import { drumTrackIndex, loadScoreFile, tempoAtBar } from '../tests/unit/score-helpers.ts';
 import {
+  seedFreeSessionRows,
   seedLinkRows,
   seedUsers,
+  type SeedFreeSession,
   type SeedLink,
   type SeedLoop,
   type SeedSongSession,
@@ -134,6 +136,15 @@ async function seedSongSessions(
   if (error) throw error;
 }
 
+/** The user's free practice sessions (Unit 23) in one insert. */
+async function seedFreeSessions(admin: DbClient, userId: string, sessions: SeedFreeSession[]) {
+  if (sessions.length === 0) return;
+  const { error } = await admin
+    .from('free_sessions')
+    .insert(seedFreeSessionRows(userId, sessions, Date.now()));
+  if (error) throw error;
+}
+
 /** The song's recordings in one insert; bar one (Unit 19) keeps its default, unset. */
 async function seedLinks(admin: DbClient, userId: string, songId: string, links: SeedLink[]) {
   if (links.length === 0) return;
@@ -157,6 +168,7 @@ async function main() {
       for (const loop of song.loops) await seedLoop(admin, userId, songId, loop);
       titles.push(title);
     }
+    await seedFreeSessions(admin, userId, user.freeSessions ?? []);
     console.log(`seeded ${user.email}: ${titles.join(', ')}`);
   }
 }

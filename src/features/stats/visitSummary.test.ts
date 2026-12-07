@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import type { LoopStatsSession, StatsSession } from './totals';
 import { visitSummaryExtras } from './visitSummary';
@@ -53,6 +54,15 @@ describe('visitSummaryExtras', () => {
 describe('visitSummaryExtras, whole-song sessions (Unit 21)', () => {
   it('counts a day of only whole-song play in the streak', () => {
     const sessions: StatsSession[] = [songStatsSession(at(25)), session(at(26))];
+    expect(visitSummaryExtras(at(27, 18).getTime(), sessions, [], at(27, 18, 30)).streakDays).toBe(
+      3,
+    );
+  });
+});
+
+describe('visitSummaryExtras, free practice (Unit 23)', () => {
+  it('counts a day of only free practice in the streak', () => {
+    const sessions: StatsSession[] = [freeStatsSession(at(25)), session(at(26))];
     expect(visitSummaryExtras(at(27, 18).getTime(), sessions, [], at(27, 18, 30)).streakDays).toBe(
       3,
     );

@@ -6,7 +6,7 @@ import { queryResult, resetFakeSupabase, type FakeResult } from '@/test/fakeSupa
 import { signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import { sessionKeys } from './sessionKeys';
 import type { PracticeSession } from './sessions';
-import type { SessionRecord, SongSessionRecord } from './sessionTracker';
+import type { FreeSessionRecord, SessionRecord, SongSessionRecord } from './sessionTracker';
 import type { AnySession } from './songSessions';
 import {
   logSessionUnobserved,
@@ -377,5 +377,91 @@ describe('useLoopSessions', () => {
     await waitFor(() => expect(result.current.data).toEqual([earlier]));
     expect(queryClient.getQueryData(historyKey)).toEqual([earlier]);
     expect(queryClient.getQueryData(sessionKeys.forLoop('user-2', LOOP))).toBeUndefined();
+  });
+});
+
+describe('a free practice session (Unit 23)', () => {
+  const allKey = sessionKeys.every(USER);
+  const invalidated = (queryClient: ReturnType<typeof testQueryClient>, key: readonly unknown[]) =>
+    queryClient.getQueryState(key)?.isInvalidated;
+  const freeRecord: FreeSessionRecord = {
+    kind: 'free',
+    id: 'free-session-new',
+    startedAt: '2026-12-06T18:00:00.000Z',
+    durationSeconds: 754,
+    bpm: 105,
+    beatsPerBar: 7,
+    beatUnit: 8,
+  };
+
+  function freeClient() {
+    const queryClient = cachedClient();
+    queryClient.setQueryData<AnySession[]>(allKey, [earlier]);
+    return queryClient;
+  }
+
+  it('joins every session at once, as the row will read back, and only once', () => {
+    const queryClient = freeClient();
+
+    sessionLogged(queryClient, USER, freeRecord);
+    sessionLogged(queryClient, USER, freeRecord);
+
+    expect(queryClient.getQueryData<AnySession[]>(allKey)).toEqual([
+      earlier,
+      {
+        kind: 'free',
+        id: 'free-session-new',
+        started_at: '2026-12-06T18:00:00.000Z',
+        duration_seconds: 754,
+        bpm: 105,
+        beats_per_bar: 7,
+        beat_unit: 8,
+      },
+    ]);
+    expect(invalidated(queryClient, allKey)).toBe(true);
+  });
+
+  it('moves no loop and no song: their lists and histories are left alone', () => {
+    const queryClient = freeClient();
+
+    sessionLogged(queryClient, USER, freeRecord);
+    sessionTargetGone(queryClient, USER, freeRecord);
+
+    expect(invalidated(queryClient, songsKey)).toBe(false);
+    expect(invalidated(queryClient, practiceKey)).toBe(false);
+    expect(invalidated(queryClient, historyKey)).toBe(false);
+    expect(queryClient.getQueryData<PracticeSession[]>(historyKey)).toEqual([earlier]);
+  });
+
+  it('logs through the mutation to free_sessions', async () => {
+    queryResult.mockResolvedValue(ok(null));
+    const queryClient = freeClient();
+    const { result } = renderHook(() => useLogSession(), {
+      wrapper: wrapperFor(queryClient, signedInAs(USER)),
+    });
+
+    await expect(result.current.mutateAsync(freeRecord)).resolves.toBe('logged');
+
+    const upsert = queryResult.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.table === 'free_sessions');
+    expect(upsert).toBeDefined();
+    await waitFor(() =>
+      expect(queryClient.getQueryData<AnySession[]>(allKey)?.at(-1)).toMatchObject({
+        kind: 'free',
+        id: 'free-session-new',
+      }),
+    );
+  });
+
+  it('a refusal fails it, with nothing added', async () => {
+    queryResult.mockResolvedValue(fail('new row violates check constraint', '23514'));
+    const queryClient = freeClient();
+    const { result } = renderHook(() => useLogSession(), {
+      wrapper: wrapperFor(queryClient, signedInAs(USER)),
+    });
+
+    await expect(result.current.mutateAsync(freeRecord)).rejects.toMatchObject({ code: '23514' });
+    expect(queryClient.getQueryData<AnySession[]>(allKey)).toEqual([earlier]);
   });
 });

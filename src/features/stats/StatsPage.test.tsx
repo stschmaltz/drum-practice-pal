@@ -53,18 +53,32 @@ const loops = [
   },
 ];
 
-/** The user's rows by table; whole-song sessions (Unit 21) none unless a test gives some. */
+/**
+ * The user's rows by table; whole-song sessions (Unit 21) and free practice's
+ * (Unit 23) none unless a test gives some.
+ */
 function serve(
-  served: { sessions: unknown[]; loops: unknown[]; songSessions?: unknown[] } = { sessions, loops },
+  served: {
+    sessions: unknown[];
+    loops: unknown[];
+    songSessions?: unknown[];
+    freeSessions?: unknown[];
+  } = { sessions, loops },
 ) {
   queryResult.mockImplementation(async (call) =>
-    call.table === 'song_sessions'
-      ? ok(served.songSessions ?? [])
-      : call.table === 'practice_sessions'
-        ? ok(served.sessions)
-        : ok(served.loops),
+    call.table === 'free_sessions'
+      ? ok(served.freeSessions ?? [])
+      : call.table === 'song_sessions'
+        ? ok(served.songSessions ?? [])
+        : call.table === 'practice_sessions'
+          ? ok(served.sessions)
+          : ok(served.loops),
   );
 }
+
+/** The session tables a test about loops' sessions answers with no rows. */
+const isOtherSessionTable = (call: { table: string }) =>
+  call.table === 'song_sessions' || call.table === 'free_sessions';
 
 const chartButton = (loopName: string) =>
   screen.getByRole('button', { name: `Chart of ${loopName}` });
@@ -609,6 +623,11 @@ describe('StatsPage', () => {
       renderStats();
       expect(await screen.findByText(/No practice yet/)).toBeVisible();
       expect(screen.getByRole('link', { name: 'Go to Songs' })).toHaveAttribute('href', '/');
+      // And a way to practise with no song at all (Unit 23).
+      expect(screen.getByRole('link', { name: 'Free practice' })).toHaveAttribute(
+        'href',
+        '/practice',
+      );
       expect(screen.queryByTestId('stats-totals')).not.toBeInTheDocument();
       expect(screen.queryByRole('img')).not.toBeInTheDocument();
       expect(screen.queryByTestId('badge')).not.toBeInTheDocument();
@@ -944,11 +963,7 @@ describe('StatsPage, edges', () => {
 
     it('says in fixed copy when the first read fails, and "Try again" reads only what failed', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
-          ? ok([])
-          : call.table === 'practice_sessions'
-            ? lost
-            : ok(loops),
+        isOtherSessionTable(call) ? ok([]) : call.table === 'practice_sessions' ? lost : ok(loops),
       );
       const { user } = renderStats();
       const alert = await screen.findByRole('alert');
@@ -1409,7 +1424,7 @@ describe('StatsPage, copy and locale', () => {
     const everyDay = Array.from({ length: DAYS }, (_, index) => session(daysAgo(index), 3600, 0.8));
     // More rows than one page of the read: answer each page with its own rows.
     queryResult.mockImplementation(async (call) => {
-      if (call.table === 'song_sessions') return ok([]);
+      if (isOtherSessionTable(call)) return ok([]);
       if (call.table !== 'practice_sessions') return ok([activeGroove]);
       const [from, to] = (opArgs(call, 'range') ?? [0, DAYS]) as [number, number];
       return ok(everyDay.slice(from, to + 1));
@@ -1453,11 +1468,7 @@ describe('StatsPage, copy and locale', () => {
       const cache = testQueryClient();
       cache.setQueryData(sessionKeys.every('user-1'), sessions);
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
-          ? ok([])
-          : call.table === 'practice_sessions'
-            ? lost
-            : refused,
+        isOtherSessionTable(call) ? ok([]) : call.table === 'practice_sessions' ? lost : refused,
       );
       renderStats('/stats', cache);
       const alert = await screen.findByRole('alert');
@@ -1477,7 +1488,7 @@ describe('StatsPage, copy and locale', () => {
 
     it('gives the loops read’s reason when only it failed', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
+        isOtherSessionTable(call)
           ? ok([])
           : call.table === 'practice_sessions'
             ? ok(sessions)
@@ -1491,11 +1502,7 @@ describe('StatsPage, copy and locale', () => {
 
     it('gives the sessions read’s reason when both failed to load', async () => {
       queryResult.mockImplementation(async (call) =>
-        call.table === 'song_sessions'
-          ? ok([])
-          : call.table === 'practice_sessions'
-            ? refused
-            : lost,
+        isOtherSessionTable(call) ? ok([]) : call.table === 'practice_sessions' ? refused : lost,
       );
       renderStats();
       const alert = await screen.findByRole('alert');
@@ -1512,7 +1519,7 @@ describe('StatsPage, copy and locale', () => {
 
       beforeEach(() => {
         queryResult.mockImplementation(async (call) =>
-          call.table === 'song_sessions'
+          isOtherSessionTable(call)
             ? ok([])
             : call.table === 'practice_sessions'
               ? answers.sessions
@@ -2041,7 +2048,7 @@ describe('StatsPage, copy and locale', () => {
         session(daysAgo(index), 3600, 0.8),
       );
       queryResult.mockImplementation(async (call) => {
-        if (call.table === 'song_sessions') return ok([]);
+        if (isOtherSessionTable(call)) return ok([]);
         if (call.table !== 'practice_sessions') return ok([activeGroove]);
         const [from, to] = (opArgs(call, 'range') ?? [0, DAYS]) as [number, number];
         return ok(everyDay.slice(from, to + 1));
@@ -2106,5 +2113,98 @@ describe('BadgeSection', () => {
         .getAllByRole('listitem')
         .map((item) => (item.textContent ?? '').replace(/, not earned yet.*/, '')),
     ).toEqual(['3-day streak', '7-day streak', '30-day streak']);
+  });
+});
+
+describe('free practice on the Stats page (Unit 23)', () => {
+  const free = (started_at: string, duration_seconds: number, id: string) => ({
+    id,
+    started_at,
+    duration_seconds,
+    bpm: 104,
+    beats_per_bar: 6,
+    beat_unit: 8,
+  });
+
+  it('counts in the time, the days and the streak, with a row of its own where the time went', async () => {
+    // The loop's sessions: 5 min today, 10 min yesterday. Free practice: 20 min two days ago.
+    serve({
+      sessions: [today, yesterday],
+      loops,
+      freeSessions: [free(daysAgo(2), 1200, 'free-1')],
+    });
+    await openStats();
+
+    expect([text('total-time'), text('total-days')]).toEqual(['35 min', '3']);
+    expect(screen.getByTestId('streak-line')).toHaveTextContent('3-day streak');
+
+    const list = screen.getByRole('list', { name: 'Practice time by song' });
+    const rows = within(list).getAllByRole('listitem');
+    // Most time first: free practice's 20 minutes over the song's 15.
+    expect(rows.map((row) => row.textContent)).toEqual(['Free practice20 min', 'Groove 12015 min']);
+    expect(within(list).getByRole('link', { name: 'Free practice' })).toHaveAttribute(
+      'href',
+      '/practice',
+    );
+    expect(within(list).getAllByTestId('free-time')).toHaveLength(1);
+    expect(within(list).queryByText(/^Other/)).not.toBeInTheDocument();
+    // The longest bar is the scale: free practice's, with the song's three quarters of it.
+    const bars = within(list).getAllByTestId('song-bar');
+    expect(bars.map((bar) => bar.style.width)).toEqual(['100%', '75%']);
+  });
+
+  it('names the longest session "Free practice" when it was one, and leaves the loops’ sections alone', async () => {
+    serve({
+      sessions: [today, yesterday],
+      loops,
+      freeSessions: [free(daysAgo(2), 1800, 'free-1')],
+    });
+    await openStats('/stats?range=all');
+
+    expect(screen.getByTestId('record-session')).toHaveTextContent('30 min');
+    expect(screen.getByTestId('record-session-when')).toHaveTextContent(/^Free practice, /);
+    // Loop progress has the one loop, at its own days: free practice is no loop's.
+    expect(progressRows()).toHaveLength(1);
+    expect(progressRows()[0]).toHaveTextContent('2 days');
+  });
+
+  it('is stats enough on its own: a user with no song and no loop sees their practice', async () => {
+    serve({
+      sessions: [],
+      loops: [],
+      freeSessions: [free(daysAgo(0, 0), 600, 'free-1'), free(daysAgo(1), 300, 'free-2')],
+    });
+    await openStats();
+
+    expect(screen.queryByText(/No practice yet/)).not.toBeInTheDocument();
+    expect([text('total-time'), text('total-days'), text('total-mastered')]).toEqual([
+      '15 min',
+      '2',
+      '0',
+    ]);
+    const list = screen.getByRole('list', { name: 'Practice time by song' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent),
+    ).toEqual(['Free practice15 min']);
+    expect(screen.getByText('Practise a loop to see how its speed moves.')).toBeVisible();
+  });
+
+  it('fails whole, in fixed copy, when the free sessions can’t be read', async () => {
+    queryResult.mockImplementation(async (call) =>
+      call.table === 'free_sessions'
+        ? { data: null, error: { message: 'relation does not exist', code: 'PGRST205' } }
+        : call.table === 'practice_sessions'
+          ? ok(sessions)
+          : call.table === 'song_sessions'
+            ? ok([])
+            : ok(loops),
+    );
+    renderStats();
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 10_000 });
+    expect(alert).toHaveTextContent("Couldn't load your stats.");
+    expect(alert).not.toHaveTextContent(/relation does not exist/);
   });
 });

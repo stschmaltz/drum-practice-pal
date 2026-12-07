@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { nextDayKey } from './days';
@@ -8,6 +9,7 @@ import {
   dailyPractice,
   dailySummary,
   hasPracticeHistory,
+  isLoopStatsSession,
   latestSessionTimes,
   periodBeforeHasPractice,
   previousRange,
@@ -571,5 +573,54 @@ describe('whole-song sessions (Unit 21)', () => {
       songStatsSession(at(2026, 11, 26)),
     ]);
     expect([...latest]).toEqual([['loop-a', at(2026, 11, 20).getTime()]]);
+  });
+});
+
+describe('free practice (Unit 23)', () => {
+  it('counts towards the time and the days practised', () => {
+    const sessions: StatsSession[] = [
+      session(at(2026, 11, 25), { duration_seconds: 60 }),
+      songStatsSession(at(2026, 11, 25), { duration_seconds: 120 }),
+      freeStatsSession(at(2026, 11, 26), { duration_seconds: 600 }),
+    ];
+    expect(statsTotals(sessions, [], 'week', now)).toEqual({ seconds: 780, days: 2, mastered: 0 });
+  });
+
+  it('counts in the period before, so a week is compared with all of the last', () => {
+    const sessions: StatsSession[] = [
+      freeStatsSession(at(2026, 11, 26), { duration_seconds: 600 }),
+      freeStatsSession(at(2026, 11, 17), { duration_seconds: 300 }),
+    ];
+    expect(previousTotals(sessions, [], 'week', now)).toEqual({
+      seconds: 300,
+      days: 1,
+      mastered: 0,
+    });
+  });
+
+  it('counts in the last two weeks', () => {
+    const days = dailyPractice(
+      [freeStatsSession(at(2026, 11, 26), { duration_seconds: 300 })],
+      now,
+    );
+    expect(days.at(-1)).toMatchObject({ seconds: 300, today: true });
+  });
+
+  it('is practice history on its own: a user with no song has stats', () => {
+    expect(hasPracticeHistory([freeStatsSession(at(2026, 11, 26))], [])).toBe(true);
+  });
+
+  it('is no loop’s latest session', () => {
+    const latest = latestSessionTimes([
+      session(at(2026, 11, 20), { loop_id: 'loop-a' }),
+      freeStatsSession(at(2026, 11, 26)),
+    ]);
+    expect([...latest]).toEqual([['loop-a', at(2026, 11, 20).getTime()]]);
+  });
+
+  it('is told apart from a loop’s session, which may carry no mark', () => {
+    expect(isLoopStatsSession(session(at(2026, 11, 20)))).toBe(true);
+    expect(isLoopStatsSession(freeStatsSession(at(2026, 11, 20)))).toBe(false);
+    expect(isLoopStatsSession(songStatsSession(at(2026, 11, 20)))).toBe(false);
   });
 });

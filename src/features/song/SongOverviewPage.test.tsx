@@ -100,7 +100,7 @@ function serve(
   queryResult.mockImplementation(async (call) => {
     if (call.table === 'loops') return loops.answer(call);
     if (call.table === 'song_links') return links.answer(call);
-    if (call.table === 'practice_sessions' || call.table === 'song_sessions') return ok([]);
+    if (/^(practice|song|free)_sessions$/.test(call.table)) return ok([]);
     // "A recording was opened": the database answers with the time it kept.
     const played = opArgs(call, 'update')?.[0] as { last_played_at?: string } | undefined;
     if (played?.last_played_at) return ok({ last_played_at: played.last_played_at });

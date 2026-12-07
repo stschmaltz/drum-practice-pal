@@ -1,15 +1,16 @@
 import { useCallback, useId, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState, LoadingLine } from '@/components/StatusMessages';
-import { inputClass, labelClass, sectionHeadingClass } from '@/components/styles';
+import { inputClass, labelClass, linkClass, sectionHeadingClass } from '@/components/styles';
 import { songMastery, type Mastery } from '@/features/loops/mastery';
 import { usePracticeLoops } from '@/features/loops/useLoops';
 import { StreakBadge } from '@/features/stats/StreakBadge';
 import { failureCopy } from '@/lib/errorCopy';
 import { findItemControl, isItemListed, neighbourAfterLeaving } from '@/lib/itemFocus';
 import { waitsForNetwork } from '@/lib/network';
+import { FREE_PRACTICE_PATH } from '@/lib/routes';
 import { useFocusWhenReady, type FocusWhenReady } from '@/lib/useFocusWhenReady';
 import type { LibrarySong } from './songForm';
 import { isLibrarySort, searchSongs, sortSongs, type LibrarySort } from './songList';
@@ -64,7 +65,15 @@ export function LibraryPage() {
             Couldn't load your songs. {failureCopy(songs.error)}
           </LoadErrorAlert>
         ) : songs.data.length === 0 ? (
-          <EmptyState icon="library">
+          <EmptyState
+            icon="library"
+            // A way to sound before any upload (Unit 23): quiet, never the only door.
+            action={
+              <Link to={FREE_PRACTICE_PATH} className={linkClass}>
+                Or start with free practice
+              </Link>
+            }
+          >
             No songs yet. Upload a Guitar Pro file to start your library.
           </EmptyState>
         ) : (

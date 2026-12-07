@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { addDays, dateOfDayKey, dayKeyOf, nextDayKey } from './days';
 import { currentStreak, longestStreak, longestStreakRun, practiceDayKeys } from './streak';
@@ -177,5 +178,18 @@ describe('whole-song sessions (Unit 21)', () => {
     ];
     expect(currentStreak(sessions, at(2026, 11, 26, 18))).toBe(3);
     expect(longestStreak(sessions)).toBe(3);
+  });
+});
+
+describe('free practice (Unit 23)', () => {
+  it('a day of only free practice keeps the streak, and starts one with no song at all', () => {
+    const sessions = [
+      session(at(2026, 11, 24)),
+      freeStatsSession(at(2026, 11, 25)),
+      session(at(2026, 11, 26)),
+    ];
+    expect(currentStreak(sessions, at(2026, 11, 26, 18))).toBe(3);
+    expect(longestStreak(sessions)).toBe(3);
+    expect(currentStreak([freeStatsSession(at(2026, 11, 26))], at(2026, 11, 26, 18))).toBe(1);
   });
 });

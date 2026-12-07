@@ -9,6 +9,10 @@ import {
   METRONOME_VOLUME_MAX,
   METRONOME_VOLUME_MIN,
   LOOP_NAME_MAX_LENGTH,
+  FREE_BEAT_UNITS,
+  FREE_BEATS_PER_BAR_MAX,
+  FREE_BPM_MAX,
+  FREE_BPM_MIN,
   SESSION_MAX_DURATION_SECONDS,
   BAR_ONE_SECONDS_MAX,
   SONG_LINK_KINDS,
@@ -154,6 +158,16 @@ describe('matches the migrations', () => {
     expect(songSessions).toContain(
       `speed_ratio between ${SPEED_RATIO_MIN} and ${SPEED_RATIO_MAX.toFixed(1)}`,
     );
+  });
+
+  it('free sessions: duration, BPM and meter bounds', () => {
+    const freeSessions = readMigration('20261206010000_free_sessions.sql');
+    expect(freeSessions).toContain(
+      `check (duration_seconds >= 0 and duration_seconds <= ${SESSION_MAX_DURATION_SECONDS})`,
+    );
+    expect(freeSessions).toContain(`check (bpm between ${FREE_BPM_MIN} and ${FREE_BPM_MAX})`);
+    expect(freeSessions).toContain(`check (beats_per_bar between 1 and ${FREE_BEATS_PER_BAR_MAX})`);
+    expect(freeSessions).toContain(`check (beat_unit in (${FREE_BEAT_UNITS.join(', ')}))`);
   });
 
   it('song link kinds and URL length', () => {

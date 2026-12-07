@@ -4,6 +4,7 @@
  * No client import, like sessions.ts.
  */
 import type { Database } from '@/lib/database.types';
+import type { FreeSession } from './freeSessions';
 import type { PracticeSession } from './sessions';
 import type { SongSessionRecord, SongSource } from './sessionTracker';
 
@@ -45,8 +46,16 @@ export type SongSession = Pick<SongSessionRow, (typeof SONG_SESSION_FIELDS)[numb
 /** A loop session in that list: the practice_sessions row, with no mark (rows from before Unit 21 have none). */
 export type LoopSession = PracticeSession & { kind?: 'loop' };
 
-/** Every session of the user, of either kind: the streak, Stats and the overview's summary count both. */
-export type AnySession = LoopSession | SongSession;
+/**
+ * Every session of the user, of any kind (a loop's, a whole song's, free
+ * practice's: Unit 23): the streak, Stats and the overview's summary count them all.
+ */
+export type AnySession = LoopSession | SongSession | FreeSession;
+
+/** A loop's session in that list: the one kind with a loop, and the one that may carry no mark. */
+export function isLoopSession(session: AnySession): session is LoopSession {
+  return session.kind === undefined || session.kind === 'loop';
+}
 
 /** The columns a client may insert (the song_sessions insert grant). created_at is the server's. */
 export const SONG_SESSION_INSERT_FIELDS = [

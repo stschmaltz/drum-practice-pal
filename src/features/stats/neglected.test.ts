@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { freeStatsSession } from '@/test/freeStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { inTimeZone } from '@/test/timeZone';
 import { daysBetween } from './days';
@@ -230,6 +231,13 @@ describe('neglectedLabel', () => {
 describe('neglectedLoops, whole-song sessions (Unit 21)', () => {
   it('playing the song through is no practice of its loops', () => {
     const sessions: StatsSession[] = [session('verse', daysAgo(10)), songStatsSession(daysAgo(0))];
+    expect(found(sessions, [loop('verse')])).toEqual([['verse', 10]]);
+  });
+});
+
+describe('neglectedLoops, free practice (Unit 23)', () => {
+  it('practising to the click is no practice of a loop', () => {
+    const sessions: StatsSession[] = [session('verse', daysAgo(10)), freeStatsSession(daysAgo(0))];
     expect(found(sessions, [loop('verse')])).toEqual([['verse', 10]]);
   });
 });

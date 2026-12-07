@@ -1755,3 +1755,278 @@ describe('the whole song (Unit 21)', () => {
     expect(songLogged()[0]).toMatchObject({ source: 'original', duration_seconds: 45 });
   });
 });
+
+describe('free practice (Unit 23)', () => {
+  interface Click {
+    bpm: number;
+    beatsPerBar: number;
+    beatUnit: number;
+  }
+  const click = (bpm: number, beatsPerBar = 4, beatUnit = 4): Click => ({
+    bpm,
+    beatsPerBar,
+    beatUnit,
+  });
+
+  /** Every free_sessions row sent through supabase-js so far. */
+  const freeLogged = () =>
+    queryResult.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.table === 'free_sessions' && opArgs(call, 'upsert'))
+      .map((call) => opArgs(call, 'upsert')?.[0] as Record<string, unknown>);
+
+  /** The tracker as the Free practice page wires it: no loop, no song, the click as a prop. */
+  function renderFree(
+    initial: Click = click(120),
+    { strict = false, countsUntil }: { strict?: boolean; countsUntil?: () => number | null } = {},
+  ) {
+    const { engine, player } = loopPlayer();
+    const queryClient = testQueryClient();
+    const hook = renderHook(
+      ({ click: now }: { click: Click }) =>
+        usePracticeTracker(player, usePlayerSnapshot(player), null, null, {
+          click: now,
+          countsUntil,
+        }),
+      {
+        wrapper: wrapperFor(queryClient, signedInAs(USER)),
+        initialProps: { click: initial },
+        reactStrictMode: strict,
+      },
+    );
+    const seconds = (count: number) => vi.setSystemTime(Date.now() + count * 1000);
+    const play = () =>
+      act(() => {
+        player.play();
+        engine.fire('stateChanged', { playing: true });
+      });
+    const pause = () =>
+      act(() => {
+        player.pause();
+        engine.fire('stateChanged', { playing: false });
+      });
+    return { engine, player, queryClient, hook, seconds, play, pause };
+  }
+
+  it('a minute to the click is one free session, with its start, duration, BPM and meter', async () => {
+    const view = renderFree(click(96, 6, 8));
+    view.play();
+    view.seconds(60);
+    view.pause();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    expect(freeLogged()).toEqual([
+      {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
+        user_id: USER,
+        started_at: '2026-11-23T18:00:00.000Z',
+        duration_seconds: 60,
+        bpm: 96,
+        beats_per_bar: 6,
+        beat_unit: 8,
+      },
+    ]);
+    // No loop's and no song's, and nothing went round supabase-js.
+    await settle();
+    expect(logged()).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Nothing is said of it as it is logged; it is still the last one logged.
+    expect(view.hook.result.current.lastLogged).toMatchObject({ kind: 'free', bpm: 96 });
+  });
+
+  it('20 seconds logs nothing until it is added to', async () => {
+    const view = renderFree();
+    view.play();
+    view.seconds(20);
+    view.pause();
+    await settle();
+    expect(freeLogged()).toEqual([]);
+
+    view.seconds(100);
+    view.play();
+    view.seconds(15);
+    view.pause();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    expect(freeLogged()[0]).toMatchObject({ duration_seconds: 35 });
+  });
+
+  it('is logged at the BPM and meter most of it was played at, by the whole BPM that was set', async () => {
+    const view = renderFree(click(105));
+    view.play();
+    view.seconds(60);
+    // 105 and 106 are both "88%" of the click score's 120: told apart all the same.
+    view.hook.rerender({ click: click(106) });
+    view.seconds(10);
+    view.hook.rerender({ click: click(106, 3, 4) });
+    view.seconds(5);
+    view.pause();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    expect(freeLogged()[0]).toMatchObject({
+      duration_seconds: 75,
+      bpm: 105,
+      beats_per_bar: 4,
+      beat_unit: 4,
+    });
+  });
+
+  it('keeps counting with the page hidden while the click sounds, and then goes with keepalive', async () => {
+    const view = renderFree();
+    view.play();
+    view.seconds(20);
+    setVisibility('hidden');
+    view.seconds(40);
+    await settle();
+    // Hiding the page ended nothing.
+    expect(freeLogged()).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    view.pause();
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('/rest/v1/free_sessions');
+    expect(keptAlive()).toEqual([expect.objectContaining({ duration_seconds: 60, bpm: 120 })]);
+    await settle();
+    expect(freeLogged()).toEqual([]);
+  });
+
+  it('shown again while it still plays, it is one session sent by the page', async () => {
+    const view = renderFree();
+    view.play();
+    view.seconds(20);
+    setVisibility('hidden');
+    view.seconds(20);
+    setVisibility('visible');
+    view.seconds(20);
+    view.pause();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    expect(freeLogged()[0]).toMatchObject({ duration_seconds: 60 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('the page left while it plays sends the session with keepalive, once', async () => {
+    const view = renderFree();
+    view.play();
+    view.seconds(45);
+    firePageEvent('pagehide');
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(keptAlive()).toEqual([expect.objectContaining({ duration_seconds: 45 })]);
+    view.hook.unmount();
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(freeLogged()).toEqual([]);
+  });
+
+  it('another route opened while it plays logs it as the screen goes', async () => {
+    const view = renderFree();
+    view.play();
+    view.seconds(45);
+    view.hook.unmount();
+    view.queryClient.mount();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    expect(freeLogged()[0]).toMatchObject({ duration_seconds: 45 });
+    view.queryClient.unmount();
+  });
+
+  it('counts nothing past the limit the page sets, however late the stop is heard', async () => {
+    // The idle stop's deadline, 40 seconds in. The laptop then slept for three hours.
+    const view = renderFree(click(120), { countsUntil: () => T0 + 40_000 });
+    view.play();
+    view.seconds(3 * 60 * 60);
+    view.pause();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    expect(freeLogged()[0]).toMatchObject({
+      started_at: '2026-11-23T18:00:00.000Z',
+      duration_seconds: 40,
+    });
+  });
+
+  it('a limit still ahead, or none, changes nothing', async () => {
+    const ahead = renderFree(click(120), { countsUntil: () => T0 + 3_600_000 });
+    ahead.play();
+    ahead.seconds(50);
+    ahead.pause();
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    expect(freeLogged()[0]).toMatchObject({ duration_seconds: 50 });
+
+    const none = renderFree(click(120), { countsUntil: () => null });
+    none.play();
+    none.seconds(70);
+    none.pause();
+    await waitFor(() => expect(freeLogged()).toHaveLength(2));
+    expect(freeLogged()[1]).toMatchObject({ duration_seconds: 70 });
+  });
+
+  it('under StrictMode a minute is still one session, sent once', async () => {
+    const view = renderFree(click(120), { strict: true });
+    view.play();
+    view.seconds(60);
+    view.pause();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    await settle();
+    expect(freeLogged()).toHaveLength(1);
+    expect(freeLogged()[0]).toMatchObject({ duration_seconds: 60 });
+  });
+
+  it('offline it waits on the device, holds up Sign out, and is logged once when the connection is back', async () => {
+    const view = renderFree();
+    act(() => onlineManager.setOnline(false));
+    view.play();
+    view.seconds(60);
+    view.pause();
+
+    await waitFor(() => expect(view.hook.result.current.waiting).toHaveLength(1));
+    expect(freeLogged()).toEqual([]);
+    await waitFor(async () => expect(await outboxEntries(USER)).toHaveLength(1));
+    expect((await outboxEntries(USER))[0]).toMatchObject({
+      kind: 'session',
+      record: { kind: 'free', durationSeconds: 60, bpm: 120 },
+    });
+    expect(hasUnsentWrites(view.queryClient, USER)).toBe(true);
+
+    act(() => onlineManager.setOnline(true));
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    await waitFor(() => expect(view.hook.result.current.waiting).toEqual([]));
+    await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]));
+    expect(freeLogged()).toHaveLength(1);
+  });
+
+  it('a free session an earlier page left in the outbox is sent to free_sessions by the replay', async () => {
+    await offlineDb.outbox.put({
+      kind: 'session',
+      id: 'free-left-over',
+      userId: USER,
+      queuedAt: T0,
+      record: {
+        kind: 'free',
+        id: 'free-left-over',
+        startedAt: '2026-11-22T18:00:00.000Z',
+        durationSeconds: 300,
+        bpm: 88,
+        beatsPerBar: 5,
+        beatUnit: 4,
+      },
+    });
+    const queryClient = testQueryClient();
+    renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(queryClient, signedInAs(USER)) });
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    expect(freeLogged()[0]).toEqual({
+      id: 'free-left-over',
+      user_id: USER,
+      started_at: '2026-11-22T18:00:00.000Z',
+      duration_seconds: 300,
+      bpm: 88,
+      beats_per_bar: 5,
+      beat_unit: 4,
+    });
+    await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]));
+  });
+});

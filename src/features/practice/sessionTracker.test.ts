@@ -1,6 +1,10 @@
 import { SESSION_MAX_DURATION_SECONDS } from '@/lib/schema';
 import {
   countRepeat,
+  freePhase,
+  freeTarget,
+  isFreeSessionRecord,
+  isLoopSessionRecord,
   observe,
   playedMsAt,
   SESSION_MIN_PLAY_SECONDS,
@@ -19,6 +23,10 @@ import {
 
 const T0 = Date.parse('2026-11-23T18:00:00.000Z');
 const SECOND = 1000;
+
+/** The speed a loop's or a whole song's record was logged at; a free session has a BPM instead. */
+const speedOf = (record: TrackedRecord | null) =>
+  record === null || isFreeSessionRecord(record) ? undefined : record.speedRatio;
 
 /**
  * Drives the tracker the way the page does: one call per change, at a time
@@ -305,7 +313,7 @@ describe('the speed of a session', () => {
     t.at(0, { loopId: 'loop-a', phase: 'sounding', speedRatio: 0.7 });
     t.at(20, { speedRatio: 0.75 });
 
-    expect(t.at(40, { phase: 'stopped' })?.speedRatio).toBe(0.75);
+    expect(speedOf(t.at(40, { phase: 'stopped' }))).toBe(0.75);
   });
 
   it('on a tie with a speed gone back to is that speed, the one played last', () => {
@@ -314,7 +322,7 @@ describe('the speed of a session', () => {
     t.at(10, { speedRatio: 0.75 });
     t.at(30, { speedRatio: 0.7 });
 
-    expect(t.at(40, { phase: 'stopped' })?.speedRatio).toBe(0.7);
+    expect(speedOf(t.at(40, { phase: 'stopped' }))).toBe(0.7);
   });
 
   it('counts two ratios that show as one percent as one speed, logged as the later ratio', () => {
@@ -324,7 +332,7 @@ describe('the speed of a session', () => {
     t.at(50, { speedRatio: 0.71 });
 
     // "71%" for 20 + 20 seconds against 30 at 90%.
-    expect(t.at(70, { phase: 'stopped' })?.speedRatio).toBe(0.71);
+    expect(speedOf(t.at(70, { phase: 'stopped' }))).toBe(0.71);
   });
 
   it('a change of speed neither ends the session nor starts its stretch again', () => {
@@ -345,7 +353,7 @@ describe('the speed of a session', () => {
     const t = tracking();
     t.at(0, { loopId: 'loop-a', phase: 'sounding', speedRatio: 0.855556 });
 
-    expect(t.at(31, { loopId: 'loop-b', speedRatio: 0.5 })?.speedRatio).toBe(0.855556);
+    expect(speedOf(t.at(31, { loopId: 'loop-b', speedRatio: 0.5 }))).toBe(0.855556);
   });
 
   it('a speed set while paused counts from the next stretch, for the time played at it', () => {
@@ -362,7 +370,7 @@ describe('the speed of a session', () => {
     const t = tracking();
     t.at(0, { loopId: 'loop-a', phase: 'sounding', speedRatio: 0.7 });
 
-    expect(t.at(40, { phase: 'stopped', speedRatio: 1 })?.speedRatio).toBe(0.7);
+    expect(speedOf(t.at(40, { phase: 'stopped', speedRatio: 1 }))).toBe(0.7);
   });
 
   it('a speed only passed through while paused or counting in is never the speed', () => {
@@ -410,7 +418,7 @@ describe('the speed of a session', () => {
     t.at(0, { loopId: 'loop-a', phase: 'sounding', speedRatio: 0.708333 });
     t.at(40, { speedRatio: 0.71 });
 
-    expect(t.at(40, { phase: 'stopped' })?.speedRatio).toBe(0.708333);
+    expect(speedOf(t.at(40, { phase: 'stopped' }))).toBe(0.708333);
   });
 
   it('a stretch the clock was set back under is no play at its speed either', () => {
@@ -570,7 +578,7 @@ describe('the speed of a session, window by window', () => {
     t.at(40, { speedRatio: 0.75 });
     t.at(55, { speedRatio: 1 });
 
-    expect(t.at(60, { phase: 'stopped' })?.speedRatio).toBe(0.708333);
+    expect(speedOf(t.at(60, { phase: 'stopped' }))).toBe(0.708333);
   });
 
   it('a session logged leaves none of its speeds to the next one', () => {
@@ -895,5 +903,180 @@ describe('targets', () => {
         repeats: 0,
       }),
     ).toEqual(loopTarget('a'));
+  });
+});
+
+describe('free practice (Unit 23)', () => {
+  const FREE = freeTarget();
+  const click = (bpm: number, beatsPerBar = 4, beatUnit = 4) => ({ bpm, beatsPerBar, beatUnit });
+
+  it('a minute to the click is one free session, at its BPM and meter', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding', click: click(96, 3, 4) });
+
+    expect(t.at(60, { phase: 'stopped' })).toEqual({
+      kind: 'free',
+      id: 'session-1',
+      startedAt: new Date(T0).toISOString(),
+      durationSeconds: 60,
+      bpm: 96,
+      beatsPerBar: 3,
+      beatUnit: 4,
+    });
+    expect(t.state()).toBeNull();
+  });
+
+  it('20 seconds logs nothing until it is added to', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding', click: click(120) });
+    expect(t.at(20, { phase: 'stopped' })).toBeNull();
+    t.at(100, { phase: 'sounding' });
+
+    expect(t.at(115, { phase: 'stopped' })).toMatchObject({ kind: 'free', durationSeconds: 35 });
+  });
+
+  it('is logged at the BPM most of it was played at, not the one it ended on', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding', click: click(100) });
+    t.at(480, { click: click(130) });
+
+    expect(t.at(540, { phase: 'stopped' })).toMatchObject({ durationSeconds: 540, bpm: 100 });
+  });
+
+  it('on a tie is the BPM played later', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding', click: click(100) });
+    t.at(20, { click: click(110) });
+
+    expect(t.at(40, { phase: 'stopped' })).toMatchObject({ bpm: 110 });
+  });
+
+  it('tells BPMs a step apart from each other, though both are one percent of the click score', () => {
+    const t = tracking();
+    // 123 and 124 BPM of 120 are 102.5% and 103.33%: both "103%".
+    t.at(0, { target: FREE, phase: 'sounding', click: click(123), speedRatio: 1.025 });
+    t.at(25, { click: click(124), speedRatio: 1.033333 });
+    t.at(45, { click: click(90), speedRatio: 0.75 });
+
+    // 25 s at 123, 20 at 124, 22 at 90: as one speed 123 and 124 would have won with 124.
+    expect(t.at(67, { phase: 'stopped' })).toMatchObject({ durationSeconds: 67, bpm: 123 });
+  });
+
+  it('banks time per whole BPM, never per percent shown: 60 s at 105 then 10 s at 106 is 105', () => {
+    const t = tracking();
+    // Of the click score's 120, 105 and 106 BPM are 87.5% and 88.33%: both "88%". Banked
+    // by percent, the 70 seconds would be one speed, logged as the BPM played last (Copilot
+    // on the plan). The BPM logged is the whole BPM that was set, never one worked back.
+    t.at(0, { target: FREE, phase: 'sounding', click: click(105), speedRatio: 0.875 });
+    t.at(60, { click: click(106), speedRatio: 0.883333 });
+
+    expect(t.at(70, { phase: 'stopped' })).toMatchObject({ durationSeconds: 70, bpm: 105 });
+  });
+
+  it('two BPMs that share a percent, tied: the later one', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding', click: click(105), speedRatio: 0.875 });
+    t.at(20, { click: click(106), speedRatio: 0.883333 });
+
+    expect(t.at(40, { phase: 'stopped' })).toMatchObject({ bpm: 106 });
+  });
+
+  it('is logged in the meter most of it was played in, with the BPM played in it', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding', click: click(120, 4, 4) });
+    t.at(10, { click: click(120, 6, 8) });
+
+    expect(t.at(50, { phase: 'stopped' })).toMatchObject({
+      durationSeconds: 50,
+      bpm: 120,
+      beatsPerBar: 6,
+      beatUnit: 8,
+    });
+  });
+
+  it('a change of BPM or meter neither ends the session nor starts its time again', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding', click: click(120) });
+    expect(t.at(10, { click: click(125) })).toBeNull();
+    expect(t.at(20, { click: click(125, 3, 4) })).toBeNull();
+
+    expect(t.at(31, { phase: 'stopped' })).toMatchObject({ durationSeconds: 31 });
+    expect(t.ended).toHaveLength(1);
+  });
+
+  it('a BPM set and changed in the same instant was never played', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding', click: click(100) });
+    t.at(20, { click: click(110) });
+    t.at(40, { click: click(100) });
+    // 100 again for no time at all, then stopped: a tie of 20 s each, 110 played later.
+    expect(t.at(40, { phase: 'stopped' })).toMatchObject({ bpm: 110 });
+  });
+
+  it('a click set while paused is the one the next stretch counts under', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding', click: click(100) });
+    t.at(10, { phase: 'stopped' });
+    t.at(20, { click: click(140) });
+    t.at(30, { phase: 'sounding' });
+
+    expect(t.at(55, { phase: 'stopped' })).toMatchObject({ durationSeconds: 35, bpm: 140 });
+  });
+
+  it('counts while the page is hidden: its phase is the player alone', () => {
+    expect(freePhase('playing')).toBe('sounding');
+    expect(freePhase('ready')).toBe('stopped');
+    expect(freePhase('loading')).toBe('stopped');
+    expect(freePhase('error')).toBe('stopped');
+    // No count-in is offered there; if one ever ran it would be a gap, as on a song.
+    expect(freePhase('countingIn')).toBe('countingIn');
+  });
+
+  it('leaving the page ends it: logged if long enough, dropped if not', () => {
+    const long = tracking();
+    long.at(0, { target: FREE, phase: 'sounding', click: click(120) });
+    expect(long.at(45, { target: null, phase: 'stopped' })).toMatchObject({
+      kind: 'free',
+      durationSeconds: 45,
+    });
+
+    const short = tracking();
+    short.at(0, { target: FREE, phase: 'sounding', click: click(120) });
+    expect(short.at(10, { target: null, phase: 'stopped' })).toBeNull();
+    expect(short.state()).toBeNull();
+  });
+
+  it('is one target whatever its BPM and meter, and none of a loop or a song', () => {
+    expect(sameTarget(freeTarget(), freeTarget())).toBe(true);
+    expect(sameTarget(freeTarget(), loopTarget('a'))).toBe(false);
+    expect(sameTarget(freeTarget(), wholeSongTarget('s', 'tab'))).toBe(false);
+    expect(targetKey(freeTarget())).toBe('free');
+  });
+
+  it('counts no passes, and its record says what it was', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding', click: click(120) });
+    t.wrap();
+    expect(t.state()).toMatchObject({ repeats: 0 });
+
+    const record = t.at(60, { phase: 'stopped' });
+    expect(record && recordTarget(record)).toEqual(freeTarget());
+    expect(record && isFreeSessionRecord(record)).toBe(true);
+    expect(record && isLoopSessionRecord(record)).toBe(false);
+  });
+
+  it('with no click to log it under, logs nothing rather than a row with no BPM', () => {
+    const t = tracking();
+    t.at(0, { target: FREE, phase: 'sounding' });
+    expect(t.at(60, { phase: 'stopped' })).toBeNull();
+  });
+
+  it("a loop's record is still the one with no mark", () => {
+    const t = tracking();
+    t.at(0, { loopId: 'loop-a', phase: 'sounding' });
+    const record = t.at(60, { phase: 'stopped' });
+    expect(record && isLoopSessionRecord(record)).toBe(true);
+    expect(record).not.toHaveProperty('click');
+    expect(record).not.toHaveProperty('bpm');
   });
 });
