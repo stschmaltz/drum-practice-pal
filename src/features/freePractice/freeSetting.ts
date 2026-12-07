@@ -70,3 +70,12 @@ export function freeSecondsToday(sessions: readonly MaybeFree[] | undefined, now
 export function todayLine(seconds: number): string | null {
   return seconds > 0 ? `Today: ${minutesLabel(seconds)} of free practice` : null;
 }
+
+/**
+ * What the page says, where today's line is, while the click runs at volume 0:
+ * nothing else sounds there, so that time is nobody's practice and isn't
+ * counted (`FreePractice.silent`), and a drummer watching the beat display on
+ * a quiet pad would otherwise see "Today" stand still with no reason given
+ * (23 QA issue 6). Fixed copy.
+ */
+export const SILENT_UNCOUNTED_COPY = "Volume is at 0, so this time isn't counted.";

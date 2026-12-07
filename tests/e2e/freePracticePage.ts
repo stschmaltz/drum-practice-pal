@@ -24,6 +24,122 @@ export const beatDisplay = (page: Page) => page.getByTestId('beat-display');
 export const beatMarks = (page: Page) => page.getByTestId('beat-mark');
 export const todayLine = (page: Page) => page.getByTestId('free-today');
 export const idlePausedLine = (page: Page) => page.getByTestId('idle-paused');
+/** The line said in today's row while the click runs at volume 0. */
+export const uncountedLine = (page: Page) => page.getByTestId('free-uncounted');
+export const volumeSlider = (page: Page) =>
+  metronome(page).getByRole('slider', { name: 'Metronome volume' });
+export const soundsToggle = (page: Page) => metronome(page).getByText('Metronome sounds');
+
+/** The windows the page must fit with nothing to scroll (23 QA issues 2 and 3), beside the three projects' own. */
+export const ONE_WINDOW_SIZES = [
+  [390, 664],
+  [360, 640],
+  [844, 390],
+] as const;
+
+/** Smaller still: these may scroll, with Play and the BPM in the window before any scroll. */
+export const SMALL_WINDOW_SIZES = [
+  [375, 553],
+  [320, 568],
+] as const;
+
+export interface PlacedBox {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/** What the page draws that must stay where it is: the controls, and the rows its lines arrive in. */
+export type FreePart =
+  | 'beat'
+  | 'meter'
+  | 'tempo'
+  | 'bpm'
+  | 'tap'
+  | 'play'
+  | 'volume'
+  | 'sounds'
+  | 'todayRow'
+  | 'idleRow'
+  | 'noticeRow';
+
+export const FREE_CONTROLS: readonly FreePart[] = [
+  'beat',
+  'meter',
+  'tempo',
+  'bpm',
+  'tap',
+  'play',
+  'volume',
+  'sounds',
+];
+export const FREE_ROWS: readonly FreePart[] = ['todayRow', 'idleRow', 'noticeRow'];
+export const FREE_PARTS: readonly FreePart[] = [...FREE_CONTROLS, ...FREE_ROWS];
+
+/**
+ * Where each part is in the window now, to the pixel, read in one go so a
+ * scroll between two reads can't pass for a move. Throws for a part that
+ * isn't drawn: a comparison of nothing with nothing proves nothing.
+ */
+export function placedParts(page: Page): Promise<Record<FreePart, PlacedBox>> {
+  return page.evaluate(() => {
+    const panel = document.querySelector('section[aria-label="Metronome"]');
+    if (!panel) throw new Error('No metronome on the page');
+    const rows = panel.querySelector('[data-testid="free-status"]')?.children;
+    const button = (name: string) =>
+      Array.from(panel.querySelectorAll('button')).find(
+        (candidate) => (candidate.getAttribute('aria-label') ?? candidate.textContent) === name,
+      );
+    const parts: Record<string, Element | null | undefined> = {
+      beat: panel.querySelector('[data-testid="beat-display"]'),
+      meter: panel.querySelector('[role="radiogroup"]'),
+      tempo: panel.querySelector('[role="group"][aria-label="Tempo"]'),
+      bpm: panel.querySelector('[data-testid="free-bpm"]'),
+      tap: button('Tap tempo'),
+      play: button('Play') ?? button('Pause'),
+      volume: panel.querySelector('input[type="range"]'),
+      sounds: panel.querySelector('details > summary'),
+      todayRow: rows?.[0],
+      idleRow: rows?.[1],
+      noticeRow: rows?.[2],
+    };
+    const placed: Record<string, { top: number; bottom: number; left: number; right: number }> = {};
+    for (const [name, element] of Object.entries(parts)) {
+      if (!element) throw new Error(`The page draws no ${name}`);
+      const box = element.getBoundingClientRect();
+      if (box.width === 0) throw new Error(`The ${name} has no box`);
+      placed[name] = {
+        top: Math.round(box.top + window.scrollY),
+        bottom: Math.round(box.bottom + window.scrollY),
+        left: Math.round(box.left + window.scrollX),
+        right: Math.round(box.right + window.scrollX),
+      };
+    }
+    return placed as Record<
+      | 'beat'
+      | 'meter'
+      | 'tempo'
+      | 'bpm'
+      | 'tap'
+      | 'play'
+      | 'volume'
+      | 'sounds'
+      | 'todayRow'
+      | 'idleRow'
+      | 'noticeRow',
+      { top: number; bottom: number; left: number; right: number }
+    >;
+  });
+}
+
+/** Only these parts of a reading, to compare what a change must leave alone. */
+export function only(
+  placed: Record<FreePart, PlacedBox>,
+  parts: readonly FreePart[],
+): Partial<Record<FreePart, PlacedBox>> {
+  return Object.fromEntries(parts.map((part) => [part, placed[part]]));
+}
 
 /** The beat on show now: 1-based, or null while the click doesn't sound. */
 export async function shownBeat(page: Page): Promise<number | null> {

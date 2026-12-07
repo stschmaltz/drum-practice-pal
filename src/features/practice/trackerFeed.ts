@@ -71,6 +71,8 @@ export interface TrackerFeed {
   speedRatio: number;
   /** Free practice only: the click the time is banked under (`TrackerInput.click`). */
   click?: ClickSetting;
+  /** Free practice only: its time counts only between the player's proofs of sound (`TrackerInput.needsProof`). */
+  needsProof?: boolean;
 }
 
 /**
@@ -100,7 +102,9 @@ export function practiceTargetOf(
  * recording is timed from the video alone (`recordingPhase`: a hidden page
  * doesn't stop it), at its rate; the tab and loops keep the hidden-page rule
  * (`trackerPhase`) and the tab's speed. Free practice is timed from its
- * player alone, hidden page or not (`freePhase`), under its click's setting.
+ * player alone, hidden page or not (`freePhase`), under its click's setting,
+ * and because it counts unseen it needs proof that the click sounds
+ * (`proveSounding`): a machine that sleeps leaves the player saying it plays.
  */
 export function trackerFeed({
   loopId,
@@ -112,7 +116,13 @@ export function trackerFeed({
 }: TrackerFeedInput): TrackerFeed {
   const target = practiceTargetOf(loopId, wholeSong, free);
   if (free !== null) {
-    return { target, phase: freePhase(status, free.silent), speedRatio, click: free.click };
+    return {
+      target,
+      phase: freePhase(status, free.silent),
+      speedRatio,
+      click: free.click,
+      needsProof: true,
+    };
   }
   const recording = wholeSong?.recording ?? null;
   if (recording !== null) {

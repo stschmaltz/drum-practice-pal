@@ -18,9 +18,12 @@ import { chooseSongAction } from './libraryPage';
 import {
   bpm,
   chooseMeter,
+  FREE_CONTROLS,
   FREE_PRACTICE_PATH,
+  only,
   openFreePractice,
   pageOverflow,
+  placedParts,
   recordBeats,
   recordedBeats,
   tempoStep,
@@ -235,7 +238,7 @@ test('offline, free practice opens and plays with no request, and its session re
   page,
   context,
   user,
-}, testInfo) => {
+}) => {
   test.setTimeout(120_000);
   await shortSessions(page, 2);
   await openFreePractice(page, user);
@@ -268,18 +271,14 @@ test('offline, free practice opens and plays with no request, and its session re
   await expect(page.getByTestId('session-waiting')).toContainText('saved on this device');
   await expect.poll(() => outboxCount(page)).toBe(1);
   expect(await freeSessionsOf(user)).toEqual([]);
-  if (testInfo.project.name === 'phone') {
-    // Known (23 Test, bug 4; the fixme below is what should happen): offline, the app's banner
-    // is added above a page already as tall as the window, so the page scrolls by the
-    // banner's box. Pinned here so it gets no worse: Play stays in the window, above the tabs.
-    const overflow = await pageOverflow(page);
-    const bannerBox = (await banner(page).boundingBox())!;
-    expect(overflow.across).toBe(0);
-    expect(overflow.down).toBeGreaterThan(0);
-    expect(overflow.down).toBeLessThanOrEqual(Math.ceil(bannerBox.height) + 16);
-    const play = (await playButton(page).boundingBox())!;
-    expect(play.y + play.height).toBeLessThanOrEqual(await visibleBottom(page));
-  }
+  // Offline is where the page is used (a jam space): it is still one window at every size,
+  // banner and all, and the line that says the practice is safe is in it (23 Test, bug 4).
+  expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+  const play = (await playButton(page).boundingBox())!;
+  expect(play.y + play.height).toBeLessThanOrEqual(await visibleBottom(page));
+  const kept = (await page.getByTestId('session-waiting').boundingBox())!;
+  expect(kept.y).toBeGreaterThanOrEqual(0);
+  expect(kept.y + kept.height).toBeLessThanOrEqual(await visibleBottom(page));
 
   // The page is closed, not reloaded, and the app opened again, still offline: the device kept it.
   await page.close();
@@ -312,25 +311,36 @@ test('offline, free practice opens and plays with no request, and its session re
   await expect.poll(() => outboxCount(reopened)).toBe(0);
 });
 
-// 23 Test, bug 4. What should happen; today the banner pushes the page's foot under the tab bar.
-test.fixme('offline on a phone the Free practice page is still one screen, with the “saved on this device” line in the window', async ({
+// 23 Test, bug 4 (fixed in QA fix round 1): the banner takes its room from the page's spare
+// height, so the page is one window offline too and Play is where it was.
+test('offline on a phone the Free practice page is still one screen, with the “saved on this device” line in the window', async ({
   page,
   context,
   user,
 }, testInfo) => {
   test.skip(
     testInfo.project.name !== 'phone',
-    'The phone: the page there is as tall as the window.',
+    'The phone: the window with the least to spare. design.spec.ts measures all three.',
   );
   await shortSessions(page, 2);
   await openFreePractice(page, user);
   await serviceWorkerReady(page);
   await persistedCacheHolds(page, 'metronome_sound');
+  expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+  const online = await placedParts(page);
+
+  // The connection drops with the page open: nothing a hand is on moves.
   await context.setOffline(true);
+  await expect(banner(page)).toContainText("You're offline.");
+  expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(online, FREE_CONTROLS));
+  expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+
+  // And opened offline from the start, it is laid out the same.
   await page.reload();
   await expect(banner(page)).toContainText("You're offline.");
   await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
   expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+  expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(online, FREE_CONTROLS));
 
   await playButton(page).click();
   await expect(playButton(page)).toHaveText('Pause');
@@ -340,8 +350,10 @@ test.fixme('offline on a phone the Free practice page is still one screen, with 
   await expect(waiting).toContainText('saved on this device');
   // Read without a scroll: above the tab bar, where a drummer who never scrolled sees it.
   const line = (await waiting.boundingBox())!;
+  expect(line.y).toBeGreaterThanOrEqual(0);
   expect(line.y + line.height).toBeLessThanOrEqual(await visibleBottom(page));
   expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+  expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(online, FREE_CONTROLS));
 });
 
 test('offline, the library is readable and uploads are off, and the app opens on any route', async ({

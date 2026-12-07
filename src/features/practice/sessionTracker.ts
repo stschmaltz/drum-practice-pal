@@ -19,6 +19,12 @@
  *   a tie), not the speed it ended on: ten minutes at 80% and a last minute's
  *   try at 100% is practice at 80% (Unit 17). Free practice has no speed: its
  *   click's BPM and meter take the speed's place, by the same rule.
+ * - Free practice counts with the page hidden, so the clock alone can't be
+ *   trusted there: a laptop that slept with the click on comes back with the
+ *   player still saying it plays. Its time counts only while the player goes
+ *   on proving that it sounds (`proveSounding`, fed from the synth's position
+ *   reports). A silence between two proofs longer than SOUND_PROOF_GAP_MS is
+ *   a gap in the session, like a count-in: not counted, and not its end.
  */
 import type { PlayerStatus } from '@/features/player/PlayerService';
 import { ratioToPercent } from '@/features/player/speed';
@@ -67,6 +73,21 @@ export function sameTarget(a: PracticeTarget | null, b: PracticeTarget | null): 
 
 /** Play time a session needs before it is worth logging. Tunable. */
 export const SESSION_MIN_PLAY_SECONDS = 30;
+
+/**
+ * The longest silence between two proofs of sound (`proveSounding`) that still
+ * counts as sounding, for a session that needs proof. While it plays, the
+ * synth reports its position about every 10 ms, so anything near a second is
+ * already unusual. Five seconds is longer than every stall measured with the
+ * click really running (about a second from "playing" to the first sample, a
+ * metronome sound change's rebuild, a slow phone's main thread held up), and
+ * far shorter than anything that matters the other way (a closed lid, a
+ * locked phone). So a stall keeps its time, a sleep loses all of it, and the
+ * most that can ever be counted with nothing sounding is these five seconds
+ * per silence. Shorter than SESSION_MIN_PLAY_SECONDS, so a silence can never
+ * make a session by itself.
+ */
+export const SOUND_PROOF_GAP_MS = 5000;
 
 /**
  * What free practice's click is set to (Unit 23). `bpm` is clicks a minute, a
@@ -118,6 +139,12 @@ export interface OpenSession {
   speedRatio: number;
   /** Free practice: the click last seen, as `speedRatio` is for a loop or a song. */
   click?: ClickSetting;
+  /**
+   * Only on a session whose time needs proof of sound (`TrackerInput.needsProof`):
+   * when the player last proved it was sounding. A stretch counts no further
+   * than this once SOUND_PROOF_GAP_MS have passed with no new proof (`countedUntil`).
+   */
+  provenAt?: number;
 }
 
 export type TrackerState = OpenSession | null;
@@ -220,6 +247,12 @@ export interface TrackerInput {
    * of the session was played to. Left out for a loop or a song.
    */
   click?: ClickSetting;
+  /**
+   * The player's status isn't enough to say this sounds (free practice: it
+   * counts with the page hidden, where a machine can sleep unseen). Its time
+   * counts only between proofs of sound (`proveSounding`).
+   */
+  needsProof?: boolean;
 }
 
 export interface TrackerStep {
@@ -234,10 +267,29 @@ export interface TrackerOptions {
   minPlaySeconds?: number;
 }
 
-/** Play time so far, counting the stretch still sounding. A clock set back mid-stretch counts as nothing. */
+/**
+ * Where the stretch sounding now has counted to at `now`. For a session that
+ * needs proof of sound: `now` while the last proof is recent, and the last
+ * proof itself once the player has said nothing for longer than
+ * SOUND_PROOF_GAP_MS. Nothing was heard of the click in between (the machine
+ * slept, the phone locked), so none of it counts, the tolerance included: when
+ * unsure, less.
+ */
+function countedUntil(session: OpenSession, now: number): number {
+  const { provenAt } = session;
+  if (provenAt === undefined || now - provenAt <= SOUND_PROOF_GAP_MS) return now;
+  return provenAt;
+}
+
+/** The stretch sounding now, in ms, as far as it counts. A clock set back mid-stretch counts as nothing. */
+function stretchMsAt(session: OpenSession, now: number): number {
+  if (session.playingSince === null) return 0;
+  return Math.max(0, countedUntil(session, now) - session.playingSince);
+}
+
+/** Play time so far, counting the stretch still sounding. */
 export function playedMsAt(session: OpenSession, now: number): number {
-  const current = session.playingSince === null ? 0 : Math.max(0, now - session.playingSince);
-  return session.playedMs + current;
+  return session.playedMs + stretchMsAt(session, now);
 }
 
 /**
@@ -251,7 +303,7 @@ export function playedMsAt(session: OpenSession, now: number): number {
  */
 function withStretchBanked(session: OpenSession, now: number): OpenSession {
   if (session.playingSince === null) return session;
-  const stretchMs = Math.max(0, now - session.playingSince);
+  const stretchMs = stretchMsAt(session, now);
   if (stretchMs === 0) return { ...session, playingSince: null };
   const key = settingKey(session);
   const isSameSetting = (time: SpeedTime) => settingKey(time) === key;
@@ -329,19 +381,34 @@ function recordIfLongEnough(session: OpenSession, minPlayMs: number): TrackedRec
 /** A session opens the moment what is practised sounds; with nothing practised, or before that moment, there is none. */
 function sessionOpenedBy(input: TrackerInput, newId: () => string): TrackerState {
   if (input.target === null || input.phase !== 'sounding') return null;
-  return withClick(
+  return withStretchStarted(
     {
       id: newId(),
       target: input.target,
       startedAt: input.now,
       playedMs: 0,
       speedTimes: [],
-      playingSince: input.now,
+      playingSince: null,
       repeats: 0,
       speedRatio: input.speedRatio,
     },
+    input,
+  );
+}
+
+/**
+ * The session with a stretch beginning at the input's moment, at its speed
+ * and click. The start is itself proof of sound, for a session that needs it:
+ * the player has just said it plays.
+ */
+function withStretchStarted(session: OpenSession, input: TrackerInput): OpenSession {
+  const next = withClick(
+    { ...session, playingSince: input.now, speedRatio: input.speedRatio },
     input.click,
   );
+  if (input.needsProof) next.provenAt = input.now;
+  else delete next.provenAt;
+  return next;
 }
 
 /** The session set to a click, or to none: an absent click is left off, never stored as undefined. */
@@ -382,17 +449,7 @@ export function observe(
     }
     // A new stretch: after a pause or a count-in, or because the speed (or the
     // click's BPM or meter) changed mid-play, which banks what was played at the old one.
-    return {
-      state: withClick(
-        {
-          ...withStretchBanked(state, input.now),
-          playingSince: input.now,
-          speedRatio: input.speedRatio,
-        },
-        input.click,
-      ),
-      ended: null,
-    };
+    return { state: withStretchStarted(withStretchBanked(state, input.now), input), ended: null };
   }
 
   // The stretch that just ended, if one was running, was played at the speed
@@ -407,6 +464,23 @@ export function observe(
     state: withClick({ ...banked, speedRatio: input.speedRatio }, input.click),
     ended: null,
   };
+}
+
+/**
+ * The player has just proved that it sounds (the synth reported a position,
+ * which it does only for samples it really played). Nothing to a session that
+ * needs no proof, or with nothing sounding.
+ *
+ * A proof that comes after a silence longer than SOUND_PROOF_GAP_MS ends the
+ * stretch at the proof before it and starts a new one here: the silence is a
+ * gap in the session, like a count-in. The session carries on, with its id,
+ * its start and everything banked, at the same click.
+ */
+export function proveSounding(state: TrackerState, now: number): TrackerState {
+  if (state === null || state.provenAt === undefined || state.playingSince === null) return state;
+  if (now === state.provenAt) return state;
+  if (now - state.provenAt <= SOUND_PROOF_GAP_MS) return { ...state, provenAt: now };
+  return { ...withStretchBanked(state, now), playingSince: now, provenAt: now };
 }
 
 /**
@@ -448,7 +522,9 @@ export function recordingPhase(playing: boolean, buffering: boolean): TrackerPha
  * with the page on show or hidden. The exercise is often in another window
  * while the click runs, and that is still practice; what keeps a click left
  * running from being recorded for hours is the page's idle stop
- * (freePractice/idleStop.ts), not the page's visibility.
+ * (freePractice/idleStop.ts), not the page's visibility; and what keeps time
+ * the machine slept through from being recorded is that free practice needs
+ * proof of sound (`proveSounding`).
  */
 export function freePhase(status: PlayerStatus, silent = false): TrackerPhase {
   const phase = trackerPhase(status, false);

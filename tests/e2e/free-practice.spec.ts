@@ -396,3 +396,169 @@ test('with the volume at 0 the click runs unheard and nothing is recorded; raise
   expect(session!.duration_seconds).toBeGreaterThanOrEqual(2);
   expect(session!.duration_seconds).toBeLessThanOrEqual(5);
 });
+
+// 23 QA issue 1. A closed lid: the clock is half an hour on and nothing ran in between
+// (`page.clock.setSystemTime` moves the clock and runs no timer). The player still says it
+// plays, and before the fix every one of those minutes was logged.
+test('a machine asleep with the click on is not practice: five seconds of click and half an hour asleep is a session of seconds', async ({
+  page,
+  user,
+}) => {
+  await shortSessions(page, 2);
+  await page.clock.install();
+  await openFreePractice(page, user);
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  const started = Date.now();
+  await expect.poll(() => shownBeat(page), { timeout: 10_000 }).not.toBeNull();
+  await page.waitForTimeout(5_000);
+  const heardMs = Date.now() - started;
+
+  const asleepMs = 30 * 60 * 1000;
+  const before = await page.evaluate(() => Date.now());
+  await page.clock.setSystemTime(before + asleepMs);
+  // The page's clock really is half an hour on: without that the test proves nothing.
+  expect(await page.evaluate(() => Date.now())).toBeGreaterThanOrEqual(before + asleepMs);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+
+  await freeSessionCount(user).toBe(1);
+  const [session] = await freeSessionsOf(user);
+  // What was heard, give or take the press: nowhere near the 1,806 seconds of the clock.
+  expect(session!.duration_seconds).toBeGreaterThanOrEqual(3);
+  expect(session!.duration_seconds).toBeLessThanOrEqual(Math.ceil(heardMs / 1000) + 3);
+  await expect(todayLine(page)).toHaveText('Today: <1 min of free practice');
+});
+
+test('awake again with the click still going, the session carries on: one row with both stretches and none of the sleep', async ({
+  page,
+  user,
+}) => {
+  await shortSessions(page, 2);
+  await recordSentSessions(page, 'free_sessions');
+  await page.clock.install();
+  await openFreePractice(page, user);
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  const started = Date.now();
+  await expect.poll(() => shownBeat(page), { timeout: 10_000 }).not.toBeNull();
+  await page.waitForTimeout(4_000);
+  const before = await page.evaluate(() => Date.now());
+  await page.clock.setSystemTime(before + 30 * 60 * 1000);
+  // The click sounds on, the beats come up, and nothing was sent for the gap.
+  await recordBeats(page);
+  await expect
+    .poll(async () => (await recordedBeats(page)).length, { timeout: 10_000 })
+    .toBeGreaterThan(3);
+  await page.waitForTimeout(3_000);
+  expect(await sentSessions(page)).toEqual([]);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  const awakeMs = Date.now() - started;
+
+  await freeSessionCount(user).toBe(1);
+  expect(await sentSessions(page)).toHaveLength(1);
+  const [session] = await freeSessionsOf(user);
+  expect(session!.duration_seconds).toBeGreaterThanOrEqual(7);
+  expect(session!.duration_seconds).toBeLessThanOrEqual(Math.ceil(awakeMs / 1000) + 2);
+  // It began when the click first sounded, before the sleep: one session, not a new one after it.
+  expect(Date.parse(session!.started_at)).toBeLessThan(before);
+});
+
+// The other side of the same guard: a background tab is not asleep. A browser throttles a
+// hidden page's timers (to once a second, then once a minute), and the proof that the
+// click sounds must not hang on one. Playwright can't hide a page, so the page's own
+// timers are held back here for longer than the tracker's tolerance for a silence.
+test('with every timer of the page held back for eight seconds the click still proves it sounds, and all of it counts', async ({
+  page,
+  user,
+}) => {
+  await shortSessions(page, 2);
+  await page.addInitScript(() => {
+    const realSetTimeout = window.setTimeout.bind(window);
+    const realClearTimeout = window.clearTimeout.bind(window);
+    const realSetInterval = window.setInterval.bind(window);
+    const waiting: { id: number; run: () => void }[] = [];
+    const cancelled = new Set<number>();
+    const state = { holding: false, held: 0 };
+    type Callback = (...args: unknown[]) => void;
+    window.setTimeout = ((callback: Callback, ms?: number, ...args: unknown[]) => {
+      const id = realSetTimeout(() => {
+        const run = () => {
+          if (!cancelled.has(id)) callback(...args);
+        };
+        if (!state.holding) return run();
+        state.held += 1;
+        waiting.push({ id, run });
+      }, ms);
+      return id;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = ((id?: number) => {
+      if (id !== undefined) cancelled.add(id);
+      realClearTimeout(id);
+    }) as typeof window.clearTimeout;
+    window.setInterval = ((callback: Callback, ms?: number, ...args: unknown[]) =>
+      realSetInterval(() => {
+        // A tick that falls in the hold is lost, as a throttled interval's are.
+        if (state.holding) state.held += 1;
+        else callback(...args);
+      }, ms)) as typeof window.setInterval;
+    (window as unknown as { __timers: unknown }).__timers = {
+      hold: () => {
+        state.holding = true;
+      },
+      release: () => {
+        state.holding = false;
+        for (const { run } of waiting.splice(0)) run();
+      },
+      held: () => state.held,
+    };
+  });
+  interface Timers {
+    hold: () => void;
+    release: () => void;
+    held: () => number;
+  }
+  await openFreePractice(page, user);
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect.poll(() => shownBeat(page), { timeout: 10_000 }).not.toBeNull();
+  const started = Date.now();
+  await page.evaluate(() => {
+    const timers = (window as unknown as { __timers: Timers }).__timers;
+    // A timer of the test's own, due inside the hold: it must not run until the release.
+    (window as unknown as { __probeRan: boolean }).__probeRan = false;
+    window.setTimeout(() => {
+      (window as unknown as { __probeRan: boolean }).__probeRan = true;
+    }, 500);
+    timers.hold();
+  });
+  await recordBeats(page);
+  // Longer than the five seconds of silence the tracker takes for a gap.
+  await page.waitForTimeout(8_000);
+  // The hold held, and the click's beats kept coming up all the same.
+  expect(await page.evaluate(() => (window as unknown as { __probeRan: boolean }).__probeRan)).toBe(
+    false,
+  );
+  expect(
+    await page.evaluate(() => (window as unknown as { __timers: Timers }).__timers.held()),
+  ).toBeGreaterThan(0);
+  expect((await recordedBeats(page)).length).toBeGreaterThan(8);
+  await page.evaluate(() => (window as unknown as { __timers: Timers }).__timers.release());
+  expect(await page.evaluate(() => (window as unknown as { __probeRan: boolean }).__probeRan)).toBe(
+    true,
+  );
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  const playedMs = Date.now() - started;
+
+  await freeSessionCount(user).toBe(1);
+  const [session] = await freeSessionsOf(user);
+  // All of it: had the proof hung on a timer, the eight held seconds would be missing.
+  expect(session!.duration_seconds).toBeGreaterThanOrEqual(8);
+  expect(Math.abs(session!.duration_seconds - playedMs / 1000)).toBeLessThanOrEqual(2);
+});

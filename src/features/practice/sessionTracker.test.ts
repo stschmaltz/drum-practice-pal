@@ -8,7 +8,9 @@ import {
   isLoopSessionRecord,
   observe,
   playedMsAt,
+  proveSounding,
   SESSION_MIN_PLAY_SECONDS,
+  SOUND_PROOF_GAP_MS,
   trackerPhase,
   loopTarget,
   recordingPhase,
@@ -54,10 +56,20 @@ function tracking({ minPlaySeconds }: { minPlaySeconds?: number } = {}) {
     if (step.ended) ended.push(step.ended);
     return step.ended;
   };
+  /** The player proves it sounds (a position from the synth), at a time in seconds from T0. */
+  const prove = (seconds: number) => {
+    state = proveSounding(state, T0 + seconds * SECOND);
+  };
   return {
     at,
     wrap: () => {
       state = countRepeat(state);
+    },
+    prove,
+    /** The click really sounding from `from` to `to`: a proof every `every` seconds, the ends included. */
+    sounds: (from: number, to: number, every = 1) => {
+      for (let seconds = from; seconds < to; seconds += every) prove(seconds);
+      prove(to);
     },
     ended,
     state: () => state,
@@ -1416,6 +1428,268 @@ describe('free practice (Unit 23)', () => {
         durationSeconds: 40,
         bpm: 200,
       });
+    });
+  });
+});
+
+describe('proof of sound (23 QA issue 1: time asleep is not practice)', () => {
+  const FREE = freeTarget();
+  const click = (bpm: number, beatsPerBar = 4, beatUnit = 4) => ({ bpm, beatsPerBar, beatUnit });
+  const GAP = SOUND_PROOF_GAP_MS / SECOND;
+  /** Free practice starting to sound at `seconds`, as the page feeds it: its time needs proof. */
+  const playing = (bpm = 120) =>
+    ({ target: FREE, phase: 'sounding', click: click(bpm), needsProof: true }) as const;
+
+  it('the tolerance is five seconds: well over a stall, well under the 30 seconds a session needs', () => {
+    expect(SOUND_PROOF_GAP_MS).toBe(5000);
+    expect(SOUND_PROOF_GAP_MS).toBeLessThan(SESSION_MIN_PLAY_SECONDS * SECOND);
+  });
+
+  it('a minute proven throughout is a minute', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 60, 0.01);
+
+    expect(t.at(60, { phase: 'stopped' })).toMatchObject({ kind: 'free', durationSeconds: 60 });
+  });
+
+  it('five seconds of click, the machine asleep for half an hour, then Pause: five seconds, not 1,805', () => {
+    const t = tracking({ minPlaySeconds: 2 });
+    t.at(0, playing());
+    t.sounds(0.2, 5);
+
+    // Nothing ran in between: the first thing the tracker hears is the stop.
+    expect(t.at(1805, { phase: 'stopped' })).toMatchObject({ durationSeconds: 5 });
+  });
+
+  it('at the real minimum those five seconds are no session at all', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 5);
+
+    expect(t.at(1805, { phase: 'stopped' })).toBeNull();
+    expect(t.ended).toEqual([]);
+  });
+
+  it('a gap is not the session’s end: the click heard again carries it on, with its id and its start', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 40);
+    const before = t.state()!;
+
+    // Asleep for half an hour; then the sound is back and the synth reports again.
+    t.sounds(1840, 1860);
+    expect(t.ended).toEqual([]);
+    expect(t.state()).toMatchObject({ id: before.id, startedAt: before.startedAt });
+
+    expect(t.at(1860, { phase: 'stopped' })).toEqual({
+      kind: 'free',
+      id: 'session-1',
+      startedAt: new Date(T0).toISOString(),
+      durationSeconds: 60,
+      ...click(120),
+    });
+  });
+
+  it('a gap, then Pause as the first thing heard: only what was proven before the gap', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 40);
+
+    expect(t.at(1840, { phase: 'stopped' })).toMatchObject({ durationSeconds: 40 });
+  });
+
+  it('a gap, then the page left as the first thing heard: the same', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 40);
+
+    expect(t.at(1840, { target: null })).toMatchObject({ durationSeconds: 40 });
+  });
+
+  it.each([
+    ['a stall of exactly the tolerance keeps its time', GAP, 40 + GAP + 10],
+    ['one a millisecond longer loses all of it, the tolerance included', GAP + 0.001, 50],
+    ['a stall of a second (a sound change’s rebuild) keeps its time', 1, 51],
+    ['a minute’s silence is a minute not counted', 60, 50],
+  ])('%s', (_name, silence, counted) => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 40);
+    t.sounds(40 + silence, 40 + silence + 10);
+
+    const session = t.at(40 + silence + 10, { phase: 'stopped' });
+    expect(session).toMatchObject({ durationSeconds: Math.round(counted) });
+  });
+
+  it('the same edges with the stop as the first thing after the silence', () => {
+    const stopAfter = (silence: number) => {
+      const t = tracking();
+      t.at(0, playing());
+      t.sounds(0.2, 40);
+      return t.at(40 + silence, { phase: 'stopped' });
+    };
+    expect(stopAfter(GAP)).toMatchObject({ durationSeconds: 45 });
+    expect(stopAfter(GAP + 0.001)).toMatchObject({ durationSeconds: 40 });
+  });
+
+  it('"playing" is the first proof: a first sample that takes a second still counts from the start', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(1.1, 40);
+
+    expect(t.at(40, { phase: 'stopped' })).toMatchObject({ durationSeconds: 40 });
+  });
+
+  it('a player that says it plays and never proves it has played nothing', () => {
+    const t = tracking({ minPlaySeconds: 2 });
+    t.at(0, playing());
+
+    expect(t.at(600, { phase: 'stopped' })).toBeNull();
+    expect(t.at(601, { target: null })).toBeNull();
+  });
+
+  it('the time not counted is no BPM’s share: a minute at 100, ten seconds at 140 and a night asleep is 100', () => {
+    const t = tracking();
+    t.at(0, playing(100));
+    t.sounds(0.2, 60);
+    t.at(60, { click: click(140) });
+    t.sounds(60.2, 70);
+
+    // Eight hours with 140 on show and nothing sounding.
+    expect(t.at(70 + 8 * 3600, { phase: 'stopped' })).toMatchObject({
+      durationSeconds: 70,
+      bpm: 100,
+    });
+  });
+
+  it('a BPM changed as the first thing after a gap takes none of the gap, for either BPM', () => {
+    const t = tracking();
+    t.at(0, playing(100));
+    t.sounds(0.2, 40);
+    // Awake again: the press lands before the synth has reported anything.
+    t.at(1840, { click: click(140) });
+    t.sounds(1840.2, 1850);
+
+    expect(t.at(1850, { phase: 'stopped' })).toMatchObject({ durationSeconds: 50, bpm: 100 });
+  });
+
+  it('a meter changed after a gap, and never proven since, has no time at all', () => {
+    const t = tracking();
+    t.at(0, playing(100));
+    t.sounds(0.2, 40);
+    t.at(1840, { click: click(100, 3, 4) });
+
+    expect(t.at(3600, { phase: 'stopped' })).toMatchObject({
+      durationSeconds: 40,
+      beatsPerBar: 4,
+    });
+  });
+
+  it('a gap never makes a session, and what was played either side of it still adds up', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 20);
+    // 20 s is under the minimum; a silence of an hour must not carry it over.
+    t.sounds(3620, 3635);
+
+    expect(t.at(3635, { phase: 'stopped' })).toMatchObject({ durationSeconds: 35 });
+    expect(t.ended).toHaveLength(1);
+  });
+
+  it('several gaps in one session: each is left out, and it is still one session', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 20);
+    t.sounds(1000, 1020);
+    t.sounds(5000, 5020);
+
+    expect(t.at(9000, { phase: 'stopped' })).toMatchObject({
+      id: 'session-1',
+      durationSeconds: 60,
+    });
+    expect(t.ended).toHaveLength(1);
+  });
+
+  it('proofs while nothing counts start nothing: paused, or the click at volume 0', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 20);
+    t.at(20, { phase: 'countingIn' });
+    // The click runs on unheard: the synth still reports, and none of it is time.
+    t.sounds(20.2, 620);
+    t.at(620, { phase: 'sounding' });
+    t.sounds(620.2, 635);
+
+    expect(t.at(635, { phase: 'stopped' })).toMatchObject({ durationSeconds: 35 });
+    t.sounds(636, 900);
+    expect(t.state()).toBeNull();
+  });
+
+  it('a stretch that begins again is its own first proof: the pause before it is not a silence', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 20);
+    t.at(20, { phase: 'stopped' });
+    t.at(3620, { phase: 'sounding' });
+    // The first sample of the new run, a second late.
+    t.sounds(3621, 3635);
+
+    expect(t.at(3635, { phase: 'stopped' })).toMatchObject({ durationSeconds: 35 });
+  });
+
+  it('a clock set back between two proofs is no gap and nothing negative: the stretch is the clock’s, as for a loop', () => {
+    const t = tracking({ minPlaySeconds: 2 });
+    t.at(0, playing());
+    t.sounds(0.2, 40);
+    // Set back half a minute; the click sounds on.
+    t.sounds(10, 15);
+
+    expect(t.at(15, { phase: 'stopped' })).toMatchObject({ durationSeconds: 15 });
+  });
+
+  it('what the page reads meanwhile stops at the last proof too', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 40);
+
+    expect(playedMsAt(t.state()!, T0 + 42 * SECOND)).toBe(42 * SECOND);
+    expect(playedMsAt(t.state()!, T0 + 1840 * SECOND)).toBe(40 * SECOND);
+  });
+
+  it('the silence straddling a limit on the clock: proven for 50 minutes, then nothing until the hour', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 3000);
+    // The machine woke after the idle hour was up; the page's clock stands at the hour
+    // (usePracticeTracker caps it), and the synth reports once more before the stop.
+    t.prove(3600);
+
+    expect(t.at(3600, { phase: 'stopped' })).toMatchObject({ durationSeconds: 3000 });
+  });
+
+  it('a loop and a whole song need no proof: their time is the clock’s, as before', () => {
+    const t = tracking();
+    t.at(0, { loopId: 'loop-a', phase: 'sounding' });
+    t.prove(1);
+    expect(t.state()).not.toHaveProperty('provenAt');
+    expect(t.at(600, { phase: 'stopped' })).toMatchObject({ durationSeconds: 600 });
+
+    t.at(700, { target: wholeSongTarget('song-a', 'original'), phase: 'sounding' });
+    expect(t.at(1300, { phase: 'stopped' })).toMatchObject({ kind: 'song', durationSeconds: 600 });
+  });
+
+  it('a loop’s session opened after free practice carries no proof over', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0.2, 40);
+    const free = t.at(40, { loopId: 'loop-a', click: undefined, needsProof: false });
+    expect(free).toMatchObject({ kind: 'free', durationSeconds: 40 });
+
+    expect(t.state()).not.toHaveProperty('provenAt');
+    expect(t.at(640, { phase: 'stopped' })).toMatchObject({
+      loopId: 'loop-a',
+      durationSeconds: 600,
     });
   });
 });

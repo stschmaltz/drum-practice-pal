@@ -512,12 +512,19 @@ function CountInControls({
  * The metronome's sounds for this player, changeable while it plays. Part of
  * the controls bar; the Free practice page (Unit 23) draws it on its own.
  */
-export function MetronomeVoiceControls({ player, snapshot }: PlayerViewProps) {
+export function MetronomeVoiceControls({
+  player,
+  snapshot,
+  className = '',
+}: PlayerViewProps & {
+  /** For a screen that places the disclosure itself (Free practice). */
+  className?: string;
+}) {
   const voice = snapshot.metronomeVoice;
   return (
     // Closed by default: chosen once in a while, and open it would push the score
     // a screen down on a phone. Native details, so it needs no state or keys.
-    <details className="group text-sm lg:basis-full">
+    <details className={`group text-sm lg:basis-full ${className}`}>
       <summary className={disclosureSummaryClass}>
         <Icon name="metronome" />
         Metronome sounds

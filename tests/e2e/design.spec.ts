@@ -12,11 +12,23 @@ import {
   textSpillingOutOf,
 } from './designPage';
 import {
+  FREE_CONTROLS,
+  FREE_PARTS,
+  FREE_ROWS,
   idlePausedLine,
   metronome,
+  ONE_WINDOW_SIZES,
+  only,
   openFreePractice,
+  pageOverflow,
+  placedParts,
   shortIdleStop,
   shownBeat,
+  SMALL_WINDOW_SIZES,
+  soundsToggle,
+  todayLine,
+  uncountedLine,
+  volumeSlider,
 } from './freePracticePage';
 import {
   closeLoopPanel,
@@ -36,6 +48,7 @@ import {
   openSongOverview,
   playButton,
   viewport,
+  visibleBottom,
 } from './playerPage';
 import {
   addLoopLeftAlone,
@@ -302,10 +315,7 @@ test('the free practice page: the metronome idle, playing, with its sounds open 
   await expectFocusRings(page, 'free practice, sounds open');
   await metronome(page).getByText('Metronome sounds').click();
 
-  for (const [width, height] of [
-    [320, 568],
-    [844, 390],
-  ] as const) {
+  for (const [width, height] of [...ONE_WINDOW_SIZES, ...SMALL_WINDOW_SIZES]) {
     await page.setViewportSize({ width, height });
     await expectWellDrawn(page, `free practice at ${width} x ${height}`);
     expect(
@@ -313,6 +323,251 @@ test('the free practice page: the metronome idle, playing, with its sounds open 
       `free practice at ${width} x ${height}: text past the panel's edges`,
     ).toEqual([]);
   }
+});
+
+/** The page's text sizes, largest first, with what is written in each: the beat's number and the BPM lead. */
+const textSizes = (page: Page) =>
+  page.evaluate(() => {
+    const panel = document.querySelector('section[aria-label="Metronome"]')!;
+    const sizes = new Map<string, number>();
+    const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim() ?? '';
+      const parent = node.parentElement;
+      if (text === '' || !parent || parent.closest('.sr-only, [hidden], [inert]')) continue;
+      const tested = parent.closest('[data-testid]')?.getAttribute('data-testid') ?? text;
+      const size = parseFloat(getComputedStyle(parent).fontSize);
+      sizes.set(tested, Math.max(size, sizes.get(tested) ?? 0));
+    }
+    return Array.from(sizes, ([what, size]) => ({ what, size })).sort((a, b) => b.size - a.size);
+  });
+
+// 23 QA issues 2, 3 and 8: the windows phones really give the page, not only an installed
+// app's 390 x 844. One window with nothing to scroll, the beat and the BPM the largest
+// things on it, Play in the lower half, and Tap a target a stick hand can hit.
+test('free practice is one window: nothing scrolls at 390 x 664, 360 x 640 or on a phone’s side, and smaller still Play and the BPM are in the window', async ({
+  user,
+  page,
+  viewport,
+}) => {
+  await openFreePractice(page, user);
+  // Play runs so the beat's number is drawn: the page must fit with it, and it must lead.
+  await playButton(page).click();
+  await expect.poll(() => shownBeat(page), { timeout: 10_000 }).not.toBeNull();
+
+  const own = [viewport!.width, viewport!.height] as const;
+  for (const [width, height] of [own, ...ONE_WINDOW_SIZES]) {
+    const at = `at ${width} x ${height}`;
+    await page.setViewportSize({ width, height });
+    expect(await pageOverflow(page), `nothing to scroll ${at}`).toEqual({ down: 0, across: 0 });
+
+    const placed = await placedParts(page);
+    const foot = await visibleBottom(page);
+    for (const part of FREE_PARTS) {
+      expect(placed[part].top, `the ${part} is in the window ${at}`).toBeGreaterThanOrEqual(0);
+      expect(placed[part].bottom, `the ${part} is above the tab bar ${at}`).toBeLessThanOrEqual(
+        foot,
+      );
+    }
+
+    // The beat's number, then the BPM: nothing else on the page is written as large.
+    const sizes = await textSizes(page);
+    expect(sizes[0]?.what, `the largest text ${at}`).toBe('beat-number');
+    expect(sizes[1]?.what, `the next largest ${at}`).toBe('free-bpm');
+    expect(sizes[1]!.size, `the BPM is larger than everything after it ${at}`).toBeGreaterThan(
+      sizes[2]!.size,
+    );
+
+    // Tap is hit in time, over and over: a tall target, a miss's width from Play.
+    const tap = placed.tap;
+    expect(tap.bottom - tap.top, `Tap's height ${at}`).toBeGreaterThanOrEqual(56);
+    expect(tap.right - tap.left, `Tap's width ${at}`).toBeGreaterThanOrEqual(56);
+    expect(placed.play.left - tap.right, `from Tap to Play ${at}`).toBeGreaterThanOrEqual(24);
+
+    if (height > width) {
+      // Upright, Play is in the lower half of the window, under the tempo, in reach of a thumb.
+      const playMiddle = (placed.play.top + placed.play.bottom) / 2;
+      expect(playMiddle, `Play is in the lower half ${at}`).toBeGreaterThan(height / 2);
+      expect(placed.tempo.bottom, `the tempo is above Play ${at}`).toBeLessThanOrEqual(
+        placed.play.top,
+      );
+    }
+    await expectWellDrawn(page, `free practice, playing, ${at}`);
+  }
+
+  for (const [width, height] of SMALL_WINDOW_SIZES) {
+    const at = `at ${width} x ${height}`;
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const placed = await placedParts(page);
+    const foot = await visibleBottom(page);
+    // It may scroll here, but not for what is pressed while playing.
+    for (const part of ['tempo', 'bpm', 'tap', 'play'] as const) {
+      expect(placed[part].top, `the ${part} is in the window ${at}`).toBeGreaterThanOrEqual(0);
+      expect(placed[part].bottom, `the ${part} is above the tab bar ${at}`).toBeLessThanOrEqual(
+        foot,
+      );
+    }
+    expect((await pageOverflow(page)).across, `no sideways scroll ${at}`).toBe(0);
+  }
+});
+
+// 23 QA issues 2, 4 and 6: every line the page says has its row from the first render.
+test('nothing on the free practice page moves when a line arrives: silent time, today’s line, the pause nobody pressed, the connection going and the session kept on the device', async ({
+  user,
+  page,
+  context,
+  viewport,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await shortSessions(page, 2);
+  await shortIdleStop(page, 5000);
+  await openFreePractice(page, user);
+  // The project's own window, and for the phone the window its browser leaves it.
+  if (testInfo.project.name === 'phone') await page.setViewportSize({ width: 390, height: 664 });
+  let before = await placedParts(page);
+  const unmoved = async (what: string, parts = FREE_PARTS) => {
+    expect(only(await placedParts(page), parts), `${what}: nothing moved`).toEqual(
+      only(before, parts),
+    );
+    expect(await pageOverflow(page), `${what}: nothing to scroll`).toEqual({ down: 0, across: 0 });
+  };
+  expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+  await expect(todayLine(page)).toHaveText('');
+  await expect(uncountedLine(page)).toHaveText('');
+
+  // Silent time isn't counted, and the page says so where today's line is.
+  await volumeSlider(page).fill('0');
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect(uncountedLine(page)).toHaveText("Volume is at 0, so this time isn't counted.");
+  await expect(uncountedLine(page)).toHaveAttribute('role', 'status');
+  const said = (await uncountedLine(page).boundingBox())!;
+  expect(said.y, 'said in today’s row').toBeGreaterThanOrEqual(before.todayRow.top);
+  expect(said.y + said.height, 'said in today’s row').toBeLessThanOrEqual(before.todayRow.bottom);
+  await unmoved('volume 0 while playing');
+  await expectWellDrawn(page, 'free practice, silent time said');
+
+  // Heard again: the line goes, and three seconds are a session, so today's line arrives.
+  await volumeSlider(page).fill('60');
+  await expect(uncountedLine(page)).toHaveText('');
+  await page.waitForTimeout(3_000);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  await expect(todayLine(page)).toHaveText('Today: <1 min of free practice');
+  await unmoved('today’s line arrived');
+
+  // Left running untouched, it pauses itself and says so.
+  await playButton(page).click();
+  await expect(idlePausedLine(page)).toHaveText(/^Paused after an hour/, { timeout: 15_000 });
+  const pausedLine = (await idlePausedLine(page).boundingBox())!;
+  expect(pausedLine.y + pausedLine.height).toBeLessThanOrEqual(await visibleBottom(page));
+  await unmoved('paused by itself');
+
+  // The connection goes: the app's banner takes its room from the top of the page, and
+  // nothing a hand is on moves (the rows and the heading are above the room it takes).
+  // On a phone that is the installed app's window: a browser's 664 px has no such room.
+  await page.setViewportSize(viewport!);
+  before = await placedParts(page);
+  await context.setOffline(true);
+  await expect(offlineBanner(page)).toBeVisible();
+  await unmoved('offline', FREE_CONTROLS);
+
+  // A session ends offline: it is kept on the device, and the page says so in its row,
+  // above the tab bar, where a drummer who never scrolls reads it.
+  const offlineRows = only(await placedParts(page), FREE_ROWS);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await page.waitForTimeout(3_000);
+  await playButton(page).click();
+  const waiting = page.getByTestId('session-waiting');
+  await expect(waiting).toContainText('saved on this device');
+  const kept = (await waiting.boundingBox())!;
+  expect(kept.y, 'the kept session’s line is in the window').toBeGreaterThanOrEqual(0);
+  expect(kept.y + kept.height, 'and above the tab bar').toBeLessThanOrEqual(
+    await visibleBottom(page),
+  );
+  await unmoved('kept on the device', FREE_CONTROLS);
+  expect(only(await placedParts(page), FREE_ROWS), 'the rows stayed where they were').toEqual(
+    offlineRows,
+  );
+  await expectWellDrawn(page, 'free practice, offline with a session kept');
+  await context.setOffline(false);
+});
+
+// 23 QA issue 4: "Metronome sounds" opened grows the page downward, under everything else.
+test('opening the metronome’s sounds on free practice moves neither Play nor the BPM, and its fields can be scrolled clear of the tab bar', async ({
+  user,
+  page,
+}, testInfo) => {
+  await openFreePractice(page, user);
+  if (testInfo.project.name === 'phone') await page.setViewportSize({ width: 390, height: 664 });
+  const before = await placedParts(page);
+  const above = FREE_CONTROLS.filter((part) => part !== 'sounds');
+
+  await soundsToggle(page).click();
+  const fields = metronome(page).locator('details > div');
+  await expect(fields).toBeVisible();
+
+  const open = await placedParts(page);
+  expect(only(open, [...above, ...FREE_ROWS]), 'nothing above it moved').toEqual(
+    only(before, [...above, ...FREE_ROWS]),
+  );
+  expect(open.sounds.top, 'its own row stayed put').toBe(before.sounds.top);
+  // The page grew downward by what opened, and scrolled to its end the last field is clear.
+  expect((await pageOverflow(page)).down).toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const last = (await fields.boundingBox())!;
+  expect(last.y + last.height, 'the fields end above the tab bar').toBeLessThanOrEqual(
+    await visibleBottom(page),
+  );
+  await expectWellDrawn(page, 'free practice, sounds open, scrolled to them');
+
+  // Closed again, the page is one window as before.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await soundsToggle(page).click();
+  await expect(fields).toBeHidden();
+  expect(await placedParts(page)).toEqual(before);
+  expect(await pageOverflow(page)).toEqual({ down: 0, across: 0 });
+});
+
+// The rarest line is the tallest: a session the server refused, with "Try again".
+test('a session free practice couldn’t save is said in its row, with Try again in reach, and moves nothing', async ({
+  user,
+  page,
+}, testInfo) => {
+  await shortSessions(page, 2);
+  await openFreePractice(page, user);
+  if (testInfo.project.name === 'phone') await page.setViewportSize({ width: 390, height: 664 });
+  await page.route('**/rest/v1/free_sessions*', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: '23514', message: 'refused', details: null, hint: null }),
+    });
+  });
+  const before = await placedParts(page);
+
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await page.waitForTimeout(3_000);
+  await playButton(page).click();
+  const alert = metronome(page).getByRole('alert');
+  await expect(alert).toContainText("Couldn't save your last practice session.");
+
+  expect(await placedParts(page), 'nothing moved').toEqual(before);
+  const retry = (await alert.getByRole('button', { name: 'Try again' }).boundingBox())!;
+  expect(retry.y).toBeGreaterThanOrEqual(0);
+  expect(retry.y + retry.height, 'Try again is above the tab bar').toBeLessThanOrEqual(
+    await visibleBottom(page),
+  );
+  // It is taller than its row and runs on under it: clear of the beat's marks all the same.
+  const said = (await alert.boundingBox())!;
+  const marks = (await metronome(page).getByTestId('beat-mark').first().boundingBox())!;
+  expect(said.y + said.height, 'clear of the beat’s marks').toBeLessThanOrEqual(marks.y);
+  await expectWellDrawn(page, 'free practice, a session refused');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('icons are hidden from screen readers and every control keeps its words', async ({

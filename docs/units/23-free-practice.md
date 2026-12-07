@@ -335,3 +335,148 @@ From the plan's row for this unit, with what QA adds:
 - `docs/units/23-shots/` (117 screenshots).
 - `src/features/freePractice/MetronomePanel.tsx`: one class, the cosmetic fix.
 - `AGENTS.md`, Free practice: how QA emulated a sleeping machine, and that Playwright can't hide a page.
+
+## Build (fixes, round 1)
+
+Fixes for QA's issue 1 (major), the layout issues 2, 3, 4 and 8 in one pass, and issue 6. Nothing else was changed: issues 5, 7, 9, 10, 11 and question 12 are as QA left them, for Review. No migration. The screenshots of the new layout are `docs/units/23-shots/fix1-<width>x<height>-NN-what.png` (22; QA's own are the layout before).
+
+### Issue 1: time asleep was recorded as practice. Fixed, in the tracker's rules
+
+**The rule** (`sessionTracker.ts`, pure, with its tests): free practice's time counts only while the player goes on proving that it sounds.
+
+- The feed marks free practice `needsProof` (`trackerFeed`). A stretch of such a session carries `provenAt`, the last moment the player proved it sounded. Its start is its first proof (the player has just said it plays; or the BPM or meter changed, or the volume came up from 0).
+- `proveSounding(state, now)` is called for every `position` the player reports (`usePracticeTracker` listens to the player itself, not through a render, since a hidden page may draw nothing). Within the tolerance it only moves `provenAt`. After a silence longer than the tolerance it ends the stretch at the proof before the silence and starts a new one at this proof: the silence is a gap in the session, like a count-in. The session carries on with its id, its start and everything banked.
+- Every place that banks a stretch (a stop, a change of BPM or meter, the page left, the target changed) and `playedMsAt` go through `countedUntil`: `now` while the last proof is no older than the tolerance, the last proof itself once it is older. So a gap followed by Pause as the first event counts only what was proven before the gap, and the tolerance itself is not added: when unsure, less.
+- The idle stop's limit still caps the clock, for proofs too (`trackerNow`), so the two guards compose: 50 minutes heard, asleep across the end of the hour, is 50 minutes.
+- Loops, the tab's whole song and recordings are not marked and behave exactly as before.
+
+**The tolerance: `SOUND_PROOF_GAP_MS`, 5 seconds.** Why five: the synth reports about every 10 ms while it plays, so anything near a second is already unusual; the longest silences measured with the click really going are about a second (from "playing" to the first sample, 1.1 s in headless Chromium in Build's note; a metronome sound change's rebuild, during which the engine hides positions); a slow phone's main thread held up for a second or two has to keep its time; and a closed lid or a locked phone is minutes. Five seconds sits between the two groups with room on both sides, is under the 30 seconds a session needs (a silence can never make a session by itself), and bounds the worst case: the most that can ever be counted with nothing sounding is five seconds per silence. A silence of exactly 5.000 s keeps its time; 5.001 s loses all of it.
+
+**What I found about positions in a background tab** (the claim I was asked to check, read in alphaTab 1.9's source, `alphaTab.core.mjs`): they do not come from a timer anywhere on the way.
+
+1. The audio worklet's `process()` (the audio rendering thread) counts the frames it really filled from the synth's buffer (`PlayedFramesAccumulator.add(left.length, samplesFromBuffer / 2)`) and posts `alphaSynth.output.samplesPlayed` on its port. A quantum with nothing in the buffer reports nothing played.
+2. The page's output object hears that message and fires `samplesPlayed`; `AlphaSynthWebWorkerApi.onOutputSamplesPlayed` posts it on to the synth's worker.
+3. The worker's `_onSamplesPlayed` moves its time on by the samples played and `updateTimePosition` fires `positionChanged`, posted back to the page as `alphaSynth.positionChanged`, which the API hands on synchronously as `playerPositionChanged` (`_onPlayerPositionChanged` → `uiFacade.triggerEvent`; only its own cursor update is deferred).
+4. The app's engine forwards it unless a sound-change rebuild is hiding playback; the service drops it only outside the range or just after a seek, then emits `position`.
+
+The only timers in that file are the intersection-observer polyfill, the backing-track `<audio>` output's 50 ms poll (not used by the app) and the worklet's set-up fail counter. So a background tab's timer throttling doesn't touch the proofs, and a position is evidence in a strong sense: it is sent only for samples the audio output has played. The same path carries the sample requests (worklet → page → worker and back), so a page that is really frozen starves the audio and the reports together. A slept machine runs none of it.
+
+What that reading can't settle, and is not verified: a real hidden tab. Playwright can't hide a page (QA). What I could show instead is in the e2e "with every timer of the page held back for eight seconds…": the page's `setTimeout` and `setInterval` are held for longer than the tolerance while the click plays (a probe timer of the test's own proves the hold held), the beats keep coming up, and the session has all of it. The worker's and the worklet's own globals are not held by that script; the source says they use no timer on this path.
+
+**Cases covered** (each with a test named for it, in `sessionTracker.test.ts`, `usePracticeTracker.test.tsx` and `FreePracticePage.test.tsx`):
+
+- QA's repro: 5 s of click, the clock half an hour on with nothing run, Pause: no session at the real minimum and nothing claimed on today's line; with 40 s heard, a session of 40 s. In e2e (`page.clock.setSystemTime`): a row of about 5 s, where the build before logs 1,805.
+- The gap, then the sound carrying on: one session of both stretches with its first start, none of the sleep (unit and e2e).
+- The gap, then Pause as the first event; then the page left (`pagehide`), the screen unmounted, the page shown again, a BPM step, a meter change as the first event: none takes any of the gap.
+- The gap straddling the idle hour: 50 minutes heard, asleep to 1 h 20: 3,000 s. Asleep inside the hour and heard again up to it: both stretches, capped at the hour. Asleep for five hours with the idle stop's timer as the first thing to run on waking: what was heard, and the page says it paused.
+- A gap while the page is visible (the page tests' default) and while hidden (the keepalive row has no sleep in it).
+- The BPM's share: a minute at 100, ten seconds at 140, a night with 140 on show: 100, 70 s. A BPM or meter chosen after the gap and never proven has no time at all.
+- A background tab is not asleep: ten hidden minutes with the synth reporting are ten minutes (unit); timers held back (e2e).
+- A player that says it plays and never proves it has played nothing (a start the system never let sound).
+- Silent time through and after a sleep proves nothing; proofs while paused start nothing; several gaps in one session; a clock set back between proofs; StrictMode; a loop's screen asks for no proof.
+
+**Tests that changed meaning.** Free practice now counts nothing without positions, so the fakes had to say what a real synth says. `FakePlayerEngine` has `sounding` (the last `stateChanged` fired, false again at `pause()` / `stop()`) and `runFor(ms, advance?)`, which moves the clock in one-second steps and fires a `position` at the start and at each step while it sounds. The page test's `seconds(n)` and "left running"'s `minutes(n)`, and the hook test's free `seconds(n)`, go through it; a machine asleep is the clock moved by hand (`asleep(n)`). Three of Test's cases used a bare clock jump to mean "a timer that ran late" and expected an hour to be logged for it; a bare jump is now a sleep, so:
+
+- "a timer that fires late ends the session at the hour" sounds through its five hours (a throttled tab at its worst) and still logs 3,600 s.
+- "a press after the hour is up takes nothing back" is the lid closed after ten minutes for eight hours, then Pause: 600 s, where it expected 3,600 before. Both guards now cover it.
+- "nor does any other press after the hour" sounds through eight hours with no timer run, steps the tempo, sounds on, and is paused at the next check with 3,600 s. This is the one that still fails without Test's press-after-the-hour guard.
+
+**Should the same guard apply to a recording's hidden-page time (Unit 21)?** Yes, and it is not built: it is more than a few lines. See "Choices for Shane", 1.
+
+### Layout: one pass for issues 2, 3, 4 and 8
+
+**How the page is laid out now.** It is a window, not a document.
+
+- `fillsWindow(pathname)` (`routes.ts`, true for `/practice`) has `AppShell` make `main` a column as tall as the window. The app's banner takes what it needs at the top and the page (`flex-1`) has the rest.
+- The panel is a column. Its spare height goes above the beat display (`flex-1`, `justify-end`), so the beat, the meter, the tempo, Tap and Play, the volume and "Metronome sounds" sit at the window's foot. When the connection drops the banner takes its room from that spare height: the heading and the rows under it move down, nothing a hand is on moves.
+- **Every line has its row from the first render** (`statusRowsClass` in `freeLayout.ts`): a block of fixed grid tracks at the top of the panel, 20 px for today's line, 20 px for the pause nobody pressed, 40 px for the session's notice (two lines on a phone). A line that is longer than its track overflows downward into the spare room and pushes nothing; the notice is last because a refusal with "Try again" is the tallest (about 54 px). At the top, not under the controls: under them the rows would cost Play 80 px of reach, or sit behind the tab bar as they did.
+- **"Metronome sounds" is the last thing in the column, in a cell as tall closed as open** (`h-11`). Opened, its fields run on below the page's foot and the document scrolls to them; padding on the open `<details>` lifts them clear of the tab bar. In a bottom-anchored column a row that grew would have pushed everything above it up; this way nothing above it moves.
+- **The heading and the gaps follow the window's height**: a new `tall` variant (`index.css`, over 46rem). Without height to spare the heading is `sr-only` (the nav says where this is) and the gaps are 8 px; with it, 12 px on a phone and 16 px from 768 px.
+- **Tap** is 56 px tall and fills its side of the row up to 160 px (115 x 56 at 390 wide, 100 x 56 at 360), at the row's near edge, 32 px from Play (it was 57 x 44 and 16 px away).
+- The volume slider's `flex-[1_1_5rem]` is a width in a row and was 80 px of height in the column it sat in; it has a row of its own now, which gave 36 px back.
+- In a `short` window (a phone on its side) the panel is still the two-column grid laid out from the top; the rows sit under the controls, today's line and the pause sharing one (they are never both long: the silent line is only said while the click runs, when nothing has paused).
+
+**Measured** (Chromium, the e2e build; "scroll" is how far the page can scroll):
+
+| Window                             | Scroll | Play (top to bottom) | Notes                                                                                         |
+| ---------------------------------- | ------ | -------------------- | --------------------------------------------------------------------------------------------- |
+| 390 x 844                          | 0      | 596 to 660           | Play's middle at 74% of the window                                                            |
+| 390 x 844, offline                 | 0      | 596 to 660           | No control moved when the connection dropped; the rows moved down 122 px with the banner      |
+| 390 x 664                          | 0      | 420 to 484           | 68%; 28 px to spare                                                                           |
+| 360 x 640                          | 0      | 396 to 460           | 67%; 13 px to spare                                                                           |
+| 844 x 390                          | 0      | 96 to 152            | The rows end at 321                                                                           |
+| 820 x 1180, 1440 x 900             | 0      |                      | Also 1280 x 720                                                                               |
+| 375 x 553                          | 79     | 388 to 452           | Tab bar's top at 496: Play, Tap and the tempo are in the window before any scroll             |
+| 320 x 568                          | 47     | 371 to 435           | Tab bar's top at 511: the same                                                                |
+| 667 x 375                          | 18     | 90 to 146            | Not asked for. Everything is above the tab bar; what scrolls is the page's own bottom padding |
+| 390 x 664, "Metronome sounds" open | 158    | 420 to 484           | Nothing above the sounds moved; scrolled to the end, the last field is above the tab bar      |
+
+The beat's number (117 px on a 390 px phone) and the BPM (36 px) are the two largest pieces of text at every size, asserted from computed font sizes. Every target is at least 44 px (the audit in `design.spec.ts` runs at every size above).
+
+**What the layout pass does not hold**, each said here so nobody takes it for covered:
+
+- **Offline in a window with no height to spare, the banner still pushes the page.** At 390 x 664 the banner's 122 px meets 28 px of spare room: the page scrolls 94 px and the controls move down by that when the connection drops (Play ends at 578, the tab bar's top is 607, so it is still in the window). The same in a phone on its side. The brief asks for offline at 390 x 844, which holds. The other way is a one-line banner on this page (Choices, 4).
+- **A refused session's "Try again" card** is taller than its row and runs 14 px over the gap under it. On a phone it clears the beat's marks (asserted) but can lie over the top of the beat's number's line box at 360 x 640, where the spare room is 13 px. It is the rarest line.
+- **The player's own failure and "Couldn't load your settings…"** are drawn in flow above the beat and take their height from the spare room; in a window without that room (360 x 640) they push the controls down. Both are failure states with the controls off or on defaults.
+- **Tablet and laptop look different**: the controls sit at the window's foot there too, with the spare room above the beat, where they used to sit under the heading. That is what makes the banner's coming move nothing at every size (Choices, 3).
+- 667 x 375 scrolled 0 px for QA and scrolls 18 px now (the reserved rows).
+
+### Issue 6: time that isn't counted is said
+
+With the volume at 0 while the click plays, the page says "Volume is at 0, so this time isn't counted." (`SILENT_UNCOUNTED_COPY`, fixed copy) in today's row, and today's line is hidden for as long. It is in a `role="status"` region that is on the page, empty, from the first render, so a screen reader hears it when it arrives; its text does not change while it stands, so it is heard once (tested with a `MutationObserver` over a minute of changes). Said only while the click runs: paused time was never going to count. `silent` is worked out once in `MetronomePanel` and handed both to the tracker and to the line, so what is said and what is counted can't disagree (a test raises the volume to the quietest step, which counts, and the line goes).
+
+### Files
+
+- Rules: `src/features/practice/sessionTracker.ts` (`SOUND_PROOF_GAP_MS`, `provenAt`, `needsProof`, `countedUntil`, `proveSounding`, `withStretchStarted`), `trackerFeed.ts` (`needsProof` for free practice), `usePracticeTracker.ts` (`trackerNow`, the position listener).
+- Page: `src/features/freePractice/MetronomePanel.tsx`, `FreePracticePage.tsx`, new `freeLayout.ts` (the two class strings and the sizes they were measured at), `freeSetting.ts` (`SILENT_UNCOUNTED_COPY`).
+- Shell and shared: `src/lib/routes.ts` (`fillsWindow`), `src/features/shell/AppShell.tsx`, `src/index.css` (`tall`), `src/features/player/PlayerControls.tsx` (`MetronomeVoiceControls` takes a `className`).
+- Tests: `sessionTracker.test.ts` (+26), `trackerFeed.test.ts` (+2, 2 updated), `usePracticeTracker.test.tsx` (+15), `FreePracticePage.test.tsx` (+20, 3 rewritten), `routes.test.ts` (+9 rows), `src/test/fakePlayerEngine.ts` (`sounding`, `runFor`, `SOUND_STEP_MS`).
+- e2e: `tests/e2e/free-practice.spec.ts` (+3), `design.spec.ts` (+4, and the audit's sizes), `offline.spec.ts` (the `test.fixme` is a passing test; the first offline test asserts one window at every size where it pinned the overflow), `freePracticePage.ts` (`placedParts`, `only`, `FREE_CONTROLS` / `FREE_ROWS` / `FREE_PARTS`, `ONE_WINDOW_SIZES`, `SMALL_WINDOW_SIZES`, `uncountedLine`, `volumeSlider`, `soundsToggle`).
+- Docs: `AGENTS.md` (Free practice: the proof of sound, the layout's rules and sizes, the silent line, the fake synth and the e2e patterns), `docs/plan.md` (Unit 23's scope, walk-throughs and acceptance for the sizes, the rows, the proof of sound and the silent line; the Open human checks row), `docs/review-checklist.md` (a sentence and an example on the "Practice recorded that didn't happen" row).
+
+### Async windows and inputs (added in this round)
+
+- **Between two positions while it sounds.** Any input (a BPM step, a meter change, the volume to 0, Pause, the page hidden or shown, `pagehide`, unmount): each banks the stretch up to `countedUntil`, which is now unless the last position is over 5 s old. A late position after any of them: after a stop or with the click silent it is ignored (nothing sounding); after a BPM or meter change it proves the new stretch.
+- **Between the engine's "playing" and the effect that opens the session.** Positions arrive first: ignored, there is no session yet. The session then opens with its own start as its first proof.
+- **Between the engine's "stopped" and the effect that hears it.** A position already on its way from the worker arrives: it moves `provenAt` by milliseconds; the stop then banks to now. alphaTab also reports a position for the seek back to the bar's start at a stop: the same.
+- **A silence longer than the tolerance**, then: a position (the gap is cut, a new stretch starts); a stop, `pagehide`, unmount (banked to the last proof); `visibilitychange` (proves nothing; the state is unchanged); a change of BPM or meter (banked to the last proof, the new stretch starts unproven beyond its own start); the idle stop's timer (the same as a stop).
+- **The page hidden.** The listener is on the player, so proofs go on with no render. Unmount removes the listener before the last sync ends the session.
+- **A metronome sound change** hides positions while the engine rebuilds (about a second): inside the tolerance, so the stretch keeps its time. If a rebuild ever took over 5 s, that silence would be left out, which is true: nothing sounded.
+
+### Break checks
+
+Each new test was run against the code with its rule taken out (a script that copies the file, applies one edit, runs the tests and puts the file back):
+
+- The tolerance set to infinity: 18 of the reducer's new cases fail.
+- No position listener in the hook: 81 fail (every free case that counts time). The feed not asking for proof: 23 fail (every "asleep" case, at the hook and on the page).
+- A late proof that doesn't cut the gap: 13 fail. A stop that counts to now whatever the last proof: 39 fail. The tolerance added on after a gap: 15 fail. A new stretch that keeps the old proof: 3 fail (the BPM's share).
+- The silent line said while paused too: 2 fail. Never said: 4 fail. Today's line left beside it: 1 fails.
+- One broken build for the e2e (the tolerance infinite, the rows' fixed tracks removed, the page not given the window): "a machine asleep…" fails with 1,805 s, "awake again…" with 1,810 s, and the three layout tests fail at the lines that name their rules ("said in today's row", "Play is in the lower half", the controls' boxes after the banner).
+
+### Results
+
+- `npm run check`: typecheck, lint and format clean. Vitest: 178 files and 7,855 tests pass (7,782 after Test; 73 added), 2 skipped as before. The same three files fail as in every stage's note, for the same reason and no other (this worktree has no `node_modules` of its own): `tests/unit/sweep-cli.test.ts` (29 tests that can't start `tsx`), `alphaTabEngine.metronome.test.ts` and `alphaTabEngine.cymbals.test.ts` (two suites that can't read the soundfont). So the command exits 1 here and is green otherwise.
+- **One test outside this unit is on the edge of its wait**, and Review should know: `src/features/auth/forcedSignOut.test.tsx`, "keeps the practice being played…", waits Testing Library's default second for the play screen's lazily imported chunk. While the e2e's preview server was up and other work was running it failed in one full run and in 5 of 7 runs of its file alone; with nothing else running it passed 3 of 3 with this round's changes, 5 of 5 on the commit before them, 3 of 3 with each changed file it loads put back one at a time, and in the last full run. With the wait lengthened in a scratch copy it passed 4 of 4 under the same load. QA saw the same file fail once under load. Not changed here.
+- `npm run build -- --mode development` passes.
+- e2e on port 4323 (nothing was listening; rebuilt first; the server was stopped after): the unit's own at phone, tablet and desktop, which is `free-practice.spec.ts` (13 tests) and the free practice tests of `design.spec.ts` (5), `offline.spec.ts` (2) and `stats.spec.ts` (the throwaway user's): **59 passed, 4 skipped** (the two phone-only tests on the other two sizes). The whole suite was not run again, and the seed user's Stats test was not run (it fails until the shared stack is reseeded, as before).
+- `tests/db` was not run: nothing in the schema changed.
+- No other unit's screenshots were rewritten.
+
+### Not verified
+
+- **A real closed lid, a real locked phone, a real background tab.** Sleep was a moved clock (unit tests and `page.clock`), a background tab was held timers. All three are in the plan's Open human checks row for this unit, rewritten for what should happen now.
+- **Safari, Firefox, an iPhone, an installed app.** Everything ran in Chromium. On iOS in particular: whether positions arrive at all within five seconds of each other on a slow phone (if they did not, real practice would go uncounted, which errs on the right side but would be a bug).
+- **Whether `provenAt` can be faked by something that isn't sound.** alphaTab also fires a position for a seek. Every seek on this page comes from a press (a stop, a meter change), so it can only prove the moment of that press, and the silence before it is already cut. Read from the code, not attacked further.
+- The seed user's Stats e2e and `tests/db/seed.test.ts`, as before: the stack is shared and was not reseeded.
+- Anything heard.
+
+### Choices for Shane (each built as the default unless it says not built)
+
+1. **A recording's hidden-page time (Unit 21) has the same hole, and it is not built.** A YouTube recording counts while the page is hidden for as long as the video says it plays. Close the lid mid-video and open it later with the video still "playing", and the time asleep is logged; there is no idle stop there, so it is bounded only by the day's cap. It is not a few lines, because the proof has to be a different one: a recording's only clock is the video's own, read by polling on timers, and a background tab throttles those to a second and then to a minute, so "a proof every five seconds" would call a throttled tab a gap and lose real practice. The right rule there is to count, between two readings, no more than the video's own time moved (over its rate): a sleep moves the wall clock and not the video. That is a rule of its own in the reducer, with seeks, rate changes, a video that ends and adverts to decide. **Recommendation: build it next, as a small change of its own.** Other ways: leave it (it needs the video to still say it plays on waking), or cap a recording's session at the video's length.
+2. **Loops and the tab are not given the guard either** (not asked for). Their time stops when the page is hidden, but a lid closed with the page on show isn't always reported as hidden. Marking them `needsProof` is one line (the positions are the same ones), but every player test that moves the clock without the synth reporting would have to say which it means, some hundreds of them. Recommendation: do it with 1.
+3. **The controls sit at the window's foot at every size**, tablet and laptop included, so that the banner's coming moves nothing anywhere. The other way: keep the old layout from 768 px (controls under the heading) and accept that Play moves by the banner's height (62 px) when a laptop's connection drops.
+4. **Offline in a short window the banner still pushes the page** (a phone's browser at 390 x 664, a phone on its side). Built: nothing, it is as it was there. The other way: a one-line banner on this page, which is a change to a shared component.
+5. **The lines are at the top of the page**, under the heading, not under the controls. Today's line reads as a subtitle there. The other way (under the controls) costs Play 80 px of reach or puts the lines behind the tab bar.
+6. **The heading is hidden in a window under 736 px tall** (it is still there for a screen reader). A phone's browser has no room for it; the tab bar and the sidebar say "Free practice".
+7. **Five seconds of tolerance.** Two seconds would count less in the worst case and risk dropping real time on a slow phone; ten would forgive longer stalls and allow ten uncounted-for seconds per silence.
+8. **The silent line is said only while the click runs.** The other way: say it whenever the volume is at 0, before Play is pressed ("what a press will do is on the page before the press"). Built as the brief words it; one condition to change.

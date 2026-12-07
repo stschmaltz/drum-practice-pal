@@ -28,7 +28,14 @@ import {
   FREE_PLAYER_ERROR_MESSAGES,
   freePlayerOptions,
 } from './freePlayer';
-import { freeSecondsToday, lastFreeSetting, todayLine, type FreeSetting } from './freeSetting';
+import { stackGapClass, statusRowsClass } from './freeLayout';
+import {
+  freeSecondsToday,
+  lastFreeSetting,
+  SILENT_UNCOUNTED_COPY,
+  todayLine,
+  type FreeSetting,
+} from './freeSetting';
 import { BPM_STEP, clampBpm, nudgeBpm, ratioOfBpm } from './freeTempo';
 import { IDLE_PAUSED_COPY } from './idleStop';
 import { tappedBpm, withTap } from './tapTempo';
@@ -99,10 +106,11 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   }, [player]);
   const { countsUntil } = useIdleStop(player, onIdle);
 
+  // Nothing else sounds here: at volume 0 the click runs unheard, and that time isn't practice.
+  const silent = snapshot.metronomeVolume <= 0;
   const tracker = usePracticeTracker(player, snapshot, null, null, {
     click: { bpm, beatsPerBar, beatUnit },
-    // Nothing else sounds here: at volume 0 the click runs unheard, and that time isn't practice.
-    silent: snapshot.metronomeVolume <= 0,
+    silent,
     countsUntil,
   });
 
@@ -166,18 +174,54 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   };
 
   const today = todayLine(freeSecondsToday(sessions.data, useToday()));
+  // Said where today's line is while it applies: the beat display runs, and nothing is counted.
+  const uncounted = snapshot.status === 'playing' && silent;
 
   return (
     <section
       aria-label="Metronome"
-      className="flex flex-1 flex-col gap-4 md:gap-6 short:grid short:flex-none short:grid-cols-2 short:items-center short:gap-x-6 short:gap-y-1.5"
+      className={`flex flex-1 flex-col ${stackGapClass} short:grid short:flex-none short:grid-cols-2 short:items-center short:gap-x-6 short:gap-y-1.5`}
     >
       {/* The click's score: rests, never shown. alphaTab still needs an element with a width. */}
       <div ref={scrollRef} className="sr-only" aria-hidden="true" inert>
         <div ref={scoreRef} className="w-160" />
       </div>
 
-      <BeatDisplay beatsPerBar={beatsPerBar} beat={beat} />
+      {/* Every line the page says has its row from the first render, so none moves anything
+          when it arrives (freeLayout.ts). At the top: the controls below stay in reach. */}
+      <div
+        className={`${statusRowsClass} short:col-span-2 short:row-start-4`}
+        data-testid="free-status"
+      >
+        <div className="min-h-0 short:whitespace-nowrap">
+          {/* The region is there from the start and filled later, so a screen reader hears it, once. */}
+          <p role="status" className="text-ink-soft" data-testid="free-uncounted">
+            {uncounted ? SILENT_UNCOUNTED_COPY : ''}
+          </p>
+          <p className="text-ink-muted" hidden={uncounted} data-testid="free-today">
+            {today}
+          </p>
+        </div>
+        {/* As above: the pause nobody pressed is said in a region that was already there. */}
+        <div role="status" className="min-h-0 text-ink-soft" data-testid="idle-paused">
+          {idlePaused && !running && <p>{IDLE_PAUSED_COPY}</p>}
+        </div>
+        <div className="min-h-0 short:col-span-2">
+          <SessionNotice tracker={tracker} loops={undefined} showLogged={false} />
+        </div>
+        <p role="status" className="sr-only" data-testid="tempo-announcement">
+          {announcementText(announcement)}
+        </p>
+      </div>
+
+      {/* What the window has to spare goes above the beat, so it and the controls under it sit
+          at the window's foot: the app's banner, when it comes, takes its room from here. */}
+      <div className="flex flex-1 flex-col items-center justify-end gap-2 short:col-start-1 short:row-start-1">
+        {snapshot.status === 'error' && snapshot.error && (
+          <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
+        )}
+        <BeatDisplay beatsPerBar={beatsPerBar} beat={beat} />
+      </div>
 
       <SegmentedControl
         label="Meter"
@@ -194,13 +238,14 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         }}
       />
 
-      {/* On a phone these sit at the foot of the window, in reach: the page's root gives the room. */}
-      <div className="flex flex-col gap-4 max-md:mt-auto short:col-start-2 short:row-start-1 short:mt-0 short:gap-2">
+      <div className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-start-1`}>
         <BpmStepper bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
+        {/* Tap is hit over and over in time with a stick hand: a large target at the row's
+            near edge, a column's gap from Play, so a miss doesn't pause (23 QA issue 8). */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-8">
           <button
             type="button"
-            className={`${buttonClass} justify-self-end`}
+            className={`${buttonClass} h-14 w-full max-w-40 justify-self-start text-base`}
             disabled={optionsOff}
             aria-label="Tap tempo"
             onClick={tap}
@@ -208,48 +253,36 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
             Tap
           </button>
           <PlayPauseButton player={player} snapshot={snapshot} round onToggle={togglePlay} />
-          <div className="justify-self-start">
+          <div className="justify-self-end">
             <ShortcutsButton onOpen={shortcuts.openHelp} compact />
           </div>
         </div>
       </div>
 
       <div className="flex flex-col gap-1 short:col-span-2 short:row-start-3 short:flex-row short:items-start short:gap-4">
-        <VolumeSlider
-          label="Metronome volume"
-          icon="volume"
-          volume={snapshot.metronomeVolume}
-          min={METRONOME_VOLUME_MIN}
-          max={METRONOME_VOLUME_MAX}
-          disabled={optionsOff}
-          onChange={(volume) => player?.setMetronomeVolume(volume)}
-        />
-        <MetronomeVoiceControls player={player} snapshot={snapshot} />
-      </div>
-
-      {/* Last, so what comes and goes here moves nothing above it. */}
-      <div className="flex flex-col short:col-span-2 short:row-start-4">
-        {snapshot.status === 'error' && snapshot.error && (
-          <div className="pb-2">
-            <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
-          </div>
-        )}
-        {/* The region is there from the start and filled later, so a screen reader hears the pause nobody pressed. */}
-        <div role="status" data-testid="idle-paused">
-          {idlePaused && !running && (
-            <p className="pb-2 text-sm text-ink-soft">{IDLE_PAUSED_COPY}</p>
-          )}
+        {/* A row of its own: the slider's flex basis is a width, and in a column it was a height. */}
+        <div className="flex min-w-0 short:flex-[1_1_5rem]">
+          <VolumeSlider
+            label="Metronome volume"
+            icon="volume"
+            volume={snapshot.metronomeVolume}
+            min={METRONOME_VOLUME_MIN}
+            max={METRONOME_VOLUME_MAX}
+            disabled={optionsOff}
+            onChange={(volume) => player?.setMetronomeVolume(volume)}
+          />
         </div>
-        <div className="pb-2 empty:hidden">
-          <SessionNotice tracker={tracker} loops={undefined} showLogged={false} />
+        {/* The page's last row, and as tall closed as open: opened, its fields run on below
+            the page's foot (the page scrolls to them), so nothing above moves, Play least
+            of all. The padding is what lifts them clear of a phone's tab bar there. In a
+            short window the page is laid out from the top, and the row simply grows. */}
+        <div className="h-11 short:h-auto">
+          <MetronomeVoiceControls
+            player={player}
+            snapshot={snapshot}
+            className="open:pb-4 open:max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))] short:open:pb-0"
+          />
         </div>
-        {/* A line high from the first render, whether or not there is anything to say yet. */}
-        <p className="min-h-5 text-sm text-ink-muted" data-testid="free-today">
-          {today}
-        </p>
-        <p role="status" className="sr-only" data-testid="tempo-announcement">
-          {announcementText(announcement)}
-        </p>
       </div>
 
       <ShortcutOverlay

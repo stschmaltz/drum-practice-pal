@@ -80,3 +80,13 @@ export const libraryRedirect = (search: string) => `${SONGS_PATH}${search}`;
 export function showsScore(pathname: string): boolean {
   return /^\/songs\/[^/]+\/(play|loops\/[^/]+)\/?$/.test(pathname);
 }
+
+/**
+ * Whether the screen at this path is laid out as one window (Free practice,
+ * Unit 23): it is as tall as the window less whatever the app puts above it,
+ * with its controls at the window's foot. So the app's banner, when it comes,
+ * takes its room from the screen's spare height and moves no control.
+ */
+export function fillsWindow(pathname: string): boolean {
+  return pathname === FREE_PRACTICE_PATH || pathname === `${FREE_PRACTICE_PATH}/`;
+}

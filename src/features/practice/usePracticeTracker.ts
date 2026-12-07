@@ -9,7 +9,13 @@ import { randomUuid } from '@/lib/randomUuid';
 import { sessionMinPlaySeconds } from './debugPractice';
 import { startKeepaliveSend } from './keepaliveSends';
 import { logSessionOnExit } from './sessionsApi';
-import { countRepeat, observe, type TrackedRecord, type TrackerState } from './sessionTracker';
+import {
+  countRepeat,
+  observe,
+  proveSounding,
+  type TrackedRecord,
+  type TrackerState,
+} from './sessionTracker';
 import { sittingProgress, tallySitting, type SittingProgress, type SittingTally } from './sittings';
 import { trackerFeed, type FreePractice, type WholeSong } from './trackerFeed';
 import {
@@ -61,6 +67,10 @@ export interface FreePracticeFeed extends FreePractice {
  *
  * `free` is the Free practice page's (Unit 23): its player's click is free
  * practice, timed with the page hidden too, under the click's BPM and meter.
+ * Because nobody is watching then, its time counts only while the player
+ * proves it sounds: every position the synth reports is handed to the tracker
+ * (`proveSounding`), and a silence between two of them is a gap, so a laptop
+ * that slept with the click on has not practised.
  *
  * - While the page is on show a session goes through the usual mutation.
  * - From a hidden page or `pagehide` it goes with `keepalive`, which the
@@ -230,14 +240,20 @@ export function usePracticeTracker(
     [queryClient, sendNow, sendOnExit, signedOutSince, userId],
   );
 
+  /**
+   * The tracker's clock: never past the limit the screen set (free practice's idle
+   * stop). What sounded after it isn't practice, however late the tracker hears of it.
+   */
+  const trackerNow = useCallback(() => {
+    const limit = latestCountsUntil.current?.() ?? null;
+    return limit === null ? Date.now() : Math.min(Date.now(), limit);
+  }, []);
+
   /** Shows the tracker where things stand now, and sends the session that ended, if one did. */
   const sync = useCallback(
     ({ leaving, via }: Departure) => {
       const hidden = document.visibilityState === 'hidden';
-      // Never past the limit the screen set (free practice's idle stop): what sounded
-      // after it isn't practice, however late the tracker hears of the stop.
-      const limit = latestCountsUntil.current?.() ?? null;
-      const now = limit === null ? Date.now() : Math.min(Date.now(), limit);
+      const now = trackerNow();
       const feed = trackerFeed({ ...latest.current, pageHidden: hidden });
       const step = observe(
         tracker.current,
@@ -247,6 +263,7 @@ export function usePracticeTracker(
           phase: feed.phase,
           speedRatio: feed.speedRatio,
           ...(feed.click !== undefined && { click: feed.click }),
+          ...(feed.needsProof && { needsProof: true }),
         },
         { newId: randomUuid, minPlaySeconds: sessionMinPlaySeconds() },
       );
@@ -262,7 +279,7 @@ export function usePracticeTracker(
       // A hidden page may never run another line, so nothing sent from it can wait for an answer.
       send(step.ended, hidden ? 'keepalive' : via);
     },
-    [send],
+    [send, trackerNow],
   );
 
   // Every change the tracker cares about. The loop and the speed arrive in one
@@ -334,6 +351,18 @@ export function usePracticeTracker(
       tracker.current = countRepeat(tracker.current);
     });
   }, [player]);
+
+  // Free practice's proof of sound. The synth reports a position only for samples it
+  // has played, from its audio thread and its worker by messages, never from a timer:
+  // so they keep coming in a background tab, whose timers are throttled, and stop when
+  // the machine sleeps or the system takes the sound away. Straight from the player,
+  // not through a render: a hidden page may draw nothing for minutes.
+  useEffect(() => {
+    if (!player || !isFree) return;
+    return player.on('position', () => {
+      tracker.current = proveSounding(tracker.current, trackerNow());
+    });
+  }, [player, isFree, trackerNow]);
 
   // Through a ref, so the listeners below are set up once: their cleanup ends
   // the open session, which must only happen when the screen really goes.

@@ -4,6 +4,7 @@ import { LoadingLine } from '@/components/StatusMessages';
 import { DEFAULT_PLAYER_OPTIONS, playerOptionsFromSettings } from '@/features/player/playerOptions';
 import { useSettings } from '@/features/settings/useSettings';
 import { waitsForNetwork } from '@/lib/network';
+import { stackGapClass } from './freeLayout';
 import { MetronomePanel } from './MetronomePanel';
 
 /**
@@ -16,8 +17,13 @@ import { MetronomePanel } from './MetronomePanel';
  * player is made), gives way to the defaults when they can't be read, and
  * never takes a running click off the page once it has opened.
  *
- * On a phone the page is as tall as the window, so the panel can put Play
- * and the tempo at its foot, in reach at arm's length, and nothing scrolls.
+ * The page is one window (`fillsWindow`, which has the app's shell give it the
+ * window's height): the panel puts the tempo and Play at its foot, in reach
+ * at arm's length, and what is left over goes to the beat display at the top.
+ * So nothing scrolls in the windows phones really give it (measured down to
+ * 360 x 640 and 390 x 664, a browser with its bars on show), and the app's
+ * offline banner takes its room from the top without moving a control. The
+ * heading is drawn only in a `tall` window; the nav says where this is.
  */
 export function FreePracticePage() {
   const settings = useSettings();
@@ -29,9 +35,13 @@ export function FreePracticePage() {
   if (!waiting && !opened) setOpened(true);
 
   return (
-    <div className="flex flex-col gap-4 max-md:min-h-[calc(100dvh-6rem-env(safe-area-inset-bottom))] md:mx-auto md:max-w-xl md:gap-6 short:max-w-none short:gap-2">
-      {/* In a short window (a phone on its side) the heading is left to screen readers: the nav says where this is. */}
-      <h1 className="text-2xl font-bold tracking-tight md:text-3xl short:sr-only">Free practice</h1>
+    <div
+      className={`flex w-full flex-1 flex-col md:mx-auto md:max-w-xl short:max-w-none ${stackGapClass}`}
+    >
+      {/* Without height to spare the heading is left to screen readers: the nav says where this is. */}
+      <h1 className="sr-only text-2xl font-bold tracking-tight tall:not-sr-only md:text-3xl">
+        Free practice
+      </h1>
       {waiting ? (
         <LoadingLine>Loading the metronome…</LoadingLine>
       ) : (

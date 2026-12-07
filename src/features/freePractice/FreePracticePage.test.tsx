@@ -19,6 +19,7 @@ import { renderRoutes, settle, testQueryClient } from '@/test/render';
 import { clickSectionOf, clickSections, type FreeMeter } from './clickScore';
 import { clickScoreBytes } from './clickScoreFile';
 import { FreePracticePage } from './FreePracticePage';
+import { SILENT_UNCOUNTED_COPY, todayLine } from './freeSetting';
 import { IDLE_PAUSED_COPY } from './idleStop';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
@@ -159,8 +160,12 @@ async function openPage({ loaded = true, queryClient = testQueryClient() } = {})
       await user.click(playButton());
       answer(false);
     },
-    /** Moves the clock; nothing else is on a timer. */
-    seconds: (count: number) => vi.setSystemTime(Date.now() + count * 1000),
+    /**
+     * Lets that long pass, the clock moving and nothing else on a timer. While the click
+     * sounds the synth goes on reporting its position, as a real one does: no time counts
+     * without it. A machine asleep is `vi.setSystemTime` by hand, with nothing reported.
+     */
+    seconds: (count: number) => act(() => engine.runFor(count * 1000)),
     /**
      * Another route is opened: the page goes, the signed-in app stays. The
      * client is mounted again by hand, since the test's provider went with the
@@ -691,7 +696,9 @@ describe('left running', () => {
     window.__drumPalFreeIdleMs = 60 * 60 * 1000;
   });
 
-  const minutes = (count: number) => act(() => vi.advanceTimersByTime(count * 60_000));
+  /** That long with the timers running and, while the click sounds, the synth reporting. */
+  const minutes = (count: number) =>
+    act(() => engines[0]!.runFor(count * 60_000, (stepMs) => vi.advanceTimersByTime(stepMs)));
   const idleLine = () => screen.getByTestId('idle-paused');
 
   it('untouched for an hour, it pauses itself, says so, and the session ends there', async () => {
@@ -727,11 +734,13 @@ describe('left running', () => {
   });
 
   it('a timer that fires late ends the session at the hour, not when it fired', async () => {
-    const { engine, play, answer } = await openPage();
+    const { engine, play, answer, seconds } = await openPage();
     await play();
 
-    // The laptop slept: the clock is five hours on when anything next runs.
-    vi.setSystemTime(T0 + 5 * 60 * 60 * 1000);
+    // A background tab at its worst: the click sounds on for five hours (the synth goes on
+    // reporting) and no timer of the page gets a turn until the end of them.
+    seconds(5 * 60 * 60);
+    expect(engine.stop).not.toHaveBeenCalled();
     minutes(1);
     expect(engine.stop).toHaveBeenCalledTimes(1);
     answer(false);
@@ -740,6 +749,42 @@ describe('left running', () => {
     // An hour from the start, to the second (the clock runs on a little while the test does).
     expect(logged()[0]).toMatchObject({ duration_seconds: 3600 });
     expect(Date.parse(String(logged()[0]!.started_at)) - T0).toBeLessThan(2000);
+  });
+
+  it('a laptop asleep with the click on: the timer that fires on waking ends a session of what was heard', async () => {
+    const { engine, play, answer } = await openPage();
+    await play();
+    minutes(10);
+
+    // The lid closes. Five hours on it opens, and the idle stop's check is the first thing to run.
+    vi.setSystemTime(Date.now() + 5 * 60 * 60 * 1000);
+    minutes(1);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+    answer(false);
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    // Ten minutes, not the hour the idle stop allows: nothing sounded after them.
+    expect(Number(logged()[0]!.duration_seconds)).toBeGreaterThanOrEqual(600);
+    expect(Number(logged()[0]!.duration_seconds)).toBeLessThan(605);
+    expect(idleLine()).toHaveTextContent(IDLE_PAUSED_COPY);
+  });
+
+  it('asleep across the end of the hour: 50 minutes heard are 50 minutes, the last ten are nobody’s', async () => {
+    const { engine, play, answer } = await openPage();
+    await play();
+    minutes(50);
+
+    // Asleep from minute 50 to an hour and twenty.
+    vi.setSystemTime(Date.now() + 30 * 60 * 1000);
+    // Awake, the click sounds for a few seconds before the idle stop's check gets its turn.
+    act(() => engine.runFor(3000));
+    minutes(1);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+    answer(false);
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(Number(logged()[0]!.duration_seconds)).toBeGreaterThanOrEqual(3000);
+    expect(Number(logged()[0]!.duration_seconds)).toBeLessThan(3005);
   });
 
   it('Play carries on, and the line goes', async () => {
@@ -864,28 +909,34 @@ describe('left running', () => {
     expect(idleLine()).toHaveTextContent(IDLE_PAUSED_COPY);
   });
 
-  it('a press after the hour is up takes nothing back: the session still ends at the hour', async () => {
+  it('a press after the hour is up takes nothing back: asleep for eight hours, Pause logs what was heard', async () => {
     const { engine, user, play, answer } = await openPage();
     await play();
+    minutes(10);
 
     // The laptop slept with the click on. Eight hours later it wakes, and the first thing
     // to happen is the drummer pressing Pause, before any timer of the page has run.
-    vi.setSystemTime(T0 + 8 * 60 * 60 * 1000);
+    vi.setSystemTime(Date.now() + 8 * 60 * 60 * 1000);
     await user.click(playButton());
     expect(engine.stop).toHaveBeenCalledTimes(1);
     answer(false);
 
     await waitFor(() => expect(logged()).toHaveLength(1));
-    expect(logged()[0]).toMatchObject({ duration_seconds: 3600 });
+    // Neither the eight hours nor the idle stop's one: the ten minutes before the lid closed.
+    expect(Number(logged()[0]!.duration_seconds)).toBeGreaterThanOrEqual(600);
+    expect(Number(logged()[0]!.duration_seconds)).toBeLessThan(605);
   });
 
   it('nor does any other press after the hour: the click is paused at the next check, and an hour is logged', async () => {
-    const { engine, user, play, answer } = await openPage();
+    const { engine, user, play, answer, seconds } = await openPage();
     await play();
 
-    vi.setSystemTime(T0 + 8 * 60 * 60 * 1000);
+    // The click sounds on for eight hours with no timer of the page run (a tab throttled
+    // to nothing): the hour is long up when the first thing to happen is a press.
+    seconds(8 * 60 * 60);
     // A step of the tempo, not a pause: it must not start a ninth hour.
     await user.click(step('Faster by 1 BPM'));
+    seconds(30);
     minutes(1);
     expect(engine.stop).toHaveBeenCalledTimes(1);
     answer(false);
@@ -1423,6 +1474,137 @@ describe('what is never recorded', () => {
     expect(logged()[0]).toMatchObject({ duration_seconds: 60 });
   });
 
+  describe('asleep with the click on (QA issue 1): the clock moved on and nothing ran', () => {
+    /** The machine sleeps: the clock is that much later when anything next runs, and nothing was reported. */
+    const asleep = (count: number) => vi.setSystemTime(Date.now() + count * 1000);
+
+    it('five seconds of click, half an hour asleep, then Pause: no session, and today’s line claims nothing', async () => {
+      const { play, pause, seconds, leave } = await openPage();
+      await play();
+      seconds(5);
+      asleep(30 * 60);
+      await pause();
+      await settle();
+
+      expect(logged()).toEqual([]);
+      expect(today()).toHaveTextContent('');
+      leave();
+      await settle();
+      expect(logged()).toEqual([]);
+    });
+
+    it('forty seconds of click and half an hour asleep is a session of forty seconds', async () => {
+      const { play, pause, seconds } = await openPage();
+      await play();
+      seconds(40);
+      asleep(30 * 60);
+      await pause();
+
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({
+        started_at: new Date(T0).toISOString(),
+        duration_seconds: 40,
+        bpm: 120,
+      });
+      // Forty seconds, as the line writes it: not the half hour.
+      await waitFor(() => expect(today()).toHaveTextContent(todayLine(40)!));
+    });
+
+    it('awake again with the click still going, it is one session of both stretches and none of the sleep', async () => {
+      const { play, pause, seconds } = await openPage();
+      await play();
+      seconds(40);
+      asleep(30 * 60);
+      seconds(20);
+      await pause();
+
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({
+        started_at: new Date(T0).toISOString(),
+        duration_seconds: 60,
+      });
+      await settle();
+      expect(logged()).toHaveLength(1);
+    });
+
+    it('asleep with the page hidden, and paused before it is shown: the row sent with keepalive has no sleep in it', async () => {
+      const sentWithKeepalive = stubKeepalive();
+      const { play, pause, seconds } = await openPage();
+      await play();
+      seconds(40);
+      setVisibility('hidden');
+      asleep(30 * 60);
+      await pause();
+
+      await waitFor(() => expect(sentWithKeepalive()).toHaveLength(1));
+      expect(sentWithKeepalive()[0]).toMatchObject({ duration_seconds: 40 });
+      expect(logged()).toEqual([]);
+    });
+
+    it('the BPM on show through the night takes no share: a minute at 120 and ten seconds at 125 is 120', async () => {
+      const { user, play, pause, seconds } = await openPage();
+      await play();
+      seconds(60);
+      await user.click(step('Faster by 5 BPM'));
+      seconds(10);
+      asleep(8 * 60 * 60);
+      await pause();
+
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({ duration_seconds: 70, bpm: 120 });
+    });
+
+    it('a step of the tempo as the first thing after waking takes none of the sleep for either BPM', async () => {
+      const { user, play, pause, seconds } = await openPage();
+      await play();
+      seconds(40);
+      asleep(30 * 60);
+      await user.click(step('Faster by 5 BPM'));
+      seconds(10);
+      await pause();
+
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({ duration_seconds: 50, bpm: 120 });
+    });
+
+    it('a meter chosen as the first thing after waking: the same', async () => {
+      const { user, play, pause, seconds } = await openPage();
+      await play();
+      seconds(40);
+      asleep(30 * 60);
+      await user.click(meterRadio('3/4'));
+      seconds(10);
+      await pause();
+
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({ duration_seconds: 50, beats_per_bar: 4 });
+    });
+
+    it('the page left as the first thing after waking logs what was heard', async () => {
+      const { play, seconds, leave } = await openPage();
+      await play();
+      seconds(45);
+      asleep(30 * 60);
+      leave();
+
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({ duration_seconds: 45 });
+    });
+
+    it('a real background tab is not asleep: ten hidden minutes with the synth reporting are ten minutes', async () => {
+      const { play, pause, seconds } = await openPage();
+      await play();
+      setVisibility('hidden');
+      // No timer runs in this file's clock: the proof is the player's own events.
+      seconds(600);
+      setVisibility('visible');
+      await pause();
+
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({ duration_seconds: 600 });
+    });
+  });
+
   it('leaving the page ends the session: the time after it is nobody’s', async () => {
     const { engine, play, seconds, leave } = await openPage();
     await play();
@@ -1697,5 +1879,153 @@ describe('what a screen reader is told', () => {
     // The same element, now with its words: a change a screen reader reads.
     expect(screen.getByTestId('idle-paused')).toBe(region);
     expect(region).toHaveTextContent(IDLE_PAUSED_COPY);
+  });
+});
+
+describe('time that isn’t counted is said (QA issue 6): the volume at 0 while the click runs', () => {
+  const uncounted = () => screen.getByTestId('free-uncounted');
+
+  it('says so in the room today’s line has, and gives the room back when the volume is raised', async () => {
+    serve({ free: [freeRow({ started_at: new Date(T0 - 3_600_000).toISOString() })] });
+    const { play, seconds } = await openPage();
+    await waitFor(() => expect(today()).toHaveTextContent(todayLine(600)!));
+    expect(uncounted()).toBeEmptyDOMElement();
+    await play();
+    seconds(20);
+    expect(uncounted()).toBeEmptyDOMElement();
+
+    setVolume(0);
+
+    expect(uncounted()).toHaveTextContent(SILENT_UNCOUNTED_COPY);
+    // One line in that row, not two: today's gives way for as long as this is said.
+    expect(today()).not.toBeVisible();
+    expect(uncounted().parentElement).toBe(today().parentElement);
+
+    setVolume(40);
+    expect(uncounted()).toBeEmptyDOMElement();
+    expect(today()).toBeVisible();
+    expect(today()).toHaveTextContent(todayLine(600)!);
+  });
+
+  it('is fixed copy that says why nothing is counted', () => {
+    expect(SILENT_UNCOUNTED_COPY).toBe("Volume is at 0, so this time isn't counted.");
+  });
+
+  it('a screen reader hears it once: in a status region there from the start, the same element, its words unchanged while it stands', async () => {
+    const { user, play, seconds } = await openPage();
+    const region = uncounted();
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    await play();
+    setVolume(0);
+    expect(uncounted()).toBe(region);
+    expect(region).toHaveTextContent(SILENT_UNCOUNTED_COPY);
+
+    // Whatever else changes while it stands, a live region whose text is the same says nothing more.
+    const changes: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) changes.push(record.type);
+    });
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+    seconds(30);
+    await user.click(step('Faster by 5 BPM'));
+    await user.click(meterRadio('3/4'));
+    seconds(30);
+    await settle();
+    observer.disconnect();
+
+    expect(changes).toEqual([]);
+    expect(region).toHaveTextContent(SILENT_UNCOUNTED_COPY);
+  });
+
+  it('says nothing while nothing runs, whatever the volume: paused time was never going to count', async () => {
+    serve({ settings: { ...settingsRow, metronome_volume: 0 } });
+    const { play, pause, seconds } = await openPage();
+    expect(volumeSlider()).toHaveValue('0');
+    expect(uncounted()).toBeEmptyDOMElement();
+
+    await play();
+    expect(uncounted()).toHaveTextContent(SILENT_UNCOUNTED_COPY);
+    seconds(60);
+    await pause();
+
+    expect(uncounted()).toBeEmptyDOMElement();
+    await settle();
+    expect(logged()).toEqual([]);
+  });
+
+  it('agrees with what is counted: said exactly while the click’s time is left out', async () => {
+    const { play, pause, seconds } = await openPage();
+    await play();
+    seconds(20);
+    setVolume(0);
+    expect(uncounted()).toHaveTextContent(SILENT_UNCOUNTED_COPY);
+    seconds(600);
+    // The quietest step above 0 is sound: it counts, and the line goes.
+    setVolume(5);
+    expect(uncounted()).toBeEmptyDOMElement();
+    seconds(15);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 35 });
+  });
+
+  it('a failed player says its failure, not this', async () => {
+    const { engine, play } = await openPage();
+    await play();
+    setVolume(0);
+    act(() => engine.fire('error', { error: new Error('synth') }));
+
+    expect(uncounted()).toBeEmptyDOMElement();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+});
+
+describe('every line has its row from the first render (QA issues 2 and 4)', () => {
+  it('today’s line, the idle line and the session’s notice are three rows of one block, there while empty', async () => {
+    await openPage();
+    const rows = screen.getByTestId('free-status');
+    const [todayRow, idleRow, noticeRow] = Array.from(rows.children);
+
+    expect(todayRow).toContainElement(today());
+    expect(todayRow).toContainElement(screen.getByTestId('free-uncounted'));
+    expect(idleRow).toBe(screen.getByTestId('idle-paused'));
+    expect(idleRow).toBeEmptyDOMElement();
+    expect(noticeRow).toBeEmptyDOMElement();
+    expect(today()).toHaveTextContent('');
+  });
+
+  it('a line that arrives fills the row that was there: the same elements, in the same order', async () => {
+    const { play, pause, seconds } = await openPage();
+    const rows = screen.getByTestId('free-status');
+    const before = Array.from(rows.children);
+    const todayBefore = today();
+
+    act(() => onlineManager.setOnline(false));
+    await play();
+    seconds(45);
+    await pause();
+
+    const waiting = await screen.findByTestId('session-waiting');
+    expect(Array.from(rows.children)).toEqual(before);
+    expect(before[2]).toContainElement(waiting);
+    expect(today()).toBe(todayBefore);
+  });
+
+  it('the rows come before the controls, so nothing they hold is under Play', async () => {
+    await openPage();
+    const rows = screen.getByTestId('free-status');
+    const follows = (node: Element) =>
+      Boolean(rows.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    expect(follows(playButton())).toBe(true);
+    expect(follows(bpm())).toBe(true);
+    expect(follows(volumeSlider())).toBe(true);
+    // "Metronome sounds" is the page's last control: opened, it grows past the page's foot.
+    const sounds = screen.getByText('Metronome sounds');
+    expect(
+      Boolean(volumeSlider().compareDocumentPosition(sounds) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
   });
 });

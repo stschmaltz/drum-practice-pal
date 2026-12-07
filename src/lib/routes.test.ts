@@ -5,6 +5,8 @@ import {
   libraryRedirect,
   loopPracticePath,
   newLoopPath,
+  fillsWindow,
+  FREE_PRACTICE_PATH,
   showsScore,
   songPath,
   songPlayPath,
@@ -54,4 +56,18 @@ it.each([
   [`${songPath(SONG)}/loops`, false],
 ])('%s draws the score: %s', (pathname, expected) => {
   expect(showsScore(pathname)).toBe(expected);
+});
+
+it.each([
+  [FREE_PRACTICE_PATH, true],
+  [`${FREE_PRACTICE_PATH}/`, true],
+  ['/', false],
+  ['/stats', false],
+  ['/settings', false],
+  [songPath(SONG), false],
+  [songPlayPath(SONG), false],
+  [loopPracticePath(SONG, LOOP), false],
+  ['/practice/more', false],
+])('%s is laid out as one window: %s', (pathname, expected) => {
+  expect(fillsWindow(pathname)).toBe(expected);
 });

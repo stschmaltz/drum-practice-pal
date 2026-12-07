@@ -104,6 +104,7 @@ describe('free practice (Unit 23)', () => {
       phase: 'sounding',
       speedRatio: 0.8,
       click,
+      needsProof: true,
     });
     expect(feed({ free: { click }, status: 'ready' }).phase).toBe('stopped');
     expect(feed({ free: { click }, status: 'loading' }).phase).toBe('stopped');
@@ -112,6 +113,28 @@ describe('free practice (Unit 23)', () => {
   it('a hidden page does not stop it: the exercise is often in another window', () => {
     expect(feed({ free: { click }, status: 'playing', pageHidden: true }).phase).toBe('sounding');
     expect(feed({ free: { click }, status: 'ready', pageHidden: true }).phase).toBe('stopped');
+  });
+
+  it('needs proof that it sounds, whatever its state: it counts unseen, where a machine can sleep (23 QA issue 1)', () => {
+    for (const status of ['playing', 'ready', 'loading', 'error', 'countingIn'] as const) {
+      for (const pageHidden of [false, true]) {
+        expect(feed({ free: { click }, status, pageHidden }).needsProof).toBe(true);
+        expect(feed({ free: { click, silent: true }, status, pageHidden }).needsProof).toBe(true);
+      }
+    }
+  });
+
+  it('asks no proof of a loop, the tab or a recording: their time is the clock’s, as before', () => {
+    const video = { source: 'original', playing: true, buffering: false, rate: 1 } as const;
+    expect(feed({ loopId: 'loop-a', status: 'playing' })).not.toHaveProperty('needsProof');
+    expect(feed({ wholeSong: TAB, status: 'playing' })).not.toHaveProperty('needsProof');
+    expect(
+      feed({
+        wholeSong: { songId: 'song-1', recording: video },
+        status: 'ready',
+        pageHidden: true,
+      }),
+    ).not.toHaveProperty('needsProof');
   });
 
   it('gives no click to a loop or a song', () => {
@@ -126,6 +149,7 @@ describe('free practice (Unit 23)', () => {
       phase: 'countingIn',
       speedRatio: 1,
       click,
+      needsProof: true,
     });
     expect(feed({ free: silent, status: 'playing', pageHidden: true }).phase).toBe('countingIn');
     // Heard again, it sounds again.
