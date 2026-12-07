@@ -7,6 +7,7 @@ import { practiceHeatmap } from './heatmap';
 import { countLabel } from './statLabels';
 import {
   appSecondsOnDay,
+  addedSecondsOnDay,
   dailyPractice,
   dailySummary,
   hasPracticeHistory,
@@ -621,5 +622,18 @@ describe('practice added by hand (Unit 22): counted as time and days, by its dat
     ];
     expect(appSecondsOnDay(sessions, '2026-11-26')).toBe(25 * 60);
     expect(appSecondsOnDay(sessions, '2026-11-24')).toBe(0);
+  });
+
+  it('adds up what was added by hand on its day, and nothing of the app’s own (QA fix round 1)', () => {
+    const sessions: StatsSession[] = [
+      session(at(2026, 11, 26, 9), { duration_seconds: 23 * 60 }),
+      songStatsSession(at(2026, 11, 26, 20), { duration_seconds: 120 }),
+      outsideStatsSession('2026-11-26', 30),
+      outsideStatsSession('2026-11-26', 15),
+      outsideStatsSession('2026-11-25', 60),
+    ];
+    expect(addedSecondsOnDay(sessions, '2026-11-26')).toBe(45 * 60);
+    expect(addedSecondsOnDay(sessions, '2026-11-25')).toBe(60 * 60);
+    expect(addedSecondsOnDay(sessions, '2026-11-24')).toBe(0);
   });
 });

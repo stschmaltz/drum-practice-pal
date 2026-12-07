@@ -1,12 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { ErrorAlert } from '@/components/ErrorAlert';
-import { ExpandButton } from '@/components/ExpandButton';
 import { Icon } from '@/components/icons';
 import { OfflineNote } from '@/components/OfflineNote';
 import {
   buttonClass,
   dangerButtonClass,
   dangerPanelClass,
+  focusRing,
+  ghostButtonAtEdgeClass,
   quietButtonClass,
   smallHeadingClass,
 } from '@/components/styles';
@@ -23,15 +24,19 @@ import { isOnline, useOnline } from '@/lib/network';
 import { useFocusWhenReady, type FocusWhenReady } from '@/lib/useFocusWhenReady';
 import { findAddPractice } from './outsideFocus';
 import type { OutsideStatsSession } from '@/features/stats/totals';
-import { entryDayLabel, newestEntriesFirst } from './outsideForm';
+import {
+  entryDayLabel,
+  ENTRIES_FIRST_SHOWN,
+  moreEntriesCount,
+  newestEntriesFirst,
+} from './outsideForm';
 import { useDeleteOutsidePractice } from './useOutsidePractice';
-
-/** How many entries show before "Show all". */
-export const ENTRIES_SHOWN = 3;
 
 /**
  * "Added by you" (Unit 22), under the totals: the practice added by hand,
- * newest first, a few and then "Show all", each with Delete confirmed inline.
+ * newest first, a few and then twenty more a press ("Show 20 more", so a year
+ * of entries never becomes one long page: QA fix round 1), each with Delete
+ * confirmed inline.
  * A mistake is put right by deleting and adding again; there is no edit.
  * Nothing is drawn while there are no entries.
  */
@@ -50,7 +55,12 @@ export function AddedByYou({
    */
   focusWhenReady: FocusWhenReady;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [shownCount, setShownCount] = useState(ENTRIES_FIRST_SHOWN);
+  // The first row the last "Show more" added, which takes focus from the press, as
+  // LoopHistory's "Show all" does: the button may have gone with it (the last page).
+  const [firstAdded, setFirstAdded] = useState<number | null>(null);
+  const firstAddedRef = useRef<HTMLLIElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   // "Keep it" re-renders this list alone, so its hand-over is the list's own.
   const focusInList = useFocusWhenReady();
@@ -59,7 +69,8 @@ export function AddedByYou({
   if (entries.length === 0) return null;
 
   const sorted = newestEntriesFirst(entries);
-  const shown = expanded ? sorted : sorted.slice(0, ENTRIES_SHOWN);
+  const shown = sorted.slice(0, shownCount);
+  const more = moreEntriesCount(shown.length, sorted.length);
 
   // From the list, which outlives the item: once the entry has left, the next one's Delete,
   // or "Add practice" when it was the last.
@@ -80,10 +91,11 @@ export function AddedByYou({
         Added by you
       </h3>
       <ul id={listId} className="flex flex-col divide-y divide-line">
-        {shown.map((entry) => (
+        {shown.map((entry, index) => (
           <EntryRow
             key={entry.id}
             entry={entry}
+            focusRef={index === firstAdded ? firstAddedRef : undefined}
             now={now}
             confirming={confirming === entry.id}
             onAsk={() => setConfirming(entry.id)}
@@ -95,14 +107,41 @@ export function AddedByYou({
           />
         ))}
       </ul>
-      {sorted.length > ENTRIES_SHOWN && (
-        <ExpandButton
-          expanded={expanded}
-          controls={listId}
-          onToggle={() => setExpanded((open) => !open)}
-        >
-          {expanded ? 'Show fewer' : `Show all ${sorted.length} entries`}
-        </ExpandButton>
+      {(more > 0 || shown.length > ENTRIES_FIRST_SHOWN) && (
+        <div className="flex flex-wrap gap-x-4">
+          {more > 0 && (
+            <button
+              ref={moreRef}
+              type="button"
+              className={ghostButtonAtEdgeClass}
+              aria-controls={listId}
+              onClick={() => {
+                setFirstAdded(shown.length);
+                setShownCount(shown.length + more);
+                focusInList(() => firstAddedRef.current);
+              }}
+            >
+              <Icon name="chevronDown" />
+              Show {more} more
+            </button>
+          )}
+          {shown.length > ENTRIES_FIRST_SHOWN && (
+            <button
+              type="button"
+              className={ghostButtonAtEdgeClass}
+              aria-controls={listId}
+              onClick={() => {
+                setFirstAdded(null);
+                setShownCount(ENTRIES_FIRST_SHOWN);
+                // The button leaves with the rows; "Show 20 more" stands in for it.
+                focusInList(() => moreRef.current);
+              }}
+            >
+              <Icon name="chevronUp" />
+              Show fewer
+            </button>
+          )}
+        </div>
       )}
     </section>
   );
@@ -117,6 +156,7 @@ function entryLine(entry: OutsideStatsSession, now: Date): string {
 
 function EntryRow({
   entry,
+  focusRef,
   now,
   confirming,
   onAsk,
@@ -124,6 +164,8 @@ function EntryRow({
   onDeletePressed,
 }: {
   entry: OutsideStatsSession;
+  /** Given to the one row that takes focus from the last "Show more". */
+  focusRef: RefObject<HTMLLIElement | null> | undefined;
   now: Date;
   confirming: boolean;
   onAsk: () => void;
@@ -134,7 +176,9 @@ function EntryRow({
   return (
     <li
       {...itemAttributes(entry.id)}
-      className="flex flex-col gap-2 py-2"
+      ref={focusRef}
+      tabIndex={focusRef ? -1 : undefined}
+      className={`flex flex-col gap-2 py-2 ${focusRing}`}
       data-testid="added-entry"
     >
       <div className="flex items-center justify-between gap-3">

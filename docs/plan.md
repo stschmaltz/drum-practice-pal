@@ -859,12 +859,12 @@ Shane (2026-12-06): "I want to be able to add time manually for when I practice 
   - When: "Today", "Yesterday" (a `SegmentedControl`) or a date picked; never after today
   - How long: 15, 30, 45, 60 min as choices, or a typed time ("90", "1h 30", "1h30m"; parsed by a pure function, refused in fixed copy and never clamped, at most a day). The field asks a phone for the whole keyboard where it takes letters, as "Type a time" does
   - What (optional): a short note, its length in `src/lib/schema.ts`
-  - Beside the day: "In the app that day: 23 min" (from the sessions already read; nothing when there were none), so the same time isn't added twice
+  - Beside the day: "In the app that day: 23 min" and "Added that day: 30 min" (from the sessions and entries already read; each line only when there is some), so the same time isn't added twice. A day's total is not capped: a wrong entry is put right by deleting it
   - Save. The form closes and the totals move
 - **Online only**, the four parts in AGENTS.md: disabled offline with an `OfflineNote`
 - **What it counts toward:** everything time-based: the period totals and their comparisons, days practised, the streak and its flame on Songs, the last two weeks, the practice-days heatmap, the hours badges, "Most practice in one day" and "Longest session" (named "Outside the app" and its note), and the streak line in the overview's summary. Drawn no differently from the app's own time on the heatmap and the daily bars. Not loop progress, "Not practised lately", passes or the mastered badges: an entry has no loop and no speed
 - **"Where the time went":** outside time is one muted row, "Outside the app", so the parts still add up to the total, never folded into "Other"
-- **Mistakes are put right by deleting:** under the totals, "Added by you" lists the latest entries (day, time, note), a few and then `ExpandButton`, each with Delete, confirmed inline as other deletes are. No edit: delete and add again. These are the one kind of practice a client may delete
+- **Mistakes are put right by deleting:** under the totals, "Added by you" lists the latest entries (day, time, note), three and then "Show 20 more" a press (focus to the first row it added) with "Show fewer" once more than three show, so a year of entries is never one long page, each with Delete, confirmed inline as other deletes are. No edit: delete and add again. These are the one kind of practice a client may delete
 - **Data:** the `outside_practice` table (Data model): owner-only RLS, revokes and column grants per AGENTS.md (insert `id, user_id, practised_on, minutes, note`; delete; no update), a check that `practised_on` is no later than the server's today plus a day, `minutes` 1 to 1440. Additive; the build that ships with it reads the table on Stats, Songs (the streak) and the overview, so it is pushed by hand before that build is live (docs/release.md, as Unit 21). Types regenerated; `tests/db` covers RLS, the grants, the checks and the delete
 - **In code:** entries join `useAllSessions()`'s list as a third kind (`kind: 'outside'`) carrying `practised_on` as it is, so the streak, Stats and the overview pick them up through the one list. An entry's day is `practised_on` itself, never an instant made from it: every day and range helper in `src/features/stats/` (`practiceDayKeys`, `secondsByDay`, the ranges, the heatmap, the records) asks one function for a session's day (a loop's or a song's from `started_at` in the device's zone, an outside entry's from `practised_on`). A timestamp made from the date and kept in the persisted cache would move the entry to another day after a change of zone (Copilot on #54); each stats module states whether it counts the kind, with a test per module. A create takes its id from the form (`randomUuid()` once per form) and a 23505 on that id is "already saved", as `createLoop` does
 
@@ -903,6 +903,8 @@ Shane (2026-12-06): "I want to be able to add time manually for when I practice 
 - _Can an entry name one of the songs?_ Not yet
 - _Can it be added offline?_ Not yet: online only
 - _Does outside time look different on the heatmap or the daily bars?_ No: a practice day is a practice day
+- _Should the form also say what was already added by hand that day, and should a day's total be capped at 24 h?_ (22 QA question 1) Asked on 2026-12-06, default built: "Added that day" beside "In the app that day", and no cap
+- _A long "Added by you": the last 30 days only, or more at a time?_ (22 QA question 2) Asked on 2026-12-06, default built: "Show 20 more"
 
 **Carried forward**
 

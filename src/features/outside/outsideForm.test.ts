@@ -5,6 +5,9 @@ import {
   draftDay,
   emptyOutsideDraft,
   entryDayLabel,
+  ENTRIES_FIRST_SHOWN,
+  ENTRIES_PER_PAGE,
+  moreEntriesCount,
   newestEntriesFirst,
   NOTE_COPY,
   outsideEntryName,
@@ -140,5 +143,26 @@ describe('newestEntriesFirst', () => {
       entry('d', '2026-11-26', '2026-11-26T11:00:00Z'),
     ]);
     expect(sorted.map((each) => each.id)).toEqual(['c', 'd', 'b', 'a']);
+  });
+});
+
+describe('moreEntriesCount (QA fix round 1)', () => {
+  it('shows three first, then twenty at a time', () => {
+    expect(ENTRIES_FIRST_SHOWN).toBe(3);
+    expect(ENTRIES_PER_PAGE).toBe(20);
+  });
+
+  it.each([
+    [3, 3, 0],
+    [3, 4, 1],
+    [3, 23, 20],
+    [3, 365, 20],
+    [23, 365, 20],
+    [363, 365, 2],
+    [365, 365, 0],
+    // An entry deleted past the end of what is shown.
+    [30, 25, 0],
+  ])('with %i of %i shown, offers %i more', (shown, total, more) => {
+    expect(moreEntriesCount(shown, total)).toBe(more);
   });
 });

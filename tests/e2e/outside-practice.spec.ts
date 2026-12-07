@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { appUrl, expect, signIn, test, type E2eUser } from './auth';
-import { persistedCacheHolds } from './deviceCache';
+import { persistedCacheHasQueries, persistedCacheHolds } from './deviceCache';
 import { navLink } from './practicePage';
 
 // Unit 22: practice done away from the app, added by hand on the Stats page,
@@ -189,6 +189,13 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
 
     // The east device's own cache, carried to the west zone, with no read answered.
     await persistedCacheHolds(eastPage, 'Pad in another zone');
+    // Both lists Stats reads, every session and every loop (`sessionKeys.every`,
+    // `loopKeys.practice`): with only the first kept, the restored page asks for
+    // the loops, is refused, and says it couldn't load (22 QA issue 1).
+    await persistedCacheHasQueries(eastPage, [
+      ['practice-sessions', user.id, 'every'],
+      ['loops', user.id, 'practice'],
+    ]);
     restored = await browser.newContext({
       timezoneId: 'Etc/GMT+12',
       storageState: await east.storageState({ indexedDB: true }),

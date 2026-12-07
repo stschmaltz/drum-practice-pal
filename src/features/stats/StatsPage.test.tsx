@@ -2309,13 +2309,45 @@ describe('practice outside the app (Unit 22)', () => {
     expect(screen.getAllByTestId('added-entry')).toHaveLength(1);
   });
 
-  it('lists three, then "Show all"', async () => {
-    serveWithOutside([1, 2, 3, 4].map((n) => outsideRow(`o${n}`, localDay(n), 10 * n)));
+  it('lists three, then twenty more at a time, focus on the first row each press added (QA fix round 1)', async () => {
+    serveWithOutside(
+      Array.from({ length: 25 }, (_, n) => outsideRow(`o${n + 1}`, localDay(n + 1), n + 1)),
+    );
     const { user } = await openStats();
-    expect(screen.getAllByTestId('added-entry')).toHaveLength(3);
-    expect(screen.getAllByTestId('added-entry')[0]).toHaveTextContent('Yesterday · 10 min');
-    await user.click(screen.getByRole('button', { name: 'Show all 4 entries' }));
-    expect(screen.getAllByTestId('added-entry')).toHaveLength(4);
+    const entries = () => screen.getAllByTestId('added-entry');
+    expect(entries()).toHaveLength(3);
+    expect(entries()[0]).toHaveTextContent('Yesterday · 1 min');
+    const added = () => within(screen.getByTestId('added-by-you'));
+    expect(added().queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show 20 more' }));
+    expect(entries()).toHaveLength(23);
+    await waitFor(() => expect(entries()[3]).toHaveFocus());
+
+    await user.click(screen.getByRole('button', { name: 'Show 2 more' }));
+    expect(entries()).toHaveLength(25);
+    await waitFor(() => expect(entries()[23]).toHaveFocus());
+    expect(added().queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
+
+    await user.click(added().getByRole('button', { name: 'Show fewer' }));
+    expect(entries()).toHaveLength(3);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show 20 more' })).toHaveFocus());
+    expect(added().queryByRole('button', { name: 'Show fewer' })).not.toBeInTheDocument();
+  });
+
+  it('says what was already added by hand that day, beside the app’s own time (QA fix round 1)', async () => {
+    serveWithOutside([outsideRow('o1', localDay(0), 30), outsideRow('o2', localDay(0), 15)]);
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Add practice' }));
+    const form = screen.getByRole('form', { name: 'Add practice' });
+    expect(within(form).getByTestId('in-app-that-day')).toHaveTextContent(
+      'In the app that day: 10 min',
+    );
+    expect(within(form).getByTestId('added-that-day')).toHaveTextContent('Added that day: 45 min');
+
+    // Nothing was added yesterday, nor played in the app: neither line.
+    await user.click(within(form).getByRole('radio', { name: 'Yesterday' }));
+    expect(within(form).queryByTestId('added-that-day')).not.toBeInTheDocument();
   });
 
   it('is off offline, with its note, and the handler refuses too', async () => {

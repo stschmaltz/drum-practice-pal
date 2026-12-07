@@ -166,6 +166,17 @@ export function newestEntriesFirst<
   );
 }
 
+/** Entries "Added by you" shows before its first "Show more". */
+export const ENTRIES_FIRST_SHOWN = 3;
+
+/** Entries each "Show more" adds: a few weeks of lessons, never a year at once (QA fix round 1). */
+export const ENTRIES_PER_PAGE = 20;
+
+/** How many more entries "Show n more" adds with `shown` of `total` on show: 0 offers nothing. */
+export function moreEntriesCount(shown: number, total: number): number {
+  return Math.max(0, Math.min(ENTRIES_PER_PAGE, total - shown));
+}
+
 /** What an entry is called where a loop's or a song's name would be: "Outside the app", with its note. */
 export const OUTSIDE_NAME = 'Outside the app';
 

@@ -11,7 +11,7 @@ import {
 } from '@/components/styles';
 import { dayKeyOf } from '@/features/stats/days';
 import { minutesLabel } from '@/features/stats/statLabels';
-import { appSecondsOnDay, type StatsSession } from '@/features/stats/totals';
+import { addedSecondsOnDay, appSecondsOnDay, type StatsSession } from '@/features/stats/totals';
 import { failureCopy } from '@/lib/errorCopy';
 import { isOnline, useOnline } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
@@ -154,7 +154,7 @@ interface FieldProps {
   edit: (change: Partial<OutsideDraft>) => void;
 }
 
-/** When: today, yesterday or a day picked, and the app's own time that day so it isn't added twice. */
+/** When: today, yesterday or a day picked, with the app's own time that day and what was already added by hand, so nothing is added twice. */
 function DayField({
   draft,
   now,
@@ -167,7 +167,9 @@ function DayField({
   const dateId = useId();
   const errorId = useId();
   const day = draftDay(draft, now);
-  const inApp = day === 'noDay' || day === 'afterToday' ? 0 : appSecondsOnDay(sessions, day);
+  const named = day !== 'noDay' && day !== 'afterToday';
+  const inApp = named ? appSecondsOnDay(sessions, day) : 0;
+  const added = named ? addedSecondsOnDay(sessions, day) : 0;
   return (
     <fieldset className="flex flex-col gap-2" aria-describedby={error ? errorId : undefined}>
       <legend id={legendId} className={`${labelClass} mb-2`}>
@@ -200,6 +202,11 @@ function DayField({
       {inApp > 0 && (
         <p className="text-sm text-ink-soft" data-testid="in-app-that-day">
           In the app that day: {minutesLabel(inApp)}
+        </p>
+      )}
+      {added > 0 && (
+        <p className="text-sm text-ink-soft" data-testid="added-that-day">
+          Added that day: {minutesLabel(added)}
         </p>
       )}
       {error && (

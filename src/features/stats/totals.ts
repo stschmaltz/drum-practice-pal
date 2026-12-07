@@ -313,3 +313,21 @@ export function appSecondsOnDay(
     0,
   );
 }
+
+/**
+ * Practice already added by hand on a day (QA fix round 1). The form says it
+ * beside the app's own time ("Added that day: 30 min"), so a lesson added on
+ * the phone isn't added again on the laptop. A day's total is not capped.
+ */
+export function addedSecondsOnDay(
+  sessions: readonly (PracticeDated & { duration_seconds: number })[],
+  day: DayKey,
+): number {
+  return sessions.reduce(
+    (total, session) =>
+      session.kind === 'outside' && sessionDay(session) === day
+        ? total + session.duration_seconds
+        : total,
+    0,
+  );
+}
