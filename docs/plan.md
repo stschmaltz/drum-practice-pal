@@ -135,13 +135,14 @@ Eight tables, all owned by `user_id` with row-level security (`song_sessions` fr
 
 **user_settings**
 
-| Field                          | Type                          | Notes     |
-| ------------------------------ | ----------------------------- | --------- |
-| user_id                        | uuid                          | PK        |
-| metronome_on, metronome_volume | bool, numeric                 |           |
-| count_in_bars                  | int                           | 0, 1 or 2 |
-| count_in_mode                  | enum `start` / `every_repeat` |           |
-| drums_muted_default            | bool                          |           |
+| Field                          | Type                          | Notes                                                               |
+| ------------------------------ | ----------------------------- | ------------------------------------------------------------------- |
+| user_id                        | uuid                          | PK                                                                  |
+| metronome_on, metronome_volume | bool, numeric                 |                                                                     |
+| count_in_bars                  | int                           | 0, 1 or 2                                                           |
+| count_in_mode                  | enum `start` / `every_repeat` |                                                                     |
+| drums_muted_default            | bool                          |                                                                     |
+| week_starts_on                 | smallint                      | 0 (Sunday) to 6, default 1 (Monday); see "After 21: weekly streaks" |
 
 **Rules**
 
@@ -877,10 +878,10 @@ Shane, 2026-12-06: "for streaks let's also include weekly streaks." Branch `week
 
 **The rule** (`streak.ts`, pure, beside the daily one)
 
-- A weekly streak is a run of consecutive calendar weeks, Monday to Sunday (the practice-days map's weeks), each with at least one practice day. A practice day is what it is for the daily streak: a local day with a logged session of either kind (Unit 21), and with Unit 22 an outside entry's day, through the same `practiceDayKeys`
+- A weekly streak is a run of consecutive calendar weeks (the practice-days map's weeks: Monday to Sunday unless the account's week starts on another day, below), each with at least one practice day. A practice day is what it is for the daily streak: a local day with a logged session of either kind (Unit 21), and with Unit 22 an outside entry's day, through the same `practiceDayKeys`
 - The current one ends this week or last week: last week's practice still holds it on Monday morning, and it is lost only once this week has passed with none
 - The longest one is all time; of two as long the earlier stands (a record stands until it is beaten). It is dated by its first and last practice day, never by a Sunday that hasn't come
-- Derived like every stat: no column, no migration
+- Derived like every stat from the sessions; the one thing stored is the day the account's week starts on
 
 **Where it shows.** A weekly streak of one week only restates "practised this week", so everything below waits for two
 
@@ -890,13 +891,23 @@ Shane, 2026-12-06: "for streaks let's also include weekly streaks." Branch `week
 - The Songs header's flame: the days as before, and beside them the weeks in words ("6 weeks") from two. With no daily streak running but a weekly one, the flame shows the weeks alone, where it used to show nothing
 - The song overview's summary: "Streak: 3 days, 6 weeks" from two weeks
 
-**Acceptance:** practice on one day in each of three calendar weeks in a row, the last of them this week or last, reads as a 3-week streak on Stats, in the Songs header and in the overview's summary, while the daily streak says what it said before; a week with no practice ends it; every weekly number on Stats can be checked against the seed user's rows (the spec does); nothing about the daily streak, its record or its badges changes.
+**The week's first day is a setting** (Shane, 2026-12-07, answering "Monday to Sunday, or Sunday to Saturday?": "Might as well add a setting for 'week start day'")
+
+- `user_settings.week_starts_on`, numbered as `Date.getDay()` (0 Sunday to 6 Saturday), default 1, Monday: nothing changes for anyone who never touches it. On the account, not the device, so a phone and a laptop count the same streak
+- Settings has "Week starts on" in the account's form (saved with Save settings): Monday or Sunday. The column and the maths take any day, so another day is one more choice in that control
+- It moves everything counted in calendar weeks, and nothing else: the weekly streak wherever it is said (Stats, Records, the week badges, the Songs flame, the overview's summary) and the practice-days map (its rows, its "Best calendar week", its table's "Week starting"). The sentence beside the weekly streak names the week as set ("…Sunday to Saturday.")
+- Changing it counts every week again from the first session: a streak, a record or a badge's progress can change with it, since each is derived and none is stored. Nothing earned is kept from the other way of counting
+- "Week" as a period (the last 7 days) and "Last two weeks" are rolling and don't move
+- Until the setting has been read on a cold start, nothing counted in calendar weeks is said (a weekly streak said in Monday weeks and then corrected would be a number that was untrue); if the read failed, or the device is offline with no settings cached, weeks are Monday's
+- Two releases (docs/release.md, section 2): the column first, by itself (`20261206005000_week_starts_on.sql`), then the build that reads it. The Settings read names its columns, so that build can't load settings on a schema without the column
+
+**Acceptance:** practice on one day in each of three calendar weeks in a row, the last of them this week or last, reads as a 3-week streak on Stats, in the Songs header and in the overview's summary, while the daily streak says what it said before; a week with no practice ends it; every weekly number on Stats can be checked against the seed user's rows (the spec does); nothing about the daily streak, its record or its badges changes. With the week set to start on Sunday, a Saturday and the Sunday after are two weeks in a row and a Sunday and the Monday after are one, on every screen that says a weekly streak; the map's top row is Sunday; and the choice is there on another device.
 
 **Test focus:** the week boundary (Sunday night and Monday morning, in zones that change their clocks), this week or last, a gap of one week, the year's end, ties, a longest run that is still growing; the "from two weeks" gates. **Human check:** read the two streak lines on Stats and the flame on Songs after a real fortnight.
 
 **Asked of Shane** (2026-12-06, each with what was built as the default)
 
-- _Monday to Sunday, or Sunday to Saturday?_ Built: Monday to Sunday, as the practice-days map and "Best calendar week" already count
+- _Monday to Sunday, or Sunday to Saturday?_ Answered on 2026-12-07: a setting, above. Asked with it, defaults built: the setting is the account's, not the device's; it offers Monday and Sunday (Saturday or any other day is one more choice in the control)
 - _What keeps a week?_ Built: one practice day. The other way is a number of days a week (three, say), which is a goal and would want a setting
 - _Weekly badges?_ Built: 4, 12 and 52 weeks. Leaving them out keeps the list at eleven
 - _The Songs flame with both streaks._ Built: days as before, then the weeks in small words. The other ways: weeks only on Stats, or the flame showing whichever streak is longer in its own unit

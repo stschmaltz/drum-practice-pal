@@ -67,3 +67,25 @@ Unit 22 (practice outside the app) merged first and conflicted in seven files. B
 - `StreakLine` takes `PracticeDated[]` and draws both lines; the badges' and records' inputs are Unit 22's, with the weekly measure and record added.
 - New tests in `streak.test.ts`, under "practice added by hand (Unit 22)": a week with only an outside entry keeps the weekly streak, and an entry on a Monday is in that Monday's week west of UTC.
 - `tests/e2e/stats.spec.ts` merged cleanly: its weekly oracle reads every session, and Unit 22's `everySessionOf` gives it the outside entries.
+
+## Week start day (Shane, 2026-12-07)
+
+Asked whether a week is Monday to Sunday or Sunday to Saturday, Shane said: "Might as well add a setting for 'week start day'". The design is in `docs/plan.md`, "After 21: weekly streaks", under "The week's first day is a setting". It ships in two PRs, because the Settings read names its columns and a build that selects a column the hosted project doesn't have yet can't load settings at all.
+
+### The column (first PR)
+
+- `supabase/migrations/20261206005000_week_starts_on.sql`: `user_settings.week_starts_on smallint not null default 1 check (week_starts_on between 0 and 6)`, numbered as `Date.getDay()`. The table's grants are table-wide, so nothing else changes.
+- `src/lib/schema.ts`: `WEEK_START_DAYS`, `WeekStartDay`, `WEEK_START_DEFAULT`, `isWeekStartDay`, with the drift test against the SQL in `schema.test.ts`.
+- `tests/db`: the default on sign-up, 0, 1 and 6 saved and read back, -1 and 7 refused (23514).
+- Nothing in the app reads the column yet.
+
+Decisions:
+
+- **On the account.** A per-device preference (as the single-letter shortcuts are) would need no migration, but a phone and a laptop set differently would say two different streaks for the same practice.
+- **A number, not an enum.** `Date.getDay()`'s numbering is what the week maths uses, and a seven-value enum would only be mapped back to it.
+- **Dated before Unit 23's migration.** Unit 23's branch has `20261206010000_free_sessions.sql`, unmerged. `supabase db push` refuses a migration dated before the last one on the hosted project, so whichever of the two merged second with the earlier date would turn the `migrate` job red. This one is small and merges first, so it takes the earlier date and Unit 23 needs to do nothing. If Unit 23 merges first after all, this file is renamed before its PR merges. The rule is now in AGENTS.md (Supabase) and docs/release.md (section 2).
+- **The shared local stack was not reset.** It holds Unit 23's migration, so `supabase migration up` refused and a reset would have wiped a stack another session is using. The file was applied with `psql` and only this column's lines of the regenerated types were committed.
+
+### Copilot review (#62)
+
+One comment, valid: the new AGENTS.md text on a shared local stack was followed by the old "Then `npm run db:reset`…", so read in order it sent an agent on to reset the database it had just been told another session was using. The two ways are now stated as alternatives, the reset only for a stack nobody else is using, and the shared-stack way ends at committing the migration's own type lines. No checklist row: it is a wording fault in one sentence, not a class of defect.
