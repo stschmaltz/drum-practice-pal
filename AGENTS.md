@@ -7,7 +7,7 @@ Read this first. It's the contract every agent working on this repo follows.
 Drum Practice Pal: a tab-first drum practice PWA. Users upload Guitar Pro files, save bar-range loops, and track practice speed over time across phone, tablet and laptop. No original audio; playback is alphaTab's synth plus a metronome.
 
 - Plan and unit list: `docs/plan.md`
-- Who it is for and how to judge a design: `docs/product.md`. Read it before designing or building anything a user touches
+- What the app is for, who uses it and how to judge a design: `docs/product.md`. Read it before designing or building anything a user touches. Its test for every feature is whether someone becomes a better drummer by using it: practice starts, is deliberate, is seen to work or is fun, with numbers that are true
 - Handoff notes, one per unit: `docs/units/NN-name.md`
 
 ## When Shane's instructions change something
@@ -79,7 +79,7 @@ docs/
 - Pure logic (tempo math, count-in scheduling, speed conversion) lives in plain `.ts` modules with no React or alphaTab imports, so it is unit-testable without mocks.
 - Components stay thin: data via hooks, logic via pure modules.
 - Every query and mutation goes through TanStack Query hooks; no ad hoc fetches in components.
-- Speeds are stored as a ratio (`speed_ratio`, 1.0 = original). BPM is always derived from the tempo at the relevant bar; never store BPM.
+- Speeds are stored as a ratio (`speed_ratio`, 1.0 = original). BPM is always derived from the tempo at the relevant bar; never store BPM. The one exception is free practice (Unit 23), which has no song: there the BPM is the setting itself and is stored on its sessions as `bpm`, and the player still gets it as a ratio over its click score's tempo.
 - Bar numbers in the data model and UI are 1-based. alphaTab indexes are 0-based; convert at the boundary and name variables `barIndex` vs `barNumber` accordingly.
 - Comments explain why, not what.
 - Check every `error` that supabase-js (and any `{ data, error }` API) returns, and throw or handle it; never destructure only `data`. This holds in scripts and test helpers too, where a swallowed error leaves users, rows or files behind.
@@ -453,7 +453,7 @@ Never push a commit you didn't make without saying so first.
 Each unit runs Build, Test, QA, Readability, Review (see `docs/plan.md`). Each stage:
 
 1. Reads this file, its unit section in `docs/plan.md`, earlier notes in `docs/units/`, and `docs/review-checklist.md` (the defect classes outside reviewers keep finding: interleavings, gates, gestures, round trips, validated paths). Build designs against it, Test proves its rows, Review walks every row.
-2. Stays inside its unit's scope, and holds the unit to `docs/product.md`: if the unit as written forces an order on the user, assumes a piece a song may lack (a tab, a link, loops), or adds a chore, stop and raise it rather than build it.
+2. Stays inside its unit's scope, and holds the unit to `docs/product.md`: if the unit as written forces an order on the user, assumes a piece a song may lack (a tab, a link, loops), or adds a chore, stop and raise it rather than build it. The same when it fails that doc's own test: the unit does none of the four things for practice its section claims, it would record practice that didn't happen, or a screen says more than the app can know.
 3. Ends with `npm run check` green (and `npm run e2e` from Unit 03 on).
 4. Appends its section to `docs/units/NN-name.md`.
 5. Updates this file when it sets a pattern later units should copy.
