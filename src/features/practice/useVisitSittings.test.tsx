@@ -234,16 +234,16 @@ describe('useSittingRecorder, the whole song (Unit 21)', () => {
     endSpeedRatio: 1,
   });
 
-  it('keeps the tab’s sitting under "Whole song" when the switch goes to the Original', () => {
+  it('keeps the tab’s sitting under "Played through" when the switch goes to the Original', () => {
     const current = { sitting: progress(WHOLE_SONG) as SittingProgress | null };
     const view = renderHook(
       ({ practised }: { practised: Practised | null }) =>
         useSittingRecorder('song-1', practised, () => current.sitting),
-      { initialProps: { practised: { target: WHOLE_SONG, name: 'Whole song' } } },
+      { initialProps: { practised: { target: WHOLE_SONG, name: 'Played through' } } },
     );
     view.rerender({ practised: { target: ORIGINAL, name: 'Original' } });
     expect(readVisitSittings()).toEqual([
-      { ...progress(WHOLE_SONG), songId: 'song-1', name: 'Whole song' },
+      { ...progress(WHOLE_SONG), songId: 'song-1', name: 'Played through' },
     ]);
   });
 
@@ -253,14 +253,14 @@ describe('useSittingRecorder, the whole song (Unit 21)', () => {
       ({ practised }: { practised: Practised | null }) =>
         useSittingRecorder('song-1', practised, () => current.sitting),
       {
-        initialProps: { practised: { target: WHOLE_SONG, name: 'Whole song' } } as {
+        initialProps: { practised: { target: WHOLE_SONG, name: 'Played through' } } as {
           practised: Practised | null;
         },
       },
     );
     view.rerender({ practised: loopPractised({ id: 'loop-a', name: 'Verse fill' }) });
     current.sitting = progress(loopTarget('loop-a'));
-    view.rerender({ practised: { target: WHOLE_SONG, name: 'Whole song' } });
-    expect(readVisitSittings().map((kept) => kept.name)).toEqual(['Whole song', 'Verse fill']);
+    view.rerender({ practised: { target: WHOLE_SONG, name: 'Played through' } });
+    expect(readVisitSittings().map((kept) => kept.name)).toEqual(['Played through', 'Verse fill']);
   });
 });

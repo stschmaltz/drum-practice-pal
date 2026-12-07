@@ -100,7 +100,7 @@ export function sittingProgress(
 /** A sitting that has ended, as the song's overview sums it up. */
 export interface Sitting extends SittingProgress {
   songId: string;
-  /** The loop's name, or the source's ("Whole song", "Original"): `practisedName`. */
+  /** The loop's name, or the source's ("Played through", "Original"): `practisedName`. */
   name: string;
 }
 
@@ -164,7 +164,7 @@ export function sittingLines(sittings: readonly Sitting[]): SittingLine[] {
  * A loop's "12 min, 80% → 90%", or one speed when it didn't change. Compared
  * as the percents shown, so 80% → 80% is never written for two ratios that
  * round alike. A whole song's is its time alone ("12 min"): the plan's
- * "Whole song · 12 min", and nothing charts a whole song's speed yet.
+ * "Played through · 12 min", and nothing charts a whole song's speed yet.
  */
 export function sittingFacts(line: SittingLine): string {
   if (line.target.kind === 'song') return durationLabel(line.playedSeconds);
@@ -174,7 +174,7 @@ export function sittingFacts(line: SittingLine): string {
   return `${durationLabel(line.playedSeconds)}, ${speed}`;
 }
 
-/** "Verse fill: 12 min, 80% → 90%", or a whole song's "Whole song · 12 min" and "Original · 8 min". */
+/** "Verse fill: 12 min, 80% → 90%", or a whole song's "Played through · 12 min" and "Original · 8 min". */
 export function sittingLineText(line: SittingLine): string {
   return `${line.name}${sittingSeparator(line)}${sittingFacts(line)}`;
 }
