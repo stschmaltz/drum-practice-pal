@@ -2,7 +2,9 @@
  * Supabase calls for practice sessions. Plain async functions; the hooks in
  * useSessions.ts and the tracker (usePracticeTracker.ts) are the only callers.
  */
-import { fetchAllPages } from '@/lib/fetchAllPages';
+import { fetchAllOutsidePractice } from '@/features/outside/outsideApi';
+import { compareSessions } from '@/features/stats/sessionDay';
+import { fetchAllPages, uniqueById } from '@/lib/fetchAllPages';
 import { keepaliveInsert } from '@/lib/keepaliveInsert';
 import { PG } from '@/lib/postgresCodes';
 import { supabase } from '@/lib/supabase';
@@ -50,19 +52,20 @@ export async function fetchLoopSessions(
 }
 
 /**
- * Every session of the user, loops' and whole songs' (Unit 21) in one list,
- * oldest first: the Stats page, the streak and the overview's summary work
- * everything out from these. Both tables are read to the end.
+ * Every session of the user, loops', whole songs' (Unit 21) and practice
+ * added by hand (Unit 22) in one list, oldest first: the Stats page, the
+ * streak and the overview's summary work everything out from these. All three
+ * tables are read to the end.
  */
 export async function fetchAllSessions(userId: string): Promise<AnySession[]> {
-  const [loopSessions, songSessions] = await Promise.all([
+  const [loopSessions, songSessions, outside] = await Promise.all([
     fetchAllLoopSessions(userId),
     fetchAllSongSessions(userId),
+    fetchAllOutsidePractice(userId),
   ]);
-  // By start. A stable sort, so each table's own order (by start, then id) holds within an instant.
-  return [...loopSessions, ...songSessions].sort(
-    (a, b) => Date.parse(a.started_at) - Date.parse(b.started_at),
-  );
+  // By day, then start (an entry added by hand first in its day). A stable sort, so each
+  // table's own order (by start, then id) holds within an instant.
+  return [...loopSessions, ...songSessions, ...outside].sort(compareSessions);
 }
 
 async function fetchAllLoopSessions(userId: string): Promise<PracticeSession[]> {
@@ -97,19 +100,6 @@ async function fetchAllSongSessions(userId: string): Promise<SongSession[]> {
     ),
   );
   return uniqueById(rows).map((row) => ({ ...row, kind: 'song' as const }));
-}
-
-/**
- * Pages are read by offset, one request each. A session logged between two of
- * them with an earlier start (a replay from the outbox) moves every later row
- * along by one, so the next page starts with the last row of the page before:
- * counted twice, it would double its time and passes on the Stats page. The
- * first copy of each id is kept. The row that slipped in is not in this read;
- * `sessionLogged` adds it to the cache and invalidates, which reads again.
- */
-export function uniqueById<T extends { id: string }>(rows: readonly T[]): T[] {
-  const seen = new Set<string>();
-  return rows.filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
 }
 
 /**

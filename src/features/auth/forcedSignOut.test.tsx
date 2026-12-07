@@ -701,11 +701,20 @@ describe('a sign-out the server forces while a loop is playing', () => {
    * The song with its Verse loop. Signed in, every write is saved until `dead`, then refused
    * for its token; signed out, a write could only have gone as nobody and is refused as that.
    */
+  /** A write of this test's: Verse's own edit, or a session of it. */
+  const isAboutVerse = (call: QueryCall) =>
+    call.ops.some((op) => op.method === 'eq' && op.args[1] === 'verse') ||
+    (opArgs(call, 'upsert')?.[0] as { loop_id?: string } | undefined)?.loop_id === 'verse';
+
   function serveSong() {
     const loops = loopTable([verse]);
     const server = { dead: false };
     queryResult.mockImplementation(async (call: QueryCall) => {
       if (isWrite(call)) {
+        // A write an earlier test left retrying in memory (loop-1's speed): taken as saved, or
+        // on a slow machine it meets the dead session first and signs out before Verse's nudge
+        // has been sent (Unit 22 Test: the stray write comes from this file's earlier tests).
+        if (!isAboutVerse(call)) return ok(null);
         if (localStorage.getItem(FAKE_AUTH_STORAGE_KEY) === null) return SENT_AS_NOBODY;
         if (server.dead) return TOKEN_REFUSED;
         return call.table === 'loops' ? loops.answer(call) : ok(null);
@@ -747,7 +756,9 @@ describe('a sign-out the server forces while a loop is playing', () => {
     const server = serveSong();
     fakeSupabase.auth.refreshSession.mockResolvedValue(REFRESH_REFUSED);
     openApp(`/songs/${SONG}/play`);
-    await waitFor(() => expect(engines[0]?.loadScore).toHaveBeenCalled());
+    // The play screen is a lazy route: its first import in this file can take over waitFor's
+    // second on a busy machine (the whole suite in parallel), on main as on Unit 22's branch.
+    await waitFor(() => expect(engines[0]?.loadScore).toHaveBeenCalled(), { timeout: 10_000 });
     const engine = engines[0]!;
     act(() => engine.finishLoading({ barCount: 16, trackCount: 3 }));
     const user = userEvent.setup();

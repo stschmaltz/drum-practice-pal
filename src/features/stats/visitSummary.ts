@@ -6,6 +6,7 @@
  * counts towards the streak either way; a badge waits for the list.
  */
 import { newlyEarned, type BadgeProgress } from './badges';
+import { isOutsidePractice } from './sessionDay';
 import { currentStreak, currentWeekStreak } from './streak';
 import type { StatsLoop, StatsSession } from './totals';
 
@@ -23,7 +24,10 @@ export function visitSummaryExtras(
   loops: readonly Pick<StatsLoop, 'song_id' | 'status'>[],
   now: Date,
 ): VisitSummaryExtras {
-  const before = sessions.filter((session) => Date.parse(session.started_at) < beganAt);
+  // Practice added by hand has no start; it was added on Stats, never by a sitting, so it is before.
+  const before = sessions.filter(
+    (session) => isOutsidePractice(session) || Date.parse(session.started_at) < beganAt,
+  );
   const sittingDay = { started_at: new Date(beganAt).toISOString() };
   const withSitting = [...sessions, sittingDay];
   return {

@@ -356,3 +356,43 @@ describe('whole-song sessions (Unit 21)', () => {
     expect(longestStreak(sessions)).toBe(3);
   });
 });
+
+describe('practice added by hand (Unit 22)', () => {
+  const entry = (day: string) => ({ kind: 'outside' as const, practised_on: day });
+
+  it('keeps a streak going on a day with nothing in the app', () => {
+    const sessions = [session(at(2026, 11, 24)), entry('2026-11-25'), session(at(2026, 11, 26))];
+    expect(currentStreak(sessions, at(2026, 11, 26, 20))).toBe(3);
+    expect(longestStreakRun(sessions)).toEqual({ days: 3, start: '2026-11-24', end: '2026-11-26' });
+  });
+
+  it('starts one from nothing: a new user’s first day can be practice outside the app', () => {
+    expect(currentStreak([entry('2026-11-26')], at(2026, 11, 26, 8))).toBe(1);
+  });
+
+  it('counts a day once, with the app’s time on it too', () => {
+    expect(practiceDayKeys([entry('2026-11-26'), session(at(2026, 11, 26))]).size).toBe(1);
+  });
+
+  it('keeps a weekly streak going in a week with nothing in the app', () => {
+    const sessions = [session(at(2026, 11, 10)), entry('2026-11-18'), session(at(2026, 11, 26))];
+    expect(currentWeekStreak(sessions, at(2026, 11, 26, 20))).toBe(3);
+    expect(longestWeekStreakRun(sessions)).toEqual({
+      weeks: 3,
+      start: '2026-11-10',
+      end: '2026-11-26',
+    });
+  });
+
+  describe('west of UTC, where midnight UTC of a date is the evening before', () => {
+    inTimeZone('Etc/GMT+7');
+
+    it('an entry on a Monday is in the week that Monday begins, never the week before', () => {
+      // 16 Nov 2026 is a Monday. As an instant at midnight UTC it would be Sunday the 15th here.
+      expect([...practiceWeekKeys([entry('2026-11-16')])]).toEqual(['2026-11-16']);
+      const sessions = [entry('2026-11-16'), entry('2026-11-23')];
+      expect(currentWeekStreak(sessions, at(2026, 11, 24, 9))).toBe(2);
+      expect(longestWeekStreak(sessions)).toBe(2);
+    });
+  });
+});

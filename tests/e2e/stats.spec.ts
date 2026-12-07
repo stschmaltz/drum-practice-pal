@@ -15,13 +15,15 @@ const admin = createAdminClient();
 const DEMO_EMAIL = 'demo@drumpal.test';
 
 /**
- * Every session of the user, loops' and whole songs' (Unit 21), read with the
- * service role. A whole song's has no loop and no passes, and names its song.
+ * Every session of the user, loops', whole songs' (Unit 21) and practice added
+ * by hand (Unit 22), read with the service role. A whole song's has no loop and
+ * no passes, and names its song; one added by hand has neither, only a day.
  */
 async function everySessionOf(user: E2eUser) {
   const loopSessions = (await sessionsOf(user)).map((session) => ({
     ...session,
     song: null as { id: string; title: string } | null,
+    outside: false,
   }));
   const { data, error } = await admin
     .from('song_sessions')
@@ -39,8 +41,36 @@ async function everySessionOf(user: E2eUser) {
     speed_ratio: row.speed_ratio,
     repeats: 0,
     song: { id: row.song_id, title: row.song.title },
+    outside: false,
   }));
-  return [...loopSessions, ...songSessions];
+  return [...loopSessions, ...songSessions, ...(await outsideSessionsOf(user))];
+}
+
+/**
+ * The user's practice added by hand. Here, and only here, its day is made an
+ * instant (local noon), so the oracle's day maths below takes it like any
+ * session: the browser runs in this machine's zone, so noon is on that day.
+ */
+async function outsideSessionsOf(user: E2eUser) {
+  const { data, error } = await admin
+    .from('outside_practice')
+    .select('id, practised_on, minutes')
+    .eq('user_id', user.id)
+    .order('practised_on');
+  if (error) throw error;
+  return data.map((row) => {
+    const [year = 0, month = 1, day = 1] = row.practised_on.split('-').map(Number);
+    return {
+      id: row.id,
+      loop_id: null as string | null,
+      started_at: new Date(year, month - 1, day, 12).toISOString(),
+      duration_seconds: row.minutes * 60,
+      speed_ratio: 0,
+      repeats: 0,
+      song: null as { id: string; title: string } | null,
+      outside: true,
+    };
+  });
 }
 
 type Session = Awaited<ReturnType<typeof everySessionOf>>[number];
@@ -326,8 +356,14 @@ async function expectSongTimes(
   start: Date | null,
 ) {
   const bySong = new Map<string, { title: string; seconds: number }>();
+  let outsideSeconds = 0;
   for (const session of sessions) {
     if (start !== null && Date.parse(session.started_at) < start.getTime()) continue;
+    // Practice added by hand is a row of its own, after the songs (Unit 22).
+    if (session.outside) {
+      outsideSeconds += session.duration_seconds;
+      continue;
+    }
     // A whole song's session names its song; a loop's goes to its loop's.
     const loop = loops.find((each) => each.id === session.loop_id);
     const of = session.song ?? (loop ? { id: loop.song_id, title: loop.song.title } : null);
@@ -341,6 +377,7 @@ async function expectSongTimes(
     .map((song) => `${song.title}${minutesText(song.seconds)}`);
   // The seed and the fixture below have five songs or fewer: no "Other" row.
   expect(expected.length).toBeLessThanOrEqual(5);
+  if (outsideSeconds > 0) expected.push(`Outside the app${minutesText(outsideSeconds)}`);
   await expect(page.getByTestId('song-time')).toHaveText(expected);
 }
 
@@ -603,6 +640,8 @@ test('every number on the seed user’s page is what their sessions in the datab
   // The seed logs sessions of both kinds; a test on none would pass on zeros.
   expect(sessions.filter((session) => session.loop_id !== null).length).toBeGreaterThan(0);
   expect(sessions.filter((session) => session.song !== null).length).toBeGreaterThan(0);
+  // ...and practice added by hand (Unit 22).
+  expect(sessions.filter((session) => session.outside).length).toBeGreaterThan(0);
   const loops = await loopsWithSongOf(demo);
 
   await signInAsSeedUser(page, demo, '/stats');
@@ -1434,7 +1473,7 @@ async function addYearsOfPractice(user: E2eUser): Promise<Session[]> {
     if (inserted.error) throw inserted.error;
   }
   return rows
-    .map((row): Session => ({ ...row, song: null }))
+    .map((row): Session => ({ ...row, song: null, outside: false }))
     .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
 }
 

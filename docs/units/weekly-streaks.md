@@ -57,3 +57,13 @@ One comment, valid: the overview's summary worked its streaks out from `new Date
 - What it draws when a streak has run out is decided, not "Streak: 0 days": the weeks alone while only the weekly streak runs, and no streak at all with neither (the line keeps its room). One writer for that and for the flame's title, `runningStreaksLabel`.
 - Test first: `SongOverviewPage.test.tsx`, "follows the calendar while the overview stays open", which fails on the old clock read at the Sunday step.
 - No checklist row covered "a figure worked out from the clock, read once"; one is added under "What is drawn".
+
+## Merge with main (Unit 22)
+
+Unit 22 (practice outside the app) merged first and conflicted in seven files. Both sides are kept:
+
+- The weekly functions in `streak.ts` take `PracticeDated` and get their days from `practiceDayKeys`, so they read a day through `sessionDay` like the daily ones. An outside entry keeps a week, and stays in the week of its own date in any zone.
+- `mondayOf` stays in `days.ts`; `heatmap.ts` imports it there beside Unit 22's `sessionDay`.
+- `StreakLine` takes `PracticeDated[]` and draws both lines; the badges' and records' inputs are Unit 22's, with the weekly measure and record added.
+- New tests in `streak.test.ts`, under "practice added by hand (Unit 22)": a week with only an outside entry keeps the weekly streak, and an entry on a Monday is in that Monday's week west of UTC.
+- `tests/e2e/stats.spec.ts` merged cleanly: its weekly oracle reads every session, and Unit 22's `everySessionOf` gives it the outside entries.

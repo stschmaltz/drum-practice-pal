@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import { hoursInLocalDay, inTimeZone } from '@/test/timeZone';
 import { dailySpeeds, loopProgress, speedChange } from './loopProgress';
@@ -369,5 +370,18 @@ describe('whole-song sessions (Unit 21)', () => {
     expect(speeds(sessions)).toEqual([['2026-11-20', 70, 60]]);
     const [progress] = loopProgress(sessions, [{ id: 'a', status: 'active' as const }]);
     expect(progress).toMatchObject({ startPercent: 70, nowPercent: 70, seconds: 60 });
+  });
+});
+
+describe('practice added by hand (Unit 22)', () => {
+  it('is no day of any loop’s progress: it has no loop and no speed', () => {
+    const sessions: StatsSession[] = [
+      session(at(2026, 11, 3)),
+      outsideStatsSession('2026-11-04', 60),
+    ];
+    expect(speeds(sessions)).toHaveLength(1);
+    expect(loopProgress(sessions, [{ id: 'a', status: 'active' as const }])[0]?.days).toHaveLength(
+      1,
+    );
   });
 });

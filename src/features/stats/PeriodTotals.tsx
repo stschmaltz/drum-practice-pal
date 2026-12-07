@@ -1,5 +1,6 @@
 import { Icon } from '@/components/icons';
 import { smallHeadingClass, statValueClass } from '@/components/styles';
+import type { PracticeDated } from './sessionDay';
 import {
   countLabel,
   dayCountAdjective,
@@ -22,7 +23,6 @@ import {
   statsTotals,
   totalChange,
   type StatsRange,
-  type StatsSession,
   type StatsTotals,
 } from './totals';
 
@@ -85,13 +85,7 @@ const WEEK_STREAK_NOTE = 'A week counts with one practice day in it, Monday to S
  * it the same in calendar weeks, once there has been a weekly streak of two
  * weeks (one week would only say this week was practised).
  */
-export function StreakLine({
-  sessions,
-  now,
-}: {
-  sessions: readonly Pick<StatsSession, 'started_at'>[];
-  now: Date;
-}) {
+export function StreakLine({ sessions, now }: { sessions: readonly PracticeDated[]; now: Date }) {
   const current = currentStreak(sessions, now);
   const longest = longestStreak(sessions);
   if (longest === 0) return null;

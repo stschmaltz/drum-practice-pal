@@ -12,6 +12,7 @@ import { putOutboxEntry, settleHold, type OutboxHold } from '@/features/offline/
 import { useSignedInAt } from '@/features/offline/useSignedInAt';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import type { AnySession } from '@/features/practice/songSessions';
+import { isLoopPractice } from '@/features/stats/sessionDay';
 import { useSignedInUser } from '@/lib/auth';
 import { queuedWriteRetry } from '@/lib/network';
 import { sendRefreshingToken } from '@/lib/tokenRefresh';
@@ -535,7 +536,7 @@ export function useDeleteLoop(songId: string) {
       const everyKey = sessionKeys.every(user.id);
       void queryClient.cancelQueries({ queryKey: everyKey });
       queryClient.setQueryData<AnySession[]>(everyKey, (sessions) =>
-        sessions?.filter((session) => session.kind === 'song' || session.loop_id !== loopId),
+        sessions?.filter((session) => !isLoopPractice(session) || session.loop_id !== loopId),
       );
       void queryClient.invalidateQueries({ queryKey: everyKey });
     },
