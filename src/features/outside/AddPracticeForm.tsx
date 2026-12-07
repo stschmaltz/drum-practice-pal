@@ -274,7 +274,7 @@ function NoteField({ draft, error, locked, edit }: FieldProps) {
         autoComplete="off"
         placeholder="Drumeo: paradiddles"
         maxLength={OUTSIDE_NOTE_MAX_LENGTH}
-        className={inputClass}
+        className={`${inputClass} max-w-md`}
         value={draft.note}
         readOnly={locked}
         aria-invalid={error ? true : undefined}

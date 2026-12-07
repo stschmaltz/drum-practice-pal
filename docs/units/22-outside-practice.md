@@ -109,3 +109,54 @@ None in the app.
 - `npm run check`: green (178 files, 7474 tests).
 - `npm run e2e` for `outside-practice.spec.ts` and `stats.spec.ts` on port 4180 (4173 was free, but another worktree may start one there): 49 passed, 2 skipped (the zone test runs on desktop only). Not the whole e2e suite.
 - The database was not reset or reseeded.
+
+## QA
+
+Run against the local stack (not reset or reseeded) from this worktree: a dev server on port 5191 for the walks, the preview build on 4191 for e2e. Playwright (Chromium) at 390x844 and 820x1180 (touch), 1440x900, and 844x390 (a phone on its side, which is past 768 px and so has the sidebar). Throwaway users (`qa22-*@drumpal.test`, "Dev: sign in as …") were deleted afterwards, files first. Screenshots in `docs/units/22-shots/`.
+
+### Acceptance
+
+| Criterion | Result |
+| --- | --- |
+| An entry for today, yesterday or an earlier date saves and counts toward the streak, totals, heatmap, daily bars, hours badges and records; nothing about loops | Pass. Today, yesterday and "Another day" (it opens on the day before yesterday) all save. A year of entries (365, one a day) gives "On a 365-day streak", 300 h 20 min, the heatmap full, Longest streak "Dec 7, 2025 – Dec 6", Most in one day and Longest session "Outside the app, Feb 12", the 1, 10 and 50 hours and the three streak badges; Loop progress still says "Practise a loop…", the passes and mastered badges stay at 0 (`*-year.png`) |
+| "Where the time went" has an "Outside the app" row and its parts add up | Pass: only outside time, one full-width muted row; mixed, "Groove 120 23 min" then "Outside the app 20 min", total 43 min (`390x844-mixed-all-time.png`) |
+| A date after today, 0 or over a day, or not a time, is refused with fixed copy and nothing saved; a save pressed twice adds one | Pass. Tomorrow: "Pick today or an earlier day."; "0": "Add a minute or more."; "1441", "25h", a 20-digit number: "Add a day or less (24 h at most)."; "abc", "1.5h", "1h 90", "-5", "1e3", Arabic-Indic digits: "Type a time like 90, 1h 30 or 1:30."; a date of year 0026 is refused by Chromium's date field ("Pick the day you practised."). "1440", "1:30", "1h30m", "2 hours", "  45 " save as 1440, 90, 90, 120, 45. A double-click on Save with the POST held 2.5 s sent one row; while it was out every field was read-only and Cancel did nothing |
+| A deleted entry leaves every number as it was | Pass (the totals went back after each delete; Test's whole-page comparison covers it) |
+| An entry stays on its day after a zone change, fresh and from the restored cache | Pass in the app: a cache carried from a context at UTC+14 to one at UTC-12 with every REST read aborted showed the entry on its date, 4 of 4 times. The e2e for it is flaky, see issue 1 |
+| Offline the button is off with its note; a user with no songs can add from the empty state | Pass at every size: "Add practice" disabled with "Adding practice needs a connection."; a form open when the connection goes has Save drawn off with its note, and Enter in a field sends nothing (0 rows). A brand-new user adds 30 min from the empty state: the page fills in, "On a 1-day streak", the Songs header says "Practice streak: 1 day" |
+| Every number on Stats can be checked against the seed user's rows | Pass (`stats.spec.ts`, run by Test; not rerun here) |
+
+### QA focus and the rest
+
+- **The form on a phone with the keyboard up.** Focus goes to the form, not a field, so nothing pops up on opening. The typed-time field's Enter ("done") saves. With the viewport cut to 508 px for a keyboard, Save sits below the fold while typing; Enter covers it. The real keyboard and the fixed tab bar can only be judged on a device (Human check below).
+- **Add then delete at once.** Add 60 min, Delete straight away: the question focuses itself, "Keep it" hands focus back to that row's Delete, confirming hands it to the next entry's Delete, and deleting the last one hands it to "Add practice" in the empty state again.
+- **A year of entries.** Stats loaded in under 200 ms locally; "Show all 365 entries" draws 365 rows in about 0.4 s (issue 3).
+- **Stats with only outside time.** All sections read sensibly. "Next up" names "100 passes" and "First loop mastered" at 0, as for any user with no loops.
+- **The Songs flame and the overview summary.** With entries on the two days before, a 5 s whole-song sitting (minimum lowered) gives "Streak: 3 days · Badge earned: 3-day streak" on the overview at all three sizes; the Songs header already said 2 days before it.
+- **"In the app that day".** With a 23 min tab session today and 40 s yesterday: "In the app that day: 23 min" for Today and "<1 min" for Yesterday, nothing for a day with none.
+- **Keyboard.** Tab order in the form: When (one stop), How long (one stop), typed time, note, Save, Cancel. Enter on "Add practice" opens the form focused; Enter in a field saves and focus returns to "Add practice".
+- **Slow and failed network.** A held read: "Loading your stats…". An outside-practice read that fails with nothing cached: "Couldn't load your stats…" with Try again. A POST answered 500: "Couldn't add the practice. The server refused it…", the form kept. Leaving for Songs mid-save: the row lands and shows on return (the known gap is only about a failure then).
+
+### Issues
+
+1. **Minor (test flake), `outside-practice.spec.ts`, "an entry stays on its day in another time zone…".** Failed 1 of 1 in a run with `design.spec.ts`, then 2 of 3 on its own. Each failure: the restored page said "Couldn't load your stats". With 2.5 s more after `persistedCacheHolds(eastPage, …)` it passed 4 of 4. The app passed 4 of 4 in a separate repro. Likely cause: `persistedCacheHolds` waits for the note's text in the saved cache, but not for everything Stats reads (the loops list) to be in the same write. Repro: `E2E_PORT=<free> npx playwright test tests/e2e/outside-practice.spec.ts -g "time zone" --project=desktop --repeat-each=3`. Fix for the next Test pass: wait until the saved cache holds both queries Stats reads, not just the text.
+2. **Minor (product).** One day can add up to more than 24 hours of outside time: each entry is capped at 1440 min but the day is not. Five entries today made "29 h 45 min" and a daily bar of 1,785. The form shows "In the app that day" but not time already added by hand that day, so a lesson added on the phone and again on the laptop gets no warning. Repro: add 24 h today, then 2 h today. See question 1.
+3. **Minor (product).** "Show all 365 entries" opens one list of 365 rows, about 22,000 px on a phone, each with Delete; the only way back is "Show fewer" at the bottom. Nobody needs a year of entries to put a mistake right. See question 2.
+4. **Minor (accessibility).** A refused Save puts its message under the field (`aria-invalid`, `aria-describedby`), but nothing reads it out and focus stays on Save, so a screen-reader user hears nothing. "In the app that day" also changes silently when the day changes. This matches the app's other forms (`LoopEditorForm`, Settings), so it is not this unit's alone.
+5. **Cosmetic, fixed.** From 768 px "What (optional)" stretched across the whole card (1295 px at 1440) while the fields above are narrow. It now takes `max-w-md` (`AddPracticeForm.tsx`; `1440x900-form.png`).
+
+No blocker or major issues.
+
+### Questions for Shane
+
+1. **Time already added that day.** Should the form also say "Added that day: 30 min" beside "In the app that day", and should a day's total be capped at 24 h? Recommendation: show the line (it is the same "don't add it twice" help, and the same data), and don't cap: a wrong day is fixed by Delete.
+2. **A long "Added by you".** Should it show only the last 30 days, with older entries on "Show all"? Or add 20 more at a time? Recommendation: "Show 20 more", so a mistake from last week is still a tap away and the page never becomes a year long.
+
+### Human check (from the plan)
+
+- Add a real Drumeo session on the phone and read Stats and the Songs flame. While there: with the keyboard up, is "Or type a time" in view above it and clear of the tab bar, and does the keyboard's "done" save?
+
+### Runs
+
+- `npm run check`: green (178 files, 7474 tests).
+- `E2E_PORT=4191 npx playwright test tests/e2e/outside-practice.spec.ts tests/e2e/design.spec.ts`: 62 passed, 12 skipped, 1 failed (issue 1).
