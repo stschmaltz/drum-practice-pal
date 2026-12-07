@@ -1,8 +1,21 @@
 import { Icon } from '@/components/icons';
 import { smallHeadingClass, statValueClass } from '@/components/styles';
-import { countLabel, dayCountAdjective, daysLabel, minutesLabel } from './statLabels';
+import {
+  countLabel,
+  dayCountAdjective,
+  daysLabel,
+  minutesLabel,
+  weekCountAdjective,
+  weeksLabel,
+} from './statLabels';
 import type { StatsData } from './statsData';
-import { currentStreak, longestStreak } from './streak';
+import {
+  currentStreak,
+  currentWeekStreak,
+  isWeekStreak,
+  longestStreak,
+  longestWeekStreak,
+} from './streak';
 import {
   periodBeforeHasPractice,
   previousTotals,
@@ -64,7 +77,14 @@ export function PeriodTotals({
   );
 }
 
-/** The streak running now and the longest there has been. */
+/** What keeps a week in the weekly streak, said once beside it: the rule isn't guessable from "6-week". */
+const WEEK_STREAK_NOTE = 'A week counts with one practice day in it, Monday to Sunday.';
+
+/**
+ * The streak running now and the longest there has been, in days; and under
+ * it the same in calendar weeks, once there has been a weekly streak of two
+ * weeks (one week would only say this week was practised).
+ */
 export function StreakLine({
   sessions,
   now,
@@ -75,16 +95,41 @@ export function StreakLine({
   const current = currentStreak(sessions, now);
   const longest = longestStreak(sessions);
   if (longest === 0) return null;
+  const weeks = currentWeekStreak(sessions, now);
+  const longestWeeks = longestWeekStreak(sessions);
   return (
-    <p className="flex items-center gap-2 text-ink-soft" data-testid="streak-line">
-      <Icon
-        name="flame"
-        className={`shrink-0 ${current > 0 ? 'text-warning' : 'text-ink-muted'}`}
-      />
-      <span>
-        {current > 0 ? `On a ${dayCountAdjective(current)} streak.` : 'No streak running.'}{' '}
-        {current === longest ? 'Your longest yet.' : `Your longest is ${daysLabel(longest)}.`}
-      </span>
-    </p>
+    <div className="flex flex-col gap-1.5">
+      <p className="flex items-center gap-2 text-ink-soft" data-testid="streak-line">
+        <Icon
+          name="flame"
+          className={`shrink-0 ${current > 0 ? 'text-warning' : 'text-ink-muted'}`}
+        />
+        <span>
+          {current > 0 ? `On a ${dayCountAdjective(current)} streak.` : 'No streak running.'}{' '}
+          {current === longest ? 'Your longest yet.' : `Your longest is ${daysLabel(longest)}.`}
+        </span>
+      </p>
+      {isWeekStreak(longestWeeks) && (
+        <p className="flex items-start gap-2 text-ink-soft">
+          <Icon
+            name="calendar"
+            className={`mt-0.5 shrink-0 ${weeks > 0 ? 'text-warning' : 'text-ink-muted'}`}
+          />
+          <span>
+            <span data-testid="week-streak-line">
+              {weeks > 0
+                ? `On a ${weekCountAdjective(weeks)} streak.`
+                : 'No weekly streak running.'}{' '}
+              {weeks === longestWeeks
+                ? 'Your longest yet.'
+                : `Your longest is ${weeksLabel(longestWeeks)}.`}
+            </span>{' '}
+            <span className="text-sm text-ink-muted" data-testid="week-streak-note">
+              {WEEK_STREAK_NOTE}
+            </span>
+          </span>
+        </p>
+      )}
+    </div>
   );
 }

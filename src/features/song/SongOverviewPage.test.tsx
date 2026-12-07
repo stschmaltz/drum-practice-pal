@@ -717,6 +717,22 @@ describe('SongOverviewPage', () => {
       expect(within(summary()).getByText('Badge earned: 3-day streak')).toBeVisible();
     });
 
+    it('adds the weekly streak to the line from two weeks', async () => {
+      practised();
+      serve();
+      const served = queryResult.getMockImplementation()!;
+      queryResult.mockImplementation(async (call) =>
+        call.table === 'practice_sessions'
+          ? // The Friday of last week and of the week before; today is the Friday after.
+            ok([session(13), session(20), session(27, 18)])
+          : served(call),
+      );
+      renderOverview();
+      await screen.findByRole('heading', { level: 1, name: 'Groove 120' });
+
+      expect(await within(summary()).findByText('Streak: 1 day, 3 weeks')).toBeVisible();
+    });
+
     it('leaves the streak and badges out when the sessions can’t be read', async () => {
       practised();
       serve();

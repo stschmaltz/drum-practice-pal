@@ -40,6 +40,7 @@ describe('practiceRecords', () => {
   it('has no records with no sessions', () => {
     expect(practiceRecords([])).toEqual({
       longestStreak: null,
+      longestWeekStreak: null,
       bestDay: null,
       longestSession: null,
     });
@@ -48,6 +49,8 @@ describe('practiceRecords', () => {
   it('gives one session every record', () => {
     expect(practiceRecords([session(at(2026, 11, 3, 18, 30), 400, 'verse')])).toEqual({
       longestStreak: { days: 1, start: new Date(2026, 10, 3), end: new Date(2026, 10, 3) },
+      // One week only restates the week.
+      longestWeekStreak: null,
       bestDay: { date: new Date(2026, 10, 3), seconds: 400 },
       longestSession: {
         startedAt: at(2026, 11, 3, 18, 30),
@@ -71,6 +74,43 @@ describe('practiceRecords', () => {
       days: 4,
       start: new Date(2026, 11, 30),
       end: new Date(2027, 0, 2),
+    });
+  });
+
+  it('finds the longest weekly streak from two weeks, with its first and last practice day', () => {
+    // 23 to 29 November 2026 is a week: one day in it is no weekly streak.
+    expect(
+      practiceRecords([session(at(2026, 11, 24)), session(at(2026, 11, 26))]).longestWeekStreak,
+    ).toBeNull();
+    const records = practiceRecords([
+      session(at(2026, 12, 23)),
+      session(at(2026, 12, 30)),
+      session(at(2027, 1, 2)),
+      session(at(2027, 1, 7)),
+      // A week with none, then a shorter run.
+      session(at(2027, 1, 20)),
+      session(at(2027, 1, 26)),
+    ]);
+    expect(records.longestWeekStreak).toEqual({
+      weeks: 3,
+      start: new Date(2026, 11, 23),
+      end: new Date(2027, 0, 7),
+    });
+    // Its days were never two running.
+    expect(records.longestStreak).toMatchObject({ days: 1 });
+  });
+
+  it('keeps the earlier of two weekly streaks as long', () => {
+    const records = practiceRecords([
+      session(at(2026, 10, 6)),
+      session(at(2026, 10, 13)),
+      session(at(2026, 11, 3)),
+      session(at(2026, 11, 10)),
+    ]);
+    expect(records.longestWeekStreak).toEqual({
+      weeks: 2,
+      start: new Date(2026, 9, 6),
+      end: new Date(2026, 9, 13),
     });
   });
 

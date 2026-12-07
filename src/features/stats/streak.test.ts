@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { songStatsSession } from '@/test/songStatsSession';
-import { addDays, dateOfDayKey, dayKeyOf, nextDayKey } from './days';
-import { currentStreak, longestStreak, longestStreakRun, practiceDayKeys } from './streak';
+import { addDays, dateOfDayKey, dayKeyOf, mondayOf, nextDayKey } from './days';
+import {
+  currentStreak,
+  currentWeekStreak,
+  isWeekStreak,
+  longestStreak,
+  longestStreakRun,
+  longestWeekStreak,
+  longestWeekStreakRun,
+  practiceDayKeys,
+  practiceWeekKeys,
+} from './streak';
 import { hoursInLocalDay, inTimeZone } from '@/test/timeZone';
 
 // Local-time dates throughout, so the tests mean the same in every zone. The
@@ -126,6 +136,143 @@ describe('longestStreak', () => {
   });
 });
 
+// 26 November 2026 is a Thursday: its week runs Monday the 23rd to Sunday the
+// 29th, the one before it the 16th to the 22nd.
+describe('mondayOf', () => {
+  it.each([
+    ['a Monday', at(2026, 11, 23, 0, 1), '2026-11-23'],
+    ['a Thursday', at(2026, 11, 26), '2026-11-23'],
+    ['a Sunday night', at(2026, 11, 29, 23, 59), '2026-11-23'],
+    ['the Monday after', at(2026, 11, 30), '2026-11-30'],
+    ['a week across the end of a year', at(2027, 1, 2), '2026-12-28'],
+  ])('is the Monday of the week of %s', (_name, date, monday) => {
+    expect(dayKeyOf(mondayOf(date))).toBe(monday);
+    expect(mondayOf(date).getHours()).toBe(0);
+  });
+});
+
+describe('currentWeekStreak', () => {
+  const now = at(2026, 11, 26, 9);
+
+  it('is 0 with no sessions, or none this week or last', () => {
+    expect(currentWeekStreak([], now)).toBe(0);
+    expect(currentWeekStreak([session(at(2026, 11, 15))], now)).toBe(0);
+  });
+
+  it('counts back from this week, a practice day a week', () => {
+    // This week, last week's Sunday, the Monday of the week before; then a week with none.
+    const days = [at(2026, 11, 24), at(2026, 11, 22), at(2026, 11, 9), at(2026, 10, 30)];
+    expect(currentWeekStreak(days.map(session), now)).toBe(3);
+  });
+
+  it('still runs on Monday morning when the last practice was last week', () => {
+    const days = [at(2026, 11, 16), at(2026, 11, 15)];
+    expect(currentWeekStreak(days.map(session), at(2026, 11, 23, 8))).toBe(2);
+    // And to the end of that Sunday; the Monday after, it is over.
+    expect(currentWeekStreak(days.map(session), at(2026, 11, 29, 23, 59))).toBe(2);
+    expect(currentWeekStreak(days.map(session), at(2026, 11, 30, 0, 1))).toBe(0);
+  });
+
+  it('a week with no practice ends it', () => {
+    const days = [at(2026, 11, 24), at(2026, 11, 10), at(2026, 11, 3)];
+    expect(currentWeekStreak(days.map(session), now)).toBe(1);
+  });
+
+  it('counts a week once however many of its days were practised', () => {
+    const days = [at(2026, 11, 23), at(2026, 11, 24), at(2026, 11, 25), at(2026, 11, 26, 8)];
+    expect(currentWeekStreak(days.map(session), now)).toBe(1);
+    expect(practiceWeekKeys(days.map(session))).toEqual(new Set(['2026-11-23']));
+  });
+
+  it('goes by local midnight on Sunday: 23:59 and 00:01 are two weeks', () => {
+    const days = [at(2026, 11, 22, 23, 59), at(2026, 11, 23, 0, 1)];
+    expect(currentWeekStreak(days.map(session), at(2026, 11, 23, 0, 2))).toBe(2);
+    expect(practiceWeekKeys(days.map(session)).size).toBe(2);
+  });
+
+  it('two practice days thirteen days apart are two weeks in a row', () => {
+    const days = [at(2026, 11, 9), at(2026, 11, 22)];
+    expect(currentWeekStreak(days.map(session), at(2026, 11, 22, 20))).toBe(2);
+    expect(currentStreak(days.map(session), at(2026, 11, 22, 20))).toBe(1);
+  });
+
+  it('runs across the end of a year, in the week both years share', () => {
+    // 28 December 2026 to 3 January 2027 is one week.
+    const days = [at(2026, 12, 21), at(2026, 12, 30), at(2027, 1, 2), at(2027, 1, 5)];
+    expect(currentWeekStreak(days.map(session), at(2027, 1, 6))).toBe(3);
+  });
+
+  it('does not count a week after this one (a device whose clock was ahead)', () => {
+    const days = [at(2026, 11, 24), at(2026, 12, 1)];
+    expect(currentWeekStreak(days.map(session), now)).toBe(1);
+  });
+});
+
+describe('longestWeekStreakRun', () => {
+  it('is null with no sessions', () => {
+    expect(longestWeekStreakRun([])).toBeNull();
+    expect(longestWeekStreak([])).toBe(0);
+    expect(longestWeekStreak([session(at(2026, 5, 5))])).toBe(1);
+  });
+
+  it('gives the run its first and last practice day, not a Monday or a Sunday', () => {
+    const days = [at(2026, 11, 4), at(2026, 11, 10), at(2026, 11, 14), at(2026, 11, 28)];
+    expect(longestWeekStreakRun(days.map(session))).toEqual({
+      weeks: 2,
+      start: '2026-11-04',
+      end: '2026-11-14',
+    });
+  });
+
+  it('keeps the earlier of two runs as long, and a later one that is longer', () => {
+    const two = [at(2026, 10, 6), at(2026, 10, 13), at(2026, 11, 3), at(2026, 11, 10)];
+    expect(longestWeekStreakRun(two.map(session))).toEqual({
+      weeks: 2,
+      start: '2026-10-06',
+      end: '2026-10-13',
+    });
+    expect(longestWeekStreakRun([...two, at(2026, 11, 17)].map(session))).toEqual({
+      weeks: 3,
+      start: '2026-11-03',
+      end: '2026-11-17',
+    });
+  });
+
+  it('moves the longest run’s last day on while it is still the same number of weeks', () => {
+    const days = [at(2026, 11, 3), at(2026, 11, 10), at(2026, 11, 12)];
+    expect(longestWeekStreakRun(days.map(session))).toEqual({
+      weeks: 2,
+      start: '2026-11-03',
+      end: '2026-11-12',
+    });
+  });
+
+  it('a later run as long, still gaining days, never takes the record', () => {
+    const days = [
+      at(2026, 10, 6),
+      at(2026, 10, 13),
+      at(2026, 11, 3),
+      at(2026, 11, 10),
+      at(2026, 11, 12),
+    ];
+    expect(longestWeekStreakRun(days.map(session))).toMatchObject({
+      start: '2026-10-06',
+      end: '2026-10-13',
+    });
+  });
+
+  it('runs across the end of a year', () => {
+    const days = [at(2026, 12, 21), at(2026, 12, 30), at(2027, 1, 5)];
+    expect(longestWeekStreak(days.map(session))).toBe(3);
+  });
+});
+
+describe('isWeekStreak', () => {
+  it('waits for a second week: one week only says this week was practised', () => {
+    expect([0, 1, 2, 3].map(isWeekStreak)).toEqual([false, false, true, true]);
+  });
+});
+
 // The cases above run in whatever zone the machine is in, which may never
 // change its clocks (CI runs in UTC). These pin zones that do, both
 // hemispheres. The 25-hour day is the one that catches stepping by 24 hours:
@@ -166,9 +313,39 @@ describe.each([
     expect(currentStreak(days.map(session), at(y, m, d + 1, 9))).toBe(1);
     expect(longestStreak(days.map(session))).toBe(1);
   });
+
+  // Each of these changes is on a Sunday, the last day of its week: stepping
+  // a week as 168 hours from the Monday after would land on the Sunday before
+  // (a 25-hour day in the week) or skip to the Tuesday.
+  it.each(changes)('the weeks either side of the Sunday %s are two weeks in a row', (_, change) => {
+    const [y, m, d] = change;
+    const days = [at(y, m, d - 7, 12), at(y, m, d, 23, 30), at(y, m, d + 1, 0, 30)];
+    expect(practiceWeekKeys(days.map(session)).size).toBe(3);
+    expect(currentWeekStreak(days.map(session), at(y, m, d + 1, 8))).toBe(3);
+    expect(currentWeekStreak(days.map(session), at(y, m, d + 8, 23, 30))).toBe(3);
+    expect(currentWeekStreak(days.map(session), at(y, m, d + 15, 0, 30))).toBe(0);
+    expect(longestWeekStreak(days.map(session))).toBe(3);
+  });
+
+  it.each(changes)('a week off, the one that ends on the Sunday %s, ends it', (_, change) => {
+    const [y, m, d] = change;
+    const days = [at(y, m, d - 7, 23, 50), at(y, m, d + 1, 0, 10)];
+    expect(currentWeekStreak(days.map(session), at(y, m, d + 1, 9))).toBe(1);
+    expect(longestWeekStreak(days.map(session))).toBe(1);
+  });
 });
 
 describe('whole-song sessions (Unit 21)', () => {
+  it('a week of only whole-song play keeps the weekly streak', () => {
+    const sessions = [
+      session(at(2026, 11, 10)),
+      songStatsSession(at(2026, 11, 18)),
+      session(at(2026, 11, 26)),
+    ];
+    expect(currentWeekStreak(sessions, at(2026, 11, 26, 18))).toBe(3);
+    expect(longestWeekStreak(sessions)).toBe(3);
+  });
+
   it('a day of only whole-song play keeps the streak', () => {
     const sessions = [
       session(at(2026, 11, 24)),

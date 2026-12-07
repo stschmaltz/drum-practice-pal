@@ -26,6 +26,16 @@ export function dayCountAdjective(days: number): string {
   return `${countLabel(days)}-day`;
 }
 
+/** "1 week" / "12 weeks" / "1,100 weeks". */
+export function weeksLabel(weeks: number): string {
+  return weeks === 1 ? '1 week' : `${countLabel(weeks)} weeks`;
+}
+
+/** "6-week": a count of weeks before what it measures ("On a 6-week streak"). */
+export function weekCountAdjective(weeks: number): string {
+  return `${countLabel(weeks)}-week`;
+}
+
 /** "4:12" for minutes and seconds, "1:04:12" from an hour up: the practice screen's live time. */
 export function clockLabel(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));

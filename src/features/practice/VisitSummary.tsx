@@ -1,7 +1,8 @@
 import { Icon } from '@/components/icons';
 import { ghostButtonClass } from '@/components/styles';
 import { usePracticeLoops } from '@/features/loops/useLoops';
-import { daysLabel } from '@/features/stats/statLabels';
+import { daysLabel, weeksLabel } from '@/features/stats/statLabels';
+import { isWeekStreak } from '@/features/stats/streak';
 import { visitSummaryExtras } from '@/features/stats/visitSummary';
 import { sittingFacts, sittingLines, sittingSeparator, type Sitting } from './sittings';
 import { useAllSessions } from './useSessions';
@@ -11,7 +12,8 @@ import { VISIT_SUMMARY_ATTRIBUTES } from './visitSummaryFocus';
  * What was practised on this song in this visit, on its overview: one line
  * per loop (time, and the speed it was opened at and left at) and per source
  * of the whole song played ("Whole song · 12 min", "Original · 8 min"), then the
- * streak and any badge earned since the first sitting began. It takes the
+ * streak (its days, and its weeks from two) and any badge earned since the
+ * first sitting began. It takes the
  * place of the Session complete sheet, which came up at every pause (Shane,
  * 2026-11-27): nothing is said while practising, this once on the way out.
  *
@@ -85,6 +87,7 @@ function Summary({
             <span className="inline-flex items-center gap-1">
               <Icon name="flame" className="size-4 text-warning" />
               Streak: {daysLabel(extras.streakDays)}
+              {isWeekStreak(extras.streakWeeks) && `, ${weeksLabel(extras.streakWeeks)}`}
             </span>
           )}
           {extras?.earned.map((badge) => (

@@ -28,6 +28,20 @@ describe('visitSummaryExtras', () => {
     expect(visitSummaryExtras(beganAt, sessions, [], now).streakDays).toBe(3);
   });
 
+  // 27 November 2026 is a Friday: its week began on Monday the 23rd.
+  it('counts this week in the weekly streak before the sitting has reached the list', () => {
+    const sessions = [session(at(10)), session(at(22))];
+    expect(visitSummaryExtras(beganAt, sessions, [], now)).toMatchObject({
+      streakDays: 1,
+      streakWeeks: 3,
+    });
+  });
+
+  it('counts this week once however many of its days were practised', () => {
+    const sessions = [session(at(25)), session(at(26)), session(at(27, 18, 5))];
+    expect(visitSummaryExtras(beganAt, sessions, [], now).streakWeeks).toBe(1);
+  });
+
   it('counts today once when its session is in the list', () => {
     const sessions = [session(at(26)), session(at(27, 18, 5))];
     expect(visitSummaryExtras(beganAt, sessions, [], now).streakDays).toBe(2);

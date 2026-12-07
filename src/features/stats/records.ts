@@ -5,7 +5,7 @@
  */
 import type { SongSource } from '@/features/practice/sessionTracker';
 import { dateOfDayKey } from './days';
-import { longestStreakRun, practiceDayKeys } from './streak';
+import { isWeekStreak, longestStreakRun, longestWeekStreakRun, practiceDayKeys } from './streak';
 import { secondsByDay, type StatsSession } from './totals';
 
 /** Practice days it takes before a record says more than the day itself. */
@@ -23,6 +23,12 @@ export function hasRecords(sessions: readonly Pick<StatsSession, 'started_at'>[]
 export interface PracticeRecords {
   /** The longest run of practice days, with its first and last day; null with no sessions. */
   longestStreak: { days: number; start: Date; end: Date } | null;
+  /**
+   * The longest run of calendar weeks with practice, with its first and last
+   * practice day; null until one has lasted two weeks (one week would only
+   * restate the week).
+   */
+  longestWeekStreak: { weeks: number; start: Date; end: Date } | null;
   /** The local day with the most play time. */
   bestDay: { date: Date; seconds: number } | null;
   /** The longest single session of either kind, and what it was: a loop, or a whole song from a source. */
@@ -36,6 +42,7 @@ export type LongestSessionOf =
 
 export function practiceRecords(sessions: readonly StatsSession[]): PracticeRecords {
   const run = longestStreakRun(sessions);
+  const weekRun = longestWeekStreakRun(sessions);
 
   let bestDay: PracticeRecords['bestDay'] = null;
   // Day keys sort in date order, so the earlier of two equal days is met first and kept.
@@ -66,6 +73,14 @@ export function practiceRecords(sessions: readonly StatsSession[]): PracticeReco
       run === null
         ? null
         : { days: run.days, start: dateOfDayKey(run.start), end: dateOfDayKey(run.end) },
+    longestWeekStreak:
+      weekRun === null || !isWeekStreak(weekRun.weeks)
+        ? null
+        : {
+            weeks: weekRun.weeks,
+            start: dateOfDayKey(weekRun.start),
+            end: dateOfDayKey(weekRun.end),
+          },
     bestDay,
     longestSession:
       longest === null
