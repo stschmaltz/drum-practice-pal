@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { nameLinkClass } from '@/components/styles';
+import { OUTSIDE_NAME } from '@/features/outside/outsideForm';
 import { songPath } from '@/lib/routes';
 import { barShare, otherSongsLabel, songBarScale, timeBySong } from './songTime';
-import { OUTSIDE_NAME } from '@/features/outside/outsideForm';
 import { minutesLabel } from './statLabels';
 import type { StatsData } from './statsData';
 import type { StatsRange } from './totals';

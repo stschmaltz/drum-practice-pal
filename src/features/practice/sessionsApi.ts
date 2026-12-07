@@ -4,7 +4,7 @@
  */
 import { fetchAllOutsidePractice } from '@/features/outside/outsideApi';
 import { compareSessions } from '@/features/stats/sessionDay';
-import { fetchAllPages } from '@/lib/fetchAllPages';
+import { fetchAllPages, uniqueById } from '@/lib/fetchAllPages';
 import { keepaliveInsert } from '@/lib/keepaliveInsert';
 import { PG } from '@/lib/postgresCodes';
 import { supabase } from '@/lib/supabase';
@@ -100,19 +100,6 @@ async function fetchAllSongSessions(userId: string): Promise<SongSession[]> {
     ),
   );
   return uniqueById(rows).map((row) => ({ ...row, kind: 'song' as const }));
-}
-
-/**
- * Pages are read by offset, one request each. A session logged between two of
- * them with an earlier start (a replay from the outbox) moves every later row
- * along by one, so the next page starts with the last row of the page before:
- * counted twice, it would double its time and passes on the Stats page. The
- * first copy of each id is kept. The row that slipped in is not in this read;
- * `sessionLogged` adds it to the cache and invalidates, which reads again.
- */
-export function uniqueById<T extends { id: string }>(rows: readonly T[]): T[] {
-  const seen = new Set<string>();
-  return rows.filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
 }
 
 /**

@@ -231,3 +231,27 @@ No blocker or major issues.
 - `npm run check`: green (178 files, 7487 tests).
 
 Verdict: PASS.
+
+## Readability
+
+No behaviour change. `npm run check` was green before (178 files, 7487 tests) and after (the same). `E2E_PORT=4185 npx playwright test tests/e2e/outside-practice.spec.ts tests/e2e/stats.spec.ts` after: 49 passed, 2 skipped (the zone test runs on desktop only); port 4185 was checked free first, and the database was not reset or reseeded.
+
+### What changed
+
+- **`uniqueById` moved to `src/lib/fetchAllPages.ts`**, beside the paging it repairs. It was in `sessionsApi.ts`, and `fetchAllOutsidePractice` had grown a second copy inline; both now import the one (and `outsideApi.ts` no longer needs anything from the practice feature's API). Its test moved to `fetchAllPages.test.ts`.
+- **`appSecondsOnDay` and `addedSecondsOnDay`** (`totals.ts`) were the same reduce with the test turned round; both are now one line over a private `secondsOnDay(sessions, day, counts)`. The type every sum of time by day takes, `PracticeDated & { duration_seconds: number }` written out three times, is `PracticeTime` in `sessionDay.ts`.
+- **Kind tests go through `isOutsidePractice`** where a reader picks out or skips entries: `visitSummary.ts` and `songTime.ts` had `kind === 'outside'` inline. A switch over every kind (`sessionOf` in `records.ts`, `RecordsList`'s `longestSessionName`) still reads `kind`.
+- **`isDayRefusal` is exported** from `outsideForm.ts`, and `AddPracticeForm`'s `DayField` asks it instead of repeating `day !== 'noDay' && day !== 'afterToday'`.
+- **`AddedByYou`**: "Show n more" / "Show fewer" are their own component, `PagingButtons`, so the list component reads as state, rows and the hand-overs; the buttons are the same elements in the same place.
+- **`streak.ts`**: the `Dated` alias for `PracticeDated` is gone; the functions name the type the other stats modules name. **`heatmap.ts`**: the earliest day is a reduce over `sessionDay`, without the cast on `sessions[0]`.
+- **`seedOutsideRows`** (`scripts/seed-data.ts`) builds its day with `dayKeyOf(addDays(now, -daysAgo))` from `src/features/stats/days.ts` instead of its own padding; checked under `tsx` that it writes the same date.
+- Imports put back in their groups (`StatsPage`, `SongTimeBars`, `PeriodTotals`, `AddedByYou`, `sessionsApi.test.ts`).
+
+### Left as it is
+
+- The three error lines under `AddPracticeForm`'s fields stay written out: two are `<p>` in a fieldset and one a `<span>` inside a `<label>` (a `<p>` can't go there), and one helper would change an element's role for three lines.
+- `outsideForm.ts` and the stats modules import each other's pure parts (`OUTSIDE_NAME`, `OutsideSession`; `days`, `dateLabels`). Both are import-free of clients and React, so it is a cross-feature import by `@/` as AGENTS.md allows, not a cycle that loads anything.
+
+### AGENTS.md
+
+`uniqueById`'s home in "Lists, files and ids" and Unit 09's test patterns; `PracticeTime` and `isOutsidePractice` in "Practice outside the app".

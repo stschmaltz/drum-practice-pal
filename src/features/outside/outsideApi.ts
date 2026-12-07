@@ -3,7 +3,7 @@
  * the hooks in useOutsidePractice.ts and the read of every session
  * (`fetchAllSessions`) are the only callers.
  */
-import { fetchAllPages } from '@/lib/fetchAllPages';
+import { fetchAllPages, uniqueById } from '@/lib/fetchAllPages';
 import { PG } from '@/lib/postgresCodes';
 import { supabase } from '@/lib/supabase';
 import { throwIfError, unwrap } from '@/lib/supabaseResult';
@@ -15,11 +15,7 @@ import {
   type OutsideSession,
 } from './outsideForm';
 
-/**
- * Every entry of the user, read to the end, one copy of each: the pages are
- * read by offset, and an entry added between two of them with an earlier day
- * moves the next page along by one.
- */
+/** Every entry of the user, read to the end, one copy of each (`uniqueById`). */
 export async function fetchAllOutsidePractice(userId: string): Promise<OutsideSession[]> {
   const rows = await fetchAllPages(async (from, to) =>
     unwrap(
@@ -34,10 +30,7 @@ export async function fetchAllOutsidePractice(userId: string): Promise<OutsideSe
       'practice outside the app',
     ),
   );
-  const seen = new Set<string>();
-  return rows
-    .filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)))
-    .map(outsideSessionOf);
+  return uniqueById(rows).map(outsideSessionOf);
 }
 
 /**

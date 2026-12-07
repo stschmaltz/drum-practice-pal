@@ -12,6 +12,7 @@ import {
   smallHeadingClass,
 } from '@/components/styles';
 import { minutesLabel } from '@/features/stats/statLabels';
+import type { OutsideStatsSession } from '@/features/stats/totals';
 import { failureCopy } from '@/lib/errorCopy';
 import {
   findItemControl,
@@ -23,7 +24,6 @@ import {
 import { isOnline, useOnline } from '@/lib/network';
 import { useFocusWhenReady, type FocusWhenReady } from '@/lib/useFocusWhenReady';
 import { findAddPractice } from './outsideFocus';
-import type { OutsideStatsSession } from '@/features/stats/totals';
 import {
   entryDayLabel,
   ENTRIES_FIRST_SHOWN,
@@ -107,43 +107,71 @@ export function AddedByYou({
           />
         ))}
       </ul>
-      {(more > 0 || shown.length > ENTRIES_FIRST_SHOWN) && (
-        <div className="flex flex-wrap gap-x-4">
-          {more > 0 && (
-            <button
-              ref={moreRef}
-              type="button"
-              className={ghostButtonAtEdgeClass}
-              aria-controls={listId}
-              onClick={() => {
-                setFirstAdded(shown.length);
-                setShownCount(shown.length + more);
-                focusInList(() => firstAddedRef.current);
-              }}
-            >
-              <Icon name="chevronDown" />
-              Show {more} more
-            </button>
-          )}
-          {shown.length > ENTRIES_FIRST_SHOWN && (
-            <button
-              type="button"
-              className={ghostButtonAtEdgeClass}
-              aria-controls={listId}
-              onClick={() => {
-                setFirstAdded(null);
-                setShownCount(ENTRIES_FIRST_SHOWN);
-                // The button leaves with the rows; "Show 20 more" stands in for it.
-                focusInList(() => moreRef.current);
-              }}
-            >
-              <Icon name="chevronUp" />
-              Show fewer
-            </button>
-          )}
-        </div>
-      )}
+      <PagingButtons
+        listId={listId}
+        more={more}
+        canShowFewer={shown.length > ENTRIES_FIRST_SHOWN}
+        moreRef={moreRef}
+        onMore={() => {
+          setFirstAdded(shown.length);
+          setShownCount(shown.length + more);
+          focusInList(() => firstAddedRef.current);
+        }}
+        onFewer={() => {
+          setFirstAdded(null);
+          setShownCount(ENTRIES_FIRST_SHOWN);
+          // The button leaves with the rows; "Show 20 more" stands in for it.
+          focusInList(() => moreRef.current);
+        }}
+      />
     </section>
+  );
+}
+
+/** "Show 20 more" (the next page, or what is left) and "Show fewer" (back to the first few). */
+function PagingButtons({
+  listId,
+  more,
+  canShowFewer,
+  moreRef,
+  onMore,
+  onFewer,
+}: {
+  listId: string;
+  /** How many "Show more" adds: 0 offers none. */
+  more: number;
+  canShowFewer: boolean;
+  moreRef: RefObject<HTMLButtonElement | null>;
+  onMore: () => void;
+  onFewer: () => void;
+}) {
+  if (more === 0 && !canShowFewer) return null;
+  return (
+    <div className="flex flex-wrap gap-x-4">
+      {more > 0 && (
+        <button
+          ref={moreRef}
+          type="button"
+          className={ghostButtonAtEdgeClass}
+          aria-controls={listId}
+          onClick={onMore}
+        >
+          <Icon name="chevronDown" />
+          Show {more} more
+        </button>
+      )}
+      {canShowFewer && (
+        <button
+          type="button"
+          className={ghostButtonAtEdgeClass}
+          aria-controls={listId}
+          onClick={onFewer}
+        >
+          <Icon name="chevronUp" />
+          Show fewer
+        </button>
+      )}
+    </div>
   );
 }
 

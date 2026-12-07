@@ -1,3 +1,4 @@
+import { OUTSIDE_SELECT } from '@/features/outside/outsideForm';
 import { PAGE_SIZE } from '@/lib/fetchAllPages';
 import {
   opArgs,
@@ -7,15 +8,8 @@ import {
   type QueryCall,
 } from '@/test/fakeSupabase';
 import { SESSION_SELECT, type PracticeSession } from './sessions';
-import { OUTSIDE_SELECT } from '@/features/outside/outsideForm';
 import { SONG_SESSION_WITH_SONG_SELECT } from './songSessions';
-import {
-  fetchAllSessions,
-  fetchLoopSessions,
-  logSession,
-  logSessionOnExit,
-  uniqueById,
-} from './sessionsApi';
+import { fetchAllSessions, fetchLoopSessions, logSession, logSessionOnExit } from './sessionsApi';
 import type { SessionRecord, SongSessionRecord } from './sessionTracker';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
@@ -181,14 +175,6 @@ describe('fetchAllSessions', () => {
       await expect(fetchAllSessions(USER)).rejects.toMatchObject({ message: 'boom' });
     },
   );
-
-  it('uniqueById keeps the first copy and the order', () => {
-    expect(uniqueById([{ id: 'a' }, { id: 'b' }, { id: 'a' }, { id: 'c' }])).toEqual([
-      { id: 'a' },
-      { id: 'b' },
-      { id: 'c' },
-    ]);
-  });
 });
 
 describe('fetchLoopSessions', () => {

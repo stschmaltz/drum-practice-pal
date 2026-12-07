@@ -7,16 +7,17 @@
 import { addDays, dayKeyOf, nextDayKey, type DayKey } from './days';
 import { sessionDay, type PracticeDated } from './sessionDay';
 
-/** Every kind counts: a day of practice added by hand (Unit 22) keeps a streak like any other. */
-type Dated = PracticeDated;
-
-/** Every local day with a session, or with practice added by hand. */
-export function practiceDayKeys(sessions: readonly Dated[]): Set<DayKey> {
+/**
+ * Every local day with a session, or with practice added by hand: every kind
+ * counts, so a day of practice added by hand (Unit 22) keeps a streak like
+ * any other.
+ */
+export function practiceDayKeys(sessions: readonly PracticeDated[]): Set<DayKey> {
   return new Set(sessions.map(sessionDay));
 }
 
 /** Days in the streak running now: 0 when neither today nor yesterday has a session. */
-export function currentStreak(sessions: readonly Dated[], now: Date): number {
+export function currentStreak(sessions: readonly PracticeDated[], now: Date): number {
   const days = practiceDayKeys(sessions);
   let day = days.has(dayKeyOf(now)) ? now : addDays(now, -1);
   let count = 0;
@@ -39,7 +40,7 @@ export interface StreakRun {
  * null with no sessions. Of two runs as long, the earlier: a record stands
  * until it is beaten.
  */
-export function longestStreakRun(sessions: readonly Dated[]): StreakRun | null {
+export function longestStreakRun(sessions: readonly PracticeDated[]): StreakRun | null {
   const days = [...practiceDayKeys(sessions)].sort();
   let longest: StreakRun | null = null;
   let run: StreakRun | null = null;
@@ -54,6 +55,6 @@ export function longestStreakRun(sessions: readonly Dated[]): StreakRun | null {
 }
 
 /** How many days the longest run of practice days lasted. */
-export function longestStreak(sessions: readonly Dated[]): number {
+export function longestStreak(sessions: readonly PracticeDated[]): number {
   return longestStreakRun(sessions)?.days ?? 0;
 }

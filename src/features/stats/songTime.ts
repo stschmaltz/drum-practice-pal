@@ -5,6 +5,7 @@
  * hand (Unit 22) belongs to no song: it is a row of its own, "Outside the
  * app", never folded into "Other", so the rows still add up to the total.
  */
+import { isOutsidePractice } from './sessionDay';
 import { practiceInRange, rangeStart, type StatsRange, type StatsSession } from './totals';
 
 /** A loop as this needs it: which song it is in, and the song's name. */
@@ -60,7 +61,7 @@ export function timeBySong(
   for (const session of sessions) {
     if (!practiceInRange(session, start)) continue;
     totalSeconds += session.duration_seconds;
-    if (session.kind === 'outside') {
+    if (isOutsidePractice(session)) {
       outsideSeconds += session.duration_seconds;
       continue;
     }

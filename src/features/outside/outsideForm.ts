@@ -123,7 +123,8 @@ export function draftDay(
   return draft.pickedDay > dayKeyOf(now) ? 'afterToday' : draft.pickedDay;
 }
 
-function isDayRefusal(value: string): value is DayRefusal {
+/** Whether `draftDay` refused the day rather than naming one. */
+export function isDayRefusal(value: string): value is DayRefusal {
   return value === 'noDay' || value === 'afterToday';
 }
 

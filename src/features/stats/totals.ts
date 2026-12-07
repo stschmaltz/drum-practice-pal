@@ -10,7 +10,13 @@ import type { PracticeSession } from '@/features/practice/sessions';
 import type { SongSession } from '@/features/practice/songSessions';
 import type { Loop } from '@/features/loops/loopForm';
 import { addDays, dayKeyOf, type DayKey } from './days';
-import { isLoopPractice, sessionDay, type PracticeDated } from './sessionDay';
+import {
+  isLoopPractice,
+  isOutsidePractice,
+  sessionDay,
+  type PracticeDated,
+  type PracticeTime,
+} from './sessionDay';
 import { countLabel, minutesLabel, wholeMinutes } from './statLabels';
 
 /** A loop's session. Unmarked: rows read from practice_sessions carry no `kind`. */
@@ -254,9 +260,7 @@ export function latestSessionTimes(sessions: readonly LoopDated[]): Map<string, 
 }
 
 /** Play time per local day, every kind (`sessionDay`). */
-export function secondsByDay(
-  sessions: readonly (PracticeDated & { duration_seconds: number })[],
-): Map<DayKey, number> {
+export function secondsByDay(sessions: readonly PracticeTime[]): Map<DayKey, number> {
   const byDay = new Map<DayKey, number>();
   for (const session of sessions) {
     const key = sessionDay(session);
@@ -301,17 +305,8 @@ export function dailySummary(days: readonly PracticeDay[]): { seconds: number; p
  * practice added by hand. The "Add practice" form says it beside the day it
  * names ("In the app that day: 23 min"), so the same time isn't added twice.
  */
-export function appSecondsOnDay(
-  sessions: readonly (PracticeDated & { duration_seconds: number })[],
-  day: DayKey,
-): number {
-  return sessions.reduce(
-    (total, session) =>
-      session.kind !== 'outside' && sessionDay(session) === day
-        ? total + session.duration_seconds
-        : total,
-    0,
-  );
+export function appSecondsOnDay(sessions: readonly PracticeTime[], day: DayKey): number {
+  return secondsOnDay(sessions, day, (session) => !isOutsidePractice(session));
 }
 
 /**
@@ -319,15 +314,18 @@ export function appSecondsOnDay(
  * beside the app's own time ("Added that day: 30 min"), so a lesson added on
  * the phone isn't added again on the laptop. A day's total is not capped.
  */
-export function addedSecondsOnDay(
-  sessions: readonly (PracticeDated & { duration_seconds: number })[],
+export function addedSecondsOnDay(sessions: readonly PracticeTime[], day: DayKey): number {
+  return secondsOnDay(sessions, day, isOutsidePractice);
+}
+
+function secondsOnDay(
+  sessions: readonly PracticeTime[],
   day: DayKey,
+  counts: (session: PracticeTime) => boolean,
 ): number {
   return sessions.reduce(
     (total, session) =>
-      session.kind === 'outside' && sessionDay(session) === day
-        ? total + session.duration_seconds
-        : total,
+      counts(session) && sessionDay(session) === day ? total + session.duration_seconds : total,
     0,
   );
 }

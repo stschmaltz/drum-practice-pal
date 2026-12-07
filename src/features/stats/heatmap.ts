@@ -45,11 +45,9 @@ function mondayOf(date: Date): Date {
 export function heatmapWeekCount(sessions: readonly PracticeDated[], now: Date): number {
   if (sessions.length === 0) return HEATMAP_MIN_WEEKS;
   // Every kind, by its day (`sessionDay`): practice added by hand has no instant.
-  let first = sessionDay(sessions[0] as PracticeDated);
-  for (const session of sessions) {
-    const day = sessionDay(session);
-    if (day < first) first = day;
-  }
+  const first = sessions
+    .map(sessionDay)
+    .reduce((earliest, day) => (day < earliest ? day : earliest));
   const weeks = daysBetween(mondayOf(dateOfDayKey(first)), mondayOf(now)) / 7 + 1;
   return Math.min(Math.max(weeks, HEATMAP_MIN_WEEKS), HEATMAP_MAX_WEEKS);
 }

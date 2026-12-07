@@ -4,6 +4,7 @@
  * practice added by hand (Unit 22). Data only, with no client, so a unit test
  * can check it without the local stack (src/features/recordings/seedData.test.ts).
  */
+import { addDays, dayKeyOf } from '../src/features/stats/days.ts';
 import type { Database, TablesInsert } from '../src/lib/database.types.ts';
 
 export interface SeedSession {
@@ -91,16 +92,12 @@ export function seedOutsideRows(
   entries: readonly SeedOutside[],
   now = new Date(),
 ): TablesInsert<'outside_practice'>[] {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return entries.map((entry) => {
-    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - entry.daysAgo);
-    return {
-      user_id: userId,
-      practised_on: `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`,
-      minutes: entry.minutes,
-      note: entry.note,
-    };
-  });
+  return entries.map((entry) => ({
+    user_id: userId,
+    practised_on: dayKeyOf(addDays(now, -entry.daysAgo)),
+    minutes: entry.minutes,
+    note: entry.note,
+  }));
 }
 
 // Magic-link sign-in for these addresses lands in Mailpit (http://127.0.0.1:54324); on the

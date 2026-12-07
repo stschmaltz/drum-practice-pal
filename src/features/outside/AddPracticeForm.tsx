@@ -20,6 +20,7 @@ import {
   DAY_CHOICE_LABELS,
   draftDay,
   emptyOutsideDraft,
+  isDayRefusal,
   MINUTE_CHOICES,
   parseOutsideForm,
   type DayChoice,
@@ -154,7 +155,10 @@ interface FieldProps {
   edit: (change: Partial<OutsideDraft>) => void;
 }
 
-/** When: today, yesterday or a day picked, with the app's own time that day and what was already added by hand, so nothing is added twice. */
+/**
+ * When: today, yesterday or a day picked, with the app's own time that day
+ * and what was already added by hand, so nothing is added twice.
+ */
 function DayField({
   draft,
   now,
@@ -167,9 +171,8 @@ function DayField({
   const dateId = useId();
   const errorId = useId();
   const day = draftDay(draft, now);
-  const named = day !== 'noDay' && day !== 'afterToday';
-  const inApp = named ? appSecondsOnDay(sessions, day) : 0;
-  const added = named ? addedSecondsOnDay(sessions, day) : 0;
+  const inApp = isDayRefusal(day) ? 0 : appSecondsOnDay(sessions, day);
+  const added = isDayRefusal(day) ? 0 : addedSecondsOnDay(sessions, day);
   return (
     <fieldset className="flex flex-col gap-2" aria-describedby={error ? errorId : undefined}>
       <legend id={legendId} className={`${labelClass} mb-2`}>

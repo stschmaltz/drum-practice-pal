@@ -25,6 +25,9 @@ export interface DayPractice {
 /** Anything that was practised on a day. */
 export type PracticeDated = TimedPractice | DayPractice;
 
+/** Practice on a day, with how long it lasted: what every sum of time by day reads. */
+export type PracticeTime = PracticeDated & { duration_seconds: number };
+
 /** The local day the practice was on. */
 export function sessionDay(session: PracticeDated): DayKey {
   return session.kind === 'outside' ? session.practised_on : dayKeyOfIso(session.started_at);

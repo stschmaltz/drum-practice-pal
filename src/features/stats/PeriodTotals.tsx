@@ -1,8 +1,8 @@
 import { Icon } from '@/components/icons';
 import { smallHeadingClass, statValueClass } from '@/components/styles';
+import type { PracticeDated } from './sessionDay';
 import { countLabel, dayCountAdjective, daysLabel, minutesLabel } from './statLabels';
 import type { StatsData } from './statsData';
-import type { PracticeDated } from './sessionDay';
 import { currentStreak, longestStreak } from './streak';
 import {
   periodBeforeHasPractice,
