@@ -105,7 +105,7 @@ test('the tab’s whole song: a short go is kept and added to, a count-in adds n
   await backTo(page, 'Groove 120').click();
   const summary = visitSummary(page);
   await expect(summary).toBeVisible();
-  await expect(summary.getByRole('listitem')).toHaveText([/^Whole song · [5-9] s$/]);
+  await expect(summary.getByRole('listitem')).toHaveText([/^Played through · [5-9] s$/]);
   await expect(summary).toContainText('Streak: 1 day');
 
   // And the Songs list has it first, recently practised, also from the server's rows.
@@ -156,7 +156,7 @@ test('moving between a loop and the whole song while playing logs each under its
   await backTo(page, 'Groove 120').click();
   await expect(visitSummary(page).getByRole('listitem')).toHaveText([
     /^Verse: \d+ s, 100%$/,
-    /^Whole song · \d+ s$/,
+    /^Played through · \d+ s$/,
   ]);
 
   // On a loop's practice screen, "Show whole song" is still the loop's time.
@@ -266,7 +266,7 @@ test.describe('a recording in the app', () => {
     await expect(visitSummary(page).getByRole('listitem')).toHaveText([
       /^Original · \d+ s$/,
       /^Drumless · \d+ s$/,
-      /^Whole song · \d+ s$/,
+      /^Played through · \d+ s$/,
     ]);
   });
 });

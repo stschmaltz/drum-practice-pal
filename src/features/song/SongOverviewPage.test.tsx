@@ -607,7 +607,7 @@ describe('SongOverviewPage', () => {
     it('has a line per source of the whole song played, beside the loops (Unit 21)', async () => {
       practised({
         target: wholeSongTarget(SONG, 'tab'),
-        name: 'Whole song',
+        name: 'Played through',
         playedSeconds: 420,
         repeats: 0,
       });
@@ -626,7 +626,7 @@ describe('SongOverviewPage', () => {
         within(summary())
           .getAllByRole('listitem')
           .map((item) => item.textContent),
-      ).toEqual(['Whole song · 7 min', 'Chorus fill: 12 min, 80% → 90%', 'Original · 8 min']);
+      ).toEqual(['Played through · 7 min', 'Chorus fill: 12 min, 80% → 90%', 'Original · 8 min']);
     });
 
     it('shows nothing with no sitting, and nothing for one too short to be a session', async () => {
