@@ -21,11 +21,14 @@ import {
   SONG_TEXT_MAX_LENGTH,
   SPEED_RATIO_MAX,
   SPEED_RATIO_MIN,
+  WEEK_START_DAYS,
+  WEEK_START_DEFAULT,
   isCountInBars,
   isCountInMode,
   isValidBarRange,
   isValidMetronomeVolume,
   isValidSpeedRatio,
+  isWeekStartDay,
   songFilePath,
 } from './schema';
 
@@ -79,6 +82,16 @@ describe('isValidMetronomeVolume', () => {
   });
 });
 
+describe('isWeekStartDay', () => {
+  it.each([0, 1, 6])('accepts %i', (day) => {
+    expect(isWeekStartDay(day)).toBe(true);
+  });
+
+  it.each([-1, 7, 1.5, Number.NaN])('rejects %j', (day) => {
+    expect(isWeekStartDay(day)).toBe(false);
+  });
+});
+
 describe('isCountInBars', () => {
   it.each([0, 1, 2])('accepts %i', (bars) => {
     expect(isCountInBars(bars)).toBe(true);
@@ -128,6 +141,14 @@ describe('matches the migrations', () => {
     expect(readMigration('20261128000000_metronome_sounds.sql')).toContain(
       `metronome_subdivision in (${METRONOME_SUBDIVISIONS.join(', ')})`,
     );
+  });
+
+  it('week start days and their default', () => {
+    const weekStart = readMigration('20261206005000_week_starts_on.sql');
+    const [first, last] = [WEEK_START_DAYS[0], WEEK_START_DAYS[WEEK_START_DAYS.length - 1]];
+    expect(WEEK_START_DAYS).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(weekStart).toContain(`week_starts_on between ${first} and ${last}`);
+    expect(weekStart).toContain(`week_starts_on smallint not null default ${WEEK_START_DEFAULT}`);
   });
 
   it('text lengths', () => {

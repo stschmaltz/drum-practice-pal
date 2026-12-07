@@ -27,6 +27,15 @@ export const METRONOME_SOUNDS = Constants.public.Enums.metronome_sound;
 export const METRONOME_SUBDIVISIONS = [1, 2, 4] as const;
 export type MetronomeSubdivision = (typeof METRONOME_SUBDIVISIONS)[number];
 
+/**
+ * user_settings.week_starts_on: the day a calendar week begins on, numbered as
+ * `Date.getDay()` (0 is Sunday, 1 Monday, up to 6, Saturday).
+ */
+export const WEEK_START_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+export type WeekStartDay = (typeof WEEK_START_DAYS)[number];
+/** Monday: the column's default, and the week every week-based number used before the setting. */
+export const WEEK_START_DEFAULT = 1 satisfies WeekStartDay;
+
 export const SONG_TEXT_MAX_LENGTH = 300;
 /** songs.original_tempo must be above 0 and at most this. */
 export const SONG_TEMPO_MAX = 1000;
@@ -80,6 +89,10 @@ export function isCountInBars(value: number): value is CountInBars {
 
 export function isCountInMode(value: string): value is CountInMode {
   return (COUNT_IN_MODES as readonly string[]).includes(value);
+}
+
+export function isWeekStartDay(value: number): value is WeekStartDay {
+  return (WEEK_START_DAYS as readonly number[]).includes(value);
 }
 
 export function isMetronomeSound(value: string): value is MetronomeSound {
