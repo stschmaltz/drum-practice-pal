@@ -261,7 +261,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
 
       <div className="flex flex-col gap-1 short:col-span-2 short:row-start-3 short:flex-row short:items-start short:gap-4">
         {/* A row of its own: the slider's flex basis is a width, and in a column it was a height. */}
-        <div className="flex min-w-0 short:flex-[1_1_5rem]">
+        <div className="flex min-w-0 short:min-w-min short:flex-[1_1_5rem]">
           <VolumeSlider
             label="Metronome volume"
             icon="volume"
