@@ -146,9 +146,24 @@ test('a band plays and counts with the click off, stops counting in silence and 
   if (error) throw error;
   expect(data).toMatchObject({ groove: 'swing', bpm: 240, last_click_bpm: null });
   expect(data.duration_seconds).toBeLessThan(7);
-  await page.reload();
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Free practice', exact: true }).click();
   await expect(backing(page)).toHaveValue('swing');
   await expect(bpm(page)).toHaveText('240');
+  // Let notation and the last session take their space before testing the initial reach to Play.
+  await expect(page.getByRole('button', { name: 'History' })).toBeVisible();
+  await expect(viewport(page).locator('svg').first()).toBeVisible();
+  const play = page.getByRole('button', { name: 'Play', exact: true });
+  await expect(play).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() =>
+      play.evaluate((button) => {
+        const { left, width, bottom } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(left + width / 2, bottom - 2));
+      }),
+    )
+    .toBe(true);
+
   await backing(page).selectOption('');
   await expect(bpm(page)).toHaveText('120');
   await expect(controls(page)).toHaveCount(0);

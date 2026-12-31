@@ -35,6 +35,8 @@ interface PlayerViewProps {
 /**
  * The same elements host hidden rests and visible guides. alphaTab needs an element with
  * a width (it waits for one with no size), and plays one it can't see.
+ * On wider screens the heading, picker, notices and controls through Play use
+ * 615px with history. Reserve 40rem for them and let the guide scroll internally.
  */
 export function PracticeScore({
   snapshot,
@@ -55,7 +57,7 @@ export function PracticeScore({
         data-testid="score-viewport"
         className={
           visible
-            ? 'jam-score relative min-h-44 max-h-[40dvh] overflow-auto rounded-card shadow-card'
+            ? 'jam-score relative min-h-44 max-h-[40dvh] overflow-auto rounded-card shadow-card md:max-h-[min(40dvh,100dvh_-_40rem)]'
             : 'sr-only'
         }
         aria-hidden={!visible}
