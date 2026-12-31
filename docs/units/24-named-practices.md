@@ -31,3 +31,14 @@
 Run the scoped database tests for free practices and free sessions on a local stack with the migration. Run the named practice, design and Free practice layout specs on all projects. Automated checks cover the 8 minutes at 100, 1 minute at 130 and paused 140 case, a remote deletion while offline and a second signed-in device.
 
 Human check for Shane remains open. Try two weeks of warm-ups. Check the order, suggestions, ease of returning to the last audible click and distinction between it and the working BPM. The app cannot hear whether the strokes were even.
+
+## Test
+
+Build covered creation, duplicate names, recall, switching and deletion. Six additional tests cover a delayed name conflict while the click runs, leaving and reopening during a save, a late list arriving after Play, the silent part of a switch through the idle guard, old-schema read and write through recovery, and replay after another device deletes a name. Each failed with the relevant guard removed or against the original defect.
+
+### Bugs found and fixed
+
+- Returning during a pending save exposed New again. The picker now checks this user's pending practice writes across visits. Playback remains usable.
+- A remote deletion during replay saved the time under Free practice but left the old list marked fresh. Both ordinary and keepalive sends now refresh the list using the original practice reference and cache the session without that reference.
+
+The named-practice Playwright flow passed on phone, tablet and desktop. Schema fallback in the page test uses simulated PostgREST errors. The database checks in Build used local Supabase.

@@ -204,7 +204,7 @@ export function usePracticeTracker(
           void queued.release();
           if (result !== 'loopGone') {
             const saved = loggedRecord(record, result);
-            sessionLogged(queryClient, userId, saved);
+            sessionLogged(queryClient, userId, record, result);
             setLastLogged(saved);
           } else {
             sessionTargetGone(queryClient, userId, record);

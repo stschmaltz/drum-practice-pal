@@ -2347,6 +2347,158 @@ describe('the page’s heading (23 Test round 2)', () => {
   });
 });
 
+describe('named practice interleavings', () => {
+  function holdPracticeInsert() {
+    let answer!: (result: FakeResult) => void;
+    const pending = new Promise<FakeResult>((resolve) => {
+      answer = resolve;
+    });
+    const respond = queryResult.getMockImplementation()!;
+    queryResult.mockImplementation((call) =>
+      call.table === 'free_practices' && opArgs(call, 'insert') ? pending : respond(call),
+    );
+    return answer;
+  }
+
+  it('locks the choice through a name conflict and keeps the whole sounding stretch under the winning id', async () => {
+    const practices = [{ id: 'first', name: 'Existing' }];
+    serve({ practices });
+    const answer = holdPracticeInsert();
+    const { user, play, pause, seconds } = await openPage();
+    await play();
+    seconds(40);
+    await user.click(step('New'));
+    await user.click(step('Fills'));
+    await waitFor(() => expect(step('Save')).toBeDisabled());
+    for (const name of ['New', 'Just practising', 'Existing', 'Cancel', 'Fills']) {
+      expect(step(name)).toBeDisabled();
+    }
+    expect(screen.getByLabelText('Practice name')).toBeDisabled();
+    expect(playButton()).toBeEnabled();
+    seconds(10);
+    practices.push({ id: 'winner', name: 'FILLS' });
+    answer({ data: null, error: { code: '23505', message: 'duplicate' } });
+    await waitFor(() => expect(step('FILLS')).toHaveAttribute('aria-pressed', 'true'));
+    seconds(15);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    await settle();
+    expect(logged()).toEqual([
+      expect.objectContaining({ practice_id: 'winner', duration_seconds: 65 }),
+    ]);
+  });
+
+  it('keeps a silent switch out of both names and stops credit at the idle guard', async () => {
+    fakeIdleTimers();
+    serve({
+      practices: [
+        { id: 'a', name: 'A' },
+        { id: 'b', name: 'B' },
+      ],
+    });
+    const { user, play, answer } = await openPage();
+    await user.click(step('A'));
+    await play();
+    minutes(1);
+    setVolume(0);
+    await user.click(step('B'));
+    minutes(3);
+    setVolume(80);
+    minutes(61);
+    answer(false);
+    await waitFor(() => expect(logged()).toHaveLength(2));
+    await settle();
+    // The last press was B. Three silent minutes leave 57 before the idle stop.
+    expect(logged().map((row) => row.practice_id)).toEqual(['a', 'b']);
+    expect(logged()[0]?.duration_seconds).toBeCloseTo(60, -1);
+    expect(logged()[1]?.duration_seconds).toBeCloseTo(57 * 60, -1);
+  });
+
+  it('keeps editing locked across navigation while an earlier save is pending', async () => {
+    const answer = holdPracticeInsert();
+    const { user, leave, queryClient } = await openPage();
+    await user.click(step('New'));
+    await user.click(step('Fills'));
+    await waitFor(() => expect(step('Cancel')).toBeDisabled());
+    leave();
+    engines.length = 0;
+    try {
+      await openPage({ queryClient });
+      expect(step('New')).toBeDisabled();
+      expect(playButton()).toBeEnabled();
+    } finally {
+      answer(ok({ id: 'created', name: 'Fills' }));
+      queryClient.unmount();
+    }
+    await waitFor(() => expect(step('New')).toBeEnabled());
+  });
+
+  it('keeps a running unnamed click when a late list would otherwise select the previous practice', async () => {
+    serve({
+      free: [
+        freeRow({
+          practice_id: 'a',
+          last_click_bpm: 175,
+          last_click_beats_per_bar: 4,
+          last_click_beat_unit: 4,
+        }),
+      ],
+    });
+    const respond = queryResult.getMockImplementation()!;
+    let answer!: (result: FakeResult) => void;
+    const pending = new Promise<FakeResult>((resolve) => {
+      answer = resolve;
+    });
+    queryResult.mockImplementation((call) =>
+      call.table === 'free_practices' ? pending : respond(call),
+    );
+    const { play, pause, seconds } = await openPage();
+    await waitFor(() => expect(bpm()).toHaveTextContent('104'));
+    await play();
+    seconds(40);
+    answer(ok([{ id: 'a', name: 'Fills' }]));
+    await screen.findByRole('button', { name: 'Fills' });
+    expect(step('Just practising')).toHaveAttribute('aria-pressed', 'true');
+    expect(bpm()).toHaveTextContent('104');
+    seconds(20);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    await settle();
+    expect(logged()[0]).toMatchObject({ bpm: 104, duration_seconds: 60 });
+    expect(logged()[0]).not.toHaveProperty('practice_id');
+  });
+
+  it('keeps the click writable on the old schema and offers names after migration', async () => {
+    const respond = queryResult.getMockImplementation()!;
+    queryResult.mockImplementation(async (call) => {
+      if (call.table === 'free_practices')
+        return { data: null, error: { code: 'PGRST205', message: 'missing' } };
+      if (call.table === 'free_sessions' && String(opArgs(call, 'select')).includes('practice_id'))
+        return { data: null, error: { code: '42703', message: 'missing' } };
+      return respond(call);
+    });
+    const { queryClient, play, pause, seconds } = await openPage();
+    await waitFor(() => expect(queryClient.getQueryData(practiceKeys.list(USER))).toBeNull());
+    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+    await play();
+    seconds(35);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(Object.keys(logged()[0]!).sort()).toEqual([
+      'beat_unit',
+      'beats_per_bar',
+      'bpm',
+      'duration_seconds',
+      'id',
+      'started_at',
+      'user_id',
+    ]);
+    queryResult.mockImplementation(respond);
+    await queryClient.invalidateQueries({ queryKey: practiceKeys.list(USER) });
+    expect(await screen.findByRole('button', { name: 'New' })).toBeEnabled();
+  });
+});
+
 describe('Working on', () => {
   it('keeps the end of a named session on this device and replays it after a remote delete', async () => {
     const queryClient = testQueryClient();

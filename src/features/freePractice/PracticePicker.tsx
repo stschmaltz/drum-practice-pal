@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useIsMutating } from '@tanstack/react-query';
+import { useSignedInUser } from '@/lib/auth';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { OverflowMenu } from '@/components/OverflowMenu';
 import {
@@ -14,7 +16,7 @@ import {
 import { isOnline, useOnline } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
 import { FREE_PRACTICE_NAME_MAX_LENGTH } from '@/lib/schema';
-import { matchingPractice, practiceName, type FreePractice } from './freePractices';
+import { practiceKeys, matchingPractice, practiceName, type FreePractice } from './freePractices';
 import { useEditPractice } from './useFreePractices';
 
 type Panel = 'new' | 'rename' | 'delete' | 'all';
@@ -40,7 +42,9 @@ export function PracticePicker({ list, active, choose }: Props) {
   const [draft, setDraft] = useState('');
   const [newId, setNewId] = useState('');
   const write = useEditPractice();
-  const busy = write.isPending;
+  // A save can outlive the picker when the drummer leaves and returns.
+  const pending = useIsMutating({ mutationKey: practiceKeys.writes(useSignedInUser().id) });
+  const busy = write.isPending || pending > 0;
   const region = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState(3);
   const field = useRef<HTMLInputElement>(null);

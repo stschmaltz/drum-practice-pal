@@ -62,10 +62,16 @@ export function useAllSessions() {
  * with them the order of the Songs list's "recently practised". A free
  * session (Unit 23) moves no loop and no song, so it only joins the list.
  */
-export function sessionLogged(queryClient: QueryClient, userId: string, record: TrackedRecord) {
+export function sessionLogged(
+  queryClient: QueryClient,
+  userId: string,
+  record: TrackedRecord,
+  result: LogSessionResult = 'logged',
+) {
   // The streak and the totals count it at once, as the song overview's practice summary does.
   const everyKey = sessionKeys.every(userId);
-  const logged = loggedSession(queryClient, userId, record);
+  // A remote delete clears the session reference but still invalidates the named list.
+  const logged = loggedSession(queryClient, userId, loggedRecord(record, result));
   queryClient.setQueryData<AnySession[]>(everyKey, (sessions) =>
     sessions && !sessions.some((session) => session.id === record.id)
       ? [...sessions, logged]
@@ -199,7 +205,7 @@ function logSessionOptions(queryClient: QueryClient, userId: string, signedInAt:
       queuedWriteRetry.retry(count, error) ||
       (typeof error === 'object' && error !== null && 'code' in error && error.code === 'PGRST204'),
     onSuccess: (result: LogSessionResult, record: TrackedRecord) => {
-      if (result !== 'loopGone') sessionLogged(queryClient, userId, loggedRecord(record, result));
+      if (result !== 'loopGone') sessionLogged(queryClient, userId, record, result);
       else sessionTargetGone(queryClient, userId, record);
     },
     // Answered either way: logged, its loop gone, or refused (it would be refused again).
