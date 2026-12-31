@@ -55,8 +55,12 @@ Tested the built app at 390×844, 820×1180 and 1440×900 with throwaway account
 
 ### Does it do its job?
 
-From Songs with no tab, recording or loop, Free practice, Backing, a style and Play take four taps. Changing the band takes two. The remembered setup takes two from Songs, with the desktop scroll above. The form, muted guide and adjustable click make it possible to rehearse an entrance or turnaround without preparing a chart. Saved time and tempo describe playback. Shane must listen through each turnaround at the kit, check the blues pulse and decide which styles feel right, which to drop and which are missing.
+From Songs with no tab, recording or loop, Free practice, Backing, a style and Play take four taps. Changing the band takes two. After the desktop fix, the remembered setup takes two taps from Songs at all three sizes. The form, muted guide and adjustable click make it possible to rehearse an entrance or turnaround without preparing a chart. Saved time and tempo describe playback. Shane must listen through each turnaround at the kit, check the blues pulse and decide which styles feel right, which to drop and which are missing.
 
 ## Build (fixes)
 
 Returning from Songs to a named backing with history left only 5 of 80 pixels of Play visible at 1440×900. The regression in `tests/e2e/backing-grooves.spec.ts` first failed at a viewport ratio of 0.0625. It now checks full visibility and that the bottom of the button receives pointer input after notation renders. `MetronomeParts.tsx` reserves space for the controls on wider screens by limiting the scrollable guide's height. Note size, the phone layout and the 176 px minimum guide height are unchanged. No new asynchronous work.
+
+## QA recheck
+
+**Pass.** Repeated the same Funk in E return from Songs on each device. Play now spans y795–875 on [desktop](25-shots/desktop-groove.png), y635–699 on phone and y995–1075 on tablet. Desktop retains 260 px for the scrollable guide. The full check passed with 8,515 tests and two fixture skips. The listening checks remain open.
