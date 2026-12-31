@@ -167,12 +167,16 @@ describe('SongOverviewPage', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(`/songs/${SONG}/loops/${LOOP_A}`);
   });
 
-  it('has New loop and Tab as links into the player', async () => {
+  it('has direct New loop, First listen and Tab links', async () => {
     serve();
     renderOverview();
     expect(await screen.findByRole('link', { name: 'New loop' })).toHaveAttribute(
       'href',
       `/songs/${SONG}/play?new=1`,
+    );
+    expect(screen.getByRole('link', { name: 'First listen' })).toHaveAttribute(
+      'href',
+      `/songs/${SONG}/play?listen=1`,
     );
     expect(screen.getByRole('link', { name: 'Tab' })).toHaveAttribute(
       'href',

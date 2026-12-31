@@ -27,11 +27,11 @@ const TAB_OPTION: { value: PlaySource; label: string } = { value: 'tab', label: 
  * Opening a recording counts as playing the song (`last_played_at`), once per
  * source per visit to a song, and only when its video can show.
  */
-export function useSongSources(songId: string) {
+export function useSongSources(songId: string, firstListen = false) {
   const [params, setParams] = useSearchParams();
   const links = useSongLinks(songId);
   const usable = useUsableLinks(links);
-  const forLoopForm = linkedLoopFormOf(params) !== null;
+  const tabOnly = firstListen || linkedLoopFormOf(params) !== null;
   const requested = params.get(SOURCE_PARAM);
   // The read that would say whether the song has the recording is waited for, but not for
   // ever: on a connection that hangs the screen would say "Loading the recording…" over a
@@ -41,10 +41,10 @@ export function useSongSources(songId: string) {
   // The wait is this song's: the screen can stay mounted from one song to the next (both
   // rows on the device), and the last song's wait, long over, must not be the next one's.
   const gaveUpWaiting = useGaveUpWaiting(
-    !forLoopForm && isRecordingSource(requested) ? `${songId}:${requested}` : null,
+    !tabOnly && isRecordingSource(requested) ? `${songId}:${requested}` : null,
   );
 
-  const choice: SourceChoice = forLoopForm
+  const choice: SourceChoice = tabOnly
     ? { state: 'tab', dropRequest: false }
     : chooseSource(
         requested,
@@ -56,7 +56,7 @@ export function useSongSources(songId: string) {
         // The player answers this page and no other (Unit 19).
         window.location.origin,
       );
-  const videos = forLoopForm ? [] : videoSources(usable ?? [], window.location.origin);
+  const videos = tabOnly ? [] : videoSources(usable ?? [], window.location.origin);
   const shown = sourceShown(choice);
 
   const setSource = useCallback(

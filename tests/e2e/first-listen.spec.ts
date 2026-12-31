@@ -106,6 +106,15 @@ test('First listen conceals the chart, reveals the playing bar and counts only t
   const firstMs = Date.now() - firstStart;
   await expect(playButton(page)).toHaveText('Play');
   await expect(replay(page)).toBeEnabled();
+  // The sticky bar mounts only at Reveal. Folded controls must clear it on replay.
+  await expect
+    .poll(() =>
+      page
+        .getByTestId('song-player')
+        .evaluate((el) => parseInt(getComputedStyle(el).getPropertyValue('--jam-bar-height'), 10)),
+    )
+    .toBeGreaterThan(0);
+  await expect(viewport(page)).toBeInViewport();
   await viewport(page).scrollIntoViewIfNeeded();
   await expect(viewport(page).locator('svg').first()).toBeVisible();
   expect(await barNumber(page)).toBeGreaterThan(1);

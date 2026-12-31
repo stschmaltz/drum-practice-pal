@@ -54,7 +54,13 @@ import {
 } from '@/lib/itemFocus';
 import { waitsForNetwork } from '@/lib/network';
 import type { LoopStatus } from '@/lib/schema';
-import { editLoopPath, legacyLoopRedirect, loopPracticePath, newLoopPath } from '@/lib/routes';
+import {
+  editLoopPath,
+  firstListenPath,
+  legacyLoopRedirect,
+  loopPracticePath,
+  newLoopPath,
+} from '@/lib/routes';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import { BackLink, SongGate } from './SongGate';
 
@@ -148,14 +154,19 @@ function SongOverview({ song }: { song: Song }) {
           focusWhenReady(findRecordingsOpener);
         }}
         actions={
-          <Link
-            to={newLoopPath(song.id)}
-            className={ghostButtonAtEdgeClass}
-            {...NEW_LOOP_BUTTON_ATTRIBUTES}
-          >
-            <Icon name="plus" />
-            New loop
-          </Link>
+          <>
+            <Link
+              to={newLoopPath(song.id)}
+              className={ghostButtonAtEdgeClass}
+              {...NEW_LOOP_BUTTON_ATTRIBUTES}
+            >
+              <Icon name="plus" />
+              New loop
+            </Link>
+            <Link to={firstListenPath(song.id)} className={ghostButtonAtEdgeClass}>
+              First listen
+            </Link>
+          </>
         }
       />
       <SongLoops song={song} loops={loops} />
