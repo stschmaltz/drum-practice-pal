@@ -539,6 +539,8 @@ From 23 QA fix round 1. Any other screen that must be one window copies this: `f
 
 ## How every change ships
 
+**Practice stack exception (Shane, 2026-12-31).** For the January roadmap revision and Units 24–32, follow [the stack instructions](docs/plan.md#running-the-practice-roadmap) in place of the usual base, overlap and merge steps below. Compare each branch with its immediate parent. Keep the stage checks and Copilot review. Leave every PR open, including #66 and the independent calendar test fix. No agent merges, deployments, hosted migrations or live data changes.
+
 Every change to this repo ships the way `/unit` (`.claude/commands/unit.md`) ships a unit, whether or not it is a unit: a fix, a dependency upgrade, a Dependabot or code-scanning alert, a docs or agent change. The work is finished when it is merged and GitHub shows the result, not when it passes locally, and none of these steps is a question for Shane:
 
 1. A branch from `origin/main`, fetched first (a worktree when the checkout holds other work), never the branch that happens to be checked out.
