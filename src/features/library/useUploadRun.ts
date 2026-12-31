@@ -5,11 +5,11 @@ import { isOnline } from '@/lib/network';
 import { driveUploadRun } from './driveUploadRun';
 import type { PickedFile, UploadRun } from './uploadRun';
 import {
+  addUploads,
   cancelUploadRun,
   dismissUploadRun,
   retryUploadRun,
   showingUploadRun,
-  startUploadRun,
   subscribeUploadRuns,
   uploadRunOf,
   type UploadSlot,
@@ -19,8 +19,8 @@ import { useUploadSongs } from './useSongs';
 export interface UploadRunControls {
   /** The run under way or its report; null when there is nothing to say. */
   run: UploadRun | null;
-  /** Refuses offline and while a run is under way. */
-  start: (picked: readonly PickedFile[]) => void;
+  /** Files picked or dropped: a run, or more for the one under way. Offline they are only listed. */
+  add: (picked: readonly PickedFile[]) => void;
   cancel: () => void;
   /** Refuses offline. */
   retry: () => void;
@@ -45,9 +45,7 @@ export function useUploadRun(): UploadRunControls {
 
   return {
     run,
-    start: (picked) => {
-      if (isOnline()) drive(startUploadRun(userId, picked));
-    },
+    add: (picked) => drive(addUploads(userId, picked, isOnline())),
     cancel: () => cancelUploadRun(userId),
     retry: () => {
       if (isOnline()) drive(retryUploadRun(userId));

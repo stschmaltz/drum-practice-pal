@@ -21,6 +21,28 @@ const fixture = (name: string) => join(process.cwd(), 'tests', 'fixtures', 'gp',
 
 const uploadInput = (page: Page) => page.getByLabel('Upload a Guitar Pro file');
 
+/** Songs put in by the service role, each a day older than the one before: a list long enough to scroll. */
+async function addSongs(user: E2eUser, count: number) {
+  const { error } = await admin.from('songs').insert(
+    Array.from({ length: count }, (_, i) => {
+      const id = crypto.randomUUID();
+      return {
+        id,
+        user_id: user.id,
+        title: `Song ${i + 1}`,
+        artist: 'Band',
+        file_path: `${user.id}/${id}.gp`,
+        file_hash: id.replaceAll('-', '').repeat(2),
+        original_tempo: 120,
+        bar_count: 16,
+        drum_track_index: 0,
+        created_at: new Date(Date.now() - (i + 1) * 86_400_000).toISOString(),
+      };
+    }),
+  );
+  if (error) throw error;
+}
+
 async function upload(page: Page, file: string | { name: string; buffer: Buffer }) {
   await uploadInput(page).setInputFiles(
     typeof file === 'string'
@@ -427,6 +449,40 @@ test('a new, empty library loads with the compact Upload, then opens the big dro
   await expect(page.getByText(/or drop one here/)).toHaveCount(0);
 });
 
+// Several files at once, QA issue 7: on a phone the menu opened behind the tab bar at the page's
+// end, and the page scrolled no further.
+test('the last song of a long list can be edited and deleted: its whole menu is clear of the tab bar', async ({
+  user,
+  page,
+}) => {
+  await addSongs(user, 20);
+  await signIn(page, user, '/library');
+  const last = page.getByRole('listitem').last();
+  await expect(last).toContainText('Song 20');
+  await last.getByRole('button', { name: /^More/ }).click();
+  const remove = page.getByRole('menuitem', { name: 'Delete' });
+  await expect(remove).toBeVisible();
+  // What a finger would land on, over each item's whole height, without the page being moved for it.
+  await expect
+    .poll(() =>
+      page.getByRole('menuitem').evaluateAll((items) =>
+        items.map((item) => {
+          const { left, top, width, height } = item.getBoundingClientRect();
+          return [2, height / 2, height - 2].every((y) =>
+            item.contains(document.elementFromPoint(left + width / 2, top + y)),
+          );
+        }),
+      ),
+    )
+    .toEqual([true, true]);
+  const box = await remove.boundingBox();
+  if (!box) throw new Error('No Delete');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByRole('group', { name: /Song 20/ })).toBeFocused();
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  await expect(last.getByRole('button', { name: /^More/ })).toBeFocused();
+});
+
 // Several files at once (after Unit 23) --------------------------------------
 
 const LONG_NAME = `${'Untitled_final_FINAL_'.repeat(8)}.gp`;
@@ -548,4 +604,63 @@ test('while several go up the songs under them stay put, and Cancel keeps what i
   // The third had reached Storage: its file is taken back.
   await expect.poll(async () => (await userFiles(user)).length).toBe(2);
   expect(held).toHaveLength(3);
+});
+
+test('files picked or dropped while others go up join them, and are listed if Cancel has stopped it', async ({
+  user,
+  page,
+}) => {
+  const held: (() => void)[] = [];
+  let holding = true;
+  await page.route('**/storage/v1/object/gp-files/**', async (route) => {
+    if (holding && route.request().method() === 'POST') {
+      await new Promise<void>((resolve) => held.push(resolve));
+    }
+    await route.fallback();
+  });
+  await signIn(page, user, '/library');
+  const [first, second, third, fourth, fifth] = manyFiles([]);
+  const progress = page.getByTestId('upload-progress');
+  const report = page.getByTestId('upload-report');
+  const announcement = page.getByTestId('upload-announcement');
+  /** Drops them where a mouse would, on the zone as it is drawn now. */
+  const drop = async (files: { name: string; buffer: Buffer }[]) => {
+    const transfer = await page.evaluateHandle(
+      (dropped) => {
+        const data = new DataTransfer();
+        for (const { name, bytes } of dropped)
+          data.items.add(new File([new Uint8Array(bytes)], name));
+        return data;
+      },
+      files.map(({ name, buffer }) => ({ name, bytes: [...buffer] })),
+    );
+    const zone = page.getByTestId('drop-zone');
+    await zone.dispatchEvent('drop', { dataTransfer: transfer });
+  };
+
+  await pick(page, [first!]);
+  await expect.poll(() => held.length).toBe(1);
+  await drop([second!]);
+  await expect(progress).toContainText('Uploading 1 of 2');
+  await expect(announcement).toHaveText('Uploading 2 files.');
+  await pick(page, [third!]);
+  await expect(progress).toContainText('Uploading 1 of 3');
+  expect(faults(await auditScreen(page))).toEqual(NO_FAULTS);
+
+  held[0]!();
+  await expect.poll(() => held.length).toBe(2);
+  await progress.getByRole('button', { name: 'Cancel' }).click();
+  await drop([fourth!, fifth!]);
+  await expect(progress).toContainText("3 files won't be uploaded.");
+  expect(faults(await auditScreen(page))).toEqual(NO_FAULTS);
+  held[1]!();
+  await expect(report).toContainText('1 added, 4 not uploaded');
+  await expect(report.getByRole('listitem').last()).toContainText('you cancelled first');
+  expect(await songRows(user)).toHaveLength(1);
+
+  holding = false;
+  await report.getByRole('button', { name: 'Try again (4 files)' }).click();
+  await expect(report).toContainText('5 added');
+  expect(await songRows(user)).toHaveLength(5);
+  expect(await userFiles(user)).toHaveLength(5);
 });

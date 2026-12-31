@@ -363,7 +363,7 @@ describe('LibraryPage', () => {
 
   // Copilot review: with the upload off, its file input can't take focus, and
   // the hand-over was used up on it, leaving focus on <body>.
-  describe('the last song deleted while the upload is off', () => {
+  describe('the last song deleted while the upload is off or busy', () => {
     const uploadSection = () => screen.getByRole('region', { name: 'Add a song' });
 
     it('hands focus to the upload section when the connection went meanwhile', async () => {
@@ -386,7 +386,8 @@ describe('LibraryPage', () => {
       await waitFor(() => expect(uploadSection()).toHaveFocus());
     });
 
-    it('hands focus to the upload section while an upload is under way', async () => {
+    // The picker takes more files during an upload, so it takes focus too.
+    it('hands focus to the picker while an upload is under way', async () => {
       serveLibrary([library[0]!]);
       const answerLibrary = queryResult.getMockImplementation()!;
       queryResult.mockImplementation(async (call) =>
@@ -410,8 +411,7 @@ describe('LibraryPage', () => {
       await user.click(screen.getByRole('button', { name: 'Delete song' }));
 
       expect(await screen.findByText(/No songs yet/)).toBeInTheDocument();
-      expect(screen.getByLabelText('Upload a Guitar Pro file')).toBeDisabled();
-      await waitFor(() => expect(uploadSection()).toHaveFocus());
+      await waitFor(() => expect(screen.getByLabelText('Upload a Guitar Pro file')).toHaveFocus());
     });
   });
 

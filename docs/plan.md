@@ -1097,13 +1097,14 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 
 - The picker takes several files, and a drop any number. One file is as it was: the same words, steps and outcomes
 - They go up one after another, in the order given: "Uploading 3 of 67", the file's name and step, a thin bar, and one Cancel. Cancel stops the current file while its insert hasn't started, and starts none of the rest; what is in stays in
-- One file's failure (not a Guitar Pro file, too big, already in the library, a lost connection) stops no other. What would fail all the rest stops the run: going offline, a sign-in that has run out, a sign-out, or three files in a row that the server didn't take. The rest are said as not uploaded, never tried one by one
+- More can be picked or dropped while some go up: they join the end of the run, and the total grows. No file goes without a word: picked or dropped while the run is stopping (Cancel, no connection), or dropped with no connection at all, it is listed as not uploaded with the reason, and "Try again" covers it
+- One file's failure (not a Guitar Pro file, too big, already in the library, one the device can't read any more, a lost connection) stops no other. What would fail all the rest stops the run: going offline, a sign-in that has run out, a sign-out, or three files in a row that the server didn't take. The rest are said as not uploaded, never tried one by one
 - One report at the end: "64 added, 2 already in your library, 1 couldn't be added", a line per file that wasn't added with its name and why (five, then "Show all"), "Try again" for the ones another try could help, on the same files, and Dismiss. Songs with no drum track are named together, once
 - Songs join the list as they land; nothing above them moves while the run goes
 - Leaving Songs stops nothing: the run carries on, and its progress or its report is there on the way back. Closing or reloading the app stops it, and the page says so
-- A folder in a drop is refused by name ("Open it and pick the files inside")
+- A folder in a drop is refused by name ("Open it and pick the files inside"), and a .zip with "Unzip it and pick the files inside"
 
-**Acceptance:** every fixture, a copy of one and several files that are no tab, picked together, leave one song and one stored file per fixture and one report that names each file not added with its reason, at every size; Cancel mid-run keeps what is in and leaves no stray file; offline mid-run tries nothing more, and "Try again" finishes the job without picking again; Sign out waits from the first file to the last; the list is read again once.
+**Acceptance:** every fixture, a copy of one and several files that are no tab, picked together, leave one song and one stored file per fixture and one report that names each file not added with its reason, at every size; Cancel mid-run keeps what is in and leaves no stray file; files picked or dropped mid-run go up after the rest, in the same report; offline mid-run tries nothing more, and "Try again" finishes the job without picking again; Sign out waits from the first file to the last; the list is read again once.
 
 **Not in this, and why**
 
@@ -1118,6 +1119,12 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 - Three failures in a row stop the run even while the device says it is online
 - A run carries on when Songs is left, and a report with files not added waits until it is dismissed
 - "Try again" covers the files a Cancel or a stop left, not only the ones that failed
+- A second batch joins the run under way rather than waiting for its own (from QA)
+- A file the device can't read any more isn't in "Try again": it has to be picked again, and its line says so
+
+**Asked of Shane** (asked on 2026-12-31, not built)
+
+- _Should the Songs list have an A to Z order?_ With some 70 songs it sorts by "Recently practised" and "Recently added", and a folder picked in order comes out reversed; search is the only quick way to a song. Recommendation: a "Title" order, as a small change of its own
 
 **Carried forward**
 
@@ -1408,6 +1415,13 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 - **23.8** Free practice was only ever run in Chromium. If Safari or a slow phone ever went five seconds between two reports of samples played while the click really sounded, that practice would go uncounted (23 fix round, "Not verified"). It errs on the side of less. In the "Free practice" row of Open human checks; revisit if a real session there comes out short.
 - **23.9** A free session that is waiting to be sent (offline, "Practice saved on this device…") is not in "Today: … of free practice", nor is it where the page opens after a reload, until it has reached the server: both are worked out from the sessions read, as a loop's History is (23 QA, the offline walk; 23 Review). The page's own line says the practice is kept, and it is counted the moment it lands. To see it: offline, play ten minutes at 90, close the app, open it offline again. Revisit if Shane practises offline for whole sittings; the fix reads the outbox's sessions beside the list.
 - **23.10** Loops, the tab's whole song and recordings count by the clock, so time with the device asleep is recorded as practice: five seconds of play, the lid closed for half an hour, then Pause, logs about 1,805 s (on `main` since Units 09 and 21; found by 23 QA, which measured it with a moved clock). Free practice has a guard (a stretch counts only while the player keeps reporting sound); these three don't. Shane, 2026-12-07: "a nice to have". It needs a laptop closed mid-play and opened again later; on a phone, locking it hides the page, which already ends a loop's or the tab's session (Unit 20, D3). Revisit if a session is ever seen with time in it that wasn't played, or when the tracker is next opened for another reason: the guard is free practice's proof of sound (`needsProof`) for loops and the tab, and "no more than the video's own clock moved" for a recording.
+
+**Several files at once** (from the change after Unit 23; evidence in `docs/units/multi-upload.md`, QA and "Build (fixes)")
+
+- **MU.1** The same song exported twice goes in twice: "Song.gp" and "Song (1).gp" whose bytes differ give two rows that look the same, and the report says only "2 added" (QA issue 3). Duplicates are told by the file's hash, which can't be wrong about a file; title and artist can, since two versions of one tab carry the same ones and both may be wanted. A row too many is deleted in three taps. Revisit if two Songsterr exports of one tab turn out to differ byte for byte: then every export repeated is a second row, and the report should name songs whose title and artist are already in the library.
+- **MU.2** Rows move down 83 px as each song lands, while the place new songs go in (above every song never practised) is on screen: at the top of the page, and until the first of those rows is scrolled away. A tap aimed at a row's "More" at that moment can open a neighbour's; a Delete names its song before anything goes (QA issue 4). Scrolled further down, Chromium keeps the rows where they are by itself (measured at 900 px down, at the three sizes); Safari wasn't checked. Holding them still at the top as well means scrolling the page for each song, and after a drop the pointer is always over the list, so the progress and its Cancel would be scrolled away in the first second; holding the new rows back would hide songs that are in. It lasts as long as the run: 9 s for 65 songs on the local stack. Revisit if a wrong row is ever tapped, or if real runs last minutes.
+- **MU.3** Cancel on an upload that hangs says "Stopping…" for as long as the request lasts, with Sign out off; a reload is the only way out (QA issue 5; the same for one file since Unit 04). Storage's upload takes no abort, so the app can't tell a slow one from a dead one, and calling it over early could leave a file nothing names. Files picked meanwhile are listed, not lost. Revisit if it is met on a real connection: the fix is a time limit on the upload request, with the file taken back after it.
+- **MU.4** On a connection where the page's first read of the list is slower than a whole run, the report can say "5 added" over "No songs yet." until the list is next read (coming back to the tab does it, or a reload) (QA issue 6; the same for one file before this change). The songs are in and the report says so. Revisit if it is seen outside a test that holds the read.
 
 ## Risks and mitigations
 

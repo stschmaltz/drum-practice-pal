@@ -6,15 +6,18 @@ import {
   drumlessNote,
   FAILURES_IN_A_ROW,
   isRunning,
+  joinRun,
   nextQueued,
   notAdded,
   runAnnouncement,
   progressOf,
+  refuseOffline,
   retryRun,
   startRun,
   stopRun,
   summaryText,
   tallyOf,
+  uploadsLeftOut,
   whyNotAdded,
   withOutcome,
   withStep,
@@ -168,6 +171,77 @@ describe('cancelling', () => {
   });
 });
 
+describe('files that join a run under way', () => {
+  it('go at its end, are counted in its total and go up in turn', () => {
+    let run = upload(startRun(files('a.gp', 'b.gp')), added('a'));
+    run = joinRun(withStep(run, 1, 'saving'), files('c.gp', 'd.gp'));
+    expect(run.files.map(({ id, file }) => `${id} ${file.name}`)).toEqual([
+      '0 a.gp',
+      '1 b.gp',
+      '2 c.gp',
+      '3 d.gp',
+    ]);
+    expect(progressOf(run)).toMatchObject({ position: 2, total: 4, fileName: 'b.gp' });
+    // There is something to cancel again, though the current file is past it.
+    expect(canCancel(run)).toBe(true);
+    run = uploadAll(withOutcome(run, 1, added('b')), added('c'), refused);
+    expect(summaryText(run)).toBe("3 added, 1 couldn't be added");
+  });
+
+  it('are in the same go as a "Try again" they join, and are tried again with it', () => {
+    let run = retryRun(uploadAll(startRun(files('a.gp', 'b.gp')), added('a'), lost));
+    run = joinRun(run, files('c.gp'));
+    expect(progressOf(run)).toMatchObject({ position: 1, total: 2, fileName: 'b.gp' });
+    run = retryRun(uploadAll(run, added('b'), lost));
+    expect(nextQueued(run)?.file.name).toBe('c.gp');
+  });
+
+  it.each([
+    ['cancelled', 'Not uploaded: you cancelled first.'],
+    ['offline', 'Not uploaded: there was no connection.'],
+    ['signIn', 'Not uploaded: your sign-in ran out first.'],
+    ['failing', 'Not uploaded: the files before it kept failing.'],
+    ['signedOut', 'Not uploaded: you were signed out first.'],
+  ] as const)(
+    'are not started by one that is stopping (%s), and are said with why',
+    (reason, why) => {
+      const stopping = stopRun(withStep(startRun(files('a.gp', 'b.gp')), 0, 'saving'), reason);
+      const run = withOutcome(joinRun(stopping, files('c.gp')), 0, added('a'));
+      expect(nextQueued(run)).toBeNull();
+      expect(notAdded(run).map((file) => `${file.file.name}: ${whyNotAdded(file)}`)).toEqual([
+        `b.gp: ${why}`,
+        `c.gp: ${why}`,
+      ]);
+    },
+  );
+
+  it('are said to be left out while it is still stopping', () => {
+    const one = withStep(startRun(files('a.gp')), 0, 'uploading');
+    expect(uploadsLeftOut(one)).toBe(0);
+    const stopping = stopRun(one, 'cancelled');
+    expect(uploadsLeftOut(stopping)).toBe(0);
+    expect(uploadsLeftOut(joinRun(stopping, files('b.gp', 'c.gp')))).toBe(2);
+  });
+});
+
+describe('files dropped with no connection and nothing going up', () => {
+  it('are a report of their own, not started, that can be tried again', () => {
+    const run = refuseOffline(null, files('a.gp', 'b.gp'));
+    expect(isRunning(run)).toBe(false);
+    expect(summaryText(run)).toBe('None added, 2 not uploaded');
+    expect(nextQueued(retryRun(run))?.file.name).toBe('a.gp');
+  });
+
+  it('join a report that still has files to act on, and replace one that has none', () => {
+    const waiting = uploadAll(startRun(files('a.gp', 'b.gp')), added('a'), lost);
+    expect(summaryText(refuseOffline(waiting, files('c.gp')))).toBe(
+      "1 added, 1 couldn't be added, 1 not uploaded",
+    );
+    const done = uploadAll(startRun(files('a.gp', 'b.gp')), added('a'), added('b'));
+    expect(summaryText(refuseOffline(done, files('c.gp')))).toBe('None added, 1 not uploaded');
+  });
+});
+
 describe('the summary', () => {
   it('counts each ending, and says only the ones there are', () => {
     const run = uploadAll(
@@ -194,7 +268,7 @@ describe('the summary', () => {
     run = stopRun(run, 'offline');
     expect(notAdded(run).map((file) => [file.file.name, whyNotAdded(file)])).toEqual([
       ['song.mid', SONG_FILE_MESSAGES.midi],
-      ['later.gp', 'Not uploaded: the connection went first.'],
+      ['later.gp', 'Not uploaded: there was no connection.'],
       ['dup.gp', 'Already in your library as “Old”.'],
     ]);
   });
@@ -267,6 +341,23 @@ describe('what is said aloud', () => {
       '20 of 25 files done.',
       '25 added.',
     ]);
+  });
+
+  it('says files that join once, with the new total', () => {
+    const current = upload(run(3), added());
+    const joined = joinRun(current, files('x.gp', 'y.gp'));
+    expect(runAnnouncement(joined)).toBe('Uploading 5 files.');
+    expect(runAnnouncement(upload(joined, added()))).toBe('Uploading 5 files.');
+    const later = uploadAll(run(12), ...Array.from({ length: 10 }, () => added()));
+    expect(runAnnouncement(joinRun(later, files('x.gp')))).toBe('10 of 13 files done.');
+  });
+
+  it('while stopping, says how many are left out, not that they are going up', () => {
+    const stopping = stopRun(withStep(run(3), 0, 'uploading'), 'cancelled');
+    expect(runAnnouncement(stopping)).toBe("Stopping. 2 files won't be uploaded.");
+    expect(runAnnouncement(joinRun(stopping, files('x.gp')))).toBe(
+      "Stopping. 3 files won't be uploaded.",
+    );
   });
 
   it('is nothing for a single file, whose own lines are read as they come', () => {

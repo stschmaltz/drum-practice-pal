@@ -9,6 +9,10 @@
  * run out, a sign-out, or several failures in a row (a connection that says
  * it is online and answers nothing). The files left are then said as not
  * uploaded rather than tried one by one to fail.
+ *
+ * No file handed over goes without a word: one picked or dropped while a run
+ * is going joins its end (`joinRun`), and one that can't be started is in the
+ * report with the reason.
  */
 import type { FailureKind } from '@/lib/errorCopy';
 import type { LibrarySong, Song } from './songForm';
@@ -39,7 +43,7 @@ export type FileState =
   | FileOutcome;
 
 export interface RunFile extends PickedFile {
-  /** Its place in the pick. */
+  /** Its place in the run. */
   id: number;
   /** Which go it is in: the first, or a "Try again" after it. */
   go: number;
@@ -61,6 +65,33 @@ export function startRun(picked: readonly PickedFile[]): UploadRun {
     go: 1,
     stopped: null,
   };
+}
+
+/**
+ * The run with more files at its end, in the go under way: they go up after
+ * the rest. A run that is stopping starts nothing more, so there they are not
+ * uploaded, for the same reason as the rest.
+ */
+export function joinRun(run: UploadRun, picked: readonly PickedFile[]): UploadRun {
+  const state: FileState =
+    run.stopped === null ? { kind: 'queued' } : { kind: 'notTried', reason: run.stopped };
+  const joining = picked.map((pick, i) => ({
+    ...pick,
+    id: run.files.length + i,
+    go: run.go,
+    state,
+  }));
+  return { ...run, files: [...run.files, ...joining] };
+}
+
+/**
+ * Files dropped with no connection and nothing going up: a report that says
+ * so, with "Try again" for when it is back. One already waiting for that has
+ * them added to it.
+ */
+export function refuseOffline(report: UploadRun | null, picked: readonly PickedFile[]): UploadRun {
+  if (report === null || canForget(report)) return stopRun(startRun(picked), 'offline');
+  return joinRun({ ...report, stopped: 'offline' }, picked);
 }
 
 const isUnsettled = ({ state }: RunFile) => state.kind === 'queued' || state.kind === 'uploading';
@@ -146,6 +177,12 @@ export function retryRun(run: UploadRun): UploadRun {
   };
 }
 
+/** While a run is stopping: how many of its files it won't start. */
+export function uploadsLeftOut(run: UploadRun): number {
+  if (run.stopped === null) return 0;
+  return run.files.filter(({ go, state }) => go === run.go && state.kind === 'notTried').length;
+}
+
 export interface RunProgress {
   position: number;
   total: number;
@@ -201,12 +238,13 @@ export function summaryText(run: UploadRun): string {
     .join(', ');
 }
 
-const NOT_TRIED_COPY: Record<StopReason, string> = {
-  cancelled: 'Not uploaded: you cancelled first.',
-  offline: 'Not uploaded: the connection went first.',
-  signIn: 'Not uploaded: your sign-in ran out first.',
-  failing: 'Not uploaded: the files before it kept failing.',
-  signedOut: 'Not uploaded: you were signed out first.',
+/** Fixed copy for why a file wasn't tried, to go after a colon. */
+export const NOT_TRIED_BECAUSE: Record<StopReason, string> = {
+  cancelled: 'you cancelled first.',
+  offline: 'there was no connection.',
+  signIn: 'your sign-in ran out first.',
+  failing: 'the files before it kept failing.',
+  signedOut: 'you were signed out first.',
 };
 
 /** Failures, then files never tried, then duplicates: what may need something done comes first. */
@@ -222,9 +260,9 @@ export function whyNotAdded({ state }: RunFile): string {
     case 'failed':
       return state.copy;
     case 'cancelled':
-      return NOT_TRIED_COPY.cancelled;
+      return `Not uploaded: ${NOT_TRIED_BECAUSE.cancelled}`;
     case 'notTried':
-      return NOT_TRIED_COPY[state.reason];
+      return `Not uploaded: ${NOT_TRIED_BECAUSE[state.reason]}`;
     case 'duplicate':
       return `Already in your library as “${state.song.title}”.`;
     default:
@@ -257,15 +295,22 @@ export function canForget(run: UploadRun): boolean {
   return run.files.length === 1 || failed + notUploaded === 0;
 }
 
+export function leftOutText(count: number): string {
+  return `${count === 1 ? '1 file' : `${count} files`} won't be uploaded.`;
+}
+
 const SAID_EVERY = 10;
 
 /**
- * What the live region holds for a run of several files: its start, every
- * tenth file and its ending. The steps and names go by on screen only.
+ * What the live region holds for a run of several files: its start, files
+ * that join it (the new total, once), every tenth file and its ending. The
+ * steps and names go by on screen only.
  */
 export function runAnnouncement(run: UploadRun | null): string {
   if (run === null || run.files.length === 1) return '';
   if (!isRunning(run)) return `${summaryText(run)}.`;
+  const leftOut = uploadsLeftOut(run);
+  if (leftOut > 0) return `Stopping. ${leftOutText(leftOut)}`;
   const { done, total } = progressOf(run);
   const tens = Math.floor(done / SAID_EVERY) * SAID_EVERY;
   if (tens === 0) return `Uploading ${total === 1 ? '1 file' : `${total} files`}.`;

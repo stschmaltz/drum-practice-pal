@@ -3,7 +3,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GP_FILE_MAX_BYTES } from '@/lib/schema';
 import { fixtures } from '../../../tests/fixtures/sources';
-import { checkSongFile, detectFormat, SONG_FILE_MESSAGES, titleFromFileName } from './songFile';
+import {
+  checkSongFile,
+  detectFormat,
+  isZipArchive,
+  SONG_FILE_MESSAGES,
+  titleFromFileName,
+} from './songFile';
 
 const fixtureBytes = (name: string) =>
   new Uint8Array(readFileSync(join(process.cwd(), 'tests', 'fixtures', 'gp', `${name}.gp`)));
@@ -43,6 +49,17 @@ describe('detectFormat', () => {
     ['a PNG', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
   ])('calls %s unknown', (_label, bytes) => {
     expect(detectFormat(bytes)).toBe('unknown');
+  });
+});
+
+describe('isZipArchive', () => {
+  it('goes by the name and the signature together: a .gp is a zip inside too', () => {
+    const gp = fixtureBytes('groove-120');
+    expect(isZipArchive('songs.zip', gp)).toBe(true);
+    expect(isZipArchive('SONGS.ZIP', gp)).toBe(true);
+    expect(isZipArchive('song.gp', gp)).toBe(false);
+    expect(isZipArchive('songs.zip.gp', gp)).toBe(false);
+    expect(isZipArchive('songs.zip', ascii('hello'))).toBe(false);
   });
 });
 

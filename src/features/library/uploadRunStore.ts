@@ -9,6 +9,8 @@ import {
   canCancel,
   canForget,
   isRunning,
+  joinRun,
+  refuseOffline,
   retryRun,
   startRun,
   stopRun,
@@ -55,10 +57,26 @@ function openSlot(userId: string, run: UploadRun): UploadSlot {
   return slot;
 }
 
-/** Null when there is nothing to upload or a run is under way: asked here, at the press, not of the last render. */
-export function startUploadRun(userId: string, picked: readonly PickedFile[]): UploadSlot | null {
-  if (picked.length === 0 || isRunning(uploadRunOf(userId))) return null;
-  return openSlot(userId, startRun(picked));
+/**
+ * Takes the files a user picked or dropped. Returns the run to drive, or null
+ * when there is none to start: they joined the one under way, whose driver
+ * comes to them, or there is no connection and the report says so. Which it
+ * is is asked here, at the press, not of the last render.
+ */
+export function addUploads(
+  userId: string,
+  picked: readonly PickedFile[],
+  online: boolean,
+): UploadSlot | null {
+  if (picked.length === 0) return null;
+  const slot = slots.get(userId);
+  if (slot && isRunning(slot.run)) {
+    updateSlot(slot, (run) => joinRun(run, picked));
+    return null;
+  }
+  if (online) return openSlot(userId, startRun(picked));
+  openSlot(userId, refuseOffline(slot?.run ?? null, picked));
+  return null;
 }
 
 /** The files that can succeed this time, again. Null when none can, or a run is under way. */

@@ -26,7 +26,7 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 
 **Async windows and inputs**
 
-- A file under way: Cancel (aborts it before its insert, else it lands; none of the rest start), a second pick or drop (refused, asked of the store at the press), offline (this file ends as it ends, the rest are not tried), Sign out (off), leaving and coming back (the same run), "Sign out anyway" or another tab's sign-out (this file fails or lands, the rest are not tried).
+- A file under way: Cancel (aborts it before its insert, else it lands; none of the rest start), a second pick or drop (joins the end of the run since "Build (fixes)"; it was refused), offline (this file ends as it ends, the rest are not tried), Sign out (off), leaving and coming back (the same run), "Sign out anyway" or another tab's sign-out (this file fails or lands, the rest are not tried).
 - A read of the list already on its way as a song lands: cancelled, or it would take the song off again until the run's end.
 - The report: offline (Try again off, and refuses), a new pick (replaces the report).
 
@@ -76,3 +76,31 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 **Asked of Shane:** with some 70 songs the list has "Recently practised" and "Recently added" and no A to Z, and a folder picked in order comes out reversed; search is the only quick way to a song. Recommendation: a "Title" order, as a small change of its own.
 
 **Human check:** row 04 of Open human checks (a real phone's picker with many files, the phone locked mid-run), and the first real batch on the live app.
+
+## Build (fixes)
+
+**Fixed** (each with its failing test first)
+
+- **1.** Files picked or dropped while a run goes join its end: `joinRun` (`uploadRun.ts`), asked for by `addUploads` (`uploadRunStore.ts`), which replaced `startUploadRun`. The driver already asks for the next queued file each time, so nothing else drives them: one mutation, one report, one "Try again", and Sign out waits for them too. The picker and the outline are off only offline. A single file under way becomes a run of several when more come. The new total is announced once.
+  - A run that is stopping lists them as not uploaded with its own reason, and the card says at once how many won't be uploaded.
+  - A drop with no connection is listed too, in the report already there if it has files left to act on. Before, it was ignored under the offline note.
+  - A sign-in that ran out and three failures in a row end the run at once, so files after either are a new run, which says its own ending.
+- **2.** A file the device can't read is a refusal of that file (`readFromDevice` in `songsApi.ts`), with copy of its own. It isn't counted towards three in a row, and isn't in "Try again": the copy says to pick it again.
+- **8.** A .zip says "That's a .zip. Unzip it and pick the files inside." It is told by name and signature, and only once it has failed to be read as a tab (or is over 20 MB, by its first four bytes), so a real .gp that something saved as .zip still goes in. A zip of two fixtures through the real alphaTab is refused (`parseScore.test.ts`).
+- **7.** `OverflowMenu` takes `aboveTabBar`: a scroll margin, and an empty box under the open menu that makes the page long enough to scroll it clear. Only the Songs list passes it; the loop sheet has no tab bar under it. On a song's overview the last of 14 loops was already reachable.
+- **4.** Not fixed, Accepted MU.2 with the measurements. **3, 5, 6:** Accepted MU.1, MU.3, MU.4.
+- "Not uploaded: the connection went first." is now "there was no connection.", which is true of a drop made offline as well.
+- Tests that said a pick or drop is refused during an upload now say it joins; the last song deleted during an upload hands focus to the picker, which is on.
+
+**Async windows and inputs**
+
+- A join while the current file is past its insert (Cancel comes back on: there is something to cancel), as the run ends (the store is asked at the drop: it joins, or starts a run), while a Cancel waits, offline during and after a run, with the page left and come back to, and in a "Try again".
+
+**Open**
+
+- Picking new files after a run has ended still replaces its report, files not added included (Known gaps above).
+- Not run: Safari, a real phone, a real cloud file that won't come down (the test rejects the read).
+
+**Checked:** `npm run check`; `library`, `release-fixes`, `design` and `journey` specs at the three sizes, against the local stack.
+
+**Verify by hand:** drop ten files, and ten more while they go up; then again with Cancel pressed in between.

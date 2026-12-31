@@ -18,9 +18,8 @@ import { NO_DRUM_TRACK_NOTE } from './songMetadata';
 import type { UploadStep } from './songsApi';
 import { UPLOAD_PICKER_ATTRIBUTES, UPLOAD_SECTION_ATTRIBUTES } from './uploadPicker';
 import {
-  isRunning,
+  NOT_TRIED_BECAUSE,
   runAnnouncement,
-  whyNotAdded,
   type FileState,
   type PickedFile,
   type RunFile,
@@ -36,8 +35,9 @@ import { useUploadRun } from './useUploadRun';
  * checked instead (songFile.ts). Leaving the page doesn't cancel: the upload
  * carries on, the songs show up in the list, and how it is going, or went, is
  * here on the way back.
- * Offline both are off: an upload can't wait for the connection (the file
- * would have to be held, and the duplicate check needs the server).
+ * More can be picked or dropped while some go up: they join the end.
+ * Offline the picker is off, and a drop is only listed as not uploaded: an
+ * upload can't wait for the connection (the duplicate check needs the server).
  *
  * `compact` unless the library is known to be empty (12 UX pass; while the
  * songs load too, 20 batch 8): the big drop box gives way to an "Upload"
@@ -53,9 +53,8 @@ export function UploadPanel({
   /** What the panel wraps: in compact mode the whole of it takes a dropped file. */
   children?: ReactNode;
 }) {
-  const { run, start, cancel, retry, dismiss } = useUploadRun();
+  const { run, add, cancel, retry, dismiss } = useUploadRun();
   const online = useOnline();
-  const blocked = isRunning(run) || !online;
   /** How many files are being dragged over the zone. */
   const [dragging, setDragging] = useState(0);
   useIgnoreStrayFileDrops();
@@ -63,14 +62,14 @@ export function UploadPanel({
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
     setDragging(0);
-    start(droppedFiles(event));
+    add(droppedFiles(event));
   };
 
   const onDragOver = (event: DragEvent) => {
     // Without preventDefault the browser opens the dropped file instead.
     event.preventDefault();
     // Only for files: a song card's link or selected text dragged across the list is no upload.
-    if (!blocked && carriesFiles(event)) setDragging(draggedCount(event));
+    if (online && carriesFiles(event)) setDragging(draggedCount(event));
   };
 
   // One file has its own lines, as it always had; several share a report.
@@ -83,7 +82,7 @@ export function UploadPanel({
     },
     onDrop,
   };
-  const picker = <FilePicker compact={compact} disabled={blocked} onPick={start} />;
+  const picker = <FilePicker compact={compact} disabled={!online} onPick={add} />;
 
   return (
     <div
@@ -276,7 +275,7 @@ function SingleUpload({ file, onCancel }: { file: RunFile; onCancel: () => void 
     case 'notTried':
       return (
         <ErrorAlert>
-          Couldn't upload {name}. {whyNotAdded(file)}
+          Couldn't upload {name}: {NOT_TRIED_BECAUSE[state.reason]}
         </ErrorAlert>
       );
   }

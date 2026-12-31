@@ -17,10 +17,12 @@ import {
   canCancel,
   drumlessNote,
   isRunning,
+  leftOutText,
   notAdded,
   progressOf,
   retryCount,
   summaryText,
+  uploadsLeftOut,
   whyNotAdded,
   type RunFile,
   type UploadRun,
@@ -74,6 +76,7 @@ export function UploadRunReport({
 function RunProgressCard({ run, onCancel }: { run: UploadRun; onCancel: () => void }) {
   const { position, total, done, fileName, step } = progressOf(run);
   const stopping = run.stopped !== null;
+  const leftOut = uploadsLeftOut(run);
   const current = `${STEP_LABELS[step]} ${fileName}…`;
   return (
     <div data-testid="upload-progress" className={`${cardClass} flex flex-col gap-2 p-4`}>
@@ -97,7 +100,9 @@ function RunProgressCard({ run, onCancel }: { run: UploadRun; onCancel: () => vo
       </p>
       <ProgressBar fraction={done / total} />
       <p className="text-sm text-ink-muted">
-        You can use the rest of the app meanwhile. Closing it stops the upload.
+        {leftOut > 0
+          ? leftOutText(leftOut)
+          : 'You can use the rest of the app meanwhile. Closing it stops the upload.'}
       </p>
     </div>
   );
