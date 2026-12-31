@@ -31,10 +31,12 @@ export interface UsePlayerOptions {
    */
   readAlong?: boolean;
   /**
-   * Page layout at every width, with the cursor followed as ever: a score of
-   * a few bars (a drill, Unit 26) read whole, its lines wrapping down the box.
+   * The score is an exercise (a drill, Unit 26): a few bars read whole, in
+   * page layout at every width with the cursor followed as ever, and written
+   * out as many rounds of themselves (`EngineMount.exercise`). Read once, on
+   * mount.
    */
-  pageLayout?: boolean;
+  exercise?: boolean;
   /** Tests pass a fake; the default loads alphaTab lazily. */
   createEngine?: EngineFactory;
 }
@@ -70,14 +72,14 @@ export function usePlayer({
   initialOptions,
   initialVisibleBars = null,
   readAlong = false,
-  pageLayout = false,
+  exercise = false,
   createEngine = loadAlphaTabEngine,
 }: UsePlayerOptions) {
   const scoreRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [player, setPlayer] = useState<PlayerService | null>(null);
   const [engineFailed, setEngineFailed] = useState(false);
-  const layout = layoutToDraw(useLayout(), readAlong || pageLayout);
+  const layout = layoutToDraw(useLayout(), readAlong || exercise);
 
   // Mount-time inputs, read once by the effect below.
   const mountInputs = useRef({
@@ -87,6 +89,7 @@ export function usePlayer({
     initialVisibleBars,
     createEngine,
     layout,
+    exercise,
   });
 
   useEffect(() => {
@@ -97,7 +100,9 @@ export function usePlayer({
     const mount = new AbortController();
     let created: PlayerService | null = null;
 
-    inputs.createEngine({ element, scrollElement, layout: inputs.layout }, mount.signal).then(
+    const { layout: firstLayout, exercise: isExercise } = inputs;
+    const onto = { element, scrollElement, layout: firstLayout, exercise: isExercise };
+    inputs.createEngine(onto, mount.signal).then(
       (engine) => {
         // Unmounted (or StrictMode's first pass) while alphaTab was loading,
         // and the factory built an engine anyway.

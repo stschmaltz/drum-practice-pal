@@ -59,7 +59,7 @@ export function ShortcutsButton({
 
 function scoreHeightClass(fitsScore: boolean, scrollsInside: boolean): string {
   if (!fitsScore) return 'md:h-[60dvh]';
-  return scrollsInside ? 'max-h-[60dvh]' : 'md:max-h-[60dvh]';
+  return scrollsInside ? 'max-h-[45dvh] md:max-h-[60dvh]' : 'md:max-h-[60dvh]';
 }
 
 /** The scrolling box alphaTab renders the score into, with the count-in counter over it. */

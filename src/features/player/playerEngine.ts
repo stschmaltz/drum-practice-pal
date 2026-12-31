@@ -162,6 +162,12 @@ export interface EngineMount {
   /** The scroll container the cursor keeps in view. */
   scrollElement: HTMLElement;
   layout: LayoutChoice;
+  /**
+   * The score is an exercise, a few bars played round and round (a drill,
+   * Unit 26): its bars are put in one long repeat so the loop has no seam to
+   * hear (repeatRounds.ts), drawn once, and the paper round it is slimmer.
+   */
+  exercise?: boolean;
 }
 
 /**

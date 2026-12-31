@@ -168,11 +168,10 @@ describe('a drill’s screen', () => {
     expect(screen.getByRole('heading', { level: 1, name: DRILL.name })).toBeInTheDocument();
     expect(screen.getByText(DRILL.how)).toBeInTheDocument();
     expect(engine().loadScore).toHaveBeenCalledWith(drillScoreBytes(DRILL.key), [0]);
-    // All of it, round and round, in lines down the page with the cursor followed.
-    expect(engine().setPlaybackRange).toHaveBeenLastCalledWith({
-      startTick: FOUR_BARS.bars[0]!.start,
-      endTick: FOUR_BARS.bars.at(-1)!.end,
-    });
+    // All of it, round and round (no range: it is written out as many rounds), in lines down
+    // the page with the cursor followed.
+    expect(engine().mount?.exercise).toBe(true);
+    expect(engine().setPlaybackRange).not.toHaveBeenCalledWith(expect.anything());
     expect(engine().setLooping).toHaveBeenLastCalledWith(true);
     expect(engine().mount?.layout).toBe('page');
     expect(engine().setCursorScroll).toHaveBeenLastCalledWith(true);

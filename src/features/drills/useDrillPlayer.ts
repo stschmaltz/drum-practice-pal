@@ -16,20 +16,18 @@ export function useDrillPlayer(fileBytes: Uint8Array, initialOptions: PlayerOpti
     fileBytes,
     drumTrackIndex: DRILL_TRACK_INDEX,
     initialOptions: startOptions,
-    pageLayout: true,
+    exercise: true,
   });
   const { player } = view;
-  const { barCount } = view.snapshot;
 
   useEffect(() => {
     player?.setSpeed(ratioOfBpm(bpm));
   }, [player, bpm]);
   useEffect(() => {
-    if (!player || barCount === null) return;
-    // Every bar, so the end of the last runs into the first with nothing between.
-    player.setRange({ startBar: 1, endBar: barCount });
-    player.setLooping(true);
-  }, [player, barCount]);
+    // The whole score, with no range set: a range would play one round of the repeat the
+    // engine wrote its bars into (repeatRounds.ts), and leave out a grace note before beat one.
+    player?.setLooping(true);
+  }, [player]);
 
   return view;
 }

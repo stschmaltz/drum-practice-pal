@@ -13,12 +13,12 @@ function Harness({
   createEngine,
   initialVisibleBars,
   readAlong,
-  pageLayout,
+  exercise,
 }: {
   createEngine: EngineFactory;
   initialVisibleBars?: BarRange;
   readAlong?: boolean;
-  pageLayout?: boolean;
+  exercise?: boolean;
 }) {
   const { scoreRef, scrollRef, player, snapshot } = usePlayer({
     fileBytes: bytes,
@@ -26,7 +26,7 @@ function Harness({
     initialOptions: { ...DEFAULT_PLAYER_OPTIONS, drumsMuted: true },
     initialVisibleBars,
     readAlong,
-    pageLayout,
+    exercise,
     createEngine,
   });
   return (
@@ -275,13 +275,14 @@ describe('usePlayer layout', () => {
     expect(engine.mount?.layout).toBe('page');
   });
 
-  it('in page layout at every width still follows its cursor (a drill, Unit 26)', async () => {
+  it('draws an exercise in page layout at every width, its cursor followed (a drill, Unit 26)', async () => {
     fakeMatchMedia(false);
     const engine = new FakePlayerEngine();
-    render(<Harness createEngine={fakeEngineFactory(engine)} pageLayout />);
+    render(<Harness createEngine={fakeEngineFactory(engine)} exercise />);
     await screen.findByText('player yes');
     expect(engine.mount?.layout).toBe('page');
-    expect(engine.setCursorScroll).toHaveBeenLastCalledWith(true);
+    expect(engine.mount?.exercise).toBe(true);
+    expect(engine.setCursorScroll).not.toHaveBeenCalledWith(false);
   });
 
   it('goes to page layout and back live as reading along starts and ends, without restarting', async () => {

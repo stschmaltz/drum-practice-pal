@@ -15,6 +15,7 @@ import { createEmitter, type Emitter } from './emitter';
 import type { LayoutChoice } from './layout';
 import type { EngineEvents, EngineMount, PlayerEngine, WindowRect } from './playerEngine';
 import { movedBeyondTap, type PointerPoint } from './tapGesture';
+import { repeatRounds } from './repeatRounds';
 import { NOTATION_SCALE, SCORE_RESOURCES } from './scoreTheme';
 import { barStartTempos } from './tempo';
 import {
@@ -43,10 +44,14 @@ interface Press {
   draggedTo: number | null;
 }
 
+/** Paper round an exercise's notation, across and down: alphaTab's own 35 px a side costs a phone a sixth of its line. */
+const EXERCISE_PADDING = [16, 20];
+
 export function createAlphaTabEngine({
   element,
   scrollElement,
   layout,
+  exercise = false,
 }: EngineMount): PlayerEngine {
   // destroy() aborts it, so leaving mid-load stops the download and never feeds a destroyed api.
   const soundFontDownload = new AbortController();
@@ -61,7 +66,12 @@ export function createAlphaTabEngine({
       layoutMode: toLayoutMode(layout),
       scale: NOTATION_SCALE,
       resources: SCORE_RESOURCES,
+      ...(exercise ? { padding: EXERCISE_PADDING } : {}),
     },
+    // How many rounds the repeat is written with says nothing to a reader ("120x").
+    notation: exercise
+      ? { elements: new Map([[alphaTab.NotationElement.RepeatCount, false]]) }
+      : {},
     player: {
       playerMode: alphaTab.PlayerMode.EnabledSynthesizer,
       // Loaded by loadSoundFont() below, so a failed fetch reaches the UI.
@@ -181,7 +191,9 @@ export function createAlphaTabEngine({
       // one-bar score. Parsing with the Guitar Pro importers only refuses them.
       const score = loadGuitarPro(bytes);
       metronome.halted();
-      return score !== null && api.load(score, trackIndexes);
+      if (score === null) return false;
+      if (exercise) repeatRounds(score);
+      return api.load(score, trackIndexes);
     },
 
     async loadSoundFont(urls) {
