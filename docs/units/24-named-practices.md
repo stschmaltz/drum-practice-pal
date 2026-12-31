@@ -68,3 +68,7 @@ From Songs, two taps start an unnamed or remembered click, three select a visibl
 QA round 1 found that two similar names could both be cut off before the distinguishing word. The picker now measures rendered labels. All opens the full names whenever a label is clipped, even with only two practices. A clipped active name also appears in full below the row. Both work offline. Picking a practice still takes one tap and uses the same tracker path.
 
 The new Playwright case in `tests/e2e/named-practices.spec.ts` failed on the QA build because All was missing. At 390 x 844 it checks both names for visible overflow before choosing, the full active name after choosing and the position of Play. Both named-practice cases passed in the three browser profiles.
+
+## QA after fixes
+
+**PASS.** Rechecked the two similar names offline in fresh Chromium contexts at 390 x 844, 820 x 1180 and 1440 x 900. Each size used its own viewport throughout. All showed the complete choices before selection. After choosing each in turn, the full active name was readable, Play remained in view and there was no horizontal overflow. See the [phone](24-shots/phone-verified.png), [tablet](24-shots/tablet-verified.png) and [desktop](24-shots/desktop-verified.png). The major issue is closed. The two-week human check is still open.
