@@ -914,7 +914,7 @@ describe('targets', () => {
     expect(targetKey(wholeSongTarget('s', 'drumless'))).toBe('song:s:drumless');
   });
 
-  it('free practice on a drill is that drill’s own target, apart from the metronome alone (Unit 26)', () => {
+  it('free practice on a drill is that drill’s own target, apart from the metronome alone (Unit 33)', () => {
     expect(sameTarget(freeTarget('flam-tap'), freeTarget('flam-tap'))).toBe(true);
     expect(sameTarget(freeTarget('flam-tap'), freeTarget('flam-accent'))).toBe(false);
     expect(sameTarget(freeTarget('flam-tap'), freeTarget())).toBe(false);
@@ -1447,7 +1447,7 @@ describe('free practice (Unit 23)', () => {
   });
 });
 
-describe('drills (Unit 26)', () => {
+describe('drills (Unit 33)', () => {
   const PARADIDDLE = freeTarget('single-paradiddle');
   const FLAMS = freeTarget('flam-tap');
 

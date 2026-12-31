@@ -1,4 +1,4 @@
--- Unit 26: drills and rudiments. A free practice session played on one of the
+-- Unit 33: drills and rudiments. A free practice session played on one of the
 -- app's drills says which, by the drill's key in the app's catalogue
 -- (src/features/drills/catalogue.ts). Null for the metronome alone, and for
 -- every session from before this column.

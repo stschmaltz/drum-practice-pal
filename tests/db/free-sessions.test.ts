@@ -1,4 +1,4 @@
-// Unit 23's migration (20261206010000_free_sessions.sql) and Unit 26's `drill`
+// Unit 23's migration (20261206010000_free_sessions.sql) and Unit 33's `drill`
 // (20261231000000_free_session_drill.sql) from the app's side:
 // who can read and write a free practice session, which columns a client may
 // send, the checks, and the two ways the app sends a session (the idempotent
@@ -211,7 +211,7 @@ describe('what the app writes', () => {
   });
 });
 
-describe('the drill it was on (Unit 26)', () => {
+describe('the drill it was on (Unit 33)', () => {
   it('goes in by the upsert and by keepalive, and is read back as sent', async () => {
     const upserted = freeSessionRow(a.id, { drill: 'single-paradiddle', bpm: 92 });
     expect((await upsertAsApp(a, upserted)).error).toBeNull();
@@ -230,7 +230,8 @@ describe('the drill it was on (Unit 26)', () => {
   it('is null for the metronome alone, sent as null or, by the build before drills, not sent at all', async () => {
     const sentNull = freeSessionRow(a.id);
     expect((await upsertAsApp(a, sentNull)).error).toBeNull();
-    const { drill: _left, ...older } = freeSessionRow(a.id);
+    const older: FreeSessionInsert & { id: string } = freeSessionRow(a.id);
+    delete older.drill;
     expect((await upsertAsApp(a, older)).error).toBeNull();
     expect((await keepaliveAs(a, { ...older, id: crypto.randomUUID() })).status).toBe(201);
 

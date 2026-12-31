@@ -1,5 +1,5 @@
 /**
- * How drills are written (Unit 26): small helpers that turn a compact line of
+ * How drills are written (Unit 33): small helpers that turn a compact line of
  * strokes into alphaTex, and the whole score of a drill. Pure, with relative
  * imports only: the generator (`npm run drills`) runs this under node.
  *

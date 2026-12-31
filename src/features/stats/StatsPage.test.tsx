@@ -3129,7 +3129,7 @@ describe('free practice on the Stats page (Unit 23)', () => {
   it.each([
     ['single-paradiddle', 'Free practice · Single paradiddle, '],
     ['a-drill-from-later', 'Free practice · A drill no longer in the app, '],
-  ])('names the drill the longest session was on (Unit 26): %s', async (drill, words) => {
+  ])('names the drill the longest session was on (Unit 33): %s', async (drill, words) => {
     serve({
       sessions: [today, yesterday],
       loops,

@@ -8,6 +8,7 @@ import {
   LATELY_COUNT,
   lastLine,
   lastTimeLine,
+  reopensAtBpm,
   latelyDrillKeys,
   startedLine,
 } from './drillMemory';
@@ -153,5 +154,19 @@ describe('what is said of it', () => {
     const memory = memoryOf('flam-tap', [on('flam-tap', at(9), 90), on('flam-tap', at(0), 70)]);
     expect(startedLine(memory)).toBe('Started at 90 BPM');
     expect(startedLine(memoryOf('flam-tap', [on('flam-tap', at(0), 70)]))).toBeNull();
+  });
+});
+
+describe('where a drill opens', () => {
+  it.each([
+    ['the BPM of its last session', 92, 92],
+    ['the slowest the click goes, for a row under it', 12, 30],
+    ['its own starting BPM when never practised', null, 70],
+  ])('at %s', (_, bpm, opensAt) => {
+    const memory =
+      bpm === null
+        ? null
+        : { last: { startedAt: '2026-12-28T10:00:00Z', seconds: 600, bpm }, startedAtBpm: 60 };
+    expect(reopensAtBpm(memory, 70)).toBe(opensAt);
   });
 });

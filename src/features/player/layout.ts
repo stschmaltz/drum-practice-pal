@@ -23,7 +23,7 @@ export const PAGE_LAYOUT_QUERY = `(min-width: ${PAGE_LAYOUT_MIN_REM}rem)`;
  * The layout the score is drawn in. `alwaysPage`: lines that wrap down the
  * page at every width. For a score only read, by hand, under something else
  * that plays (a recording, Unit 14), since nothing moves a single horizontal
- * line along for a drummer with sticks in hand; and for a drill (Unit 26),
+ * line along for a drummer with sticks in hand; and for a drill (Unit 33),
  * whose few bars are read whole. Otherwise the layout for the width.
  */
 export function layoutToDraw(forWidth: LayoutChoice, alwaysPage: boolean): LayoutChoice {

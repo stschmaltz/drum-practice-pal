@@ -1863,7 +1863,7 @@ describe('free practice (Unit 23)', () => {
     expect(view.hook.result.current.lastLogged).toMatchObject({ kind: 'free', bpm: 96 });
   });
 
-  it('on a drill (Unit 26), the row has its key; another drill mid-click is a session of its own', async () => {
+  it('on a drill (Unit 33), the row has its key; another drill mid-click is a session of its own', async () => {
     const view = renderFree(click(92), { drill: 'single-paradiddle' });
     view.play();
     view.seconds(40);

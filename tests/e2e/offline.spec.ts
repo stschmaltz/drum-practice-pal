@@ -317,7 +317,7 @@ test('offline, free practice opens and plays with no request, and its session re
 
 // 23 Test, bug 4 (fixed in QA fix round 1): the banner takes its room from the page's spare
 // height, so the page is one window offline too and Play is where it was.
-// Unit 26: every drill is in the app's own files, one never opened included.
+// Unit 33: every drill is in the app's own files, one never opened included.
 test('offline, a drill never opened before opens and plays, and its session reaches the server once', async ({
   page,
   context,

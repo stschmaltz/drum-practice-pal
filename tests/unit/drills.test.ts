@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Unit 26: the drills' Guitar Pro files. They are committed (built by
+// Unit 33: the drills' Guitar Pro files. They are committed (built by
 // `npm run drills`) and the screens read names, meters and tempos from the
 // catalogue, so this is what keeps the two in step. It is also where the
 // rudiments are checked against stickings written out by hand here, not taken

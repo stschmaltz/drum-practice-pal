@@ -100,7 +100,7 @@ describe('the seed’s free practice', () => {
     }
   });
 
-  it('has drills the app has, one of them over more than a day (Unit 26)', () => {
+  it('has drills the app has, one of them over more than a day (Unit 33)', () => {
     const drills = demo.freeSessions!.flatMap((session) => session.drill ?? []);
     expect(new Set(drills).size).toBeGreaterThan(1);
     for (const key of drills) {

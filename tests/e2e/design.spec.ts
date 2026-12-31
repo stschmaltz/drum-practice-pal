@@ -379,7 +379,7 @@ const textSizes = (page: Page) =>
 // 23 QA issues 2, 3 and 8: the windows phones really give the page, not only an installed
 // app's 390 x 844. One window with nothing to scroll, the beat and the BPM the largest
 // things on it, Play in the lower half, and Tap a target a stick hand can hit.
-// Unit 26: the drills. The list whole and as one group, and a drill idle, playing with
+// Unit 33: the drills. The list whole and as one group, and a drill idle, playing with
 // nothing sounding, paused by itself and at the sizes a phone gives it.
 test('the drills: the list and a drill’s screen', async ({ user, page }) => {
   await shortIdleStop(page, 2500);

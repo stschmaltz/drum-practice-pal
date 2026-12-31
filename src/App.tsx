@@ -27,7 +27,7 @@ const FreePracticePage = lazy(() =>
   })),
 );
 
-// A drill plays, with its notation (Unit 26); the list of them has no player in it, so it is
+// A drill plays, with its notation (Unit 33); the list of them has no player in it, so it is
 // a chunk of its own: the drills' texts are not needed on any other first screen.
 const DrillPage = lazy(() =>
   import('./features/drills/DrillPage').then((m) => ({ default: m.DrillPage })),

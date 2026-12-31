@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-/** Locators and steps for the drills (Unit 26): the list and a drill's screen. */
+/** Locators and steps for the drills (Unit 33): the list and a drill's screen. */
 import type { Page } from '@playwright/test';
 import { expect, signIn, type E2eUser } from './auth';
 import { playButton } from './playerPage';

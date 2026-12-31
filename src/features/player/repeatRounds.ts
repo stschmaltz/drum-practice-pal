@@ -1,5 +1,5 @@
 /**
- * An exercise's few bars played round and round (a drill, Unit 26). alphaTab's
+ * An exercise's few bars played round and round (a drill, Unit 33). alphaTab's
  * own looping has a seam: it waits until every sample of the last bar has been
  * played before it makes any of the first again, so the click after it comes
  * late (some 20 ms on an idle laptop, more on a slow phone). In a song's loop

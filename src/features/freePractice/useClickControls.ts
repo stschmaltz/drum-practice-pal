@@ -10,7 +10,7 @@ import { useIdleStop } from './useIdleStop';
 /**
  * What a screen that plays to the click does with its presses: Play/Pause,
  * the tempo's keys, Tap, and the idle stop that pauses a click left running.
- * The Free practice page's metronome and a drill's screen (Unit 26) are the
+ * The Free practice page's metronome and a drill's screen (Unit 33) are the
  * two; each keeps its own setting and says how it changes.
  */
 export function useClickControls({

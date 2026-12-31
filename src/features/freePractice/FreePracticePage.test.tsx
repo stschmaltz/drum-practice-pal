@@ -267,7 +267,7 @@ describe('FreePracticePage', () => {
     expect(today()).toHaveTextContent('');
   });
 
-  it('has the way to the drills (Unit 26)', async () => {
+  it('has the way to the drills (Unit 33)', async () => {
     await openPage();
     expect(screen.getByRole('link', { name: 'Drills' })).toHaveAttribute(
       'href',

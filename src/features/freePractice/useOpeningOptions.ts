@@ -9,7 +9,7 @@ import { waitsForNetwork } from '@/lib/network';
 
 /**
  * The account's player options for a screen with no song file to wait for (the
- * metronome, and a drill from Unit 26), and whether to wait for them. They are
+ * metronome, and a drill from Unit 33), and whether to wait for them. They are
  * waited for only before the player first opens: opened offline on the
  * defaults, the settings read that starts on reconnect (pending, now fetching)
  * must not take a running click off the page.

@@ -87,7 +87,7 @@ describe('trackerFeed', () => {
   });
 });
 
-describe('drills (Unit 26)', () => {
+describe('drills (Unit 33)', () => {
   const click = { bpm: 92, beatsPerBar: 4, beatUnit: 4 };
 
   it('a drill is free practice of that drill, under the same phase, click and proof of sound', () => {

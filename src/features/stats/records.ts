@@ -53,7 +53,7 @@ export type LongestSessionOf =
   | { kind: 'loop'; loopId: string }
   | { kind: 'song'; songId: string; source: SongSource; title: string | null }
   | { kind: 'outside'; note: string | null }
-  /** `drill`: the key of the drill it was on (Unit 26); absent for the metronome alone. */
+  /** `drill`: the key of the drill it was on (Unit 33); absent for the metronome alone. */
   | { kind: 'free'; drill?: string };
 
 export function practiceRecords(

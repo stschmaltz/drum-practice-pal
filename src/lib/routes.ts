@@ -8,7 +8,7 @@ import { isUuid } from './randomUuid';
 export const SONGS_PATH = '/';
 /** Free practice (Unit 23): practice with no song. One page, a zone its tools are panels of. */
 export const FREE_PRACTICE_PATH = '/practice';
-/** The drills (Unit 26), a level below free practice: the list, then one drill. */
+/** The drills (Unit 33), a level below free practice: the list, then one drill. */
 export const DRILLS_PATH = `${FREE_PRACTICE_PATH}/drills`;
 export const STATS_PATH = '/stats';
 export const SETTINGS_PATH = '/settings';

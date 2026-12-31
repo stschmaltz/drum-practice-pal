@@ -35,12 +35,12 @@ import { announcementText } from '@/lib/announcement';
 import { useOnline } from '@/lib/network';
 import type { Drill } from './drill';
 import { drillGroupName } from './drillList';
-import { drillMemoryBefore, lastTimeLine, startedLine } from './drillMemory';
+import { drillMemoryBefore, lastTimeLine, reopensAtBpm, startedLine } from './drillMemory';
 import { DRILL_PLAYER_ERROR_MESSAGES, isDrillSilent } from './drillPlayer';
 import { useDrillPlayer } from './useDrillPlayer';
 
 /**
- * One drill, played to the click (Unit 26): its name, the tempo and Play in a
+ * One drill, played to the click (Unit 33): its name, the tempo and Play in a
  * band that sticks to the top of the window, what is remembered of it, how to
  * play it and its notation, and under that what is set once.
  *
@@ -65,7 +65,7 @@ export function DrillPanel({
   const [openedAt] = useState(() => new Date());
   const sessions = useAllSessions();
   const memory = drillMemoryBefore(sessions.data, drill.key, openedAt);
-  const remembered = clampBpm(memory?.last.bpm ?? drill.startBpm);
+  const remembered = reopensAtBpm(memory, drill.startBpm);
   const [chosen, setChosen] = useState<number | null>(null);
   const bpm = chosen ?? remembered;
 

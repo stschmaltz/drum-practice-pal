@@ -1,5 +1,5 @@
 /**
- * How a drill's screen sets its player up (Unit 26). Pure. The player is the
+ * How a drill's screen sets its player up (Unit 33). Pure. The player is the
  * song screens' (`usePlayer`) over the drill's own score, written at
  * `DRILL_SCORE_BPM`, the tempo the click score is written at too, so a BPM is
  * the same speed ratio here as on the Free practice page (`ratioOfBpm`).

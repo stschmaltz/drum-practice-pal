@@ -1,5 +1,5 @@
 /**
- * Writes each drill's Guitar Pro file (Unit 26) from the catalogue in
+ * Writes each drill's Guitar Pro file (Unit 33) from the catalogue in
  * src/features/drills, and removes files whose drill has gone. The screens
  * load them like any song's file.
  * Run with: npm run drills

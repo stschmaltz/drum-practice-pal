@@ -38,7 +38,7 @@ type MaybeFree =
  * last (the later in the list, of two in the same instant), or the default
  * before there is one. A BPM outside the page's bounds goes to the nearest
  * end, and a meter the page doesn't offer (a later build's) to the default,
- * keeping the BPM. A session on a drill (Unit 26) doesn't count: the drill
+ * keeping the BPM. A session on a drill (Unit 33) doesn't count: the drill
  * brings its own tempo back, and the metronome keeps the one it was left at.
  */
 export function lastFreeSetting(sessions: readonly MaybeFree[] | undefined): FreeSetting {

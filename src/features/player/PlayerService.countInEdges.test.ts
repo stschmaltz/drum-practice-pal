@@ -993,7 +993,7 @@ describe('review: races and partial failures', () => {
     expect(service.getSnapshot().status).toBe('playing');
   });
 
-  it('stopped after the downbeat and started again counts in afresh, whatever the engine reports late (Unit 26)', () => {
+  it('stopped after the downbeat and started again counts in afresh, whatever the engine reports late (Unit 33)', () => {
     // A drill's Play/Pause is start and stop, with a count-in before it.
     const { engine, service } = setupCountIn();
     service.play();

@@ -84,7 +84,7 @@ export function ScoreBox({
   fitsScore?: boolean;
   /**
    * With `fitsScore`, below 768 px too: a score in page layout there (a drill,
-   * Unit 26) scrolls inside its box, or the bar being played would leave the
+   * Unit 33) scrolls inside its box, or the bar being played would leave the
    * window with nothing to bring it back. Leave it out for one line of music.
    */
   scrollsInside?: boolean;

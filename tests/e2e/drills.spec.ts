@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-// Unit 26: drills and rudiments. From Free practice to a drill, played to the
+// Unit 33: drills and rudiments. From Free practice to a drill, played to the
 // click and logged as a free session with the drill's key; it comes back at
 // the tempo it was left at, and the metronome page is as it was.
 import { expect, signIn, test } from './auth';

@@ -31,7 +31,7 @@ export interface UsePlayerOptions {
    */
   readAlong?: boolean;
   /**
-   * The score is an exercise (a drill, Unit 26): a few bars read whole, in
+   * The score is an exercise (a drill, Unit 33): a few bars read whole, in
    * page layout at every width with the cursor followed as ever, and written
    * out as many rounds of themselves (`EngineMount.exercise`). Read once, on
    * mount.

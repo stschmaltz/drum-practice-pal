@@ -337,7 +337,7 @@ describe('practiceRecords, free practice (Unit 23)', () => {
     });
   });
 
-  it('says which drill it was on (Unit 26), and nothing for a row that names none', () => {
+  it('says which drill it was on (Unit 33), and nothing for a row that names none', () => {
     const longestOf = (overrides: Parameters<typeof freeStatsSession>[1]) =>
       practiceRecords([freeStatsSession(at(2026, 11, 4), { duration_seconds: 900, ...overrides })])
         .longestSession?.of;

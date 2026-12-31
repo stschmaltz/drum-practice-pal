@@ -1,5 +1,5 @@
 /**
- * Every drill in the app (Unit 26), in the order the list draws them. Pure and
+ * Every drill in the app (Unit 33), in the order the list draws them. Pure and
  * with relative imports only: `npm run drills` writes each one's Guitar Pro
  * file from here, and tests/unit/drills.test.ts fails when the two drift.
  *

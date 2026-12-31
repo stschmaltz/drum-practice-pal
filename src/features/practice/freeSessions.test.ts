@@ -42,14 +42,14 @@ describe('free_sessions columns', () => {
     });
   });
 
-  it('sends the drill’s key, and null for a record with none (one queued before Unit 26)', () => {
+  it('sends the drill’s key, and null for a record with none (one queued before Unit 33)', () => {
     expect(freeSessionInsert('user-1', { ...record, drill: 'flam-tap' })).toMatchObject({
       drill: 'flam-tap',
     });
     expect(freeSessionInsert('user-1', record).drill).toBeNull();
   });
 
-  it('reads a row’s drill, and one cached before Unit 26 (no field at all) as none', () => {
+  it('reads a row’s drill, and one cached before Unit 33 (no field at all) as none', () => {
     const row = freeSessionFromRecord({ ...record, drill: 'flam-tap' });
     expect(row).toMatchObject({ kind: 'free', drill: 'flam-tap' });
     expect(drillKeyOf(row)).toBe('flam-tap');
@@ -63,7 +63,7 @@ describe('free_sessions columns', () => {
       join(process.cwd(), 'supabase', 'migrations', '20261206010000_free_sessions.sql'),
       'utf8',
     );
-    // Unit 26 adds `drill`, with a grant of its own.
+    // Unit 33 adds `drill`, with a grant of its own.
     const drills = readFileSync(
       join(process.cwd(), 'supabase', 'migrations', '20261231000000_free_session_drill.sql'),
       'utf8',

@@ -1,9 +1,10 @@
 /**
- * What the app remembers of a drill (Unit 26), worked out from the user's free
+ * What the app remembers of a drill (Unit 33), worked out from the user's free
  * practice sessions: nothing about a drill is stored but the key on each
  * session. Pure; `now` is passed in. The tempo is the one the click was set
  * to, and every line says it as that: the app can't hear how it was played.
  */
+import { clampBpm } from '@/features/freePractice/freeTempo';
 import { drillKeyOf, type FreeSession } from '@/features/practice/freeSessions';
 import { practiceDateLabel } from '@/features/practice/sessions';
 import { isFreePractice, sessionDay } from '@/features/stats/sessionDay';
@@ -23,7 +24,7 @@ export interface DrillSession {
 }
 
 export interface DrillMemory {
-  /** The session that started last. The drill opens at its BPM. */
+  /** The session that started last. */
   last: DrillSession;
   /**
    * The BPM it was begun at: the one most of its first practice day was played
@@ -31,6 +32,15 @@ export interface DrillMemory {
    * says something the last session doesn't.
    */
   startedAtBpm: number | null;
+}
+
+/**
+ * The BPM a drill opens at: the one most of its last session was played at, or
+ * its own starting BPM when it has none. The one place that says so. Once
+ * sessions store the last setting that sounded (Unit 24), it is read here.
+ */
+export function reopensAtBpm(memory: DrillMemory | null, startBpm: number): number {
+  return clampBpm(memory?.last.bpm ?? startBpm);
 }
 
 /** How many drills "Lately" lists. */

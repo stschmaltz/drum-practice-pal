@@ -15,7 +15,7 @@ import { drillGroupFrom } from './drillList';
 import { drillMemories, lastLine, latelyDrillKeys, type DrillMemory } from './drillMemory';
 
 /**
- * /practice/drills: every drill the app has (Unit 26), under its group, with
+ * /practice/drills: every drill the app has (Unit 33), under its group, with
  * the ones practised last on top as "Lately". No player here, and nothing to
  * load but what was practised: the drills are code, so the list is there
  * offline.

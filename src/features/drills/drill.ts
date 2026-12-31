@@ -1,5 +1,5 @@
 /**
- * What a drill is (Unit 26). Pure types, shared by the catalogue (the
+ * What a drill is (Unit 33). Pure types, shared by the catalogue (the
  * content), the generator that writes each drill's Guitar Pro file, and the
  * screens. Relative imports only: the generator runs these modules under node.
  */

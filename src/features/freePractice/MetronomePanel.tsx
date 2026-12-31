@@ -120,7 +120,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         {snapshot.status === 'error' && snapshot.error && (
           <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
         )}
-        {/* The way to the drills (Unit 26) takes no height of its own, so the page is the one
+        {/* The way to the drills (Unit 33) takes no height of its own, so the page is the one
             window it was and nothing on it moved: beside the beat's number, or in a tall window,
             where the page draws its heading, at the end of the heading's row (the page is what
             it is placed in there: this box is not). */}

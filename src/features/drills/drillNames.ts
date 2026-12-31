@@ -1,4 +1,4 @@
-/** A drill named by the key on a session (Unit 26). */
+/** A drill named by the key on a session (Unit 33). */
 import { drillOf } from './catalogue';
 
 /** A session's key outlives the catalogue: a drill can be taken out, and an older build meets a newer one's. */

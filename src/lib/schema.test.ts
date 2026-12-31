@@ -239,7 +239,7 @@ describe('matches the migrations', () => {
     );
   });
 
-  it('drills: the key’s length and shape, as the app checks a key from the address (Unit 26)', () => {
+  it('drills: the key’s length and shape, as the app checks a key from the address (Unit 33)', () => {
     const drills = readMigration('20261231000000_free_session_drill.sql');
     expect(drills).toContain(
       `check (char_length(drill) <= ${DRILL_KEY_MAX_LENGTH} and drill ~ '${DRILL_KEY_PATTERN.source}')`,

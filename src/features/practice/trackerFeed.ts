@@ -42,7 +42,7 @@ export interface WholeSong {
 
 /**
  * The Free practice page (Unit 23): the metronome with no song; or a drill's
- * screen (Unit 26). Passed only there; their players have no loop and no song,
+ * screen (Unit 33). Passed only there; their players have no loop and no song,
  * so it is all they practise.
  */
 export interface FreePractice {

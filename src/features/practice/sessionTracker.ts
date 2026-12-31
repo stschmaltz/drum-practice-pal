@@ -45,7 +45,7 @@ export type SongSource = Database['public']['Enums']['song_session_source'];
 /**
  * What is being practised: a loop, the whole song from one source, or free
  * practice (Unit 23: the metronome with no song; one target, whatever its BPM
- * and meter), alone or on one of the app's drills (Unit 26: each drill is a
+ * and meter), alone or on one of the app's drills (Unit 33: each drill is a
  * target of its own, by its key). The tracker's key: a change of it ends the
  * session under way.
  */
@@ -208,7 +208,7 @@ export interface FreeSessionRecord {
   beatsPerBar: number;
   beatUnit: number;
   /**
-   * The drill it was played on (Unit 26). Left off for the metronome alone, as
+   * The drill it was played on (Unit 33). Left off for the metronome alone, as
    * on every record queued by a build from before drills.
    */
   drill?: string;

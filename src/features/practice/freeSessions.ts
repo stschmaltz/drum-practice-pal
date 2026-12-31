@@ -1,7 +1,7 @@
 /**
  * The free_sessions columns the app reads and writes (Unit 23: free practice,
  * time played to the metronome with no song, alone or on one of the app's
- * drills, Unit 26). No client import, like sessions.ts and songSessions.ts.
+ * drills, Unit 33). No client import, like sessions.ts and songSessions.ts.
  */
 import type { Database } from '@/lib/database.types';
 import type { FreeSessionRecord } from './sessionTracker';
@@ -34,7 +34,7 @@ export type FreeSession = Omit<
 > & {
   kind: 'free';
   /**
-   * The drill's key (Unit 26), null for the metronome alone. Missing on a row
+   * The drill's key (Unit 33), null for the metronome alone. Missing on a row
    * a build from before drills cached on the device: read it with `drillKeyOf`.
    */
   drill?: string | null;

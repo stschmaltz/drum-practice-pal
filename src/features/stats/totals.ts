@@ -34,7 +34,7 @@ export type SongStatsSession = Pick<
 
 /**
  * Free practice's session (Unit 23): the metronome with no song, so no loop,
- * no song and no speed. On a drill (Unit 26) it has the drill's key.
+ * no song and no speed. On a drill (Unit 33) it has the drill's key.
  */
 export type FreeStatsSession = Pick<
   FreeSession,

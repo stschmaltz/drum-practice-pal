@@ -116,7 +116,7 @@ const SONG_SESSIONS = [
 ];
 const FREE_SESSIONS = [
   freeStatsSession(at(0, 8), { duration_seconds: 300 }),
-  // Yesterday: free practice on a drill (Unit 26) and nothing else.
+  // Yesterday: free practice on a drill (Unit 33) and nothing else.
   freeStatsSession(at(1), { duration_seconds: 1200, drill: 'single-paradiddle' }),
   // Sunday the 13th: free practice and practice added by hand, nothing else.
   freeStatsSession(at(3), { duration_seconds: 400 }),

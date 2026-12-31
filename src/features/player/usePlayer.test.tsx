@@ -275,7 +275,7 @@ describe('usePlayer layout', () => {
     expect(engine.mount?.layout).toBe('page');
   });
 
-  it('draws an exercise in page layout at every width, its cursor followed (a drill, Unit 26)', async () => {
+  it('draws an exercise in page layout at every width, its cursor followed (a drill, Unit 33)', async () => {
     fakeMatchMedia(false);
     const engine = new FakePlayerEngine();
     render(<Harness createEngine={fakeEngineFactory(engine)} exercise />);

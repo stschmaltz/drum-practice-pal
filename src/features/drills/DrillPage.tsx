@@ -13,7 +13,7 @@ import { DrillPanel } from './DrillPanel';
 import { drillScoreBytes } from './drillScores';
 
 /**
- * /practice/drills/:drillKey, one drill (Unit 26). Lazy-loaded with the
+ * /practice/drills/:drillKey, one drill (Unit 33). Lazy-loaded with the
  * player. The way back and the way to the next drill of the group stay on the
  * page from drill to drill, so the button just pressed is still there, with
  * focus on it; the drill itself is keyed by its key, so each has a player of

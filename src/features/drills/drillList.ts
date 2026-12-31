@@ -1,4 +1,4 @@
-/** The list of drills (Unit 26) as pure rules: its filter, its groups' names, and a drill's neighbours. */
+/** The list of drills (Unit 33) as pure rules: its filter, its groups' names, and a drill's neighbours. */
 import { DRILL_GROUPS, type Drill, type DrillGroupKey } from './drill';
 
 /** The group named in the address, or null for every group: anything that isn't one is no filter. */

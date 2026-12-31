@@ -43,7 +43,7 @@ it.each([
   expect(legacyLoopRedirect(songId, new URLSearchParams(search))).toBeNull();
 });
 
-it('builds the drills’ paths under free practice (Unit 26)', () => {
+it('builds the drills’ paths under free practice (Unit 33)', () => {
   expect(DRILLS_PATH).toBe('/practice/drills');
   expect(drillPath('flam-tap')).toBe('/practice/drills/flam-tap');
   expect(drillPath('flam-tap', 'flams')).toBe('/practice/drills/flam-tap?group=flams');
