@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  drillKeyOf,
   FREE_PRACTICE_NAME,
   FREE_SESSION_FIELDS,
   FREE_SESSION_INSERT_FIELDS,
@@ -37,7 +38,23 @@ describe('free_sessions columns', () => {
       bpm: 105,
       beats_per_bar: 7,
       beat_unit: 8,
+      drill: null,
     });
+  });
+
+  it('sends the drill’s key, and null for a record with none (one queued before Unit 26)', () => {
+    expect(freeSessionInsert('user-1', { ...record, drill: 'flam-tap' })).toMatchObject({
+      drill: 'flam-tap',
+    });
+    expect(freeSessionInsert('user-1', record).drill).toBeNull();
+  });
+
+  it('reads a row’s drill, and one cached before Unit 26 (no field at all) as none', () => {
+    const row = freeSessionFromRecord({ ...record, drill: 'flam-tap' });
+    expect(row).toMatchObject({ kind: 'free', drill: 'flam-tap' });
+    expect(drillKeyOf(row)).toBe('flam-tap');
+    expect(drillKeyOf({ drill: null })).toBeNull();
+    expect(drillKeyOf({})).toBeNull();
   });
 
   it('names the columns the migration grants, in its order', () => {
@@ -46,9 +63,17 @@ describe('free_sessions columns', () => {
       join(process.cwd(), 'supabase', 'migrations', '20261206010000_free_sessions.sql'),
       'utf8',
     );
-    expect(migration).toContain(
-      `grant insert (${FREE_SESSION_INSERT_FIELDS.join(', ')})\n  on public.free_sessions to authenticated;`,
+    // Unit 26 adds `drill`, with a grant of its own.
+    const drills = readFileSync(
+      join(process.cwd(), 'supabase', 'migrations', '20261231000000_free_session_drill.sql'),
+      'utf8',
     );
+    const firstGrant = FREE_SESSION_INSERT_FIELDS.filter((field) => field !== 'drill');
+    expect(FREE_SESSION_INSERT_FIELDS).toContain('drill');
+    expect(migration).toContain(
+      `grant insert (${firstGrant.join(', ')})\n  on public.free_sessions to authenticated;`,
+    );
+    expect(drills).toContain('grant insert (drill) on public.free_sessions to authenticated;');
     // Read by its owner, written once, never changed or removed by a client.
     expect(migration).toContain('grant select on public.free_sessions to authenticated;');
     expect(migration).not.toMatch(/grant (update|delete|all)/);
@@ -64,6 +89,7 @@ describe('free_sessions columns', () => {
       bpm: 105,
       beats_per_bar: 7,
       beat_unit: 8,
+      drill: null,
     });
   });
 

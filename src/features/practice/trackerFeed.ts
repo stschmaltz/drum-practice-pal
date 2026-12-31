@@ -41,15 +41,21 @@ export interface WholeSong {
 }
 
 /**
- * The Free practice page (Unit 23): the metronome with no song. Passed only
- * there; the page's player has no loop and no song, so it is all the page
- * practises.
+ * The Free practice page (Unit 23): the metronome with no song; or a drill's
+ * screen (Unit 26). Passed only there; their players have no loop and no song,
+ * so it is all they practise.
  */
 export interface FreePractice {
   /** What the click is set to now: it is logged with the session, as a loop's speed is. */
   click: ClickSetting;
-  /** The metronome's volume is at 0: the click runs unheard, and its time doesn't count (`freePhase`). */
+  /**
+   * Nothing on the screen sounds, so the time doesn't count (`freePhase`): on
+   * the metronome, its volume is at 0; on a drill, its written part isn't
+   * played either.
+   */
   silent?: boolean;
+  /** The drill on the screen; null or left out for the metronome alone. */
+  drill?: string | null;
 }
 
 export interface TrackerFeedInput {
@@ -82,6 +88,7 @@ export interface TrackerFeed {
 /**
  * What a screen is practising:
  * - On the Free practice page, free practice: it has no song to be anything else.
+ *   On a drill's screen, free practice of that drill.
  * - A recording on show is practice of that source. The tab sits silent
  *   under it and never counts at the same time, a loop left set up on it
  *   included.
@@ -95,7 +102,7 @@ export function practiceTargetOf(
   wholeSong: WholeSong | null,
   free: FreePractice | null = null,
 ): PracticeTarget | null {
-  if (free !== null) return freeTarget();
+  if (free !== null) return freeTarget(free.drill);
   if (wholeSong?.recording) return wholeSongTarget(wholeSong.songId, wholeSong.recording.source);
   if (loopId !== null) return loopTarget(loopId);
   return wholeSong === null ? null : wholeSongTarget(wholeSong.songId, 'tab');

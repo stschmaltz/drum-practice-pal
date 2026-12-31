@@ -73,7 +73,7 @@ export interface FreePracticeFeed extends FreePractice {
  * `free` is the Free practice page's (Unit 23): its player's click is free
  * practice, timed with the page hidden too, under the click's BPM and meter.
  * Because nobody is watching then, its time counts only while the player
- * proves it sounds: every position the synth reports is handed to the tracker
+ * proves it sounds (a drill's too, Unit 26): every position the synth reports is handed to the tracker
  * (`proveSounding`), and a silence between two of them is a gap, so a laptop
  * that slept with the click on has not practised.
  *
@@ -295,6 +295,7 @@ export function usePracticeTracker(
   const clickBeatsPerBar = free?.click.beatsPerBar ?? 0;
   const clickBeatUnit = free?.click.beatUnit ?? 0;
   const clickSilent = free?.silent ?? false;
+  const drill = free?.drill ?? null;
   useEffect(() => {
     latest.current = {
       loopId: activeLoopId,
@@ -304,6 +305,7 @@ export function usePracticeTracker(
         ? {
             click: { bpm: clickBpm, beatsPerBar: clickBeatsPerBar, beatUnit: clickBeatUnit },
             silent: clickSilent,
+            drill,
           }
         : null,
       wholeSong:
@@ -337,6 +339,7 @@ export function usePracticeTracker(
     clickBeatsPerBar,
     clickBeatUnit,
     clickSilent,
+    drill,
     sync,
   ]);
 

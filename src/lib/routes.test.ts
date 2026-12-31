@@ -5,6 +5,9 @@ import {
   libraryRedirect,
   loopPracticePath,
   newLoopPath,
+  drillGroupPath,
+  drillPath,
+  DRILLS_PATH,
   fillsWindow,
   FREE_PRACTICE_PATH,
   showsScore,
@@ -40,6 +43,13 @@ it.each([
   expect(legacyLoopRedirect(songId, new URLSearchParams(search))).toBeNull();
 });
 
+it('builds the drills’ paths under free practice (Unit 26)', () => {
+  expect(DRILLS_PATH).toBe('/practice/drills');
+  expect(drillPath('flam-tap')).toBe('/practice/drills/flam-tap');
+  expect(drillGroupPath('flams')).toBe('/practice/drills?group=flams');
+  expect(drillGroupPath(null)).toBe(DRILLS_PATH);
+});
+
 it('keeps the library’s search and sort on its way to the songs list', () => {
   expect(libraryRedirect('?q=fill&sort=added')).toBe('/?q=fill&sort=added');
   expect(libraryRedirect('')).toBe('/');
@@ -54,6 +64,11 @@ it.each([
   ['/stats', false],
   ['/settings', false],
   [`${songPath(SONG)}/loops`, false],
+  [drillPath('flam-tap'), true],
+  [`${drillPath('flam-tap')}/`, true],
+  [DRILLS_PATH, false],
+  [`${DRILLS_PATH}/`, false],
+  [FREE_PRACTICE_PATH, false],
 ])('%s draws the score: %s', (pathname, expected) => {
   expect(showsScore(pathname)).toBe(expected);
 });
@@ -67,7 +82,8 @@ it.each([
   [songPath(SONG), false],
   [songPlayPath(SONG), false],
   [loopPracticePath(SONG, LOOP), false],
-  ['/practice/more', false],
+  [DRILLS_PATH, false],
+  [drillPath('flam-tap'), false],
 ])('%s is laid out as one window: %s', (pathname, expected) => {
   expect(fillsWindow(pathname)).toBe(expected);
 });

@@ -1783,22 +1783,38 @@ describe('free practice (Unit 23)', () => {
       strict = false,
       countsUntil,
       silent: silentAtFirst = false,
-    }: { strict?: boolean; countsUntil?: () => number | null; silent?: boolean } = {},
+      drill: drillAtFirst,
+    }: {
+      strict?: boolean;
+      countsUntil?: () => number | null;
+      silent?: boolean;
+      drill?: string;
+    } = {},
   ) {
     const { engine, player } = loopPlayer();
     const queryClient = testQueryClient();
     const hook = renderHook(
-      ({ click: now, silent = false }: { click: Click; silent?: boolean }) =>
+      ({
+        click: now,
+        silent = false,
+        drill,
+      }: {
+        click: Click;
+        silent?: boolean;
+        drill?: string | null;
+      }) =>
         usePracticeTracker(player, usePlayerSnapshot(player), null, null, {
           click: now,
           silent,
+          drill,
           countsUntil,
         }),
       {
         wrapper: wrapperFor(queryClient, signedInAs(USER)),
-        initialProps: { click: initial, silent: silentAtFirst } as {
+        initialProps: { click: initial, silent: silentAtFirst, drill: drillAtFirst } as {
           click: Click;
           silent?: boolean;
+          drill?: string | null;
         },
         reactStrictMode: strict,
       },
@@ -1836,6 +1852,7 @@ describe('free practice (Unit 23)', () => {
         bpm: 96,
         beats_per_bar: 6,
         beat_unit: 8,
+        drill: null,
       },
     ]);
     // No loop's and no song's, and nothing went round supabase-js.
@@ -1844,6 +1861,25 @@ describe('free practice (Unit 23)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     // Nothing is said of it as it is logged; it is still the last one logged.
     expect(view.hook.result.current.lastLogged).toMatchObject({ kind: 'free', bpm: 96 });
+  });
+
+  it('on a drill (Unit 26), the row has its key; another drill mid-click is a session of its own', async () => {
+    const view = renderFree(click(92), { drill: 'single-paradiddle' });
+    view.play();
+    view.seconds(40);
+    act(() => view.hook.rerender({ click: click(70), drill: 'flam-tap' }));
+    view.seconds(45);
+    act(() => view.hook.rerender({ click: click(70), drill: null }));
+    view.seconds(50);
+    view.pause();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(3));
+    expect(freeLogged()).toMatchObject([
+      { drill: 'single-paradiddle', bpm: 92, duration_seconds: 40 },
+      { drill: 'flam-tap', bpm: 70, duration_seconds: 45 },
+      { drill: null, bpm: 70, duration_seconds: 50 },
+    ]);
+    expect(new Set(freeLogged().map((row) => row.id)).size).toBe(3);
   });
 
   it('20 seconds logs nothing until it is added to', async () => {
@@ -2038,6 +2074,7 @@ describe('free practice (Unit 23)', () => {
       bpm: 88,
       beats_per_bar: 5,
       beat_unit: 4,
+      drill: null,
     });
     await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]));
   });
@@ -2130,6 +2167,7 @@ describe('free practice (Unit 23)', () => {
           bpm: 88,
           beats_per_bar: 5,
           beat_unit: 4,
+          drill: null,
         },
       ]);
       expect(sentTo('song_sessions')).toEqual([

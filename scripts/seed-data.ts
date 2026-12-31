@@ -39,6 +39,8 @@ export interface SeedFreeSession {
   bpm: number;
   beatsPerBar: number;
   beatUnit: number;
+  /** The key of the drill it was on (Unit 26); left out for the metronome alone. */
+  drill?: string;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -59,6 +61,7 @@ export function seedFreeSessionRows(
     bpm: session.bpm,
     beats_per_bar: session.beatsPerBar,
     beat_unit: session.beatUnit,
+    drill: session.drill ?? null,
   }));
 }
 

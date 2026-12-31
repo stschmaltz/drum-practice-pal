@@ -67,6 +67,13 @@ export const FREE_BPM_MAX = 240;
 export const FREE_BEATS_PER_BAR_MAX = 32;
 /** free_sessions.beat_unit is one of these: the note a beat of the meter is. */
 export const FREE_BEAT_UNITS = [1, 2, 4, 8, 16, 32] as const;
+/**
+ * free_sessions.drill (Unit 26): the key of a drill in the app's catalogue, at
+ * most this long, in lower case, digits and hyphens. A test holds every key in
+ * the catalogue to both, since a session under any other would be refused.
+ */
+export const DRILL_KEY_MAX_LENGTH = 64;
+export const DRILL_KEY_PATTERN = /^[a-z0-9-]+$/;
 
 /** Object path inside the gp-files bucket. Storage policies only accept this shape. */
 export function songFilePath(userId: string, songId: string): string {

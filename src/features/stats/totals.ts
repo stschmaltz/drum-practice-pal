@@ -32,10 +32,20 @@ export type SongStatsSession = Pick<
   'kind' | 'id' | 'song_id' | 'source' | 'started_at' | 'duration_seconds' | 'speed_ratio' | 'song'
 >;
 
-/** Free practice's session (Unit 23): the metronome with no song, so no loop, no song and no speed. */
+/**
+ * Free practice's session (Unit 23): the metronome with no song, so no loop,
+ * no song and no speed. On a drill (Unit 26) it has the drill's key.
+ */
 export type FreeStatsSession = Pick<
   FreeSession,
-  'kind' | 'id' | 'started_at' | 'duration_seconds' | 'bpm' | 'beats_per_bar' | 'beat_unit'
+  | 'kind'
+  | 'id'
+  | 'started_at'
+  | 'duration_seconds'
+  | 'bpm'
+  | 'beats_per_bar'
+  | 'beat_unit'
+  | 'drill'
 >;
 
 /**

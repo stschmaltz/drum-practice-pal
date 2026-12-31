@@ -8,6 +8,8 @@ import { isUuid } from './randomUuid';
 export const SONGS_PATH = '/';
 /** Free practice (Unit 23): practice with no song. One page, a zone its tools are panels of. */
 export const FREE_PRACTICE_PATH = '/practice';
+/** The drills (Unit 26), a level below free practice: the list, then one drill. */
+export const DRILLS_PATH = `${FREE_PRACTICE_PATH}/drills`;
 export const STATS_PATH = '/stats';
 export const SETTINGS_PATH = '/settings';
 
@@ -26,6 +28,16 @@ export function asksForSignOutAnyway(state: unknown): boolean {
     (state as { show?: unknown }).show === SIGN_OUT_ANYWAY_STATE.show
   );
 }
+
+/** One drill, by its key in the catalogue. */
+export const drillPath = (drillKey: string) => `${DRILLS_PATH}/${drillKey}`;
+
+/** The query parameter the list of drills keeps its group filter in. */
+export const DRILL_GROUP_PARAM = 'group';
+
+/** The list of drills showing one group; all of them for null. */
+export const drillGroupPath = (group: string | null) =>
+  group === null ? DRILLS_PATH : `${DRILLS_PATH}?${DRILL_GROUP_PARAM}=${group}`;
 
 /** A song's overview: its loops and how far each has come. Loads no player. */
 export const songPath = (songId: string) => `/songs/${songId}`;
@@ -73,12 +85,15 @@ export function legacyLoopRedirect(songId: string, params: URLSearchParams): str
 export const libraryRedirect = (search: string) => `${SONGS_PATH}${search}`;
 
 /**
- * Whether a path is a screen that draws the score (the whole song or a loop's
- * practice screen). Those take the whole width beside the sidebar; other
+ * Whether a path is a screen that draws the score (the whole song, a loop's
+ * practice screen or a drill). Those take the whole width beside the sidebar; other
  * pages, the song's overview included, keep a readable line length.
  */
 export function showsScore(pathname: string): boolean {
-  return /^\/songs\/[^/]+\/(play|loops\/[^/]+)\/?$/.test(pathname);
+  return (
+    /^\/songs\/[^/]+\/(play|loops\/[^/]+)\/?$/.test(pathname) ||
+    /^\/practice\/drills\/[^/]+\/?$/.test(pathname)
+  );
 }
 
 /**

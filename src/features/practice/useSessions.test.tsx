@@ -416,6 +416,7 @@ describe('a free practice session (Unit 23)', () => {
         bpm: 105,
         beats_per_bar: 7,
         beat_unit: 8,
+        drill: null,
       },
     ]);
     expect(invalidated(queryClient, allKey)).toBe(true);

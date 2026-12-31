@@ -1,10 +1,12 @@
-// Unit 23's migration (20261206010000_free_sessions.sql) from the app's side:
+// Unit 23's migration (20261206010000_free_sessions.sql) and Unit 26's `drill`
+// (20261231000000_free_session_drill.sql) from the app's side:
 // who can read and write a free practice session, which columns a client may
 // send, the checks, and the two ways the app sends a session (the idempotent
 // upsert and the keepalive request).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TablesInsert } from '../../src/lib/database.types.ts';
 import {
+  DRILL_KEY_MAX_LENGTH,
   FREE_BEAT_UNITS,
   FREE_BEATS_PER_BAR_MAX,
   FREE_BPM_MAX,
@@ -16,7 +18,8 @@ import { admin, anonClient, createTestUser, deleteTestUser, PG, type TestUser } 
 
 // The app's own select (src/features/practice/freeSessions.ts), written out: that module imports
 // through the `@/` alias, which the database test config doesn't have.
-const FREE_SESSION_SELECT = 'id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit';
+const FREE_SESSION_SELECT =
+  'id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit, drill';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -37,6 +40,7 @@ function freeSessionRow(
     bpm: 120,
     beats_per_bar: 4,
     beat_unit: 4,
+    drill: null,
     ...overrides,
   };
 }
@@ -204,6 +208,63 @@ describe('what the app writes', () => {
     expect(error).toBeNull();
     expect(data?.map((each) => each.bpm)).toEqual([88, 99]);
     expect(Object.keys(data![0]!).sort()).toEqual(FREE_SESSION_SELECT.split(', ').sort());
+  });
+});
+
+describe('the drill it was on (Unit 26)', () => {
+  it('goes in by the upsert and by keepalive, and is read back as sent', async () => {
+    const upserted = freeSessionRow(a.id, { drill: 'single-paradiddle', bpm: 92 });
+    expect((await upsertAsApp(a, upserted)).error).toBeNull();
+    const keptAlive = freeSessionRow(a.id, { drill: 'single-paradiddle', bpm: 92 });
+    expect((await keepaliveAs(a, keptAlive)).status).toBe(201);
+
+    const { data, error } = await a.client
+      .from('free_sessions')
+      .select(FREE_SESSION_SELECT)
+      .in('id', [upserted.id, keptAlive.id]);
+    expect(error).toBeNull();
+    expect(data).toHaveLength(2);
+    for (const row of data!) expect(row).toMatchObject({ drill: 'single-paradiddle', bpm: 92 });
+  });
+
+  it('is null for the metronome alone, sent as null or, by the build before drills, not sent at all', async () => {
+    const sentNull = freeSessionRow(a.id);
+    expect((await upsertAsApp(a, sentNull)).error).toBeNull();
+    const { drill: _left, ...older } = freeSessionRow(a.id);
+    expect((await upsertAsApp(a, older)).error).toBeNull();
+    expect((await keepaliveAs(a, { ...older, id: crypto.randomUUID() })).status).toBe(201);
+
+    expect(await rowAsAdmin(sentNull.id)).toMatchObject({ drill: null });
+    expect(await rowAsAdmin(older.id)).toMatchObject({ drill: null });
+  });
+
+  it('can’t be changed once logged', async () => {
+    const row = freeSessionRow(a.id, { drill: 'flam-tap' });
+    await insertFreeSession(a, row);
+    const update = await a.client
+      .from('free_sessions')
+      .update({ drill: 'flam-accent' })
+      .eq('id', row.id);
+    expect(update.error?.code).toBe(PG.INSUFFICIENT_PRIVILEGE);
+    expect(await rowAsAdmin(row.id)).toMatchObject({ drill: 'flam-tap' });
+  });
+
+  it('takes a key the app may no longer have, up to the longest one', async () => {
+    const row = freeSessionRow(a.id, { drill: 'x'.repeat(DRILL_KEY_MAX_LENGTH) });
+    await insertFreeSession(a, row);
+    expect((await rowAsAdmin(row.id))?.drill).toHaveLength(DRILL_KEY_MAX_LENGTH);
+  });
+
+  it.each([
+    ['a key that is too long', 'x'.repeat(DRILL_KEY_MAX_LENGTH + 1)],
+    ['an empty key', ''],
+    ['a name in place of a key', 'Single paradiddle'],
+    ['a key with a line after it', 'flam-tap\n'],
+  ])('refuses %s', async (_what, drill) => {
+    const row = freeSessionRow(a.id, { drill });
+    const { error } = await a.client.from('free_sessions').insert(row);
+    expect(error?.code).toBe(PG.CHECK_VIOLATION);
+    expect(await rowAsAdmin(row.id)).toBeNull();
   });
 });
 

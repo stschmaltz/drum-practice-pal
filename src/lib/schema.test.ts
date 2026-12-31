@@ -9,6 +9,8 @@ import {
   METRONOME_VOLUME_MAX,
   METRONOME_VOLUME_MIN,
   LOOP_NAME_MAX_LENGTH,
+  DRILL_KEY_MAX_LENGTH,
+  DRILL_KEY_PATTERN,
   FREE_BEAT_UNITS,
   FREE_BEATS_PER_BAR_MAX,
   FREE_BPM_MAX,
@@ -39,6 +41,16 @@ import {
 // jsdom gives import.meta.url an http URL, so resolve from the repo root Vitest runs in.
 const readMigration = (file: string) =>
   readFileSync(join(process.cwd(), 'supabase', 'migrations', file), 'utf8');
+
+/** A migration's statements, each on one line. Comments say what other tables do; only statements count. */
+const statementsOf = (file: string) =>
+  readMigration(file)
+    .replace(/--.*$/gm, '')
+    // A trigger function's body has semicolons of its own: keep it in one piece.
+    .replace(/\$\$[\s\S]*?\$\$/g, (body) => body.replaceAll(';', '\u0000'))
+    .split(';')
+    .map((statement) => statement.replaceAll('\u0000', ';').trim().replace(/\s+/g, ' '))
+    .filter((statement) => statement !== '');
 
 describe('songFilePath', () => {
   it('builds {user_id}/{song_id}.gp', () => {
@@ -195,15 +207,7 @@ describe('matches the migrations', () => {
   });
 
   it('free sessions: the migration is additive, so the build before it runs unchanged on the new schema', () => {
-    const sql = readMigration('20261206010000_free_sessions.sql')
-      // Comments say what other tables do; only statements count.
-      .replace(/--.*$/gm, '');
-    // The trigger function's body has semicolons of its own: keep it in one piece.
-    const statements = sql
-      .replace(/\$\$[\s\S]*?\$\$/g, (body) => body.replaceAll(';', '\u0000'))
-      .split(';')
-      .map((statement) => statement.replaceAll('\u0000', ';').trim().replace(/\s+/g, ' '))
-      .filter((statement) => statement !== '');
+    const statements = statementsOf('20261206010000_free_sessions.sql');
 
     // Something was read: an empty list would pass everything below.
     expect(statements.length).toBeGreaterThanOrEqual(10);
@@ -233,6 +237,24 @@ describe('matches the migrations', () => {
     expect(statements.some((statement) => /^grant (update|delete|all)\b/i.test(statement))).toBe(
       false,
     );
+  });
+
+  it('drills: the key’s length and shape, as the app checks a key from the address (Unit 26)', () => {
+    const drills = readMigration('20261231000000_free_session_drill.sql');
+    expect(drills).toContain(
+      `check (char_length(drill) <= ${DRILL_KEY_MAX_LENGTH} and drill ~ '${DRILL_KEY_PATTERN.source}')`,
+    );
+  });
+
+  it('drills: the migration is additive, a nullable column and its insert grant and nothing else', () => {
+    const statements = statementsOf('20261231000000_free_session_drill.sql');
+    expect(statements).toHaveLength(2);
+    expect(statements[0]).toMatch(
+      /^alter table public\.free_sessions add column drill text constraint free_sessions_drill_key check \(/,
+    );
+    // Null for every row that exists, and for every insert of the build before it.
+    expect(statements[0]).not.toMatch(/not null|default|drop|rename/i);
+    expect(statements[1]).toBe('grant insert (drill) on public.free_sessions to authenticated');
   });
 
   it('song link kinds and URL length', () => {

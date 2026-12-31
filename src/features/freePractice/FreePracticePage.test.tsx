@@ -696,6 +696,7 @@ describe('what is recorded', () => {
       bpm: 115,
       beats_per_bar: 3,
       beat_unit: 4,
+      drill: null,
     });
     await waitFor(() => expect(today()).toHaveTextContent('Today: 1 min of free practice'));
     // Nothing is said of a session as it is logged.

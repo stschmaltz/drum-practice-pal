@@ -9,6 +9,7 @@ export type Database = {
           beats_per_bar: number;
           bpm: number;
           created_at: string;
+          drill: string | null;
           duration_seconds: number;
           id: string;
           started_at: string;
@@ -20,6 +21,7 @@ export type Database = {
           beats_per_bar: number;
           bpm: number;
           created_at?: string;
+          drill?: string | null;
           duration_seconds: number;
           id?: string;
           started_at: string;
@@ -30,6 +32,7 @@ export type Database = {
           beats_per_bar?: number;
           bpm?: number;
           created_at?: string;
+          drill?: string | null;
           duration_seconds?: number;
           id?: string;
           started_at?: string;

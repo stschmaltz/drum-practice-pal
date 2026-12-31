@@ -87,6 +87,26 @@ describe('trackerFeed', () => {
   });
 });
 
+describe('drills (Unit 26)', () => {
+  const click = { bpm: 92, beatsPerBar: 4, beatUnit: 4 };
+
+  it('a drill is free practice of that drill, under the same phase, click and proof of sound', () => {
+    const free = { click, drill: 'flam-tap' };
+    expect(practiceTargetOf(null, null, free)).toEqual(freeTarget('flam-tap'));
+    expect(feed({ free, status: 'playing', pageHidden: true })).toMatchObject({
+      target: freeTarget('flam-tap'),
+      phase: 'sounding',
+      click,
+      needsProof: true,
+    });
+  });
+
+  it('no drill, said or left out, is the metronome alone', () => {
+    expect(practiceTargetOf(null, null, { click, drill: null })).toEqual(freeTarget());
+    expect(practiceTargetOf(null, null, { click })).toEqual(freeTarget());
+  });
+});
+
 describe('free practice (Unit 23)', () => {
   const click = { bpm: 96, beatsPerBar: 6, beatUnit: 8 };
 

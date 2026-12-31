@@ -4,7 +4,7 @@
  * page opens at the BPM and meter of the last free session, which is the one
  * most of that session was played at.
  */
-import type { FreeSession } from '@/features/practice/freeSessions';
+import { drillKeyOf, type FreeSession } from '@/features/practice/freeSessions';
 import { dayKeyOf } from '@/features/stats/days';
 import { isFreePractice, sessionDay } from '@/features/stats/sessionDay';
 import { minutesLabel } from '@/features/stats/statLabels';
@@ -27,7 +27,7 @@ export const DEFAULT_FREE_SETTING: FreeSetting = {
 type MaybeFree =
   | Pick<
       FreeSession,
-      'kind' | 'started_at' | 'duration_seconds' | 'bpm' | 'beats_per_bar' | 'beat_unit'
+      'kind' | 'started_at' | 'duration_seconds' | 'bpm' | 'beats_per_bar' | 'beat_unit' | 'drill'
     >
   | { kind?: 'loop' | 'song'; started_at: string; duration_seconds: number }
   // Practice added by hand (Unit 22): a day and no start, and never free practice.
@@ -38,12 +38,13 @@ type MaybeFree =
  * last (the later in the list, of two in the same instant), or the default
  * before there is one. A BPM outside the page's bounds goes to the nearest
  * end, and a meter the page doesn't offer (a later build's) to the default,
- * keeping the BPM.
+ * keeping the BPM. A session on a drill (Unit 26) doesn't count: the drill
+ * brings its own tempo back, and the metronome keeps the one it was left at.
  */
 export function lastFreeSetting(sessions: readonly MaybeFree[] | undefined): FreeSetting {
   let last: Extract<MaybeFree, { kind: 'free' }> | null = null;
   for (const session of sessions ?? []) {
-    if (!isFreePractice(session)) continue;
+    if (!isFreePractice(session) || drillKeyOf(session) !== null) continue;
     if (last === null || Date.parse(session.started_at) >= Date.parse(last.started_at)) {
       last = session;
     }
@@ -53,7 +54,7 @@ export function lastFreeSetting(sessions: readonly MaybeFree[] | undefined): Fre
   return { bpm: clampBpm(last.bpm), meter: meter ?? DEFAULT_FREE_METER };
 }
 
-/** Free practice logged on `now`'s local day, in seconds. */
+/** Free practice logged on `now`'s local day, in seconds: to the metronome alone and on drills. */
 export function freeSecondsToday(sessions: readonly MaybeFree[] | undefined, now: Date): number {
   const today = dayKeyOf(now);
   let seconds = 0;

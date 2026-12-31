@@ -993,6 +993,29 @@ describe('review: races and partial failures', () => {
     expect(service.getSnapshot().status).toBe('playing');
   });
 
+  it('stopped after the downbeat and started again counts in afresh, whatever the engine reports late (Unit 26)', () => {
+    // A drill's Play/Pause is start and stop, with a count-in before it.
+    const { engine, service } = setupCountIn();
+    service.play();
+    vi.advanceTimersByTime(START_DELAY_MS + BAR_MS);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+
+    service.stop();
+    expect(service.getSnapshot().status).toBe('ready');
+    service.play();
+    expect(service.getSnapshot().status).toBe('countingIn');
+
+    // The worker's answers to the first play() and to the stop that followed it.
+    enginePlays(engine);
+    engine.fire('stateChanged', { playing: false });
+
+    expect(service.getSnapshot().status).toBe('countingIn');
+    vi.advanceTimersByTime(START_DELAY_MS + BAR_MS);
+    expect(engine.play).toHaveBeenCalledTimes(2);
+    enginePlays(engine);
+    expect(service.getSnapshot().status).toBe('playing');
+  });
+
   it('setRange during the clicks leaves the engine alone: it was never started', () => {
     const { engine, service } = setupCountIn();
     service.play();

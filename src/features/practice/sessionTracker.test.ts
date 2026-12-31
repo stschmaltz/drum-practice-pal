@@ -914,6 +914,15 @@ describe('targets', () => {
     expect(targetKey(wholeSongTarget('s', 'drumless'))).toBe('song:s:drumless');
   });
 
+  it('free practice on a drill is that drill’s own target, apart from the metronome alone (Unit 26)', () => {
+    expect(sameTarget(freeTarget('flam-tap'), freeTarget('flam-tap'))).toBe(true);
+    expect(sameTarget(freeTarget('flam-tap'), freeTarget('flam-accent'))).toBe(false);
+    expect(sameTarget(freeTarget('flam-tap'), freeTarget())).toBe(false);
+    expect(sameTarget(freeTarget(null), freeTarget())).toBe(true);
+    expect(targetKey(freeTarget())).toBe('free');
+    expect(targetKey(freeTarget('flam-tap'))).toBe('free:flam-tap');
+  });
+
   it('a record says what it was practice of', () => {
     expect(
       recordTarget({
@@ -1435,6 +1444,79 @@ describe('free practice (Unit 23)', () => {
         bpm: 200,
       });
     });
+  });
+});
+
+describe('drills (Unit 26)', () => {
+  const PARADIDDLE = freeTarget('single-paradiddle');
+  const FLAMS = freeTarget('flam-tap');
+
+  it('a minute on a drill is one free session with the drill’s key', () => {
+    const t = tracking();
+    t.at(0, { ...playing(92), target: PARADIDDLE });
+    t.sounds(0, 60);
+
+    const record = t.at(60, { phase: 'stopped' });
+    expect(record).toEqual({
+      kind: 'free',
+      id: 'session-1',
+      startedAt: new Date(T0).toISOString(),
+      durationSeconds: 60,
+      bpm: 92,
+      beatsPerBar: 4,
+      beatUnit: 4,
+      drill: 'single-paradiddle',
+    });
+    expect(record && recordTarget(record)).toEqual(PARADIDDLE);
+  });
+
+  it('with no drill the record has no mark of one, as records queued by earlier builds', () => {
+    const t = tracking();
+    t.at(0, playing());
+    t.sounds(0, 60);
+    const record = t.at(60, { phase: 'stopped' });
+    expect(record).not.toHaveProperty('drill');
+    expect(record && recordTarget(record)).toEqual(freeTarget());
+  });
+
+  it('changing drill ends one session and opens the next, each with its own time', () => {
+    const t = tracking();
+    t.at(0, { ...playing(92), target: PARADIDDLE });
+    t.sounds(0, 40);
+    expect(t.at(40, { target: FLAMS, click: click(70) })).toMatchObject({
+      drill: 'single-paradiddle',
+      durationSeconds: 40,
+      bpm: 92,
+    });
+    t.sounds(40, 90);
+    expect(t.at(90, { phase: 'stopped' })).toMatchObject({
+      id: 'session-2',
+      drill: 'flam-tap',
+      durationSeconds: 50,
+      bpm: 70,
+    });
+  });
+
+  it('from a drill to the metronome alone, and back, are changes too: short goes at each never add up', () => {
+    const t = tracking();
+    for (const [at, target] of [
+      [0, PARADIDDLE],
+      [20, FREE],
+      [40, PARADIDDLE],
+      [60, FLAMS],
+    ] as const) {
+      t.at(at, { ...playing(), target });
+      t.sounds(at, at + 20);
+    }
+    t.at(80, { phase: 'stopped' });
+    expect(t.ended).toEqual([]);
+  });
+
+  it('needs proof of sound like all free practice: half an hour asleep on a drill is not practice', () => {
+    const t = tracking();
+    t.at(0, { ...playing(), target: PARADIDDLE });
+    t.sounds(0, 5);
+    expect(t.at(1805, { phase: 'stopped' })).toBeNull();
   });
 });
 

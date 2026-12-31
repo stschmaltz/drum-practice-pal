@@ -278,7 +278,7 @@ export class PlayerService {
   private haltRequested = false;
   /**
    * The engine was told to play and then, before it said it was playing,
-   * told to pause (callOffCountIn). Its "playing" for that play() may still
+   * told to pause or stop (callOffCountIn, stop). Its "playing" for that play() may still
    * be on its way, and must not end a count-in started since. Cleared by the
    * next startEngine().
    */
@@ -416,6 +416,9 @@ export class PlayerService {
   /** Stops and goes back to the start of the song, or of the range when one is set. */
   stop(): void {
     if (this.disposed || !this.isLoaded()) return;
+    // Past a count-in's downbeat the engine has been told to play but hasn't said so yet:
+    // its late "playing" must not end the count-in of a Play pressed again since.
+    if (this.handedOver()) this.playCalledOff = true;
     this.abandonCountIn();
     if (this.snapshot.status === 'playing') this.haltRequested = true;
     // The engine rewinds now, so a seek still settling no longer says where playback is.
@@ -964,11 +967,16 @@ export class PlayerService {
    * would otherwise start under a status of ready.
    */
   private callOffCountIn(): void {
-    const handedOver = this.snapshot.status === 'countingIn' && this.cancelCountIn === null;
+    const handedOver = this.handedOver();
     this.abandonCountIn();
     if (!handedOver) return;
     this.engine.pause();
     this.playCalledOff = true;
+  }
+
+  /** Past a count-in's downbeat: the engine has been told to play and hasn't said that it plays. */
+  private handedOver(): boolean {
+    return this.snapshot.status === 'countingIn' && this.cancelCountIn === null;
   }
 
   /** Every engine.play() goes through here. */
@@ -1000,8 +1008,7 @@ export class PlayerService {
   private fail(error: PlayerError): void {
     if (this.disposed || this.snapshot.status === 'error') return;
     // Past a count-in's downbeat the engine has been told to play, though it hasn't said so yet.
-    const handedOver = this.snapshot.status === 'countingIn' && this.cancelCountIn === null;
-    const engineStarted = this.snapshot.status === 'playing' || handedOver;
+    const engineStarted = this.snapshot.status === 'playing' || this.handedOver();
     this.stopCountInClicks();
     this.update({ status: 'error', error, countIn: null });
     this.wakeLock.setActive(false);

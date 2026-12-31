@@ -72,6 +72,7 @@ describe('the seed’s free practice', () => {
         bpm: 104,
         beats_per_bar: 6,
         beat_unit: 8,
+        drill: null,
       },
     ]);
   });

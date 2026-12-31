@@ -1,19 +1,18 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ErrorAlert } from '@/components/ErrorAlert';
-import { canChangeOptions, canPlay } from '@/features/player/controlGates';
+import { canChangeOptions } from '@/features/player/controlGates';
 import type { PlayerOptions } from '@/features/player/playerOptions';
 import { isRunning } from '@/features/player/PlayerService';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useAllSessions } from '@/features/practice/useSessions';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { useToday } from '@/features/stats/useToday';
-import { NOTHING_SAID, saying } from '@/lib/announcement';
 import { BeatDisplay } from './BeatDisplay';
 import { BpmStepper } from './BpmStepper';
 import { stackGapClass } from './freeLayout';
 import { FREE_PLAYER_ERROR_MESSAGES } from './freePlayer';
 import { freeSecondsToday, lastFreeSetting, todayLine, type FreeSetting } from './freeSetting';
-import { BPM_STEP, clampBpm, nudgeBpm } from './freeTempo';
+import { clampBpm } from './freeTempo';
 import {
   HiddenScore,
   MeterChoice,
@@ -21,15 +20,10 @@ import {
   TapAndPlay,
   VolumeAndSounds,
 } from './MetronomeParts';
-import { tappedBpm, withTap } from './tapTempo';
 import { useClickBeat } from './useClickBeat';
+import { useClickControls } from './useClickControls';
 import { useClickPlayer } from './useClickPlayer';
-import {
-  FREE_PRACTICE_SHORTCUTS,
-  FREE_PRACTICE_SHORTCUTS_NOTE,
-  useFreePracticeShortcuts,
-} from './useFreePracticeShortcuts';
-import { useIdleStop } from './useIdleStop';
+import { FREE_PRACTICE_SHORTCUTS, FREE_PRACTICE_SHORTCUTS_NOTE } from './useFreePracticeShortcuts';
 
 /**
  * Free practice's one tool so far (Unit 23): a metronome whose time counts.
@@ -42,7 +36,8 @@ import { useIdleStop } from './useIdleStop';
  * rests, and says nothing. Every change is live: the BPM is the player's
  * speed and the meter its range, so neither stops the click.
  *
- * This component holds the state and the presses; what is drawn is a block
+ * This component holds the state and the presses (what Play, the keys, Tap and
+ * the idle stop do is `useClickControls`, shared with a drill's screen); what is drawn is a block
  * each in MetronomeParts.tsx, placed here (the `short:` classes are the short
  * window's grid, whose every cell is named in this one return).
  *
@@ -62,25 +57,6 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
 
   const { scoreRef, scrollRef, player, snapshot } = useClickPlayer(initialOptions, setting);
 
-  const [idlePaused, setIdlePaused] = useState(false);
-  const onIdle = useCallback(() => {
-    player?.stop();
-    setIdlePaused(true);
-  }, [player]);
-  const { countsUntil } = useIdleStop(player, onIdle);
-
-  // Nothing else sounds here: at volume 0 the click runs unheard, and that time isn't practice.
-  const silent = snapshot.metronomeVolume <= 0;
-  const tracker = usePracticeTracker(player, snapshot, null, null, {
-    click: { bpm, beatsPerBar, beatUnit },
-    silent,
-    countsUntil,
-  });
-
-  const running = isRunning(snapshot.status);
-  const optionsOff = !canChangeOptions(player, snapshot);
-  const beat = useClickBeat(player, snapshot.status === 'playing', beatsPerBar);
-
   /**
    * Every change of the BPM or the meter. It asks the gate of the player as it
    * is at the press, and works from the setting as it stands then, so two
@@ -93,48 +69,25 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   const changeBpm = (next: (bpm: number) => number) =>
     changeSetting((current) => ({ ...current, bpm: clampBpm(next(current.bpm)) }));
 
-  /**
-   * Play/Pause, for the button and Space. Pausing stops the click and goes
-   * back to the start of its bars, so the next Play begins on beat one. Called
-   * straight from the press with nothing awaited: iOS starts audio only there.
-   */
-  const togglePlay = () => {
-    if (!player) return;
-    const now = player.getSnapshot();
-    if (!canPlay(player, now)) return;
-    if (isRunning(now.status)) {
-      player.stop();
-      return;
-    }
+  const { togglePlay, tap, shortcuts, announcement, idlePaused, countsUntil } = useClickControls({
+    player,
+    bpm,
+    changeBpm,
     // What is on show is what plays, and what the session is logged at.
-    setChosen((current) => current ?? remembered);
-    setIdlePaused(false);
-    player.play();
-  };
-
-  // The BPM on show, kept ahead of the render for the keys: a held arrow steps from the last step.
-  const shownBpm = useRef(bpm);
-  useLayoutEffect(() => {
-    shownBpm.current = bpm;
+    onStart: () => setChosen((current) => current ?? remembered),
   });
-  // A key's change is said: focus is rarely on the stepper when an arrow is pressed.
-  const [announcement, setAnnouncement] = useState(NOTHING_SAID);
-  const stepTempo = (direction: 1 | -1) => {
-    if (!player || !canChangeOptions(player, player.getSnapshot())) return;
-    const next = nudgeBpm(shownBpm.current, direction * BPM_STEP);
-    if (next === shownBpm.current) return;
-    shownBpm.current = next;
-    changeBpm(() => next);
-    setAnnouncement((last) => saying(last, `${next} BPM`));
-  };
-  const shortcuts = useFreePracticeShortcuts({ togglePlay, stepTempo });
 
-  const taps = useRef<number[]>([]);
-  const tap = () => {
-    taps.current = withTap(taps.current, Date.now());
-    const tapped = tappedBpm(taps.current);
-    if (tapped !== null) changeBpm(() => tapped);
-  };
+  // Nothing else sounds here: at volume 0 the click runs unheard, and that time isn't practice.
+  const silent = snapshot.metronomeVolume <= 0;
+  const tracker = usePracticeTracker(player, snapshot, null, null, {
+    click: { bpm, beatsPerBar, beatUnit },
+    silent,
+    countsUntil,
+  });
+
+  const running = isRunning(snapshot.status);
+  const optionsOff = !canChangeOptions(player, snapshot);
+  const beat = useClickBeat(player, snapshot.status === 'playing', beatsPerBar);
 
   const today = todayLine(freeSecondsToday(sessions.data, useToday()));
   // Said where today's line is while it applies: the beat display runs, and nothing is counted.

@@ -45,12 +45,15 @@ export type SongSource = Database['public']['Enums']['song_session_source'];
 /**
  * What is being practised: a loop, the whole song from one source, or free
  * practice (Unit 23: the metronome with no song; one target, whatever its BPM
- * and meter). The tracker's key: a change of it ends the session under way.
+ * and meter), alone or on one of the app's drills (Unit 26: each drill is a
+ * target of its own, by its key). The tracker's key: a change of it ends the
+ * session under way.
  */
 export type PracticeTarget =
   | { kind: 'loop'; loopId: string }
   | { kind: 'song'; songId: string; source: SongSource }
-  | { kind: 'free' };
+  /** `drill` is left off for the metronome alone, never null. */
+  | { kind: 'free'; drill?: string };
 
 export function loopTarget(loopId: string): PracticeTarget {
   return { kind: 'loop', loopId };
@@ -62,13 +65,14 @@ export function wholeSongTarget(songId: string, source: SongSource): PracticeTar
 
 const FREE_TARGET: PracticeTarget = { kind: 'free' };
 
-export function freeTarget(): PracticeTarget {
-  return FREE_TARGET;
+/** Free practice: on the metronome alone, or on a drill. */
+export function freeTarget(drill: string | null = null): PracticeTarget {
+  return drill === null ? FREE_TARGET : { kind: 'free', drill };
 }
 
 /** One string per target, for a dependency list or a map: equal exactly when `sameTarget` is. */
 export function targetKey(target: PracticeTarget): string {
-  if (target.kind === 'free') return 'free';
+  if (target.kind === 'free') return target.drill === undefined ? 'free' : `free:${target.drill}`;
   return target.kind === 'loop'
     ? `loop:${target.loopId}`
     : `song:${target.songId}:${target.source}`;
@@ -203,6 +207,11 @@ export interface FreeSessionRecord {
   bpm: number;
   beatsPerBar: number;
   beatUnit: number;
+  /**
+   * The drill it was played on (Unit 26). Left off for the metronome alone, as
+   * on every record queued by a build from before drills.
+   */
+  drill?: string;
 }
 
 /**
@@ -226,7 +235,7 @@ export function isLoopSessionRecord(record: TrackedRecord): record is SessionRec
 
 /** What a finished session was practice of. */
 export function recordTarget(record: TrackedRecord): PracticeTarget {
-  if (isFreeSessionRecord(record)) return freeTarget();
+  if (isFreeSessionRecord(record)) return freeTarget(record.drill);
   return isSongSessionRecord(record)
     ? wholeSongTarget(record.songId, record.source)
     : loopTarget(record.loopId);
@@ -374,9 +383,11 @@ function recordOf(session: OpenSession): TrackedRecord | null {
   const durationSeconds = Math.min(Math.round(playedMs / 1000), SESSION_MAX_DURATION_SECONDS);
   const { speedRatio, click } = mainSetting(session);
   if (target.kind === 'free') {
-    return click === undefined
-      ? null
-      : { kind: 'free', id: session.id, startedAt, durationSeconds, ...click };
+    if (click === undefined) return null;
+    const { id } = session;
+    const record: FreeSessionRecord = { kind: 'free', id, startedAt, durationSeconds, ...click };
+    if (target.drill !== undefined) record.drill = target.drill;
+    return record;
   }
   if (target.kind === 'song') {
     const { songId, source } = target;
