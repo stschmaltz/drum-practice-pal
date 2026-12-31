@@ -20,8 +20,8 @@ export const FLAMS: readonly Drill[] = [
     trains: 'A flam and two taps in triplets, from alternate hands.',
     how: 'Accent the flam and keep the two taps low.',
     startBpm: 60,
-    beatsPerBar: 4,
-    bars: [strokeBar(4, '8t', '>fR L R >fL R L >fR L R >fL R L')],
+    beatsPerBar: 2,
+    bars: [strokeBar(2, '8t', '>fR L R >fL R L')],
   },
   {
     key: 'flam-tap',
@@ -98,13 +98,11 @@ export const FLAMS: readonly Drill[] = [
     trains: 'A flam at the start of a double, in triplets.',
     how: 'It stays on one lead. The long flam at the end of every second bar changes it.',
     startBpm: 60,
-    beatsPerBar: 4,
-    bars: [
-      strokeBar(4, '8t', '>fR R L >fR R L >fR R L >fR R L'),
-      drillBar(4, strokes('8t', '>fR R L >fR R L >fR R L'), strokes('4', '>fR')),
-      strokeBar(4, '8t', '>fL L R >fL L R >fL L R >fL L R'),
-      drillBar(4, strokes('8t', '>fL L R >fL L R >fL L R'), strokes('4', '>fL')),
-    ],
+    beatsPerBar: 2,
+    bars: bothLeads((hand) => [
+      strokeBar(2, '8t', hand('>fR R L >fR R L')),
+      drillBar(2, strokes('8t', hand('>fR R L')), strokes('4', hand('>fR'))),
+    ]),
   },
   {
     key: 'inverted-flam-tap',
@@ -123,16 +121,9 @@ export const FLAMS: readonly Drill[] = [
     trains: 'A flam accent with its middle note doubled.',
     how: 'A flam, two even notes on the other hand, then one more, over two beats of triplets. Do not rush the pair in the middle.',
     startBpm: 90,
-    beatsPerBar: 4,
-    bars: [
-      drillBar(
-        4,
-        ...bothLeads((hand) => [
-          strokes('4t', hand('>fR')),
-          strokes('8t', hand('L L')),
-          strokes('4t', hand('R')),
-        ]),
-      ),
-    ],
+    beatsPerBar: 2,
+    bars: bothLeads((hand) => [
+      drillBar(2, strokes('4t', hand('>fR')), strokes('8t', hand('L L')), strokes('4t', hand('R'))),
+    ]),
   },
 ];
