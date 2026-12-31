@@ -10,7 +10,6 @@ import {
   canForget,
   isRunning,
   joinRun,
-  refuseOffline,
   retryRun,
   startRun,
   stopRun,
@@ -74,8 +73,9 @@ export function addUploads(
     updateSlot(slot, (run) => joinRun(run, picked));
     return null;
   }
-  if (online) return openSlot(userId, startRun(picked));
-  openSlot(userId, refuseOffline(slot?.run ?? null, picked));
+  const run = startRun(picked, slot?.run);
+  if (online) return openSlot(userId, run);
+  openSlot(userId, stopRun(run, 'offline'));
   return null;
 }
 

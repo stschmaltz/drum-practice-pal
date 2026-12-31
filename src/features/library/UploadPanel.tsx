@@ -82,6 +82,8 @@ export function UploadPanel({
     },
     onDrop,
   };
+  // In the same place of either layout, so it stays one input as the first song of a run
+  // changes the layout: replaced under an open file dialog, it would never say what was picked.
   const picker = <FilePicker compact={compact} disabled={!online} onPick={add} />;
 
   return (

@@ -11,8 +11,9 @@
  * uploaded rather than tried one by one to fail.
  *
  * No file handed over goes without a word: one picked or dropped while a run
- * is going joins its end (`joinRun`), and one that can't be started is in the
- * report with the reason.
+ * is going joins its end (`joinRun`), one that can't be started is in the
+ * report with the reason, and a report with files not added is carried on by
+ * the next pick (`startRun`), not replaced: only Dismiss puts those away.
  */
 import type { FailureKind } from '@/lib/errorCopy';
 import type { LibrarySong, Song } from './songForm';
@@ -43,7 +44,7 @@ export type FileState =
   | FileOutcome;
 
 export interface RunFile extends PickedFile {
-  /** Its place in the run. */
+  /** Its own in the run, rising in the order given. */
   id: number;
   /** Which go it is in: the first, or a "Try again" after it. */
   go: number;
@@ -59,12 +60,41 @@ export interface UploadRun {
 /** This many files failing one after another for want of the server's answer stop the run. */
 export const FAILURES_IN_A_ROW = 3;
 
-export function startRun(picked: readonly PickedFile[]): UploadRun {
-  return {
-    files: picked.map((pick, id) => ({ ...pick, id, go: 1, state: { kind: 'queued' } })),
-    go: 1,
-    stopped: null,
-  };
+/**
+ * A run of the files picked. A report that still has files to act on isn't
+ * replaced: the run carries it on, as if they had joined it a moment earlier,
+ * so what wasn't added stays listed. One with nothing left to act on is over.
+ */
+export function startRun(
+  picked: readonly PickedFile[],
+  report: UploadRun | null = null,
+): UploadRun {
+  const go = (report?.go ?? 0) + 1;
+  const before = report === null || canForget(report) ? [] : report.files;
+  return { files: withPicked(before, picked, go, { kind: 'queued' }), go, stopped: null };
+}
+
+/**
+ * The files with more at their end. One listed as not added and now picked
+ * again gives way to its new go, or a song in the library by then would still
+ * be listed as not. By name, one for one, which is how the report names them;
+ * the file itself may have changed since.
+ */
+function withPicked(
+  files: readonly RunFile[],
+  picked: readonly PickedFile[],
+  go: number,
+  state: FileState,
+): RunFile[] {
+  const names = picked.map(({ file }) => file.name);
+  const kept = files.filter((file) => {
+    const again = REPORT_ORDER.includes(file.state.kind) ? names.indexOf(file.file.name) : -1;
+    if (again === -1) return true;
+    names.splice(again, 1);
+    return false;
+  });
+  const firstId = (kept.at(-1)?.id ?? -1) + 1;
+  return [...kept, ...picked.map((pick, i) => ({ ...pick, id: firstId + i, go, state }))];
 }
 
 /**
@@ -75,23 +105,7 @@ export function startRun(picked: readonly PickedFile[]): UploadRun {
 export function joinRun(run: UploadRun, picked: readonly PickedFile[]): UploadRun {
   const state: FileState =
     run.stopped === null ? { kind: 'queued' } : { kind: 'notTried', reason: run.stopped };
-  const joining = picked.map((pick, i) => ({
-    ...pick,
-    id: run.files.length + i,
-    go: run.go,
-    state,
-  }));
-  return { ...run, files: [...run.files, ...joining] };
-}
-
-/**
- * Files dropped with no connection and nothing going up: a report that says
- * so, with "Try again" for when it is back. One already waiting for that has
- * them added to it.
- */
-export function refuseOffline(report: UploadRun | null, picked: readonly PickedFile[]): UploadRun {
-  if (report === null || canForget(report)) return stopRun(startRun(picked), 'offline');
-  return joinRun({ ...report, stopped: 'offline' }, picked);
+  return { ...run, files: withPicked(run.files, picked, run.go, state) };
 }
 
 const isUnsettled = ({ state }: RunFile) => state.kind === 'queued' || state.kind === 'uploading';
@@ -286,8 +300,9 @@ export function drumlessNote(run: UploadRun): string | null {
 }
 
 /**
- * Whether leaving the page may drop the run: it is over and nothing is left
- * to act on. A single file's outcome is one line, said once, as it always was.
+ * Whether leaving the page, or the next pick, may drop the run: it is over and
+ * nothing is left to act on. A single file's outcome is one line, said once,
+ * as it always was.
  */
 export function canForget(run: UploadRun): boolean {
   if (isRunning(run)) return false;

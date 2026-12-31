@@ -11,7 +11,6 @@ import {
   notAdded,
   runAnnouncement,
   progressOf,
-  refuseOffline,
   retryRun,
   startRun,
   stopRun,
@@ -224,21 +223,50 @@ describe('files that join a run under way', () => {
   });
 });
 
-describe('files dropped with no connection and nothing going up', () => {
-  it('are a report of their own, not started, that can be tried again', () => {
-    const run = refuseOffline(null, files('a.gp', 'b.gp'));
-    expect(isRunning(run)).toBe(false);
-    expect(summaryText(run)).toBe('None added, 2 not uploaded');
-    expect(nextQueued(retryRun(run))?.file.name).toBe('a.gp');
+describe('files picked after a run has ended', () => {
+  const names = (run: UploadRun) => notAdded(run).map(({ file }) => file.name);
+
+  it('carry on a report with files not added, which stay listed and can still be tried again', () => {
+    let run = uploadAll(startRun(files('a.gp', 'song.mid', 'lost.gp')), added('a'), refused, lost);
+    run = startRun(files('d.gp', 'e.gp'), run);
+    // Only the new ones go up; the old wait for "Try again".
+    expect(progressOf(run)).toMatchObject({ position: 1, total: 2, fileName: 'd.gp' });
+    run = uploadAll(run, added('d'), added('e'));
+    expect(summaryText(run)).toBe("3 added, 2 couldn't be added");
+    expect(names(run)).toEqual(['song.mid', 'lost.gp']);
+    expect(nextQueued(retryRun(run))?.file.name).toBe('lost.gp');
+    expect(new Set(run.files.map(({ id }) => id)).size).toBe(5);
   });
 
-  it('join a report that still has files to act on, and replace one that has none', () => {
-    const waiting = uploadAll(startRun(files('a.gp', 'b.gp')), added('a'), lost);
-    expect(summaryText(refuseOffline(waiting, files('c.gp')))).toBe(
-      "1 added, 1 couldn't be added, 1 not uploaded",
-    );
-    const done = uploadAll(startRun(files('a.gp', 'b.gp')), added('a'), added('b'));
-    expect(summaryText(refuseOffline(done, files('c.gp')))).toBe('None added, 1 not uploaded');
+  it('start afresh after a report with nothing left to act on, and after a single file', () => {
+    const done = uploadAll(startRun(files('a.gp', 'b.gp')), added('a'), duplicate);
+    expect(startRun(files('c.gp'), done).files.map(({ file }) => file.name)).toEqual(['c.gp']);
+    const one = uploadAll(startRun(files('song.mid')), refused);
+    expect(startRun(files('c.gp'), one).files).toHaveLength(1);
+  });
+
+  it('take the place of the same files in the report: what is in by now isn’t listed as not', () => {
+    // Half a folder, cancelled, and then the whole folder again.
+    let run = uploadAll(startRun(files('a.gp', 'b.gp', 'c.gp')), added('a'));
+    run = startRun(files('a.gp', 'b.gp', 'c.gp'), stopRun(run, 'cancelled'));
+    run = uploadAll(run, duplicate, added('b'), added('c'));
+    expect(summaryText(run)).toBe('3 added, 1 already in your library');
+    // One for one: of two files with a name, the one not picked again is still said.
+    const two = uploadAll(startRun(files('x.gp', 'x.gp')), lost, refused);
+    expect(names(uploadAll(startRun(files('x.gp'), two), added('x')))).toEqual(['x.gp']);
+  });
+
+  it('do the same while the run still goes, and the file under way is never taken out', () => {
+    let run = withStep(uploadAll(startRun(files('a.gp', 'b.gp', 'c.gp')), refused), 1, 'saving');
+    run = joinRun(run, files('b.gp', 'a.gp'));
+    expect(run.files.map(({ id, file }) => `${id} ${file.name}`)).toEqual([
+      '1 b.gp',
+      '2 c.gp',
+      '3 b.gp',
+      '4 a.gp',
+    ]);
+    run = uploadAll(withOutcome(run, 1, added('b')), added('c'), duplicate, added('a'));
+    expect(summaryText(run)).toBe('3 added, 1 already in your library');
   });
 });
 

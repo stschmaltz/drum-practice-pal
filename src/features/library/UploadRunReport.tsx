@@ -52,7 +52,7 @@ export function UploadRunReport({
   onDismiss: () => void;
 }) {
   const shape = run === null ? 'none' : isRunning(run) ? 'progress' : 'report';
-  const { root, ...watch } = useFocusKeptInRun(shape);
+  const { root, ...watch } = useFocusKeptInRun(shape, run?.go);
   return (
     <div ref={root} {...watch} className="empty:hidden">
       {run !== null &&
@@ -199,9 +199,10 @@ type RunShape = 'none' | 'progress' | 'report';
  * Cancel, "Try again" and Dismiss each leave the page by what they start, and
  * Cancel also by the run ending on its own. If that took focus with it, what
  * stands in its place gets it: the report, the run's Cancel, or the upload's
- * picker. Focus that is anywhere else is left alone.
+ * picker. Focus that is anywhere else is left alone. The go counts too: files
+ * dropped offline make one report another's in the same place.
  */
-function useFocusKeptInRun(shape: RunShape) {
+function useFocusKeptInRun(shape: RunShape, go: number | undefined) {
   const root = useRef<HTMLDivElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -215,15 +216,18 @@ function useFocusKeptInRun(shape: RunShape) {
         ? findUploadPicker()
         : root.current?.querySelector<HTMLElement>(`[data-run-focus="${shape}"]`);
     next?.focus({ preventScroll: true });
-  }, [shape]);
+  }, [shape, go]);
   return {
     root,
     onFocus: (event: FocusEvent) => {
       if (event.target instanceof HTMLElement) lastFocused.current = event.target;
     },
-    // A blur to nothing is the control leaving the page (or the window losing focus).
+    // Given up while the control was there (a tap elsewhere), it isn't lost to the run. Another
+    // window coming to the front is no such thing: the control is still the page's active one.
     onBlur: (event: FocusEvent) => {
-      if (event.relatedTarget !== null) lastFocused.current = null;
+      if (event.target.isConnected && document.activeElement !== event.target) {
+        lastFocused.current = null;
+      }
     },
   };
 }

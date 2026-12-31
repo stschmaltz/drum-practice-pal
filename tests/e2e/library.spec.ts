@@ -606,7 +606,7 @@ test('while several go up the songs under them stay put, and Cancel keeps what i
   expect(held).toHaveLength(3);
 });
 
-test('files picked or dropped while others go up join them, and are listed if Cancel has stopped it', async ({
+test('files picked or dropped while others go up join them, and what Cancel left out stays listed', async ({
   user,
   page,
 }) => {
@@ -658,8 +658,12 @@ test('files picked or dropped while others go up join them, and are listed if Ca
   await expect(report.getByRole('listitem').last()).toContainText('you cancelled first');
   expect(await songRows(user)).toHaveLength(1);
 
+  // Picked after the run has ended, one of them again: the rest stay listed.
   holding = false;
-  await report.getByRole('button', { name: 'Try again (4 files)' }).click();
+  await pick(page, [second!]);
+  await expect(report).toContainText('2 added, 3 not uploaded');
+  await expect(report.getByRole('listitem')).toHaveCount(3);
+  await report.getByRole('button', { name: 'Try again (3 files)' }).click();
   await expect(report).toContainText('5 added');
   expect(await songRows(user)).toHaveLength(5);
   expect(await userFiles(user)).toHaveLength(5);

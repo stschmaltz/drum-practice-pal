@@ -1,4 +1,4 @@
-import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { Route } from 'react-router';
@@ -14,7 +14,7 @@ import {
   type QueryCall,
 } from '@/test/fakeSupabase';
 import { expectLocked } from '@/test/locked';
-import { renderRoutes, settle, signedInAs, testQueryClient } from '@/test/render';
+import { renderRoutes, settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import type { ParseResult } from './parseScore';
 import { SONG_FILE_MESSAGES } from './songFile';
 import { UploadPanel } from './UploadPanel';
@@ -330,7 +330,7 @@ describe('files picked or dropped while others go up', () => {
     await waitFor(async () => expect(await report()).toHaveTextContent('4 added'));
   });
 
-  it('after a dead sign-in has stopped it, are tried afresh and say why themselves', async () => {
+  it('after a dead sign-in has stopped it, are tried themselves, under what is still listed', async () => {
     instead['look up'] = [fail('JWT expired', 'PGRST303'), fail('JWT expired', 'PGRST303')];
     const { user } = renderPanel();
     await user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
@@ -338,7 +338,9 @@ describe('files picked or dropped while others go up', () => {
     drop(gp('c.gp'), gp('d.gp'));
     await waitFor(async () =>
       expect(await listed()).toEqual([
+        `a.gp: ${FAILURE_COPY.signIn}`,
         `c.gp: ${FAILURE_COPY.signIn}`,
+        'b.gp: Not uploaded: your sign-in ran out first.',
         'd.gp: Not uploaded: your sign-in ran out first.',
       ]),
     );
@@ -360,6 +362,68 @@ describe('files picked or dropped while others go up', () => {
     await waitFor(() => expect(titles()).toEqual(['b', 'c']));
     await settle();
     expect(requests.filter((kind) => kind === 'store')).toHaveLength(3);
+  });
+});
+
+describe('a batch picked after one has ended', () => {
+  it('leaves what the last one didn’t add listed until Dismiss, and Try again covers it', async () => {
+    instead['store'] = [null, dropped()];
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('a.gp'), gp('lost.gp'), junk('notes.gp')]);
+    expect(await report()).toHaveTextContent("1 added, 2 couldn't be added");
+
+    const store = deferred();
+    instead['store'] = [store.promise];
+    await user.upload(picker(), [gp('d.gp'), gp('e.gp')]);
+    // Its own count while it goes; the old ones aren't sent again by themselves.
+    expect(await progress()).toHaveTextContent('Uploading 1 of 2');
+    store.resolve(ok({}));
+    expect(await report()).toHaveTextContent("3 added, 2 couldn't be added");
+    expect(await listed()).toEqual([
+      `lost.gp: ${FAILURE_COPY.network}`,
+      `notes.gp: ${SONG_FILE_MESSAGES['not-guitar-pro']}`,
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Try again (1 file)' }));
+    await waitFor(() => expect(titles()).toEqual(['a', 'd', 'e', 'lost']));
+
+    // Put away, it is over: the next batch counts from nothing.
+    await user.click(await screen.findByRole('button', { name: /^Dismiss/ }));
+    await user.upload(picker(), [gp('f.gp'), gp('g.gp')]);
+    expect(await report()).toHaveTextContent('2 added');
+    expect(within(await report()).queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('is told apart by name: a file picked again is listed once, as it ended last', async () => {
+    instead['store'] = [dropped()];
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
+    expect(await listed()).toHaveLength(1);
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
+    await waitFor(async () =>
+      expect(await report()).toHaveTextContent('2 added, 1 already in your library'),
+    );
+    expect(await listed()).toEqual(['b.gp: Already in your library as “b”.']);
+  });
+
+  it('dropped with no connection, joins the report, which keeps the focus its Dismiss had', async () => {
+    instead['store'] = [dropped()];
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
+    (await screen.findByRole('button', { name: /^Dismiss/ })).focus();
+    act(() => onlineManager.setOnline(false));
+    fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [gp('c.gp')] } });
+    expect(await report()).toHaveTextContent("1 added, 1 couldn't be added, 1 not uploaded");
+    // The report was drawn anew under the focus.
+    expect(await report()).toHaveFocus();
+  });
+});
+
+describe('the picker', () => {
+  it('is one input as the first song changes the layout: a file dialog open over it still answers', () => {
+    const { rerender } = render(<UploadPanel />, { wrapper: wrapperFor(testQueryClient()) });
+    const input = picker();
+    rerender(<UploadPanel compact />);
+    expect(picker()).toBe(input);
   });
 });
 
@@ -428,6 +492,19 @@ describe('Cancel in the middle of several', () => {
 
     expect(await report()).toHaveTextContent('1 added, 1 not uploaded');
     expect(requests).not.toContain('remove');
+  });
+
+  it('given up for the rest of the page while it was there, it takes no focus as the run ends', async () => {
+    const store = deferred();
+    instead['store'] = [store.promise];
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
+    await screen.findByText('Uploading a.gp…');
+    cancel().focus();
+    cancel().blur();
+    store.resolve(ok({}));
+    expect(await report()).toHaveTextContent('2 added');
+    expect(document.body).toHaveFocus();
   });
 
   it('is locked while the last file is being saved: there is nothing left to cancel', async () => {

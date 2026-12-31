@@ -1100,6 +1100,7 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 - More can be picked or dropped while some go up: they join the end of the run, and the total grows. No file goes without a word: picked or dropped while the run is stopping (Cancel, no connection), or dropped with no connection at all, it is listed as not uploaded with the reason, and "Try again" covers it
 - One file's failure (not a Guitar Pro file, too big, already in the library, one the device can't read any more, a lost connection) stops no other. What would fail all the rest stops the run: going offline, a sign-in that has run out, a sign-out, or three files in a row that the server didn't take. The rest are said as not uploaded, never tried one by one
 - One report at the end: "64 added, 2 already in your library, 1 couldn't be added", a line per file that wasn't added with its name and why (five, then "Show all"), "Try again" for the ones another try could help, on the same files, and Dismiss. Songs with no drum track are named together, once
+- A batch picked after another has ended goes on in the same report while that one still lists files not added; they stay until Dismiss, "Try again" covers them, and one picked again is listed only as it ended last
 - Songs join the list as they land; nothing above them moves while the run goes
 - Leaving Songs stops nothing: the run carries on, and its progress or its report is there on the way back. Closing or reloading the app stops it, and the page says so
 - A folder in a drop is refused by name ("Open it and pick the files inside"), and a .zip with "Unzip it and pick the files inside"
@@ -1120,6 +1121,7 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 - A run carries on when Songs is left, and a report with files not added waits until it is dismissed
 - "Try again" covers the files a Cancel or a stop left, not only the ones that failed
 - A second batch joins the run under way rather than waiting for its own (from QA)
+- A report with files not added isn't replaced by the next pick: the counts run on over both batches, as they do when the second joins mid-run (from Review)
 - A file the device can't read any more isn't in "Try again": it has to be picked again, and its line says so
 
 **Asked of Shane** (asked on 2026-12-31, not built)

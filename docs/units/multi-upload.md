@@ -28,7 +28,7 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 
 - A file under way: Cancel (aborts it before its insert, else it lands; none of the rest start), a second pick or drop (joins the end of the run since "Build (fixes)"; it was refused), offline (this file ends as it ends, the rest are not tried), Sign out (off), leaving and coming back (the same run), "Sign out anyway" or another tab's sign-out (this file fails or lands, the rest are not tried).
 - A read of the list already on its way as a song lands: cancelled, or it would take the song off again until the run's end.
-- The report: offline (Try again off, and refuses), a new pick (replaces the report).
+- The report: offline (Try again off, and refuses), a new pick (carries it on while files not added are listed, since Review; it replaced it).
 
 **Checked**
 
@@ -39,7 +39,6 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 **Known gaps**
 
 - "Reload to update" pressed mid-run reloads the page and the run with it, like closing the app.
-- Picking new files while a report still lists files not added replaces that report.
 - After three failures in a row "Try again" starts from the first of them, so a file that fails every time for a reason of the server's is tried again each time.
 
 **Verify by hand:** select every file in `tests/fixtures/gp/` with a text file renamed `.gp`, and drop them on Songs; again, with DevTools set to Offline half-way.
@@ -98,9 +97,32 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 
 **Open**
 
-- Picking new files after a run has ended still replaces its report, files not added included (Known gaps above).
 - Not run: Safari, a real phone, a real cloud file that won't come down (the test rejects the read).
 
 **Checked:** `npm run check`; `library`, `release-fixes`, `design` and `journey` specs at the three sizes, against the local stack.
 
 **Verify by hand:** drop ten files, and ten more while they go up; then again with Cancel pressed in between.
+
+## Review
+
+**Inventory:** `uploadRun.ts` (rules), `uploadRunStore.ts` (module store), `driveUploadRun.ts` (loop), `useUploadRun`, `useUploadSongs` (one mutation a run, the list's cache), `uploadSong`'s reading of the file, `UploadPanel` (picker, drop, announcement), `UploadRunReport` (focus hand-over, expand), `OverflowMenu`'s `aboveTabBar`.
+
+**Run again: QA's issue 1 is fixed.** Throwaway spec, three sizes, 8 files and then 6 more dropped mid-run; in the same task as the last insert's answer, a task later and 3 ms after that; and in the moment the report was drawn. Every file was in the database, in Storage and on the page each time. A run that isn't running has no driver left to miss a file: nothing is awaited between a file's outcome and the look for the next.
+
+**Fixed**
+
+1. **A new pick replaced a report that still listed files not added** (`uploadRun.ts` `startRun`; checklist 1, new row). The next pick now carries such a report on until Dismiss; "Try again" covers all of it. The same as when the second batch joins mid-run, so the moment of the drop changes nothing the user reads. A report with nothing left to act on, and a single file's line, are replaced as before.
+2. **A file picked again stayed listed as not added once it was in** (`withPicked`; checklist 1). True mid-run already, where the copy itself says "pick it again", and 1 would have made it common: a cancelled folder picked again whole. The new pick takes the old line's place, by name, one for one.
+3. **Focus** (`UploadRunReport.tsx`, `useFocusKeptInRun`; checklist 5). A click on empty page after Cancel had focus was read as focus lost to the run, and the report took it at the end. And files dropped offline onto a report draw it anew, which dropped focus from its buttons.
+
+**Held, with a test added:** the picker is one input when the first song turns the big box into "Upload", so a file dialog open at that moment still answers (also run in the browser).
+
+**Looked at, no change:** sign-out and another user on the page (runs are kept by user, `stillCurrent` is asked before each file, and the file under way ends under its own user's id, refused by RLS under another's token; a file it had already stored can then stay in Storage for `db:sweep`, as for one file before); StrictMode; the store's reset in `src/test/setup.ts`; names and errors (a file's name is only ever drawn as its own text, and every reason is `SONG_FILE_MESSAGES`, `NOT_TRIED_BECAUSE` or `failureCopy`, never an error's message); every `error` checked; the final list read is skipped only for another song write that does it.
+
+**Tidied:** `refuseOffline` went (it is `startRun` then `stopRun`); one writer of "more files at the end".
+
+**Break checks:** nine, one per rule above; each failed a test.
+
+**Questions for Shane:** none new (A to Z order, in QA). **Open:** Accepted MU.1 to MU.4 stand; not run in Safari or on a phone. No Carried forward line in the plan has been passed over twice.
+
+**Checked:** `npm run check` (199 files, 8,508 tests), `library` and `release-fixes` at the three sizes (63), the throwaway spec (12).
