@@ -117,3 +117,23 @@ export function lastTimeLine({ last }: DrillMemory, now: Date): string {
 export function startedLine({ startedAtBpm }: DrillMemory): string | null {
   return startedAtBpm === null ? null : `Started at ${startedAtBpm} BPM`;
 }
+
+/**
+ * What is remembered of one drill from before `openedAt`, when its screen was
+ * opened. The screen's own sessions are left out as they are logged: "last
+ * time" stays the sitting to compare this one with, and the tempo it opened at
+ * never moves under a drummer who has only paused.
+ */
+export function drillMemoryBefore(
+  sessions: readonly MaybeDrillSession[] | undefined,
+  drill: string,
+  openedAt: Date,
+): DrillMemory | null {
+  const before = sessions?.filter(
+    (session) =>
+      isFreePractice(session) &&
+      drillKeyOf(session) === drill &&
+      Date.parse(session.started_at) < openedAt.getTime(),
+  );
+  return drillMemories(before).get(drill) ?? null;
+}

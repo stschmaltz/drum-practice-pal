@@ -668,7 +668,7 @@ function PercentSlider({
   );
 }
 
-function ToggleButton({
+export function ToggleButton({
   icon,
   inline = false,
   pressed,

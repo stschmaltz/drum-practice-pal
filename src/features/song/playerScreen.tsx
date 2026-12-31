@@ -57,6 +57,11 @@ export function ShortcutsButton({
   );
 }
 
+function scoreHeightClass(fitsScore: boolean, scrollsInside: boolean): string {
+  if (!fitsScore) return 'md:h-[60dvh]';
+  return scrollsInside ? 'max-h-[60dvh]' : 'md:max-h-[60dvh]';
+}
+
 /** The scrolling box alphaTab renders the score into, with the count-in counter over it. */
 export function ScoreBox({
   scrollRef,
@@ -64,6 +69,7 @@ export function ScoreBox({
   snapshot,
   hidden,
   fitsScore = false,
+  scrollsInside = false,
   readOnly = false,
   tappable = false,
 }: {
@@ -76,6 +82,12 @@ export function ScoreBox({
    * a loop's few bars, not a fixed 60% of the window of blank paper under them.
    */
   fitsScore?: boolean;
+  /**
+   * With `fitsScore`, below 768 px too: a score in page layout there (a drill,
+   * Unit 26) scrolls inside its box, or the bar being played would leave the
+   * window with nothing to bring it back. Leave it out for one line of music.
+   */
+  scrollsInside?: boolean;
   /**
    * The score is only read, under something else that plays (a recording,
    * Unit 14): the paused player's bar and beat cursor aren't drawn, since
@@ -108,7 +120,7 @@ export function ScoreBox({
         // Below 768 px the score is one line of music scrolling sideways, so the box is as tall
         // as that line (alphaTab sizes it) rather than a fixed height of blank paper under it.
         // At least as tall as the count-in number drawn over it.
-        className={`jam-score ${readOnly ? 'score-read-only ' : ''}${tappable ? 'score-tappable ' : ''}relative min-h-44 scroll-mb-[calc(7.5rem+env(safe-area-inset-bottom))] overflow-auto rounded-card shadow-card ${fitsScore ? 'md:max-h-[60dvh]' : 'md:h-[60dvh]'} md:scroll-mb-[calc(4rem+env(safe-area-inset-bottom))]`}
+        className={`jam-score ${readOnly ? 'score-read-only ' : ''}${tappable ? 'score-tappable ' : ''}relative min-h-44 scroll-mb-[calc(7.5rem+env(safe-area-inset-bottom))] overflow-auto rounded-card shadow-card ${scoreHeightClass(fitsScore, scrollsInside)} md:scroll-mb-[calc(4rem+env(safe-area-inset-bottom))]`}
       >
         <div ref={scoreRef} />
       </div>

@@ -46,6 +46,7 @@ it.each([
 it('builds the drills’ paths under free practice (Unit 26)', () => {
   expect(DRILLS_PATH).toBe('/practice/drills');
   expect(drillPath('flam-tap')).toBe('/practice/drills/flam-tap');
+  expect(drillPath('flam-tap', 'flams')).toBe('/practice/drills/flam-tap?group=flams');
   expect(drillGroupPath('flams')).toBe('/practice/drills?group=flams');
   expect(drillGroupPath(null)).toBe(DRILLS_PATH);
 });

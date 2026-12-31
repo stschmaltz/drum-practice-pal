@@ -1,12 +1,9 @@
-import { useState } from 'react';
 import { Icon } from '@/components/icons';
 import { LoadingLine } from '@/components/StatusMessages';
 import { warningNoteClass } from '@/components/styles';
-import { DEFAULT_PLAYER_OPTIONS, playerOptionsFromSettings } from '@/features/player/playerOptions';
-import { useSettings } from '@/features/settings/useSettings';
-import { waitsForNetwork } from '@/lib/network';
 import { stackGapClass } from './freeLayout';
 import { MetronomePanel } from './MetronomePanel';
+import { useOpeningOptions } from './useOpeningOptions';
 
 /**
  * /practice: free practice (Unit 23), practice with no song. A zone: each
@@ -27,13 +24,7 @@ import { MetronomePanel } from './MetronomePanel';
  * heading is drawn only in a `tall` window; the nav says where this is.
  */
 export function FreePracticePage() {
-  const settings = useSettings();
-  // Settings are waited for only before the player first opens. Opened offline on the
-  // defaults, the settings read that starts on reconnect (pending, now fetching) must
-  // not take the click off the page (checklist: a wait that comes back after the start).
-  const [opened, setOpened] = useState(false);
-  const waiting = settings.isPending && !waitsForNetwork(settings) && !opened;
-  if (!waiting && !opened) setOpened(true);
+  const settings = useOpeningOptions();
 
   return (
     <div
@@ -43,21 +34,17 @@ export function FreePracticePage() {
       <h1 className="sr-only text-2xl font-bold tracking-tight tall:not-sr-only md:text-3xl">
         Free practice
       </h1>
-      {waiting ? (
+      {settings.waiting ? (
         <LoadingLine>Loading the metronome…</LoadingLine>
       ) : (
         <>
-          {settings.isLoadingError && (
+          {settings.failed && (
             <p className={warningNoteClass}>
               <Icon name="alert" className="mt-0.5 size-4" />
               Couldn't load your settings, so the metronome is using the defaults.
             </p>
           )}
-          <MetronomePanel
-            initialOptions={
-              settings.data ? playerOptionsFromSettings(settings.data) : DEFAULT_PLAYER_OPTIONS
-            }
-          />
+          <MetronomePanel initialOptions={settings.options} />
         </>
       )}
     </div>

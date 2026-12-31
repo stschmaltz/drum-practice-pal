@@ -13,10 +13,12 @@ function Harness({
   createEngine,
   initialVisibleBars,
   readAlong,
+  pageLayout,
 }: {
   createEngine: EngineFactory;
   initialVisibleBars?: BarRange;
   readAlong?: boolean;
+  pageLayout?: boolean;
 }) {
   const { scoreRef, scrollRef, player, snapshot } = usePlayer({
     fileBytes: bytes,
@@ -24,6 +26,7 @@ function Harness({
     initialOptions: { ...DEFAULT_PLAYER_OPTIONS, drumsMuted: true },
     initialVisibleBars,
     readAlong,
+    pageLayout,
     createEngine,
   });
   return (

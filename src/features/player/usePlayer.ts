@@ -30,6 +30,11 @@ export interface UsePlayerOptions {
    * the width: changing it redraws the score and never stops, plays or reloads.
    */
   readAlong?: boolean;
+  /**
+   * Page layout at every width, with the cursor followed as ever: a score of
+   * a few bars (a drill, Unit 26) read whole, its lines wrapping down the box.
+   */
+  pageLayout?: boolean;
   /** Tests pass a fake; the default loads alphaTab lazily. */
   createEngine?: EngineFactory;
 }
@@ -65,13 +70,14 @@ export function usePlayer({
   initialOptions,
   initialVisibleBars = null,
   readAlong = false,
+  pageLayout = false,
   createEngine = loadAlphaTabEngine,
 }: UsePlayerOptions) {
   const scoreRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [player, setPlayer] = useState<PlayerService | null>(null);
   const [engineFailed, setEngineFailed] = useState(false);
-  const layout = layoutToDraw(useLayout(), readAlong);
+  const layout = layoutToDraw(useLayout(), readAlong || pageLayout);
 
   // Mount-time inputs, read once by the effect below.
   const mountInputs = useRef({

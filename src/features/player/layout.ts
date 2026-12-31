@@ -20,12 +20,12 @@ export function layoutForWidth(width: number): LayoutChoice {
 export const PAGE_LAYOUT_QUERY = `(min-width: ${PAGE_LAYOUT_MIN_REM}rem)`;
 
 /**
- * The layout the score is drawn in. `readAlong`: the score is only read, by
- * hand, under something else that plays (a recording, Unit 14). It is then in
- * page layout at every width: lines that wrap down the page and scroll with
- * the window, since nothing moves a single horizontal line along for a
- * drummer with sticks in hand. Otherwise the layout for the width.
+ * The layout the score is drawn in. `alwaysPage`: lines that wrap down the
+ * page at every width. For a score only read, by hand, under something else
+ * that plays (a recording, Unit 14), since nothing moves a single horizontal
+ * line along for a drummer with sticks in hand; and for a drill (Unit 26),
+ * whose few bars are read whole. Otherwise the layout for the width.
  */
-export function layoutToDraw(forWidth: LayoutChoice, readAlong: boolean): LayoutChoice {
-  return readAlong ? 'page' : forWidth;
+export function layoutToDraw(forWidth: LayoutChoice, alwaysPage: boolean): LayoutChoice {
+  return alwaysPage ? 'page' : forWidth;
 }

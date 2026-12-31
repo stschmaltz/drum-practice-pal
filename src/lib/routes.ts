@@ -29,11 +29,15 @@ export function asksForSignOutAnyway(state: unknown): boolean {
   );
 }
 
-/** One drill, by its key in the catalogue. */
-export const drillPath = (drillKey: string) => `${DRILLS_PATH}/${drillKey}`;
-
 /** The query parameter the list of drills keeps its group filter in. */
 export const DRILL_GROUP_PARAM = 'group';
+
+/**
+ * One drill, by its key in the catalogue. `group`: the filter the list was
+ * showing, carried along so the way back is to the same list.
+ */
+export const drillPath = (drillKey: string, group: string | null = null) =>
+  `${DRILLS_PATH}/${drillKey}${group === null ? '' : `?${DRILL_GROUP_PARAM}=${group}`}`;
 
 /** The list of drills showing one group; all of them for null. */
 export const drillGroupPath = (group: string | null) =>
