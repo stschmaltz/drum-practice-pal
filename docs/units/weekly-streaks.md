@@ -54,7 +54,7 @@ Shane, 2026-12-06: "for streaks let's also include weekly streaks." Scope and ac
 One comment, valid: the overview's summary worked its streaks out from `new Date()` at its last render, so an overview left open past a day off, or past the Monday that ends a weekly streak, went on saying a streak that had ended. Older than this change for the days; the weeks made it a second stale figure.
 
 - `VisitSummary` takes `now` from `useToday()`, as the Songs flame does.
-- What it draws when a streak has run out is decided, not "Streak: 0 days": the weeks alone while only the weekly streak runs, and no streak at all with neither (the line keeps its room). One writer for that and for the flame's title, `runningStreaksLabel`.
+- What it draws when a streak has run out is decided, not "Streak: 0 days": the weeks alone while only the weekly streak runs, and no streak at all with neither (the line keeps its room). One writer for that and for the flame's accessible name, `runningStreaksLabel`.
 - Test first: `SongOverviewPage.test.tsx`, "follows the calendar while the overview stays open", which fails on the old clock read at the Sunday step.
 - No checklist row covered "a figure worked out from the clock, read once"; one is added under "What is drawn".
 
@@ -114,3 +114,10 @@ Test:
 - e2e (`stats.spec.ts`): the latest Sunday and the Saturday before it are one Monday week and two Sunday weeks whatever day the spec runs, so the weekly line is absent, then present once Sunday is saved on Settings; the whole page is checked against the oracle in each kind of week, on the device that saved it and on a second one.
 
 Known and left (what the user sees, and how to reach it): on a device that holds its sessions but no settings (a persisted cache from which the settings were dropped, which takes three weeks without opening a song, Songs or Settings), a connection that hangs without failing leaves Stats on "Loading your stats…" for as long as the settings read hangs, where it used to draw from the cache at once. A connection that drops requests ends the wait in about 3 s, with Monday weeks; offline there is no wait. It is the uncapped first read of Accepted 20.1a, for one more query. A cap would bring back the number that changes under the reader, for a Sunday account on a slow connection.
+
+## Build for the Songs streak calendar
+
+- On day one the Songs flame reads "1 day". When both counts run it reads, for example, "3 days, 6 weeks". With no songs, practice added on Stats still counts. Offline the same cached sessions feed both the flame and its calendar.
+- `StreakBadge.tsx` reuses the Stats heatmap for 12 weeks including this week, keeping the account's week start. This keeps the map compact even after years of practice. No extra taps to play, writes or new requests.
+- While open, a session refresh or midnight updates the map and count together. Losing the last streak removes both and their listeners.
+- Verify with `StatsPage.test.tsx`, `outside-practice.spec.ts` and `stats.spec.ts`. Hover from the flame onto the map, then leave. Tap or press Enter to pin it. Focus in the calendar keeps it open when the mouse leaves. Escape returns focus from the map, and an outside press closes it.
