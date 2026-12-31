@@ -175,7 +175,7 @@ If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA 
 
 - `AGENTS.md` at the root: stack, commands, folder structure, naming and patterns. Later units update it when a pattern is set.
 - `docs/units/NN-name.md`: one handoff note per unit. Each agent appends its own section, about a page: what it did, decisions, open issues, how to verify.
-- One branch and one PR per unit; one commit per stage.
+- Use a single branch and PR for each unit unless the [practice roadmap](#running-the-practice-roadmap) requires a separate schema release. Keep one commit per stage.
 - Every stage ends green: `npm run check`, and the e2e specs for what it changed. CI runs the whole e2e suite on the PR.
 - An open issue that a stage hands to a later unit gets a line in that unit's **Carried forward** list below, with the note it came from, so a later agent doesn't have to find the issue by rereading the notes. The unit that picks an item up deletes its line.
 - Carried forward lists are kept short (AGENTS.md, Stage workflow): a question for Shane is asked in the unit's report with a recommendation, never parked as a line; nothing is carried a third time (the next Review fixes it, moves it to the Accepted section with its reason, moves it to Open human checks, or deletes it); a unit that changes a screen rewrites the lines about that screen.
@@ -1106,6 +1106,8 @@ None left (23 Review): each open issue of Build, Test and both QA rounds was fix
 
 **Dispatch one unit at a time.** Start at `/unit 24` on main after this plan lands. Use the next row only once its predecessors have merged. Each invocation owns one numbered section and the corresponding handoff under `docs/units/`. Read this brief with that section. The sizes below are estimates for briefing. Apply AGENTS.md, Stage workflow, including the overlap check and resizing. The order is for building. A drummer can always open any practice directly.
 
+**Schema release.** Workers Builds can deploy before CI updates the hosted database. For any practice unit adding schema (24, 25 and 29), follow the `week_starts_on` precedent in [docs/release.md](release.md#2-hosted-database). Keep one `/unit` invocation and one handoff. Run both PRs through AGENTS.md, How every change ships. Merge a migration-only PR from `unit-NN-schema` first, with the additive migration, its database tests and generated `src/lib/database.types.ts`. Verify the hosted `migrate` job is green on `main` for that merge. Only then merge the app PR from `unit-NN` with the updated `origin/main` integrated. A missing or failed job blocks the app release. No manual hosted push.
+
 | Run        | Deliverable at the kit                                            | Suggested size | Handoff name under `docs/units/` |
 | ---------- | ----------------------------------------------------------------- | -------------- | -------------------------------- |
 | `/unit 24` | Return to doubles at the tempo actually used                      | Full           | `24-named-practices.md`          |
@@ -1154,7 +1156,7 @@ Shane (2026-12-06): "We probably need some way to save or keep track of practice
 - **Recorded:** a session carries its practice (`free_sessions.practice_id`, null for "Just practising"); a trigger moves the practice's `last_practiced_at`
 - **Stats:** "Where the time went" has a row per practice by name and one "Free practice" for unnamed time. A "Practice tempo" section under Loop progress, in its shape: each practice with the BPM of its first and latest practice day ("100 → 112 BPM"), its time, days and a sparkline, six and then "Show all". Stated without judgement: a tempo that went down is written the same way, since slower is sometimes the exercise
 - **Rename and delete** in the chosen practice's More menu. Delete confirms inline and keeps the time: its sessions stay and count as "Free practice". That holds for a session still on its way too: one queued offline and sent after its practice was deleted on another device is refused for its practice (23503), and is then sent again under the same id with no practice, never dropped as a loop's session is when its loop is gone (Copilot on #56)
-- **Data:** `free_practices` (Data model), with a unique index on the user and the lower-cased name; `free_sessions.practice_id` references `free_practices (id, user_id)`, set to null on delete (`on delete set null (practice_id)`). RLS, revokes and column grants per AGENTS.md (insert `id, user_id, name`; update `name`; delete). Use the additive migration path in AGENTS.md. CI applies it on merge. No manual hosted push. Types regenerated; `tests/db` covers RLS, grants, the unique name, the set-null and the trigger
+- **Data:** `free_practices` (Data model), with a unique index on the user and the lower-cased name; `free_sessions.practice_id` references `free_practices (id, user_id)`, set to null on delete (`on delete set null (practice_id)`). RLS, revokes and column grants per AGENTS.md (insert `id, user_id, name`; update `name`; delete). Follow the [schema release](#running-the-practice-roadmap) for both changes. `tests/db` covers RLS, grants, the unique name, the set-null and the trigger.
 
 **Walk-throughs** (from the app open on Songs)
 
@@ -1193,7 +1195,7 @@ None yet.
 
 ### 25 Backing grooves
 
-**Build brief.** Full, shared player and new recorded setting. Build after 24 because groove recall belongs to a named practice. Read AGENTS.md sections Supabase, Player, Count-in, Free practice, Practice sessions and progress, and PWA and offline. Include both issues under Carried forward in the first tests. Leave timed steps and guided variations to 27 and 31.
+**Build brief.** Full, shared player and new recorded setting. Build after 24 because groove recall belongs to a named practice. Read AGENTS.md sections Supabase, Player, Count-in, Free practice, Practice sessions and progress, and PWA and offline. Follow the [schema release](#running-the-practice-roadmap) for `free_sessions.groove`. Include both issues under Carried forward in the first tests. Leave timed steps and guided variations to 27 and 31.
 
 Part of Shane's free practice request (2026-12-06): "with this metronome I'd love to include 'backing tracks' where you can choose something in the background… like 'basic funk backing'… with guitar pro tabs it sounds fun with the midi so we just need that… Whatever grooves you can get."
 
@@ -1356,7 +1358,7 @@ None yet.
 
 **What it does for a drummer, and what it can't.** Practice starts sooner. One choice restores the order, cues and intended sources. A saved position only says where to offer a return. It cannot prove completion or reconstruct a take.
 
-**Build brief.** Full. Read AGENTS.md sections Supabase, App shell, auth and data hooks, PWA and offline, Sign-in and sign-out. Extend `src/features/routines/` and the query cache. See Data model for the two proposed tables. Keep player ownership with Unit 28.
+**Build brief.** Full. Read AGENTS.md sections Supabase, App shell, auth and data hooks, PWA and offline, Sign-in and sign-out. Extend `src/features/routines/` and the query cache. Follow the [schema release](#running-the-practice-roadmap) for the two tables in Data model. Keep player ownership with Unit 28.
 
 - Offer Save on the draft with an editable suggested name. In Routines show saved names, step count and planned minutes. Label untimed steps separately. Allow edit, reorder, duplicate and confirmed delete. No routine is required for normal practice.
 - Save a parent and its ordered steps atomically with stable IDs and a revision check. A lost response and retry must not duplicate rows. On stale save keep the local draft, offer reload or save a copy. Never modify a song, loop, named practice or previous session through routine edits.
@@ -1657,7 +1659,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 | alphaTab loop seam artifacts                                       | Listen in 01; report upstream if drums are affected                    |
 | Count-in drift                                                     | AudioContext scheduling; pure scheduler tests; human check             |
 | Songsterr export variation                                         | Test real exports locally in 04; null drum track handled               |
-| Agent drift from earlier patterns                                  | `AGENTS.md`, handoff notes, one PR per unit, Review tidies every unit  |
+| Agent drift from earlier patterns                                  | `AGENTS.md`, handoff notes, Review of each PR and its release order    |
 | Two devices edit one loop offline                                  | Last write wins on `updated_at`; sessions append-only                  |
 | Copyrighted tabs committed                                         | Synthetic fixtures in git; real exports gitignored                     |
 | Repeats in a file (a bar plays more than once)                     | Repeat fixture (`repeats.gp`, 08); ranges and current bar tested on it |
