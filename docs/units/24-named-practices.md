@@ -72,3 +72,7 @@ The new Playwright case in `tests/e2e/named-practices.spec.ts` failed on the QA 
 ## QA after fixes
 
 **PASS.** Rechecked the two similar names offline in fresh Chromium contexts at 390 x 844, 820 x 1180 and 1440 x 900. Each size used its own viewport throughout. All showed the complete choices before selection. After choosing each in turn, the full active name was readable, Play remained in view and there was no horizontal overflow. See the [phone](24-shots/phone-verified.png), [tablet](24-shots/tablet-verified.png) and [desktop](24-shots/desktop-verified.png). The major issue is closed. The two-week human check is still open.
+
+## Readability
+
+Grouped the row width and label clipping checks in `usePracticeRow`. The picker now keeps the delete action beside the other edits, and rename reuses the name lookup while ignoring the current practice. Click recall selects a complete ending or the whole working setting without type assertions. Layout, focus, attribution and tempo rules are unchanged.

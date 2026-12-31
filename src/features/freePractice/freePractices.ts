@@ -27,8 +27,11 @@ export function practiceName(raw: string) {
   return name && [...name].length <= FREE_PRACTICE_NAME_MAX_LENGTH ? name : null;
 }
 
-export function matchingPractice(list: readonly FreePractice[], name: string) {
-  return list.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+export function matchingPractice(list: readonly FreePractice[], name: string, exceptId?: string) {
+  const normalized = name.trim().toLowerCase();
+  return list.find(
+    (practice) => practice.id !== exceptId && practice.name.toLowerCase() === normalized,
+  );
 }
 
 // The device may still own a copy during replay. The database wins once
@@ -58,17 +61,18 @@ export function recentPractices(list: readonly FreePractice[], sessions: readonl
 }
 
 export function recallSetting(row: FreeSession): FreeSetting {
-  const ended =
-    row.last_click_bpm != null &&
-    row.last_click_beats_per_bar != null &&
-    row.last_click_beat_unit != null;
-  const meter = offeredMeter(
-    ended
-      ? { beatsPerBar: row.last_click_beats_per_bar!, beatUnit: row.last_click_beat_unit! }
-      : { beatsPerBar: row.beats_per_bar, beatUnit: row.beat_unit },
-  );
+  // A legacy or incomplete ending must fall back as a whole to the working setting.
+  const {
+    last_click_bpm: bpm,
+    last_click_beats_per_bar: beatsPerBar,
+    last_click_beat_unit: beatUnit,
+  } = row;
+  const hasEnding = bpm != null && beatsPerBar != null && beatUnit != null;
+  const meter = hasEnding
+    ? { beatsPerBar, beatUnit }
+    : { beatsPerBar: row.beats_per_bar, beatUnit: row.beat_unit };
   return {
-    bpm: clampBpm(ended ? row.last_click_bpm! : row.bpm),
-    meter: meter ?? DEFAULT_FREE_METER,
+    bpm: clampBpm(hasEnding ? bpm : row.bpm),
+    meter: offeredMeter(meter) ?? DEFAULT_FREE_METER,
   };
 }

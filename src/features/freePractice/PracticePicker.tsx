@@ -29,6 +29,7 @@ const suggestions = [
   'Fills',
   'Time',
 ];
+
 interface Props {
   list: FreePractice[];
   active: FreePractice | null;
@@ -45,24 +46,17 @@ export function PracticePicker({ list, active, choose }: Props) {
   // A save can outlive the picker when the drummer leaves and returns.
   const pending = useIsMutating({ mutationKey: practiceKeys.writes(useSignedInUser().id) });
   const busy = write.isPending || pending > 0;
-  const region = useRef<HTMLDivElement>(null);
-  const [limit, setLimit] = useState(3);
-  const [clipping, setClipping] = useState<'none' | 'active' | 'other'>('none');
+  const writable = online && !busy;
+  const editing = panel === 'rename' || panel === 'new';
+  const duplicate = panel === 'rename' && !!matchingPractice(list, draft, active?.id);
+  const { region, shown, showAllButton, showActiveName } = usePracticeRow(list, active, panel);
   const field = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    const box = region.current;
-    if (!box || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      setLimit(Math.max(2, Math.floor(box.clientWidth / 104)));
-    });
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, []);
-  useLayoutEffect(() => {
     if (panel === 'new' || panel === 'rename') field.current?.focus();
     else if (panel) region.current?.querySelector<HTMLElement>('[data-expanded]')?.focus();
-  }, [panel]);
+  }, [panel, region]);
+
   function open(next: Panel) {
     if (busy) return;
     write.reset();
@@ -71,16 +65,19 @@ export function PracticePicker({ list, active, choose }: Props) {
     if (next === 'new') setNewId(randomUuid());
     setPanel(next);
   }
+
   function close() {
     setPanel(null);
     write.reset();
     trigger.current?.focus({ preventScroll: true });
   }
+
   function pick(id: string | null, naming = false) {
     if (busy) return;
     choose(id, naming);
     if (panel) close();
   }
+
   function save(raw: string) {
     if (!isOnline() || busy) return;
     const name = practiceName(raw);
@@ -107,34 +104,21 @@ export function PracticePicker({ list, active, choose }: Props) {
       write.mutate({ kind: 'rename', id: active.id, name }, { onSuccess: close });
     }
   }
+
+  function removePractice() {
+    if (!active || !writable || !isOnline()) return;
+    write.mutate(
+      { kind: 'delete', id: active.id },
+      {
+        onSuccess: () => {
+          choose(null, false);
+          close();
+        },
+      },
+    );
+  }
+
   if ((panel === 'rename' || panel === 'delete') && editingId !== active?.id) setPanel(null);
-  const recent = list.slice(0, limit);
-  if (active && !recent.some((p) => p.id === active.id)) recent[recent.length - 1] = active;
-  const shown = panel === 'all' ? list : recent;
-  // Count alone cannot tell whether the names can be distinguished on a touch
-  // screen. Measure the rendered labels again after a rename, resize or font change.
-  useLayoutEffect(() => {
-    const box = region.current;
-    if (!box || typeof ResizeObserver === 'undefined') return;
-    const labels = Array.from(box.querySelectorAll<HTMLElement>('[data-practice-label]'));
-    const measure = () => {
-      const clipped = labels.filter((label) => label.scrollHeight > label.clientHeight);
-      setClipping(
-        clipped.some((label) => label.dataset.practiceLabel === active?.id)
-          ? 'active'
-          : clipped.length
-            ? 'other'
-            : 'none',
-      );
-    };
-    const observer = new ResizeObserver(measure);
-    labels.forEach((label) => observer.observe(label));
-    return () => observer.disconnect();
-  }, [active, list, panel, limit]);
-  const duplicate =
-    panel === 'rename' && list.some((p) => p.id !== active?.id && matchingPractice([p], draft));
-  const editing = panel === 'rename' || panel === 'new';
-  const writable = online && !busy;
   return (
     <div ref={region} role="group" aria-label="Working on" className="min-w-0 text-sm">
       <div className="flex items-center gap-1">
@@ -148,7 +132,7 @@ export function PracticePicker({ list, active, choose }: Props) {
         >
           Just practising
         </button>
-        {(list.length > limit || panel === 'all' || (list.length > 0 && clipping !== 'none')) && (
+        {showAllButton && (
           <button
             type="button"
             className={quietButtonClass}
@@ -222,7 +206,7 @@ export function PracticePicker({ list, active, choose }: Props) {
           ))}
         </div>
       )}
-      {active && clipping === 'active' && panel !== 'all' && (
+      {active && showActiveName && (
         <p aria-hidden="true" className="mt-1 text-center font-medium wrap-anywhere">
           {active.name}
         </p>
@@ -295,18 +279,7 @@ export function PracticePicker({ list, active, choose }: Props) {
             type="button"
             className={dangerButtonClass}
             disabled={!writable}
-            onClick={() => {
-              if (writable && isOnline())
-                write.mutate(
-                  { kind: 'delete', id: active.id },
-                  {
-                    onSuccess: () => {
-                      choose(null, false);
-                      close();
-                    },
-                  },
-                );
-            }}
+            onClick={removePractice}
           >
             Delete
           </button>
@@ -318,4 +291,54 @@ export function PracticePicker({ list, active, choose }: Props) {
       {write.isError && <ErrorAlert>Couldn't save this change. Try again.</ErrorAlert>}
     </div>
   );
+}
+
+function usePracticeRow(list: FreePractice[], active: FreePractice | null, panel: Panel | null) {
+  const region = useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = useState(3);
+  const [clipping, setClipping] = useState<'none' | 'active' | 'other'>('none');
+
+  useLayoutEffect(() => {
+    const box = region.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      setLimit(Math.max(2, Math.floor(box.clientWidth / 104)));
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+
+  // Keep the selected practice visible even if it falls outside the recent choices.
+  const recent = list.slice(0, limit);
+  if (active && !recent.some((p) => p.id === active.id)) recent[recent.length - 1] = active;
+  const shown = panel === 'all' ? list : recent;
+
+  // Count alone cannot tell whether the names can be distinguished on a touch
+  // screen. Measure the rendered labels again after a rename, resize or font change.
+  useLayoutEffect(() => {
+    const box = region.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const labels = Array.from(box.querySelectorAll<HTMLElement>('[data-practice-label]'));
+    const measure = () => {
+      const clipped = labels.filter((label) => label.scrollHeight > label.clientHeight);
+      setClipping(
+        clipped.some((label) => label.dataset.practiceLabel === active?.id)
+          ? 'active'
+          : clipped.length
+            ? 'other'
+            : 'none',
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    labels.forEach((label) => observer.observe(label));
+    return () => observer.disconnect();
+  }, [active, list, panel, limit]);
+
+  return {
+    region,
+    shown,
+    showAllButton:
+      list.length > limit || panel === 'all' || (list.length > 0 && clipping !== 'none'),
+    showActiveName: clipping === 'active' && panel !== 'all',
+  };
 }
