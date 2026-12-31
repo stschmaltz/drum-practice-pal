@@ -10,7 +10,15 @@ import type { Meter } from './countIn';
 import type { LayoutChoice } from './layout';
 import type { MetronomeVoice } from './metronomeSounds';
 
+/** Whether this file can contribute a part, before the player's own mix. */
+export interface TrackPlayback {
+  percussion: boolean;
+  playable: boolean;
+}
+
 export type EngineEvents = {
+  /** Generated notes, before adding the metronome. Indexed by score track. */
+  trackPlayback: readonly TrackPlayback[];
   /** The score parsed. Fires once per load. */
   scoreLoaded: {
     barCount: number;

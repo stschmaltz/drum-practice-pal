@@ -33,8 +33,16 @@ const CRASH = 57;
 
 const stub = vi.hoisted(() => {
   const drumChannel = 9;
-  const guitar = { index: 0, playbackInfo: { primaryChannel: 0, secondaryChannel: 1, volume: 16 } };
-  const bass = { index: 1, playbackInfo: { primaryChannel: 2, secondaryChannel: 3, volume: 12 } };
+  const guitar = {
+    index: 0,
+    staves: [],
+    playbackInfo: { primaryChannel: 0, secondaryChannel: 1, volume: 16 },
+  };
+  const bass = {
+    index: 1,
+    staves: [],
+    playbackInfo: { primaryChannel: 2, secondaryChannel: 3, volume: 12 },
+  };
   const drums = {
     index: 2,
     playbackInfo: { primaryChannel: drumChannel, secondaryChannel: drumChannel, volume: 16 },

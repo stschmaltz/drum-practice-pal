@@ -22,7 +22,7 @@ import { countsInEveryRepeat, meterAtBar, type Meter } from './countIn';
 import { startCountIn } from './countInRunner';
 import { createEmitter, type Handler } from './emitter';
 import type { LayoutChoice } from './layout';
-import type { PlayerEngine, WindowRect } from './playerEngine';
+import type { PlayerEngine, TrackPlayback, WindowRect } from './playerEngine';
 import { isSameVoice, type MetronomeVoice } from './metronomeSounds';
 import {
   clampSongVolume,
@@ -96,7 +96,7 @@ export function isSameBarRange(a: BarRange | null, b: BarRange | null): boolean 
 }
 
 /** One track in the mixer: by index, with its name and the mute the user chose for it. */
-export interface TrackMix {
+export interface TrackMix extends Partial<TrackPlayback> {
   index: number;
   name: string;
   /**
@@ -285,6 +285,9 @@ export class PlayerService {
   private playCalledOff = false;
   /** The loaded score's track names, by index; empty until it has loaded. */
   private trackNames: readonly string[] = [];
+  private trackPlayback: readonly TrackPlayback[] = [];
+  /** Until a new engine start, even a late worker reply cannot undo Reveal. */
+  private revealPaused = false;
   /** The engine was last sent Drums only's mutes, which it keeps until every track is sent again. */
   private engineHoldsDrumsOnly = false;
   private soundFontRequested = false;
@@ -337,6 +340,8 @@ export class PlayerService {
     this.lastTick = null;
     this.pendingSeek = null;
     this.trackNames = [];
+    this.trackPlayback = [];
+    this.revealPaused = false;
     this.update({
       status: 'loading',
       error: null,
@@ -406,6 +411,20 @@ export class PlayerService {
       this.haltRequested = true;
       this.engine.pause();
     }
+  }
+
+  /**
+   * Freeze the bar for First listen. A direct Play can still look ready until
+   * the worker answers. Send the pause even then, before changing the mix.
+   */
+  pauseForReveal(): void {
+    if (this.disposed || !this.isLoaded()) return;
+    this.haltRequested = true;
+    this.revealPaused = true;
+    this.stopCountInClicks();
+    this.engine.pause();
+    this.update({ status: 'ready', countIn: null });
+    this.wakeLock.setActive(false);
   }
 
   togglePlay(): void {
@@ -784,6 +803,11 @@ export class PlayerService {
       });
       this.applyMutes();
     });
+    engine.on('trackPlayback', (tracks) => {
+      if (this.disposed) return;
+      this.trackPlayback = tracks;
+      this.update(this.tracksPatch());
+    });
     engine.on('ticksReady', ({ bars }) => {
       if (this.disposed) return;
       this.bars = bars;
@@ -806,6 +830,10 @@ export class PlayerService {
       if (this.disposed) return;
       if (this.snapshot.status === 'error') return;
       if (this.snapshot.status === 'loading' && !playing) return;
+      if (playing && this.revealPaused) {
+        this.engine.pause();
+        return;
+      }
       // Before a repeat's count-in alphaTab stops at the end of the pass; that isn't a pause.
       if (this.snapshot.status === 'countingIn' && !playing) return;
       // The answer to a play() the service has since called off (a loop switched just
@@ -817,6 +845,7 @@ export class PlayerService {
       this.wakeLock.setActive(playing);
     });
     engine.on('position', ({ tick, seek }) => {
+      if (this.revealPaused && !seek) return;
       if (this.disposed || this.isOutsideRange(tick) || this.isStaleAfterSeek(tick)) return;
       this.lastTick = tick;
       const barIndex = barIndexAtTick(this.bars, tick);
@@ -973,6 +1002,7 @@ export class PlayerService {
 
   /** Every engine.play() goes through here. */
   private startEngine(): void {
+    this.revealPaused = false;
     this.playCalledOff = false;
     this.engine.play();
   }
@@ -1090,13 +1120,20 @@ export class PlayerService {
       name: name.trim() || `Track ${index + 1}`,
       muted: this.mutedTracks.get(index) ?? false,
       drums: index === this.drumTrackIndex,
+      ...this.trackPlayback[index],
     }));
     const current = this.snapshot.tracks;
     const same =
       tracks.length === current.length &&
       tracks.every((track, index) => {
         const was = current[index];
-        return was?.name === track.name && was.muted === track.muted && was.drums === track.drums;
+        return (
+          was?.name === track.name &&
+          was.muted === track.muted &&
+          was.drums === track.drums &&
+          was.percussion === track.percussion &&
+          was.playable === track.playable
+        );
       });
     return same ? {} : { tracks };
   }

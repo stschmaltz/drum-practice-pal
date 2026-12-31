@@ -403,3 +403,18 @@ describe('PlayerService count-in options', () => {
     expect(clicks.unlock).toHaveBeenCalledTimes(1);
   });
 });
+
+it('Reveal cancels the count-in and ignores a stale playing event through the next count-in', () => {
+  const { engine, service } = setupCountIn();
+  service.play();
+  service.pauseForReveal();
+  vi.advanceTimersByTime(START_DELAY_MS + BAR_MS);
+  expect(engine.play).not.toHaveBeenCalled();
+  expect(service.getSnapshot().status).toBe('ready');
+  service.play();
+  enginePlays(engine);
+  expect(service.getSnapshot().status).toBe('countingIn');
+  vi.advanceTimersByTime(START_DELAY_MS + BAR_MS);
+  enginePlays(engine);
+  expect(service.getSnapshot().status).toBe('playing');
+});
