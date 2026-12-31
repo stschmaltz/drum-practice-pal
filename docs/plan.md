@@ -1149,7 +1149,7 @@ Shane (2026-12-06): "We probably need some way to save or keep track of practice
 **Scope**
 
 - **"Working on", the first thing on the Free practice page:** a row of the practices practised most recently (as many as fit one line: about three on a phone), the chosen one marked (the `selected` tokens), then "Just practising", "All" when there are more than fit, and "New". One tap switches. It is on the page, not behind a menu, so what the time is about to be counted under is read before Play is pressed. The page opens on the practice practised last, or "Just practising"
-- **A practice is a name and nothing else.** "New" opens a form in the page: one field, and a fixed list of suggestions as one-tap choices ("Single strokes", "Double strokes", "Paradiddles", "Flams", "Grooves", "Fills", "Time") that save at once, because typing with sticks in hand is the slowest step on the page. A name that matches an existing practice (case ignored) chooses that one. Online only, as a new loop is; the id comes from the form and a 23505 on it is "already saved"
+- **A practice is a name and nothing else.** "New" opens a form in the page: one field, and a fixed list of suggestions as one-tap choices ("Single strokes", "Double strokes", "Paradiddles", "Flams", "Grooves", "Fills", "Time") that save at once, because typing with sticks in hand is the slowest step on the page. A name that matches an existing practice (case ignored) chooses that one. Creation is online only. Reuse the form id on retry. After a unique conflict (23505), resolve the owned row before selecting it. For a name collision with a different id, choose the existing practice and attribute the open session to its actual id. If unresolved, keep the current session and offer retry.
 - **Its tempo comes back by itself.** Choosing a practice sets the BPM and meter to those of its last session, which are the ones most of that session was played at: tomorrow opens at the tempo that was worked at, not the one tried for ten seconds at the end. Nothing is stored on the practice for this and there is no settings write to queue. A practice with no session yet keeps what the page has
 - **"Last time"**, one line under the BPM for the chosen practice: "Last time: 100 BPM · 12 min · 3 days ago". Its History opens under it: one row per day with the time and the BPM most of the day was played at (`historyDays`' rule, by whole BPM as the tracker banks a free session, never by percent), ten rows and then "Show all"
 - **Naming after starting:** "New" while "Just practising" is playing makes the new practice current and carries the open session over to it (one rule in the tracker, with a test), so the minutes already played go with the name. Switching between two named practices ends one session and opens the next, as changing loop does; the click carries on at the new practice's tempo
@@ -1165,7 +1165,7 @@ Shane (2026-12-06): "We probably need some way to save or keep track of practice
 - _A first practice, sticks in hand:_ New (1), "Paradiddles" (2): saved and chosen, no typing. Play (3)
 - _Started without thinking, five minutes in:_ New, "Fills": the five minutes go with it
 - _A lesson's own name:_ New, type "Doubles (Jon Wooten)", Save
-- _Offline:_ every saved practice is in the row and plays; "New" is off with its note, and time played meanwhile counts as free practice
+- _Offline:_ cached practices are available in the row or under "All". "New" is off with its note. Queue time under the chosen practice, or unnamed for "Just practising".
 - _Never names anything:_ "Just practising" is a whole way to use the page, and nothing ever asks for a name
 
 **Acceptance:**
@@ -1176,7 +1176,7 @@ Shane (2026-12-06): "We probably need some way to save or keep track of practice
 - "Last time", History and Stats' "Practice tempo" agree with the practice's sessions in the database (the seed gains practices)
 - "Just practising" works exactly as Unit 23 and nothing prompts for a name
 
-**Test focus:** the tracker (switching practice, naming while playing); which settings a practice opens at (ties, one short session, none); the name match; each stats module; `tests/db`; e2e for make, choose, practise and read back at each size. **QA focus:** thirty practices; a 60-character name in the row on a phone; switching mid-click; two devices. **Human check:** a fortnight of warm-ups: is the row's order right, does opening at the most-played tempo feel right, are the suggestions the right ones.
+**Test focus:** the tracker (switching practice, naming while playing); which settings a practice opens at (ties, one short session, none); the name match (race two devices creating the same name and verify the winning id on both sessions); each stats module; `tests/db`; e2e for make, choose, practise and read back at each size. **QA focus:** thirty practices; a 60-character name in the row on a phone; switching mid-click; two devices. **Human check:** a fortnight of warm-ups: is the row's order right, does opening at the most-played tempo feel right, are the suggestions the right ones.
 
 **Not in this unit, and why**
 
@@ -1184,7 +1184,7 @@ Shane (2026-12-06): "We probably need some way to save or keep track of practice
 - Notes, tags or folders on a practice: the name is enough until thirty practices say otherwise
 - A target tempo, or "Mark finished": a rudiment is never finished, and a goal to set is a chore until someone asks for it
 - "Not practised lately" for practices: a rudiment dropped on purpose would nag
-- Making a practice offline: its sessions reference it, so the two queued writes would need an order; time played offline counts unnamed. Revisit if Shane names things at the jam space
+- Making a practice offline: its sessions reference it, so the two queued writes would need an order. A drummer without a cached practice can play unnamed. Revisit if Shane names things at the jam space
 - A practice tied to a song: songs have loops for that
 
 **Decided by the agent.** Recall the most-played tempo over the last dial setting (principle 1). Suggestions and the unnamed path beat mandatory naming (principle 3). Bet 11 in product-evidence.md covers whether the remembered click earns a return visit. **Open questions for Shane.** None blocking.
@@ -1229,7 +1229,7 @@ Part of Shane's free practice request (2026-12-06): "with this metronome I'd lov
 
 **Acceptance:**
 
-- Every groove in the catalogue loads and loops without a stray bar at every size. The controls, restored tempo, player and saved BPM agree at both limits. For 140 BPM allow 35–240, for 60 BPM allow 30–120. Check the displayed beat unit against the actual click in compound meters.
+- Every groove in the catalogue loads and loops without a gap or a stray bar at every size. The controls, restored tempo, player and saved BPM agree at both limits. For 140 BPM allow 35–240, for 60 BPM allow 30–120. Check the displayed beat unit against the actual click in compound meters.
 - With an audible band and the click off, time counts. With both silent, show the silence notice and record nothing. Test the transition both ways during playback.
 - The groove's drums are muted on open, and Mute drums, Drums only, Song volume, the count-in and the metronome switch act on it as on a song
 - Select the groove by total playing time, including click alone as its own choice. Within that choice use the most-played BPM and meter pair. Later wins each tie. With 20 seconds at 90 and 20 at 95 on A followed by 30 at 150 on B, save A at 95, and recall it on the next visit. Preserve the full 70 seconds.
