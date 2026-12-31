@@ -6,6 +6,8 @@ When an outside review finds something this list doesn't cover, add a row for th
 
 ## How to apply it
 
+For a workflow change, trace each affected instruction from the command to every delegated agent. Check the branch used for comparison, stage order and exit conditions agree. In #68 the command required a separate Readability pass and comparison to the parent while the agents still assumed the old sequence and main.
+
 Don't read the diff top to bottom against the list. First list the stateful pieces the unit added or changed: hooks, services, components with handlers, engine listeners, mutations, migrations. Then take each piece through every row that applies. A row that applies with no test proving it is a finding.
 
 ## 1. Interleavings: what else can happen while this is in flight?

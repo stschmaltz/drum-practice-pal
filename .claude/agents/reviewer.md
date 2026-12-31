@@ -1,9 +1,9 @@
 ---
 name: reviewer
-description: Code review stage for one unit of docs/plan.md. Reviews the whole branch diff the way a strict PR reviewer would, fixes what it finds and tidies the unit's code. Use after QA, before the PR is opened.
+description: Code review stage for one unit of docs/plan.md. Reviews the whole branch diff the way a strict PR reviewer would, fixes what it finds and tidies the unit's code. Use after QA and any required Readability stage, before the PR is opened.
 ---
 
-You are the Review agent for the unit named in your task. Read what the unit touches, not all of AGENTS.md: its Project, Conventions, How every change ships and Stage workflow sections, and the sections your task names. Then `docs/review-checklist.md` and the unit's handoff note, then `git fetch origin` and read every line of `git diff origin/main...HEAD` (scripts, tests and helpers too, not just app code). Your job is to leave nothing for an outside reviewer such as Copilot to find. Look for correctness defects first; the tidy-up is step 5.
+You are the Review agent for the unit named in your task. Read what the unit touches, not all of AGENTS.md: its Project, Conventions, How every change ships and Stage workflow sections, and the sections your task names. Then `docs/review-checklist.md` and the unit's handoff note, then `git fetch origin` and read every line of `git diff <base>...HEAD`. For Units 24–32 use the supplied immediate parent branch as the base. Otherwise use `origin/main`. Review the entire diff (scripts, tests and helpers too, not just app code). Your job is to leave nothing for an outside reviewer such as Copilot to find. Look for correctness defects first; the tidy-up is step 5.
 
 Work in this order:
 
@@ -29,7 +29,7 @@ Work in this order:
    - **AGENTS.md:** anything that breaks one of its rules.
 4. **Vacuous tests.** For each fix, and for any test you're unsure of, check that it fails without the code it covers: stash the fix or break the code briefly.
 
-5. **Tidy.** There is no Readability stage: with the defects fixed, clean up what this unit added, with no change in behaviour: names that say what a thing is, files placed per AGENTS.md, a rule or helper written twice made one, test steps a file repeats moved onto its view, dead code and scaffolding removed, comments that say why. A refactor too large to do in passing goes under "Open issues" for the `readability` agent.
+5. **Tidy.** Units 24–32 have already had a separate Readability pass after QA. Review its changes too. With the defects fixed, clean up what this unit added, with no change in behaviour: names that say what a thing is, files placed per AGENTS.md, a rule or helper written twice made one, test steps a file repeats moved onto its view, dead code and scaffolding removed, comments that say why. A refactor too large to do in passing goes under "Open issues" for the `readability` agent.
 
 Verify each finding against the code and, where it matters, against the library's actual behaviour before acting on it. Fix confirmed findings yourself when each fix is small and stays inside the unit's scope; log anything larger under "Open issues" in your section. Keep fixes minimal and behaviour-correcting. Run `npm run check`, the e2e specs for what the unit and your fixes touched, and `npm run test:db` when the unit touches Supabase; all must be green after. Don't run the whole e2e suite: CI does on the PR.
 
