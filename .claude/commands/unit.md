@@ -7,7 +7,7 @@ Run Unit $ARGUMENTS from docs/plan.md through the pipeline. You are the orchestr
 
 The PR steps here (8 on) are how every change on this project ships, unit or not: see "How every change ships" in AGENTS.md.
 
-For Units 24–32 the [January stack](../../docs/plan.md#running-the-practice-roadmap) overrides the base, overlap and merge instructions. Use the immediate parent for the diff and for updates between stages. Include a “Decisions for Shane” section and unchecked kit tests in each PR. Leave it open after review and green CI. Continue without waiting for kit checks. Never merge, deploy or change hosted data.
+For Units 24–32 the [January stack](../../docs/plan.md#running-the-practice-roadmap) overrides the base, overlap and merge instructions. Use the immediate parent for the diff and for updates between stages. Include a “Decisions for Shane” section and unchecked kit tests in each PR. Leave it open after review and green CI. For every unit in this stack, delegate full QA at phone, tablet and desktop sizes, then a separate readability pass with no behaviour changes, then final Review. Request and confirm Copilot review on each PR, verify and address every comment, resolve the threads and check CI on the final head before advancing. Continue without waiting for kit checks. Never merge, deploy or change hosted data.
 
 1. **Pick the size** (AGENTS.md, Stage workflow: Small, Standard or Full) and tell me in one line which and why. Check that no open branch or PR changes the same feature folders or tables; if one does, say so and stop.
 2. `git fetch origin`, then create and switch to branch `unit-$ARGUMENTS` from `origin/main`. Before each later stage starts, fetch again and merge `origin/main` if it has moved.

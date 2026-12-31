@@ -539,7 +539,7 @@ From 23 QA fix round 1. Any other screen that must be one window copies this: `f
 
 ## How every change ships
 
-**Practice stack exception (Shane, 2026-12-31).** For the January roadmap revision and Units 24–32, follow [the stack instructions](docs/plan.md#running-the-practice-roadmap) in place of the usual base, overlap and merge steps below. Compare each branch with its immediate parent. Keep the stage checks and Copilot review. Leave every PR open, including #66 and the independent calendar test fix. No agent merges, deployments, hosted migrations or live data changes.
+**Practice stack exception (Shane, 2026-12-31).** For the January roadmap revision and Units 24–32, follow [the stack instructions](docs/plan.md#running-the-practice-roadmap) in place of the usual base, overlap and merge steps below. Compare each branch with its immediate parent. Keep the stage checks and Copilot review. For every unit in this stack, delegate full QA at phone, tablet and desktop sizes, then a separate readability pass with no behaviour changes, then final Review. Request and confirm Copilot review on each PR, verify and address every comment, resolve the threads and check CI on the final head before advancing. Leave every PR open, including #66 and the independent calendar test fix. No agent merges, deployments, hosted migrations or live data changes.
 
 Every change to this repo ships the way `/unit` (`.claude/commands/unit.md`) ships a unit, whether or not it is a unit: a fix, a dependency upgrade, a Dependabot or code-scanning alert, a docs or agent change. The work is finished when it is merged and GitHub shows the result, not when it passes locally, and none of these steps is a question for Shane:
 
@@ -569,7 +569,7 @@ Between two sizes take the smaller. A stage that finds the change is bigger than
 - **Build** builds the change and writes the tests that prove each acceptance criterion, the failing test first. At Small and Standard these are the unit's tests.
 - **Test** (Full only) doesn't prove the criteria again. It attacks the risky pieces: interleavings, gates, and every way the unit could record what didn't happen or lose what did.
 - **QA** runs the app, tries to break it and judges it as a product (`docs/product.md`).
-- **Review** reads the whole branch diff against the checklist, and does the clean-up that used to be a Readability stage of its own: naming, file placement, copies made into one helper, dead code out, with no change in behaviour. The `readability` agent is for a refactor Shane asks for, or one Review hands off as too large to do in passing.
+- **Review** reads the whole branch diff against the checklist, and does the clean-up that used to be a Readability stage of its own: naming, file placement, copies made into one helper, dead code out, with no change in behaviour. Outside the January stack, the `readability` agent is for a refactor Shane asks for, or one Review hands off as too large to do in passing.
 
 **Keeping a cycle short:**
 
