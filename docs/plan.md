@@ -114,30 +114,31 @@ The following tables are owned by `user_id` with row-level security (`song_sessi
 
 **free_sessions** (Unit 23: free practice time, with no song)
 
-| Field                    | Type        | Notes                                                                                                                |
-| ------------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------- |
-| id                       | uuid        | PK, generated client-side so offline writes are idempotent                                                           |
-| user_id                  | uuid        | FK auth.users                                                                                                        |
-| started_at               | timestamptz |                                                                                                                      |
-| duration_seconds         | int         | Sounding time only                                                                                                   |
-| bpm                      | int         | Most-played BPM and meter pair, later on ties. From 25 choose within the most-played backing, including click alone. |
-| beats_per_bar, beat_unit | int         | The meter of that same setting                                                                                       |
-| practice_id              | uuid, null  | Unit 24: FK; null for "Just practising", and set to null when the practice is deleted                                |
-| groove                   | text, null  | Unit 25: the groove most of it was played to; null for the click alone                                               |
+| Field                                                          | Type          | Notes                                                                                                                                       |
+| -------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| id                                                             | uuid          | PK, generated client-side so offline writes are idempotent                                                                                  |
+| user_id                                                        | uuid          | FK auth.users                                                                                                                               |
+| started_at                                                     | timestamptz   |                                                                                                                                             |
+| duration_seconds                                               | int           | Sounding time only                                                                                                                          |
+| bpm                                                            | int           | Most-played BPM and meter pair, later on ties. From 25 choose within the most-played backing, including click alone.                        |
+| beats_per_bar, beat_unit                                       | int           | The meter of that same setting                                                                                                              |
+| last_click_bpm, last_click_beats_per_bar, last_click_beat_unit | int, nullable | Unit 24. Last sounding click-only setting for named practice recall. All absent or all present with the same bounds as the session setting. |
+| practice_id                                                    | uuid, null    | Unit 24: FK; null for "Just practising", and set to null when the practice is deleted                                                       |
+| groove                                                         | text, null    | Unit 25: the groove most of it was played to; null for the click alone                                                                      |
 
 **free_practices** (Unit 24: something worked on in free practice)
 
-| Field                  | Type                  | Notes                                                                                                                        |
-| ---------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| id                     | uuid                  | PK, generated client-side so a save pressed again can't add it twice                                                         |
-| user_id                | uuid                  | FK auth.users                                                                                                                |
-| name                   | text                  | "Doubles (Jon Wooten)"; unique per user, case ignored. All a practice is: its tempo, meter and groove are its last session's |
-| last_practiced_at      | timestamptz, nullable | Set by a trigger from its sessions                                                                                           |
-| created_at, updated_at | timestamptz           |                                                                                                                              |
+| Field                  | Type                  | Notes                                                                                                |
+| ---------------------- | --------------------- | ---------------------------------------------------------------------------------------------------- |
+| id                     | uuid                  | PK, generated client-side so a save pressed again can't add it twice                                 |
+| user_id                | uuid                  | FK auth.users                                                                                        |
+| name                   | text                  | "Doubles (Jon Wooten)"; unique per user, case ignored. Recall comes from sessions, never from a plan |
+| last_practiced_at      | timestamptz, nullable | Set by a trigger from its sessions                                                                   |
+| created_at, updated_at | timestamptz           |                                                                                                      |
 
 **Planned routine data (29)**
 
-- `routines` holds the owner, client-generated ID, display name, revision and timestamps. `routine_steps` holds an ordered list with stable step IDs, one position per routine, target kind, optional minute budget, cue, label and optional suggested settings. A repeated target is a separate step.
+- `routines` holds the owner, client-generated ID, display name, revision and timestamps. `routine_steps` holds an ordered list with stable step IDs, one position per routine, target kind, optional minute budget, cue, label and optional suggested settings. A starting BPM is a suggestion for a click only. A repeated target is a separate step.
 - Use owner-qualified foreign keys to the routine and any saved target. Validate that a loop or recording belongs to the selected song. Removing a routine may cascade only to its steps. Removing a reference leaves a repairable step. No cascade into practice history. Enforce ownership, least-privilege grants, constrained kinds and bounds on the server as well as the client.
 - The active position lives on the device. A routine describes intent. It has no duration in Stats, completion record or session table. Portable plans in 30 contain no private IDs.
 
@@ -988,7 +989,7 @@ Shane (2026-12-06): "I want to be able to free practice to metronome and have th
 
 **For whom and when** (job 7 in `docs/product.md`, practise without a song): a drummer warming up for five to fifteen minutes at the start of a sitting, or on a pad for a whole sitting where there is no kit, phone on a stand or laptop beside them. A user on day one with no songs uploaded, who has something to do at once.
 
-**What it does for a drummer, and what it can't.** Any phone has a metronome. This one is worth having because the time counts (a warm-up holds the streak and shows in Stats, so the unglamorous practice is rewarded like a song is), it is where the last sitting left it, and it is the base the next two units build on (a name for what is being worked on, a band to play over). It can't hear the playing: it records that the click ran, not how well it was played to, and nothing on screen claims more. The tools that train time rather than keep it (a click that drops out, a tempo that climbs) are named in the backlog as the next ones for this page.
+**What it does for a drummer, and what it can't.** Any phone has a metronome. This one is worth having because the time counts (a warm-up holds the streak and shows in Stats, so the unglamorous practice is rewarded like a song is), it is where the last sitting left it, and it is the base the next two units build on (a name for what is being worked on, a band to play over). It can't hear the playing: it records that the click ran, not how well it was played to, and nothing on screen claims more. The backlog proposes a click that drops out so the player can check their own time.
 
 **What the platforms allow**
 
@@ -1046,7 +1047,7 @@ Shane (2026-12-06): "I want to be able to free practice to metronome and have th
 **Not in this unit, and why**
 
 - Naming what is being worked on: Unit 24. Backing grooves: Unit 25
-- A click that drops out, a tempo that climbs, a timer: the backlog's "Time tools", the recommended next tools for this page
+- A click that drops out (backlog) and a timer (Unit 27)
 - A subdivision of its own (triplets for one exercise, sixteenths for another): the account's metronome voice is used, as on songs. Revisit if changing it for a rudiment is seen to spoil it for songs
 - Deleting a free session: sessions are never deleted by a client; the idle stop is what keeps a forgotten click from being recorded
 
@@ -1102,7 +1103,7 @@ None left (23 Review): each open issue of Build, Test and both QA rounds was fix
 
 ### Running the practice roadmap
 
-**The product goal.** Learn a cover accurately, hold a part when the band calls something unfamiliar and give a repeating riff somewhere to go. A drummer should be able to work on all three in a sitting, put down the sticks and know where to pick up. A personal goal of ten new covers a year gives the work a pace. Only the player decides when a cover is ready. Jobs 8 and 9 in [product.md](product.md) and the 2026-12-31 entries in [product-evidence.md](product-evidence.md) explain why. The designs below are proposals to test at the kit.
+**The product goal.** Learn a cover accurately, hold a part when the band calls something unfamiliar and give a repeating riff somewhere to go. A drummer should be able to work on all three in a sitting, put down the sticks and know where to pick up. A personal goal of at least ten new covers a year gives the work a pace. Only the player decides when a cover is ready. Jobs 8 and 9 in [product.md](product.md) and the 2026-12-31 entries in [product-evidence.md](product-evidence.md) explain why. The designs below are proposals to test at the kit.
 
 **Dispatch one unit at a time.** Start at `/unit 24` on main after this plan lands. Use the next row only once its predecessors have merged. Each invocation owns one numbered section and the corresponding handoff under `docs/units/`. Read this brief with that section. The sizes below are estimates for briefing. Apply AGENTS.md, Stage workflow, including the overlap check and resizing. The order is for building. A drummer can always open any practice directly.
 
@@ -1124,15 +1125,23 @@ None left (23 Review): each open issue of Build, Test and both QA rounds was fix
 
 | Minutes | What the drummer does                                                                                         | What to listen for                                 |
 | ------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| 5       | Named practice, doubles at 75 BPM. Alternate a bar of singles and a bar of doubles in sixteenths.             | Is the second tap as clear as the first?           |
-| 10      | Saved technique loop. A single pedal adds a second, then third sixteenth at 65 BPM under ride eighths.        | Does the backbeat stay put?                        |
-| 10      | First listen to a multitrack rock tune. Look away, play through a change and reveal the part.                 | What signalled the chorus?                         |
+| 5       | Named doubles at a tempo the drummer chooses. Alternate a bar of singles and a bar of doubles in sixteenths.  | Is the second tap as clear as the first?           |
+| 10      | Named one-pedal practice. Add a second, then third sixteenth under ride eighths. Find an even tempo.          | Does the backbeat stay put?                        |
+| 10      | First listen to prepared track 1, rock. Join after two bars, play through a change and reveal the part.       | What signalled the chorus?                         |
 | 20      | Slow a saved transition in a cover. Include two bars either side. Check against the chart, then play through. | Does the first note after the fill land in time?   |
-| 15      | Try rock, funk and disco over one backing. Return to the most useful part and cue the ending.                 | Does the new feel change what the guitarist plays? |
+| 15      | Try rock, funk and disco over the prepared mid-tempo riff. Return to the most useful part and cue the ending. | Does the new feel change what the guitarist plays? |
 
-For a short night, use five minutes of doubles, ten on one transition and five on a first listen. For a four-week rehearsal use two unfamiliar covers a week, a weekly rehearsal and the same technique exercise in weeks one and four. Compare the two takes by ear. These are examples for fixtures and Human checks. Keep them out of default accounts.
+For a short night, use five minutes of doubles, ten on one transition and five on a first listen. For a longer trial use four ordered groups of four hour-long sessions, each with five named blocks, their durations and instructions. Find the groove, create contrast, follow the band, then play the set. Move or skip any session. Use names like “one-pedal baseline” across sessions so a date change breaks nothing. Try two unfamiliar covers each week. Compare a 30-second baseline and retest by ear at the original tempo, even if the exercise now opens faster or slower. Use an outside recorder and choose that tempo by hand. These are examples for fixtures and Human checks. Keep them out of default accounts.
 
 **Shared acceptance.** Preserve direct play, existing shortcuts, count-in and session rules. Each unit must exercise one way to appear busy without practising. A prepared step, timer, skip, import, resume or report never adds practice time. Only the existing source records its own qualifying playback. Use `practiceTargetOf` and `trackerFeed` in `src/features/practice/trackerFeed.ts` to resolve it. Do not add a parallel clock to Stats. A drummer judges accuracy, recovery and feel. Exercise the changed screens at all three project sizes and compare source sessions with the same actions outside the routine. Route each Human check to Shane under the existing workflow. Keep real charts, personal plans and recordings out of the repo.
+
+**Prepare the material before playing.** In the longer trial, choose eight unheard covers in order (rock, rock, shuffle, soul, rock, disco, funk, rock) with a playable band and a drum part that can be muted. Reserve tracks 9–13 for solo alternatives. Prepare Riffs A (slow), B (mid), C (up) and S (12-bar shuffle). Arrange a baseline rehearsal and a final band night with the same players, or do both solo. Unit 30 can match supported sources before the first sitting. For earlier units, prepare examples by hand. A cue such as “Solo, use track 11” stays prose, as does “If both are solid, run both from memory”. The drummer chooses what to do.
+
+**Open questions from January, outside 24–32.** Keep these in the accompanying plan for now.
+
+- How should the drummer record, keep and replay their own takes, pair a baseline with its retest and retrieve the baseline setting independently of the latest tempo? An existing song link cannot capture a performance.
+- Where should a session's check answer and free note live? How should the drummer enter and compare their own cold-cover judgements (entry, first change, ending, each 0 missed, 1 late, 2 caught) and rehearsal judgements (bars to settle, bars to recover, finished together)? None can be inferred from playback.
+- What should handle preparation beyond matching supported steps, such as booking players, listing materials mentioned only in instructions, queuing external audio riffs or playing a multi-song set within one timed block? What should pace listening, rehearsal or other work away from the player? Outside practice can log time manually.
 
 ### 24 Named practices
 
@@ -1142,21 +1151,21 @@ Shane (2026-12-06): "We probably need some way to save or keep track of practice
 
 **Goal:** what is being worked on in free practice has a name, chosen in one tap, so the app brings back the tempo it was worked at and shows that tempo changing over days.
 
-**For whom and when** (job 7, and job 6, pick up where they left off): someone months in who rolls up and carries on with "Double strokes" where yesterday ended. This is the unit that helps a drummer get better rather than only show up: a sitting with a named aim is more focused than noodling, and "100 → 112 BPM over a fortnight" is the reason to come back to a dull exercise.
+**For whom and when** (job 7, and job 6, pick up where they left off): someone months in who rolls up and carries on with "Double strokes" where yesterday ended. They can find the last setting without consulting a log and listen for even second strokes at whatever tempo they choose.
 
-**What it does for a drummer, and what it can't.** Practice is deliberate (a name chosen before Play) and seen to work (the tempo over days). Over a free metronome it adds memory: the tempo comes back and its history is kept. It can't tell clean doubles from sloppy ones: the tempo shown is the tempo the click was set to, and a drummer who pushes the click faster than their hands is told nothing by the app.
+**What it does for a drummer, and what it can't.** Practice is deliberate. The name recalls what to work on and where to start. Over a free metronome it adds memory: the tempo comes back and its history is kept. It can't tell clean doubles from sloppy ones: the tempo shown is the tempo the click was set to, and a drummer who pushes the click faster than their hands is told nothing by the app.
 
 **Scope**
 
 - **"Working on", the first thing on the Free practice page:** a row of the practices practised most recently (as many as fit one line: about three on a phone), the chosen one marked (the `selected` tokens), then "Just practising", "All" when there are more than fit, and "New". One tap switches. It is on the page, not behind a menu, so what the time is about to be counted under is read before Play is pressed. The page opens on the practice practised last, or "Just practising"
 - **A practice is a name and nothing else.** "New" opens a form in the page: one field, and a fixed list of suggestions as one-tap choices ("Single strokes", "Double strokes", "Paradiddles", "Flams", "Grooves", "Fills", "Time") that save at once, because typing with sticks in hand is the slowest step on the page. A name that matches an existing practice (case ignored) chooses that one. Creation is online only. Reuse the form id on retry. After a unique conflict (23505), resolve the owned row before selecting it. For a name collision with a different id, choose the existing practice and attribute the open session to its actual id. If unresolved, keep the current session and offer retry.
-- **Its tempo comes back by itself.** Choosing a practice sets the BPM and meter to those of its last session, which are the ones most of that session was played at: tomorrow opens at the tempo that was worked at, not the one tried for ten seconds at the end. Nothing is stored on the practice for this and there is no settings write to queue. A practice with no session yet keeps what the page has
-- **"Last time"**, one line under the BPM for the chosen practice: "Last time: 100 BPM · 12 min · 3 days ago". Its History opens under it: one row per day with the time and the BPM most of the day was played at (`historyDays`' rule, by whole BPM as the tracker banks a free session, never by percent), ten rows and then "Show all"
+- **Start where the drummer finished.** For a named click, offer the last BPM and meter that actually sounded in its latest qualifying click session. Store that pair on the session alongside the existing most-played pair. A paused adjustment, silent interval, count-in or unplayed suggestion cannot replace it. Show the setting before Play and let the drummer change it. Never move it automatically in response to passes or time. With no history keep the current setup. For a legacy click session without the pair, offer its recorded working setting and label it accordingly. Preserve the Unit 23 late-read guard.
+- **"Last time"**, one line under the BPM for the chosen practice, e.g. "Last time: 100 BPM · 12 min · 3 days ago". Distinguish the working BPM from the starting control when they differ. Its History opens under it: one row per day with the time and the BPM most of the day was played at (`historyDays`' rule, by whole BPM as the tracker banks a free session, never by percent), ten rows and then "Show all"
 - **Naming after starting:** "New" while "Just practising" is playing makes the new practice current and carries the open session over to it (one rule in the tracker, with a test), so the minutes already played go with the name. Switching between two named practices ends one session and opens the next, as changing loop does; the click carries on at the new practice's tempo
 - **Recorded:** a session carries its practice (`free_sessions.practice_id`, null for "Just practising"); a trigger moves the practice's `last_practiced_at`
 - **Stats:** "Where the time went" has a row per practice by name and one "Free practice" for unnamed time. A "Practice tempo" section under Loop progress, in its shape: each practice with the BPM of its first and latest practice day ("100 → 112 BPM"), its time, days and a sparkline, six and then "Show all". Stated without judgement: a tempo that went down is written the same way, since slower is sometimes the exercise
 - **Rename and delete** in the chosen practice's More menu. Delete confirms inline and keeps the time: its sessions stay and count as "Free practice". That holds for a session still on its way too: one queued offline and sent after its practice was deleted on another device is refused for its practice (23503), and is then sent again under the same id with no practice, never dropped as a loop's session is when its loop is gone (Copilot on #56)
-- **Data:** `free_practices` (Data model), with a unique index on the user and the lower-cased name; `free_sessions.practice_id` references `free_practices (id, user_id)`, set to null on delete (`on delete set null (practice_id)`). RLS, revokes and column grants per AGENTS.md (insert `id, user_id, name`; update `name`; delete). Follow the [schema release](#running-the-practice-roadmap) for both changes. `tests/db` covers RLS, grants, the unique name, the set-null and the trigger.
+- **Data:** `free_practices` (Data model), with a unique index on the user and the lower-cased name; `free_sessions.practice_id` references `free_practices (id, user_id)`, set to null on delete (`on delete set null (practice_id)`). RLS, revokes and column grants per AGENTS.md (insert `id, user_id, name`; update `name`; delete). Follow the [schema release](#running-the-practice-roadmap) for the table, reference and nullable recall fields. Include those fields in the insert grant and offline payload. Read legacy queued writes without them. `tests/db` covers RLS, grants, valid pairs, the unique name, the set-null and the trigger.
 
 **Walk-throughs** (from the app open on Songs)
 
@@ -1171,12 +1180,12 @@ Shane (2026-12-06): "We probably need some way to save or keep track of practice
 **Acceptance:**
 
 - A practice is made in two taps from a suggestion, or by a typed name, and is in the row on every device; the same name twice chooses the first
-- Choosing a practice sets the BPM and meter of its last session; after a session of 8 minutes at 100 and 1 minute at 130, it next opens at 100
+- Play a named click for 8 minutes at 100 and 1 minute at 130, then dial 140 while paused. Reopen at 130. History shows 100 for those nine minutes. Repeat offline and after sync on another device. Replay an older queued session last and verify that session chronology still determines recall. A discarded short session changes neither value.
 - A session is logged under the chosen practice; naming while "Just practising" plays carries the open session over; deleting a practice keeps its time in Stats as "Free practice", for sessions already saved and for one replayed from the outbox after the delete
 - "Last time", History and Stats' "Practice tempo" agree with the practice's sessions in the database (the seed gains practices)
 - "Just practising" works exactly as Unit 23 and nothing prompts for a name
 
-**Test focus:** the tracker (switching practice, naming while playing); which settings a practice opens at (ties, one short session, none); the name match (race two devices creating the same name and verify the winning id on both sessions); each stats module; `tests/db`; e2e for make, choose, practise and read back at each size. **QA focus:** thirty practices; a 60-character name in the row on a phone; switching mid-click; two devices. **Human check:** a fortnight of warm-ups: is the row's order right, does opening at the most-played tempo feel right, are the suggestions the right ones.
+**Test focus:** the tracker (switching practice, naming while playing); which settings a practice opens at (ties, one short session, none); the name match (race two devices creating the same name and verify the winning id on both sessions); each stats module; `tests/db`; e2e for make, choose, practise and read back at each size. **QA focus:** thirty practices; a 60-character name in the row on a phone; switching mid-click; two devices. **Human check:** a fortnight of warm-ups: is the row's order right, can you continue where you finished and distinguish that from the working BPM, are the suggestions the right ones.
 
 **Not in this unit, and why**
 
@@ -1187,7 +1196,7 @@ Shane (2026-12-06): "We probably need some way to save or keep track of practice
 - Making a practice offline: its sessions reference it, so the two queued writes would need an order. A drummer without a cached practice can play unnamed. Revisit if Shane names things at the jam space
 - A practice tied to a song: songs have loops for that
 
-**Decided by the agent.** Recall the most-played tempo over the last dial setting (principle 1). Suggestions and the unnamed path beat mandatory naming (principle 3). Bet 11 in product-evidence.md covers whether the remembered click earns a return visit. **Open questions for Shane.** None blocking.
+**Decided by the agent.** Keep the ending click setting for the drummer's next start (principle 2) and the most-played setting for history (principle 1). Suggestions and the unnamed path beat mandatory naming (principle 3). Bet 11 in product-evidence.md covers whether the remembered click earns a return visit. **Open questions for Shane.** None blocking.
 
 **Carried forward**
 
@@ -1216,7 +1225,7 @@ Part of Shane's free practice request (2026-12-06): "with this metronome I'd lov
 - **Tempo:** a groove is written at its home tempo (a slow blues at 60, swing at 140) and plays within both the player ratio (¼× to 2×) and the whole-BPM range (30–240); choosing a groove with "Just practising", or on a practice that has never used it, sets the BPM to its home tempo. The meter is the groove's: the meter control shows it and is off
 - **What a band brings back:** the count-in (so the band comes in on one), the metronome's on/off switch and M (the band alone is still sound), and the controls bar's Mute drums, Drums only and Song volume, which is the band against the click
 - **The drum part** is drawn as the score, in the layout for the width, and muted on open: you are the drummer. "Drums in" to hear it first is Mute drums off
-- **Remembered and recorded:** a session records the groove most of it was played to (`free_sessions.groove`, null for the click alone; the BPM's rule), and a practice opens with its last session's groove as it does its tempo (Unit 24). An additive text column with a length check, not an enum, so a new groove needs no migration; a key the app no longer has plays the click and, wherever a session's groove is named, reads "A groove no longer in the app" (only the key is stored, so there is no name to show)
+- **Remembered and recorded:** a session records the groove most of it was played to (`free_sessions.groove`, null for the click alone; the BPM's rule), and a practice opens with its last session's predominant backing. A groove takes its own working tempo from matching history or its home tempo. Click-only recall uses Unit 24's latest sounding click setting, including any click segment in a qualifying mixed session. A band never writes that setting. An additive text column with a length check, not an enum, so a new groove needs no migration; a key the app no longer has plays the click and, wherever a session's groove is named, reads "A groove no longer in the app" (only the key is stored, so there is no name to show)
 - Offline: the grooves ship with the app, so all of them play at the jam space
 
 **Walk-throughs**
@@ -1232,7 +1241,7 @@ Part of Shane's free practice request (2026-12-06): "with this metronome I'd lov
 - Every groove in the catalogue loads and loops without a gap or a stray bar at every size. The controls, restored tempo, player and saved BPM agree at both limits. For 140 BPM allow 35–240, for 60 BPM allow 30–120. Check the displayed beat unit against the actual click in compound meters.
 - With an audible band and the click off, time counts. With both silent, show the silence notice and record nothing. Test the transition both ways during playback.
 - The groove's drums are muted on open, and Mute drums, Drums only, Song volume, the count-in and the metronome switch act on it as on a song
-- Select the groove by total playing time, including click alone as its own choice. Within that choice use the most-played BPM and meter pair. Later wins each tie. With 20 seconds at 90 and 20 at 95 on A followed by 30 at 150 on B, save A at 95, and recall it on the next visit. Preserve the full 70 seconds.
+- Select the groove by total playing time, including click alone as its own choice. Within that choice use the most-played BPM and meter pair. Later wins each tie. With 20 seconds at 90 and 20 at 95 on A followed by 30 at 150 on B, save A at 95, and recall it on the next visit. Preserve the full 70 seconds. Switching back to click only for a named technique restores its own tempo. Starting a fresh groove cannot inherit that tempo.
 - Switching groove while playing carries on in the new one; with "None" the page is Unit 23's
 
 **Test focus:** the catalogue test above; the tracker's groove rule (two grooves, a tie); the settings a practice opens at. **QA focus:** every groove at its lower bound, home tempo and upper bound; switching groove fast; a phone in portrait reading the drum part. **Human check:** by ear at the kit, each groove: does it sit right, which are dropped, which styles are missing.
@@ -1295,7 +1304,7 @@ None yet.
 
 **Build brief.** Read AGENTS.md sections Free practice, Keyboard shortcuts and focus, and Visual design. Start in `src/features/freePractice/`. Keep the draft and its small runner in `src/features/routines/`. Observe the same eligible playback intervals as Free practice. If that requires changing the tracker or player, rerun sizing as Full before touching either.
 
-- Add Routines within Free practice. One tap adds the current setup to a draft. Each step has a stable ID, a named or unnamed practice, click with meter or groove with its own meter, optional starting BPM, optional whole minutes and one optional plain-text instruction. Offer 5, 10, 15, 20 and untimed. Reorder, remove and repeat a target without typing. A suggested tempo seeds a fresh practice. Show any recalled working tempo before Play.
+- Add Routines within Free practice. One tap adds the current setup to a draft. Each step has a stable ID, a named or unnamed practice, click with meter or groove with its own meter, optional suggested starting BPM for a click, optional whole minutes and one optional plain-text instruction. Offer 5, 10, 15, 20 and untimed. Reorder, remove and repeat a target without typing. A click with no history can start with a labelled suggestion or the current setting. For a returning named click, resolve Unit 24 recall when entering the step. Keep the step’s explicit meter. Show the source of the tempo before Play. Instructions about when to change tempo are text for the drummer.
 - Show the current instruction, time and next step without displacing Play. Pause freezes the countdown. At zero show “Time up” and keep the beat going. Next, Previous, Repeat and End are explicit. Next can skip a step. Land paused, with the new setup visible. End stops the sound. Keep it for this visit only until Unit 29. Say so before setup.
 - Derive elapsed time from eligible intervals, including short ones, independent of the 30-second save threshold. Respect the source's count-in, silent, hidden and idle rules. Repeating a step resets its clock only. Never split a tracker session just to restart the timer.
 
@@ -1304,12 +1313,12 @@ None yet.
 **Acceptance**
 
 1. Run five minutes of doubles followed by ten of groove. Pause at 4:59, wait and resume. Zero cannot stop the player, start the next step or add a practice row. A single advance selects one new target.
-2. Reorder two steps pointing to the same practice and remove one. The other keeps its cue. An empty draft leaves ordinary Free practice usable. A stale callback cannot restart a previous step.
+2. Reorder two steps pointing to the same practice and remove one. The other keeps its cue. Play at a different BPM from the suggestion, then revisit the named practice. The actual ending BPM wins, the suggestion stays unchanged and skipping writes neither a session nor a new tempo. An empty draft leaves ordinary Free practice usable. A stale callback cannot restart a previous step.
 3. Compare Stats with identical manual playback, including a muted minute, a sub-threshold pause and an overrun. The totals and ownership match.
 
 **Test focus.** Fake-clock transitions and integration with real playback state. **QA focus.** Hammer Next while a groove loads. Inspect the clock and controls at the shortest phone height. **Human check.** Run the warm-up holding sticks. Does the quiet end cue suffice?
 
-**Decided by the agent.** Explicit advance over automatic changes protects the last phrase (principles 2 and 5). Keep interval training and tempo ramps separate so this timer only paces the sitting. **Bet 13.** Drop setup that takes longer than using a separate timer. **Open questions for Shane.** None blocking.
+**Decided by the agent.** Explicit advance over automatic changes protects the last phrase (principles 2 and 5). The timer only paces the sitting. The drummer controls every tempo change. **Bet 13.** Drop setup that takes longer than using a separate timer. **Open questions for Shane.** None blocking.
 
 **Carried forward**
 
@@ -1328,7 +1337,7 @@ None yet.
 **Scope and acceptance**
 
 - Extend the in-memory queue in `/practice`. Add a whole tab, First listen (26), saved loop or explicit in-app Original or Drumless recording. Choose by song ID and loop or recording identity. Retain each occurrence's own step ID, optional minutes and cue. Show the exact source before Play.
-- Use existing song and loop routes. Resolve current ownership and availability on entry. Honour the saved loop speed. Keep Finish, speed changes and pedal actions working normally. An unavailable target offers retry, replace or skip. Never start a different source, including a fallback tab.
+- Use existing song and loop routes. Resolve current ownership and availability on entry. Honour the saved loop speed. Move from a named click into a prepared riff loop and a song, then back. Keep each song or loop at its own speed ratio over the relevant bar tempo and the technique at its own BPM. Keep Finish, speed changes and pedal actions working normally. An unavailable target offers retry, replace or skip. Never start a different source, including a fallback tab.
 - Keep one active player. Keep the queue above route changes. Use the existing path builders with owned IDs, never song-title matches. On Next, stop the outgoing source and ignore late events. Leave the next paused. Drive Unit 27's timer only from qualifying playback of this step via the existing tracker. Preserve count-in, visibility, buffering, idle and short-session rules. Pause the step clock if the drummer leaves its target. Zero leaves playback running until the drummer moves on.
 - Queue changes never create practice time or mark a loop finished. Preserve normal offline writes. Leaving the routine keeps independent practice available.
 
@@ -1385,27 +1394,27 @@ None yet.
 
 **Goal.** Bring a set of sessions prepared outside PracticePal into Routines. Match each exercise to the drummer's own music once. Deliver a documented, versioned JSON example that a coach or another agent can write without access to the account. Depends on 29.
 
-**For whom and when.** Jobs 6 and 9. On a laptop before the first week, load a plan for four practice days a week. At the kit the drummer can pick any of those days or an abbreviated practice.
+**For whom and when.** Jobs 6 and 9. On a laptop before the first week, prepare an ordered set of sessions. At the kit the drummer can pick any session or an abbreviated practice, even after missing a week.
 
-**What it does for a drummer, and what it can't.** Saves retyping exercises and tempos. Keeps instructions beside the part being played. A plan cannot supply the drummer's missing recording or prove two similarly named tabs are the same arrangement.
+**What it does for a drummer, and what it can't.** Saves retyping instructions and choosing material at the kit. Keeps instructions beside the part being played. A plan cannot supply the drummer's missing recording or prove two similarly named tabs are the same arrangement.
 
 **Build brief.** Standard if using the Unit 29 save path unchanged. Read AGENTS.md sections Lists, files and ids, Loops, Free practice and PWA and offline. Keep the portable format and validation pure in `src/features/routines/`. Ship format documentation, one valid example and invalid fixtures with the UI.
 
-- Offer Import and Export from Routines. A version 1 file contains ordered named routines and steps. For clicks, round-trip `beatsPerBar` and `beatUnit` using the supported meters. Grooves derive meter from their catalogue entry. Each step has a kind, display label, optional minutes, plain cue, optional starting BPM and optional file-local target key. Use distinct kinds for click, groove, saved loop, whole tab, first listen and in-app recording. Describe targets by human-readable labels, optional bar hints and public catalogue keys. Never put account or database IDs, URLs, media, tokens, practice logs or executable content in the file.
-- Preview names, order, duration and unresolved steps before writing. Map a repeated target key once in the preview. A unique title may be suggested. Require confirmation before binding, show bar ranges and sources for ambiguous choices, allow unbound slots. A fresh practice can use a starting BPM. Existing tempos win unless deliberately changed in the player.
+- Offer Import and Export from Routines. A version 1 file contains ordered named routines and steps. For clicks, round-trip `beatsPerBar` and `beatUnit` using the supported meters. Grooves derive meter from their catalogue entry. Each step has a kind, display label, optional minutes, plain cue, optional suggested starting BPM for clicks only and optional file-local target key. Preserve named references and alternatives literally. Never interpret dates, conditions or tempo advice as commands. Use distinct kinds for click, groove, saved loop, whole tab, first listen and in-app recording. Describe targets by human-readable labels, optional bar hints and public catalogue keys. Never put account or database IDs, URLs, media, tokens, practice logs or executable content in the file.
+- Preview names, order, duration and unresolved steps before writing. Group referenced materials by file-local key so the drummer can match numbered tracks, riffs and named exercises once before playing. Different cues and block names may share a key. A unique title may be suggested. Require confirmation before binding, show bar ranges and sources for ambiguous choices, allow unbound slots. Unit 27 resolves the click at play time. Export only the optional plan suggestion, never a recalled value. A groove, song or saved loop uses its own settings.
 - Save selected routines as new copies through Unit 29. If interrupted, show which routines saved and retry only outstanding ones with the same IDs. An explicit new import shows name conflicts before creating copies. No silent edits. Offline preview and export work for locally available plans. Explain when saving needs a connection.
 
 **Walk-throughs.** From Routines, Import → file → preview → confirm mapped items → Save. Choose the saved plan → Play (2 to sound after setup). No tab? Leave the slot open and play a click step. Two versions of a song? Choose one by source and bar range or skip. A cancelled preview changes nothing.
 
 **Acceptance**
 
-1. Export and reimport the five-step hour in the roadmap and a 20-minute alternative. Test a synthetic four-week file of 16 sessions with shared targets, preserved duplicates and no private identifiers. A second account must make its own bindings. Two clicks at 90 BPM in 6/8 and 4/4 must reopen in their own meters.
+1. Export and reimport the five-step hour in the roadmap and a 20-minute alternative. Test 16 ordered sessions of five blocks with shared targets, preserved duplicates and no private identifiers. Omit all technique tempos in this file. Map the numbered tracks and four riffs used as playable steps before saving. Leave a solo-only track unbound. Skip a session and verify a later named retest still opens the same practice. Preserve a solo instruction as text. A second account must make its own bindings. In a separate example two fresh clicks suggested at 90 BPM in 6/8 and 4/4 must reopen in their own meters.
 2. Reject unsupported versions, unknown kinds, conflicting keys, invalid bounds, oversized input and malformed JSON before any writes. Define size and text limits in the format and apply them on export too. Display text literally. Identify the failing routine and step.
 3. Cancel, retry an interrupted multi-save, then run one imported loop. No duplicate copy on retry, no new session until real playback.
 
 **Decided by the agent.** A portable file over a coach login (principles 2 and 3). No ZIP, public sharing or automatic song downloads. Leave creating new loops to the existing editor. **Open questions for Shane.** None blocking.
 
-**Test focus.** Round trips, hostile text, missing catalogue entries and partial saves. **QA focus.** Import without advance setup, then start a session on a phone. **Human check.** Bet 14. Is matching a week's work quicker than entering it by hand?
+**Test focus.** Round trips, hostile text, missing catalogue entries and partial saves. **QA focus.** Match a month on a laptop, then start a prepared session on a phone without browsing. **Human check.** Bet 14. Is matching a week's work quicker than entering it by hand, and can you play it without looking up a track at the kit?
 
 **Carried forward**
 
@@ -1682,7 +1691,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 - The two badges that count passes go, or count something worth showing plain (audit 6)
 - The Tab page stops playing loops and only makes them, leaving one screen that practises a loop. A proposal only: Unit 20's D1 stands as built (keep the loop sheet and fix its faults), the other answer is sized L there, and nothing sized L is designed or built until Shane says so (audit 8)
 
-- Time tools for the Free practice page (Unit 23), the recommended next tools there because they train time where a plain click only keeps it: a click that drops out (two bars on, two bars silent, to find out whether the time was the drummer's or the click's) and a tempo that climbs by itself (the auto speed trainer, for loops too). Both are patterns in the metronome the app already writes
+- A click that drops out in Free practice (two bars on, two bars silent) lets the drummer hear whether they kept time. Shane chooses every tempo change (2026-12-31).
 - More Free practice tools: a lesson link or video on a practice, repeating work/rest intervals and a rudiment chart. The single step timer and practice routines moved to Units 27–30.
 - ~~Stats: speed over time, weekly practice time, streaks~~ (shipped in Units 16 and 17)
 - Setlists built on jam mode
