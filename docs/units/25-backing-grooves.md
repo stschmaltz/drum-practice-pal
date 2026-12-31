@@ -43,3 +43,16 @@ Selecting Drums only before the score loaded left the band playing and guide mut
 - In the browser, switch from a rock count-in to blues, then to the click. The count changes from four beats to twelve. Only the final click plays and counts. All nine backing cases passed across the three browser profiles.
 
 Each new case failed against the original bug or with the relevant guard briefly removed. Playback events and database rows establish timing and attribution. The kit checks above remain open.
+
+## QA
+
+Tested the built app at 390×844, 820×1180 and 1440×900 with throwaway accounts and local Supabase. Nine backing tests and twelve additional browser cases passed. Screenshots are in [25-shots](25-shots/).
+
+- **Tempo and looping passed.** All eight backings at low, home and high settings across three sizes gave 72 matching player ratios, stored rows and reopened settings. Inputs of 1 and 999 stopped at the supported limits. Every offline turnaround went from its last bar to its first during playback. At 120 BPM, the 12/8 bar took 5.99–6.00 seconds. Position reports cannot settle acoustic gaps.
+- **Time and mix passed.** A sounding band with the metronome off counted. Silence during play showed the notice and earned no time. A hidden silent run reached the shortened idle stop without saving. The same test with the band sounding saved at most the five seconds allowed. Checked default drum mute, Drums only, song volume, M and switching during count-in.
+- **Recall and switching passed.** A late session read left the chosen 113 BPM alone. Ten rapid changes kept playing, then None returned to the previous click. The exact 20 + 20 + 30 second tie is deterministic in grooveSessions.test.ts. The browser checks verified durations and restored each named setting. The portrait guide followed the beat across four funk bars. One of 100 samples caught the cursor just beyond the right edge during a scroll, and the next was back in view.
+- **Minor, desktop Play needs a scroll.** Name a practice Grooves, play Funk in E for a qualifying session, pause, return to Songs and open Free practice. At 1440×900 the 80 px button spans y895–975 ([before](25-shots/desktop-return.png)). A browser-only trial limiting the desktop guide to 30dvh brought Play to y805–885 with 270 px left for notation. No blocker or major found.
+
+### Does it do its job?
+
+From Songs with no tab, recording or loop, Free practice, Backing, a style and Play take four taps. Changing the band takes two. The remembered setup takes two from Songs, with the desktop scroll above. The form, muted guide and adjustable click make it possible to rehearse an entrance or turnaround without preparing a chart. Saved time and tempo describe playback. Shane must listen through each turnaround at the kit, check the blues pulse and decide which styles feel right, which to drop and which are missing.
