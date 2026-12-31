@@ -5,6 +5,7 @@
  * added by hand (Unit 22), whose longest is named "Outside the app", and free
  * practice's (Unit 23), named "Free practice".
  */
+import { drillKeyOf } from '@/features/practice/freeSessions';
 import type { SongSource } from '@/features/practice/sessionTracker';
 import type { WeekStartDay } from '@/lib/schema';
 import { dateOfDayKey } from './days';
@@ -52,7 +53,8 @@ export type LongestSessionOf =
   | { kind: 'loop'; loopId: string }
   | { kind: 'song'; songId: string; source: SongSource; title: string | null }
   | { kind: 'outside'; note: string | null }
-  | { kind: 'free' };
+  /** `drill`: the key of the drill it was on (Unit 26); absent for the metronome alone. */
+  | { kind: 'free'; drill?: string };
 
 export function practiceRecords(
   sessions: readonly StatsSession[],
@@ -111,7 +113,10 @@ export function practiceRecords(
 
 function sessionOf(session: StatsSession): LongestSessionOf {
   if (session.kind === 'outside') return { kind: 'outside', note: session.note };
-  if (session.kind === 'free') return { kind: 'free' };
+  if (session.kind === 'free') {
+    const drill = drillKeyOf(session);
+    return drill === null ? { kind: 'free' } : { kind: 'free', drill };
+  }
   if (session.kind !== 'song') return { kind: 'loop', loopId: session.loop_id };
   const { song_id: songId, source, song } = session;
   return { kind: 'song', songId, source, title: song?.title ?? null };

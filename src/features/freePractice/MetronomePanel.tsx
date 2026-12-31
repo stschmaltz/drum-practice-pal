@@ -1,5 +1,8 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { ErrorAlert } from '@/components/ErrorAlert';
+import { Icon } from '@/components/icons';
+import { buttonClass } from '@/components/styles';
 import { canChangeOptions } from '@/features/player/controlGates';
 import type { PlayerOptions } from '@/features/player/playerOptions';
 import { isRunning } from '@/features/player/PlayerService';
@@ -7,6 +10,7 @@ import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useAllSessions } from '@/features/practice/useSessions';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { useToday } from '@/features/stats/useToday';
+import { DRILLS_PATH } from '@/lib/routes';
 import { BeatDisplay } from './BeatDisplay';
 import { BpmStepper } from './BpmStepper';
 import { stackGapClass } from './freeLayout';
@@ -116,7 +120,17 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         {snapshot.status === 'error' && snapshot.error && (
           <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
         )}
-        <BeatDisplay beatsPerBar={beatsPerBar} beat={beat} />
+        {/* The way to the drills (Unit 26) takes no height of its own, so the page is the one
+            window it was and nothing on it moved: beside the beat's number, or in a tall window,
+            where the page draws its heading, at the end of the heading's row (the page is what
+            it is placed in there: this box is not). */}
+        <div className="relative w-full tall:static">
+          <Link to={DRILLS_PATH} className={`${buttonClass} absolute top-0 right-0`}>
+            Drills
+            <Icon name="next" className="-mr-1 size-4" />
+          </Link>
+          <BeatDisplay beatsPerBar={beatsPerBar} beat={beat} />
+        </div>
       </div>
 
       <MeterChoice

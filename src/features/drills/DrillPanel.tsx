@@ -33,7 +33,8 @@ import { useStaysOnScreen } from '@/features/song/useStaysOnScreen';
 import { useToday } from '@/features/stats/useToday';
 import { announcementText } from '@/lib/announcement';
 import { useOnline } from '@/lib/network';
-import { drillGroupName, type Drill } from './drill';
+import type { Drill } from './drill';
+import { drillGroupName } from './drillList';
 import { drillMemoryBefore, lastTimeLine, startedLine } from './drillMemory';
 import { DRILL_PLAYER_ERROR_MESSAGES, isDrillSilent } from './drillPlayer';
 import { useDrillPlayer } from './useDrillPlayer';
@@ -124,11 +125,12 @@ export function DrillPanel({
     >
       <SessionNotice tracker={tracker} loops={undefined} showLogged={false} />
       {/* The practice screen's band: from 1024 px, and in a short window, one row with the
-          tempo and Play on its centre; below that they are a row of their own. */}
+          tempo and Play on its centre (at its end in a short window, where the name needs the
+          width); below that they are a row of their own. */}
       <div
         ref={stickyBarRef}
         data-testid="drill-bar"
-        className={`sticky top-0 ${fullBleedBarClass} grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] short:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]`}
+        className={`sticky top-0 ${fullBleedBarClass} grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] short:grid-cols-[minmax(0,1fr)_auto]`}
       >
         <div className="flex min-w-0 flex-col gap-0.5">
           <h1 className="truncate text-xl font-bold tracking-tight lg:text-2xl" title={drill.name}>
@@ -142,7 +144,7 @@ export function DrillPanel({
           <BpmStepper bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
           <PlayPauseButton player={player} snapshot={snapshot} round onToggle={togglePlay} />
         </div>
-        <div className="col-start-2 row-start-1 justify-self-end lg:col-start-3 short:col-start-3">
+        <div className="col-start-2 row-start-1 justify-self-end lg:col-start-3 short:hidden">
           <ShortcutsButton onOpen={shortcuts.openHelp} compact />
         </div>
       </div>
@@ -164,7 +166,7 @@ export function DrillPanel({
         fitsScore
         scrollsInside
       />
-      <div className="grid grid-cols-2 items-center gap-x-4 gap-y-3 md:max-w-xl">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3 md:max-w-xl">
         <ToggleButton
           icon="headphones"
           pressed={!snapshot.drumsMuted}
@@ -175,7 +177,7 @@ export function DrillPanel({
         </ToggleButton>
         <button
           type="button"
-          className={`${buttonClass} h-14 text-base`}
+          className={`${buttonClass} min-h-14 text-base`}
           disabled={optionsOff}
           aria-label="Tap tempo"
           onClick={tap}

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { LoadingLine } from '@/components/StatusMessages';
@@ -40,8 +40,7 @@ export function DrillsPage() {
       <div className="flex flex-col gap-2">
         <BackLink to={FREE_PRACTICE_PATH}>Free practice</BackLink>
         <PageHeader title="Drills">
-          Exercises and rudiments to play to the click. Each one opens at the tempo you last set
-          it to.
+          Exercises and rudiments, each at the tempo you last worked at.
         </PageHeader>
       </div>
       <GroupFilter group={group} onChange={setGroup} />
@@ -155,7 +154,7 @@ function DrillSections({
   );
 }
 
-function DrillSection({ title, children }: { title: string; children: React.ReactNode }) {
+function DrillSection({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2">

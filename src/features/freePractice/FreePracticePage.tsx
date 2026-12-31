@@ -28,7 +28,7 @@ export function FreePracticePage() {
 
   return (
     <div
-      className={`flex w-full flex-1 flex-col md:mx-auto md:max-w-xl short:max-w-none ${stackGapClass}`}
+      className={`relative flex w-full flex-1 flex-col md:mx-auto md:max-w-xl short:max-w-none ${stackGapClass}`}
     >
       {/* Without height to spare the heading is left to screen readers: the nav says where this is. */}
       <h1 className="sr-only text-2xl font-bold tracking-tight tall:not-sr-only md:text-3xl">

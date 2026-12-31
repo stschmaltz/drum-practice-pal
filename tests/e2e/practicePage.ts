@@ -47,7 +47,7 @@ export const songSessionCount = (user: E2eUser, options?: { timeout?: number }) 
 export async function freeSessionsOf(user: E2eUser) {
   const { data, error } = await admin
     .from('free_sessions')
-    .select('id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit')
+    .select('id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit, drill')
     .eq('user_id', user.id)
     .order('started_at');
   if (error) throw error;
@@ -143,7 +143,7 @@ export async function addSessions(
  */
 export async function addFreeSession(
   user: E2eUser,
-  session: { startedAt: Date; seconds: number; bpm?: number },
+  session: { startedAt: Date; seconds: number; bpm?: number; drill?: string },
 ): Promise<void> {
   const inserted = await admin.from('free_sessions').insert({
     user_id: user.id,
@@ -152,6 +152,7 @@ export async function addFreeSession(
     bpm: session.bpm ?? 100,
     beats_per_bar: 4,
     beat_unit: 4,
+    drill: session.drill ?? null,
   });
   if (inserted.error) throw inserted.error;
 }

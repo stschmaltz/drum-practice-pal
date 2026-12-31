@@ -275,6 +275,15 @@ describe('usePlayer layout', () => {
     expect(engine.mount?.layout).toBe('page');
   });
 
+  it('in page layout at every width still follows its cursor (a drill, Unit 26)', async () => {
+    fakeMatchMedia(false);
+    const engine = new FakePlayerEngine();
+    render(<Harness createEngine={fakeEngineFactory(engine)} pageLayout />);
+    await screen.findByText('player yes');
+    expect(engine.mount?.layout).toBe('page');
+    expect(engine.setCursorScroll).toHaveBeenLastCalledWith(true);
+  });
+
   it('goes to page layout and back live as reading along starts and ends, without restarting', async () => {
     fakeMatchMedia(false);
     const engine = new FakePlayerEngine();

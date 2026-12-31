@@ -337,6 +337,14 @@ describe('practiceRecords, free practice (Unit 23)', () => {
     });
   });
 
+  it('says which drill it was on (Unit 26), and nothing for a row that names none', () => {
+    const longestOf = (overrides: Parameters<typeof freeStatsSession>[1]) =>
+      practiceRecords([freeStatsSession(at(2026, 11, 4), { duration_seconds: 900, ...overrides })])
+        .longestSession?.of;
+    expect(longestOf({ drill: 'flam-tap' })).toEqual({ kind: 'free', drill: 'flam-tap' });
+    expect(longestOf({ drill: null })).toEqual({ kind: 'free' });
+  });
+
   it('adds every kind into the best day, and counts its days in the longest streak', () => {
     const { bestDay, longestStreak } = practiceRecords([
       session(at(2026, 11, 3), 600),

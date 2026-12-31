@@ -4,6 +4,7 @@ import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import {
   drillMemories,
+  drillMemoryBefore,
   LATELY_COUNT,
   lastLine,
   lastTimeLine,
@@ -84,6 +85,29 @@ describe('drillMemories', () => {
       on('flam-tap', at(0), 80),
     ];
     expect(memoryOf('flam-tap', sessions).startedAtBpm).toBe(60);
+  });
+});
+
+describe('drillMemoryBefore', () => {
+  const opened = at(0, 19);
+  const sessions = [
+    on('flam-tap', at(6), 54),
+    on('flam-tap', at(2), 60),
+    on('drag', at(1), 90),
+    // Logged by the screen itself since it was opened.
+    on('flam-tap', at(0, 19, 5), 100, 60),
+  ];
+
+  it('is the sitting before this one: the screen’s own sessions are left out', () => {
+    const memory = drillMemoryBefore(sessions, 'flam-tap', opened);
+    expect(memory).toMatchObject({ last: { bpm: 60 }, startedAtBpm: 54 });
+  });
+
+  it('is nothing for a drill first practised now, never practised, or with nothing read', () => {
+    const first = [on('flam-tap', at(0, 19, 5), 100)];
+    expect(drillMemoryBefore(first, 'flam-tap', opened)).toBeNull();
+    expect(drillMemoryBefore(sessions, 'cheese', opened)).toBeNull();
+    expect(drillMemoryBefore(undefined, 'flam-tap', opened)).toBeNull();
   });
 });
 
