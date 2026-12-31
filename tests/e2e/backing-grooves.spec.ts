@@ -29,6 +29,7 @@ const backing = (page: Page) => page.getByRole('combobox', { name: 'Backing' });
 
 type PracticePlayer = {
   getSnapshot(): {
+    countIn: { beatsPerBar: number } | null;
     speedRatio: number;
     barNumber: number;
     range: { startBar: number; endBar: number };
@@ -151,4 +152,44 @@ test('a band plays and counts with the click off, stops counting in silence and 
   await backing(page).selectOption('');
   await expect(bpm(page)).toHaveText('120');
   await expect(controls(page)).toHaveCount(0);
+});
+
+test('changing backing during the count-in replaces its meter and only the final click counts', async ({
+  page,
+  user,
+}) => {
+  await shortSessions(page, 2);
+  await openFreePractice(page, user);
+  await typeBpm(page, '107');
+  await backing(page).selectOption('rock');
+  await typeBpm(page, '35');
+  await chooseCountIn(page, 2);
+  await recordStatuses(page);
+  await startClick(page);
+  const countMeter = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __drumPalPlayer: PracticePlayer }).__drumPalPlayer.getSnapshot()
+          .countIn?.beatsPerBar,
+    );
+  await expect.poll(countMeter).toBe(4);
+  await backing(page).selectOption('blues');
+  await expect.poll(countMeter).toBe(12);
+  await page.waitForTimeout(2500);
+  expect(await recordedStatuses(page)).not.toContain('playing');
+  await backing(page).selectOption('');
+  await expect(page.getByTestId('count-in')).toHaveCount(0);
+  await expect.poll(() => recordedStatuses(page)).toContain('playing');
+  await expect(bpm(page)).toHaveText('107');
+  await page.waitForTimeout(3000);
+  await stopClick(page);
+  await freeSessionCount(user).toBe(1);
+  const { data, error } = await admin
+    .from('free_sessions')
+    .select('groove,bpm,duration_seconds')
+    .eq('user_id', user.id)
+    .single();
+  if (error) throw error;
+  expect(data).toMatchObject({ groove: null, bpm: 107 });
+  expect(data.duration_seconds).toBeLessThan(5);
 });

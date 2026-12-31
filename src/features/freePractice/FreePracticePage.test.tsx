@@ -2891,4 +2891,109 @@ describe('switching backing without replacing the player', () => {
     expect(bpm()).toHaveTextContent('91');
     expect(meterRadio('3/4')).toBeChecked();
   });
+
+  it('keeps a guide deliberately unmuted during load until another backing is chosen', async () => {
+    const { user, engine } = await openPage({ loaded: false });
+    await waitFor(() => expect(backing()).toBeEnabled());
+    await user.selectOptions(backing(), 'swing');
+    await user.click(step('Drums only'));
+    expect(step('Mute drums')).toHaveAttribute('aria-pressed', 'false');
+    expect(step('Drums only')).toHaveAttribute('aria-pressed', 'true');
+    act(() => engine.finishLoading(loadedScore));
+    await waitFor(() => expect(playButton()).toBeEnabled());
+    expect(step('Mute drums')).toHaveAttribute('aria-pressed', 'false');
+    expect(step('Drums only')).toHaveAttribute('aria-pressed', 'true');
+    await user.selectOptions(backing(), 'rock');
+    expect(step('Mute drums')).toHaveAttribute('aria-pressed', 'true');
+    expect(step('Drums only')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('uses the current practice history even when two names share a backing', async () => {
+    serve({
+      practices: [practice, { id: 'two', name: 'Contrasts' }],
+      free: [
+        freeRow({ practice_id: 'one', groove: 'funk', bpm: 94 }),
+        freeRow({
+          id: 'second',
+          practice_id: 'two',
+          groove: 'funk',
+          bpm: 101,
+          started_at: new Date(T0 - 2 * 86400000).toISOString(),
+        }),
+        freeRow({
+          id: 'third',
+          practice_id: 'two',
+          bpm: 87,
+          started_at: new Date(T0 - 3 * 86400000).toISOString(),
+        }),
+      ],
+    });
+    const { user, play, pause, seconds } = await openPage();
+    await waitFor(() => expect(backing()).toHaveValue('funk'));
+    await play();
+    seconds(34);
+    await user.click(step('Contrasts'));
+    expect(backing()).toHaveValue('funk');
+    expect(bpm()).toHaveTextContent('101');
+    seconds(33);
+    await user.selectOptions(backing(), '');
+    expect(bpm()).toHaveTextContent('87');
+    seconds(2);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(2));
+    expect(logged()[0]).toMatchObject({
+      practice_id: 'one',
+      groove: 'funk',
+      bpm: 94,
+      duration_seconds: 34,
+      last_click_bpm: null,
+    });
+    expect(logged()[1]).toMatchObject({
+      practice_id: 'two',
+      groove: 'funk',
+      bpm: 101,
+      duration_seconds: 35,
+      last_click_bpm: 87,
+    });
+  });
+
+  it('keeps named clicks usable across an old-schema read and a refused backing change', async () => {
+    serve({ practices: [practice], free: [freeRow({ practice_id: 'one', bpm: 105 })] });
+    const respond = queryResult.getMockImplementation()!;
+    queryResult.mockImplementation(async (call) => {
+      if (call.table === 'free_sessions' && String(opArgs(call, 'select')).includes('groove'))
+        return { data: null, error: { code: 'PGRST204', message: 'missing' } };
+      return respond(call);
+    });
+    const { queryClient, play, seconds, pause } = await openPage();
+    await waitFor(() => expect(bpm()).toHaveTextContent('105'));
+    expect(backing()).toBeDisabled();
+    fireEvent.change(backing(), { target: { value: 'swing' } });
+    await play();
+    seconds(40);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ practice_id: 'one', bpm: 105, last_click_bpm: 105 });
+    expect(logged()[0]).not.toHaveProperty('groove');
+    queryResult.mockImplementation(respond);
+    await queryClient.invalidateQueries({ queryKey: sessionKeys.every(USER) });
+    await waitFor(() => expect(backing()).toBeEnabled());
+    expect(backing()).toHaveValue('');
+  });
+
+  it('ends a band-only run at its idle deadline even after switching to a muted mix', async () => {
+    fakeIdleTimers();
+    const { user, play, answer, engine } = await openPage();
+    await user.selectOptions(backing(), 'swing');
+    fireEvent.keyDown(document.body, { key: 'm' });
+    await play();
+    minutes(1);
+    await user.click(step('Mute all'));
+    expect(uncounted()).toHaveTextContent('All sound is off');
+    minutes(60);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+    answer(false);
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ groove: 'swing', duration_seconds: 60, bpm: 140 });
+  });
 });

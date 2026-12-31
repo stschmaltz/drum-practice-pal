@@ -28,3 +28,18 @@ The extended click run caught a race in `tests/e2e/free-practice.spec.ts`. A see
 
 - `tests/e2e/backing-grooves.spec.ts` exercises every local groove offline on phone, tablet and desktop, checks home and boundary tempos, observed final-to-first bar transitions, uninterrupted playing status, mix and count-in controls, silence, saved BPM and reload. Browser position events do not measure acoustic gaps.
 - At the kit, start with rock and funk, try all eight at low, home and high tempo, listen through the turnaround and compare the guide in and out. Check the eighth-note pulse in blues. Decide which grooves feel useful, which to drop and which styles are missing. These listening checks remain open.
+
+## Test
+
+### Bugs found and fixed
+
+Selecting Drums only before the score loaded left the band playing and guide muted when the bar count arrived. The range effect applied the initial drum mute a second time. It now mutes on a change of backing and preserves a deliberate mix during load. The regression failed before the fix and also checks that changing to another groove starts with the guide muted.
+
+### Additional coverage
+
+- Two practices sharing the same groove keep separate tempos and session IDs during live switching. Returning to the click retrieves the second practice's own setting.
+- A band playing with its click off for one minute followed by a muted hour pauses at the idle deadline and saves just the minute.
+- A simulated pre-migration response disables backing even if a change event reaches the control. Named clicks still save. A subsequent refresh enables backing. A cancelled old response cannot override a newer capability read.
+- In the browser, switch from a rock count-in to blues, then to the click. The count changes from four beats to twelve. Only the final click plays and counts. All nine backing cases passed across the three browser profiles.
+
+Each new case failed against the original bug or with the relevant guard briefly removed. Playback events and database rows establish timing and attribution. The kit checks above remain open.

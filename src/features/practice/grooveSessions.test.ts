@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { opArgs, queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
-import { signedInAs, testQueryClient, wrapperFor } from '@/test/render';
+import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import { freeSessionFromRecord, freeSessionInsert } from './freeSessions';
 import { sessionKeys } from './sessionKeys';
 import { logSession, logSessionOnExit } from './sessionsApi';
@@ -140,5 +140,40 @@ it('retains named rows without the groove column, then enables backing after a s
   queryResult.mockResolvedValue({ data: null, error: { code: '42501', message: 'denied' } });
   const failed = await result.current.sessions.refetch();
   expect(failed.error).toMatchObject({ code: '42501' });
+  expect(client.getQueryData(sessionKeys.grooves('user'))).toBe(true);
+});
+
+it('keeps a newer schema result when the old request completes after cancellation', async () => {
+  const client = testQueryClient();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let waiting = false;
+  queryResult.mockImplementation(async (call) => {
+    if (call.table === 'free_sessions' && !waiting) {
+      waiting = true;
+      await pending;
+      return { data: null, error: { code: '42703', message: 'missing' } };
+    }
+    return { data: [], error: null };
+  });
+  const { result } = renderHook(() => ({ sessions: useAllSessions(), ready: useGroovesReady() }), {
+    wrapper: wrapperFor(client, signedInAs('user')),
+  });
+  await waitFor(() => expect(waiting).toBe(true));
+  await client.cancelQueries({ queryKey: sessionKeys.every('user') });
+  await result.current.sessions.refetch();
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  release();
+  await waitFor(() =>
+    expect(
+      queryResult.mock.calls.some(
+        ([call]) =>
+          call.table === 'free_sessions' && !String(opArgs(call, 'select')).includes('groove'),
+      ),
+    ).toBe(true),
+  );
+  await settle();
   expect(client.getQueryData(sessionKeys.grooves('user'))).toBe(true);
 });

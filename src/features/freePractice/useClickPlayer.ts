@@ -48,8 +48,8 @@ export function useClickPlayer(
     player.setRange(range);
     player.setVisibleBars(groove ? range : CLICK_SCORE_DRAWN_BARS);
     if (groove) {
-      // The guide always starts out of the mix. Preserve user changes to the band level and click.
-      player.setDrumsMuted(true);
+      // A new backing starts muted. A late bar count must keep a mix chosen while loading.
+      if (before.visibleBars?.startBar !== range.startBar) player.setDrumsMuted(true);
       if (!wasBand) {
         player.setMetronomeOn(bandOptions.current.metronomeOn);
         player.setCountInBars(bandOptions.current.countInBars);
