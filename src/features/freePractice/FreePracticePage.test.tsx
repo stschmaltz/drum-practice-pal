@@ -2846,6 +2846,35 @@ describe('switching backing without replacing the player', () => {
     });
   });
 
+  it.each(['reselect', 'name'])(
+    'keeps the open click when I %s an unnamed backing',
+    async (action) => {
+      const { user, play, seconds, pause } = await openPage();
+      await user.click(step('Slower by 5 BPM'));
+      await user.click(meterRadio('3/4'));
+      await play();
+      seconds(10);
+      await user.selectOptions(backing(), 'funk');
+      seconds(15);
+      if (action === 'name') {
+        await user.click(step('New'));
+        await user.click(step('Fills'));
+        await waitFor(() => expect(step('Fills')).toHaveAttribute('aria-pressed', 'true'));
+      } else {
+        await user.click(step('Just practising'));
+      }
+      seconds(10);
+      await user.selectOptions(backing(), '');
+      expect(bpm()).toHaveTextContent('115');
+      expect(meterRadio('3/4')).toBeChecked();
+      seconds(5);
+      await pause();
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({ groove: 'funk', duration_seconds: 40 });
+      if (action === 'name') expect(logged()[0]).toMatchObject({ last_click_bpm: 115 });
+    },
+  );
+
   it('disables exactly the steps that cannot change a backing tempo', async () => {
     const { user } = await openPage();
     await user.selectOptions(backing(), 'blues');

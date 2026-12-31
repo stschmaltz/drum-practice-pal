@@ -1,6 +1,7 @@
 // @vitest-environment node
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { GROOVE_KEY_MAX_LENGTH } from '@/lib/schema';
 import { barStartTempos } from '@/features/player/tempo';
 import { clickScoreBarCount } from '../clickScore';
 import { combinedScoreTex, GROOVES, type Groove } from './catalogue';
@@ -54,6 +55,10 @@ function verifySection(score: alphaTab.model.Score, groove: Groove, startIndex: 
 describe('the built-in band', () => {
   it('has a stable, distinct storage key per feel', () => {
     const keys = GROOVES.map((g) => g.key);
+    for (const key of keys) {
+      expect(key).not.toBe('');
+      expect([...key].length).toBeLessThanOrEqual(GROOVE_KEY_MAX_LENGTH);
+    }
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).toEqual(
       expect.arrayContaining([

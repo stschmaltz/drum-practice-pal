@@ -70,3 +70,14 @@ Returning from Songs to a named backing with history left only 5 of 80 pixels of
 Moved the backing picker into `BackingChoice` and grouped its fixed catalogue once in display order. The notice for uncounted time now names its message separately from the condition for displaying it. A single helper supplies playback fields for both the session insert and the cached row. The picker keeps the same DOM, availability rules and order. The session shapes and omission rules are unchanged.
 
 Before and after the pass, the full check passed 8,515 tests with two fixture skips and all nine backing browser checks passed at phone, tablet and desktop sizes.
+
+## Review
+
+**Inventory.** Reviewed the parent-relative changes to the generated score, catalogue and generator, the alphaTab mount and player hook, the live section, count-in and mix effects, shortcuts, picker, tempo and history controls, tracker and session feed, per-user schema capability, reads, insert, cache, outbox and keepalive paths, migration, grants and generated types. Reviewed the tests and the Readability extraction as part of the same diff.
+
+- **Interleavings and round trips, MetronomePanel.tsx:170.** Play an unnamed click at 115 BPM in 3/4, select funk and either press Just practising again or give that same session a new name. Returning to None reset the click to 120 in 4/4. Both cases failed before the fix. The picker now distinguishes continuing the current session from switching practice. Both tests verify the restored setting and a single 40-second record.
+- **Validated paths, catalogue.test.ts:58 and schema.test.ts:194.** The database limited backing keys to 64 characters but the catalogue test accepted longer keys. Check every key against the bound in schema.ts and test the bound against the migration. Empty or overlong new keys now fail the suite before a refused insert can lose time.
+
+Checked mute and playback gates, tracker tie ordering, owner scope, old-schema reads, grants, paging, cleanup, 1-based range conversion and the current carried-forward lists. No items require a third carry. The shared local database passed 435 tests with the destructive seed replacement excluded. The listening checks above remain open.
+
+The final browser run passed all 21 cases at the three sizes. Earlier runs twice observed an unexpected row on reopening offline (`offline.spec.ts`, line 291), also seen on the docs-only base. Nine diagnostic runs with network event logging passed. The cause remains unconfirmed. The offline test and its assertions are unchanged. The full check passed 8,518 tests with two fixture skips.

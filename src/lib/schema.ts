@@ -56,12 +56,14 @@ export const OUTSIDE_MINUTES_MIN = 1;
 export const OUTSIDE_MINUTES_MAX = 24 * 60;
 /** outside_practice.note can't be longer ("Drumeo: paradiddles"). */
 export const OUTSIDE_NOTE_MAX_LENGTH = 80;
+export const FREE_PRACTICE_NAME_MAX_LENGTH = 60;
+/** free_sessions.groove stores a stable catalogue key when a backing wins. */
+export const GROOVE_KEY_MAX_LENGTH = 64;
 /**
  * free_sessions.bpm (Unit 23) lies between these: clicks a minute, a click
  * being one beat of the meter. The click score is written at 120, so they are
  * also the speed ratio's bounds times 120 (freeTempo.ts; a test keeps them equal).
  */
-export const FREE_PRACTICE_NAME_MAX_LENGTH = 60;
 export const FREE_BPM_MIN = 30;
 export const FREE_BPM_MAX = 240;
 /** free_sessions.beats_per_bar is between 1 and this. */

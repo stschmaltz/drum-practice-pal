@@ -167,8 +167,11 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
     taps.current = [];
     setSelection({ id, naming });
     const previous = rows.filter((row) => row.practice_id === id);
-    if (id && id !== active?.id && previous.length) setChosen(resumeSetting(previous, ready));
-    else if (groove && id !== active?.id) setChosen({ bpm, meter, groove });
+    const switching = id !== (active?.id ?? null);
+    if (switching && id && previous.length) setChosen(resumeSetting(previous, ready));
+    // Naming an open unnamed session keeps its click. Only a different
+    // practice needs to start without the click from before the detour.
+    else if (switching && groove && !(naming && !active)) setChosen({ bpm, meter, groove });
     else setChosen((current) => current ?? setting);
   }
   function chooseBacking(key: string) {
