@@ -853,6 +853,8 @@ Shane, 2026-12-06: "for streaks let's also include weekly streaks." Branch `week
 
 **Goal:** a drummer who practises a few times a week, not every day, has a streak that says so. The daily streak reads "No streak running" for them most mornings, which is true and says nothing about showing up.
 
+**What it does for a drummer, and what it can't.** The Songs calendar shows which days kept the streak going, without leaving the song list. It shows recorded practice in the last 12 weeks. A longer streak can start before the first day shown, and time alone cannot say how well someone played.
+
 **The rule** (`streak.ts`, pure, beside the daily one)
 
 - A weekly streak is a run of consecutive calendar weeks (the practice-days map's weeks: Monday to Sunday unless the account's week starts on another day, below), each with at least one practice day. A practice day is what it is for the daily streak: a local day with a logged session of either kind (Unit 21), and with Unit 22 an outside entry's day, through the same `practiceDayKeys`
@@ -865,7 +867,7 @@ Shane, 2026-12-06: "for streaks let's also include weekly streaks." Branch `week
 - Stats, under the daily streak line: "On a 6-week streak. Your longest yet." / "On a 1-week streak. Your longest is 9 weeks." / "No weekly streak running. Your longest is 9 weeks.", once the longest is two weeks or more, with one quiet sentence saying what counts ("A week counts with one practice day in it, Monday to Sunday.")
 - Records: "Longest weekly streak", in weeks, with its first and last practice day, once it is two weeks or more
 - Badges: 4-week, 12-week and 52-week streaks, after the day streaks, with "n of 4 weeks in a row" as their progress. Fourteen badges in all
-- The Songs header's flame: the days as before, and beside them the weeks in words ("6 weeks") from two. With no daily streak running but a weekly one, the flame shows the weeks alone, where it used to show nothing
+- The Songs header's flame: the daily count with its unit ("1 day", "3 days"), and beside it the weeks in words ("6 weeks") from two. With no daily streak running but a weekly one, the flame shows the weeks alone, where it used to show nothing. Hovering over the flame or activating it by keyboard or tap opens a mini Stats calendar of the last 12 weeks, including this week. Escape or pressing outside closes it
 - The song overview's summary: "Streak: 3 days, 6 weeks" from two weeks
 
 **The week's first day is a setting** (Shane, 2026-12-07, answering "Monday to Sunday, or Sunday to Saturday?": "Might as well add a setting for 'week start day'")
@@ -887,7 +889,7 @@ Shane, 2026-12-06: "for streaks let's also include weekly streaks." Branch `week
 - _Monday to Sunday, or Sunday to Saturday?_ Answered on 2026-12-07: a setting, above. Asked with it, defaults built: the setting is the account's, not the device's; it offers Monday and Sunday (Saturday or any other day is one more choice in the control)
 - _What keeps a week?_ Built: one practice day. The other way is a number of days a week (three, say), which is a goal and would want a setting
 - _Weekly badges?_ Built: 4, 12 and 52 weeks. Leaving them out keeps the list at eleven
-- _The Songs flame with both streaks._ Built: days as before, then the weeks in small words. The other ways: weeks only on Stats, or the flame showing whichever streak is longer in its own unit
+- _The Songs flame with both streaks._ Built: days in words, then the weeks in small words. The other ways: weeks only on Stats, or the flame showing whichever streak is longer in its own unit
 
 **Carried forward**
 

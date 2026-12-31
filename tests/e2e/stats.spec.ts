@@ -1795,7 +1795,7 @@ for (const { locale, june8, thousand } of [
       const header = headerStreakText(sessions);
       expect(header).toMatch(/^Practice streak: 1,100 days, 158 weeks$/);
       await expect(page.getByTestId('streak')).toHaveText(header);
-      await expect(page.getByTestId('streak')).toHaveAttribute('title', header);
+      await expect(page.getByTestId('streak')).toHaveAccessibleName(header);
     });
   });
 }
