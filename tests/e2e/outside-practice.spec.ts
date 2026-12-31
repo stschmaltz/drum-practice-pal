@@ -79,7 +79,23 @@ test('a new user starts a streak from Stats, adds an earlier day and deletes a m
 
   // The flame on Songs counts it too.
   await navLink(page, 'Songs').click();
-  await expect(page.getByTestId('streak')).toContainText('2');
+  const streak = page.getByTestId('streak');
+  await expect(streak.getByText('2 days')).toBeVisible();
+  if (test.info().project.use.hasTouch) await streak.tap();
+  else await streak.hover();
+  const calendar = page.getByTestId('practice-heatmap');
+  await expect(calendar).toBeInViewport({ ratio: 1 });
+  await expect(calendar).toHaveAccessibleName('Practised on 2 days in the last 12 weeks.');
+  if (test.info().project.use.hasTouch) {
+    await streak.tap();
+  } else {
+    await streak.click();
+    await page.getByTestId('heatmap-days').click();
+    await expect(calendar).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(streak).toBeFocused();
+  }
+  await expect(calendar).toBeHidden();
 
   // A typo: yesterday's put right by deleting it.
   await navLink(page, 'Stats').click();
@@ -133,11 +149,6 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
   const now = new Date();
   const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 4));
   const practisedOn = day.toISOString().slice(0, 10);
-  const label = day.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
   const { error } = await admin.from('outside_practice').insert({
     user_id: user.id,
     practised_on: practisedOn,
@@ -149,6 +160,15 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
   /** The day the entry is listed on, and the daily bars' minutes on that day. */
   async function whereItIs(page: Page) {
     await expect(page.getByTestId('added-entry')).toHaveCount(1);
+    // The two devices can already be in different years on New Year's Eve.
+    const year = await page.evaluate(() => new Date().getFullYear());
+    const label = day.toLocaleDateString('en-US', {
+      month: 'short',
+      year: day.getUTCFullYear() === year ? undefined : 'numeric',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+
     const entry = await page.getByTestId('added-entry').textContent();
     const minutesThatDay = await page
       .getByRole('table', { name: 'Minutes practised per day' })
@@ -161,12 +181,15 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
             .find((cells) => cells[0] === wanted)?.[1] ?? null,
         label,
       );
-    return { entry, minutesThatDay };
+    return { entry, minutesThatDay, label };
   }
-  const onItsDay = {
-    entry: `${label} · 17 min · Pad in another zoneDelete`,
-    minutesThatDay: '17 min',
-  };
+  async function expectOnItsDay(page: Page) {
+    const { label, ...actual } = await whereItIs(page);
+    expect(actual).toEqual({
+      entry: `${label} · 17 min · Pad in another zoneDelete`,
+      minutesThatDay: '17 min',
+    });
+  }
 
   const east = await browser.newContext({ timezoneId: 'Etc/GMT-14' });
   const west = await browser.newContext({ timezoneId: 'Etc/GMT+12' });
@@ -177,7 +200,7 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
     expect(await eastPage.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(
       'Etc/GMT-14',
     );
-    expect(await whereItIs(eastPage)).toEqual(onItsDay);
+    await expectOnItsDay(eastPage);
 
     // Another device, fourteen hours behind UTC, reads it fresh.
     const westPage = await west.newPage();
@@ -185,7 +208,7 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
     expect(await westPage.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(
       'Etc/GMT+12',
     );
-    expect(await whereItIs(westPage)).toEqual(onItsDay);
+    await expectOnItsDay(westPage);
 
     // The east device's own cache, carried to the west zone, with no read answered.
     await persistedCacheHolds(eastPage, 'Pad in another zone');
@@ -207,7 +230,7 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
     });
     const restoredPage = await restored.newPage();
     await restoredPage.goto(appUrl('/stats'));
-    expect(await whereItIs(restoredPage)).toEqual(onItsDay);
+    await expectOnItsDay(restoredPage);
     // What is drawn is the cache: the page did ask, and every read was refused.
     expect(refused).toBeGreaterThan(0);
   } finally {
