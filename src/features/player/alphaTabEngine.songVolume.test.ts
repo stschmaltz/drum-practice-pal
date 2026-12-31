@@ -45,11 +45,13 @@ const stub = vi.hoisted(() => {
   };
   const drums = {
     index: 2,
+    staves: [],
     playbackInfo: { primaryChannel: drumChannel, secondaryChannel: drumChannel, volume: 16 },
   };
   // A second percussion track, as some files have: it shares the drum channel.
   const percussion = {
     index: 3,
+    staves: [],
     playbackInfo: { primaryChannel: drumChannel, secondaryChannel: drumChannel, volume: 16 },
   };
   return {
