@@ -538,7 +538,7 @@ describe('LibraryPage layout (12 UX pass)', () => {
     renderLibrary();
     expect(screen.getByText('Loading your songs…')).toBeInTheDocument();
     expect(screen.queryByText(/or drop one here/)).not.toBeInTheDocument();
-    expect(screen.getByText(/or drop a Guitar Pro file anywhere here/)).toBeInTheDocument();
+    expect(screen.getByText(/or drop Guitar Pro files anywhere here/)).toBeInTheDocument();
     const picker = screen.getByLabelText('Upload a Guitar Pro file');
 
     release();
@@ -569,7 +569,7 @@ describe('LibraryPage layout (12 UX pass)', () => {
   // 20 batch 8, Test: every state but "known to be empty" draws the compact Upload, so the
   // only change of layout left is the empty library's, once.
   const bigBox = () => screen.queryByText(/or drop one here/);
-  const compactNote = () => screen.queryByText(/or drop a Guitar Pro file anywhere here/);
+  const compactNote = () => screen.queryByText(/or drop Guitar Pro files anywhere here/);
   const picker = () => screen.getByLabelText('Upload a Guitar Pro file');
   /** Holds the songs read until the returned function is called; other reads answer. */
   function holdSongsRead() {

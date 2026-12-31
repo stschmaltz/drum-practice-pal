@@ -43,3 +43,36 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 - After three failures in a row "Try again" starts from the first of them, so a file that fails every time for a reason of the server's is tried again each time.
 
 **Verify by hand:** select every file in `tests/fixtures/gp/` with a text file renamed `.gp`, and drop them on Songs; again, with DevTools set to Offline half-way.
+
+## QA
+
+**Verdict: FAIL**, for issue 1. Everything else about a run of 65 held.
+
+**Ran** (Chromium only, local stack, phone / tablet / desktop): 65 made-up files of a real export's size (80 bars and up, three tracks, 25 to 50 KB) in one pick; 16 odd files in one pick; a real drop through the browser's own drag (files and a folder), and a second drop mid-run; search, sort, edit and delete mid-run; a song opened and played mid-run (phone at a quarter of the speed); two tabs with the same 20 files; the session ended by the server mid-run, then the code on the same page; a token refused once; 25 KB/s up with 400 ms of delay; a hung upload; a reload mid-run; keyboard only; 320 px at 125%. The specs were throwaway. `library.spec.ts` and `release-fixes.spec.ts` pass at the three sizes, and `npm run check`.
+
+**Acceptance**
+
+- Every fixture, a copy and junk leave one song and one file each, one report: pass (65 of 65 in 8 to 9 s; 6 of 16 odd files in, the other 10 each named with why)
+- Cancel keeps what is in, no stray file: pass; see 5 for an upload that hangs
+- Offline tries nothing more, "Try again" finishes: pass (Build's tests; not walked again)
+- Sign out waits, one list read: pass
+
+**Issues**
+
+1. **Major. A second batch dropped while one is going up vanishes without a word.** Songs, drop 10 files, and while it says "Uploading 3 of 10" drop 20 more on the list. Nothing outlines, nothing is said then or after; the report reads "10 added", and the 20 are nowhere. The page still invites the drop ("or drop Guitar Pro files anywhere here") all through the run. Someone exporting 65 songs in batches can do this and believe they are all in. Queue them onto the run, or say in the report that they were not uploaded. (`desktop-w3-second-batch-over.png`, `desktop-w4-second-batch-gone.png`)
+2. **Minor. Three files in a row that can't be read on the device stop the rest for good.** Pick 8, then move or delete three neighbours in the folder before their turn (a phone's cloud files that won't come down should do the same; not tried): "3 couldn't be added, 4 not uploaded", each with "Something went wrong. Try again.", and "Try again" starts on the same three and stops there again, so the four good ones never go. The plan's rule is about files the server didn't take. A failed read should count as the file's own, with copy of its own. (`desktop-n1-moved.png`)
+3. **Minor. The same song exported twice goes in twice, and the report says only "2 added".** Two exports whose bytes differ ("Song.gp" and "Song (1).gp") give two rows that look the same. Not known whether two Songsterr exports of one tab are byte for byte the same.
+4. **Minor. Rows move under the pointer while songs land.** Each new song goes in above every song never practised, 83 px a time, at the top of the page and 300 px down it, so a tap aimed at a row's "More" can hit another's. A Delete still names its song before anything goes.
+5. **Minor. Cancel on an upload that hangs says "Stopping…" for as long as the request lasts** (over 8 s seen with a held request; it has no limit of its own), with Upload and Sign out off and only a reload as the way out. The same for one file before this change.
+6. **Minor, older than this. A first list read that answers after the run leaves "5 added" over "No songs yet."** until the list is next read. Needs a read slower than the whole run. (`phone-q1-late-read.png`)
+7. **Minor, older than this. On a phone the last song's Delete can't be tapped** once the list is longer than the window: its menu opens behind the tab bar and the page scrolls no further. Edit shows as a sliver. Another sort order, or a search, brings it out. (`phone-d2-last-menu-scrolled.png`)
+8. **Minor. A .zip of tabs is called a damaged Guitar Pro file** ("try exporting it again"), since a .gp is a zip. "Unzip it and pick the files inside" would help more.
+9. **Cosmetic, fixed.** "or drop a Guitar Pro file anywhere here, or many." is now "or drop Guitar Pro files anywhere here."
+
+**Held:** rename and delete mid-run stay as made at the end; two tabs gave 20 songs and 20 files between them, each tab's report right; playback never left "playing" while 10 to 13 songs landed; after a forced sign-out the report was there on signing in with the code, and "Try again" gave 20 added (a link from the email loads the page again, so the run is lost, and picking them all again is safe); the longest block of the page was 142 ms; nothing wider than the page at 320 px and 125%.
+
+**Does it do its job.** Practice starts: yes. One pick, where it was 65 rounds: 8 to 9 s for all of them on the local stack, about 4 s a file at 25 KB/s up; the hosted project wasn't measured. It records no practice, and its counts matched the database in every run except what 1 leaves out. It can't say whether a tab is good, and doesn't claim to.
+
+**Asked of Shane:** with some 70 songs the list has "Recently practised" and "Recently added" and no A to Z, and a folder picked in order comes out reversed; search is the only quick way to a song. Recommendation: a "Title" order, as a small change of its own.
+
+**Human check:** row 04 of Open human checks (a real phone's picker with many files, the phone locked mid-run), and the first real batch on the live app.

@@ -413,14 +413,14 @@ test('a new, empty library loads with the compact Upload, then opens the big dro
   await expect.poll(() => held.length).toBeGreaterThan(0);
   const picker = page.locator('label').filter({ has: uploadInput(page) });
   await expect(picker).toBeVisible();
-  await expect(page.getByText(/or drop a Guitar Pro file anywhere here/)).toBeVisible();
+  await expect(page.getByText(/or drop Guitar Pro files anywhere here/)).toBeVisible();
   await expect(page.getByText(/or drop one here/)).toHaveCount(0);
 
   await page.unroute(songsRead);
   for (const release of held) release();
   await expect(page.getByText('No songs yet.')).toBeVisible();
   await expect(page.getByText(/or drop one here/)).toBeVisible();
-  await expect(page.getByText(/or drop a Guitar Pro file anywhere here/)).toHaveCount(0);
+  await expect(page.getByText(/or drop Guitar Pro files anywhere here/)).toHaveCount(0);
   // The upload it opened is the working one: a file picked there is uploaded.
   await upload(page, fixture('groove-120'));
   await expect(page.getByRole('list').getByRole('link', { name: 'Groove 120' })).toBeVisible();

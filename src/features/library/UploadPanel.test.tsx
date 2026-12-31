@@ -435,7 +435,7 @@ describe('UploadPanel once the library has songs (compact)', () => {
     // "Upload" on screen; the rest is for screen readers.
     expect(label?.querySelector('.sr-only')).toHaveTextContent('a Guitar Pro file');
     expect(screen.queryByText(/or drop one here/)).not.toBeInTheDocument();
-    expect(screen.getByText(/drop a Guitar Pro file anywhere here/)).toBeInTheDocument();
+    expect(screen.getByText(/drop Guitar Pro files anywhere here/)).toBeInTheDocument();
   });
 
   it('takes a file dropped anywhere over the library, the list included', async () => {

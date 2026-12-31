@@ -101,9 +101,7 @@ export function UploadPanel({
         {compact ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {picker}
-            <p className="text-sm text-ink-muted">
-              or drop a Guitar Pro file anywhere here, or many.
-            </p>
+            <p className="text-sm text-ink-muted">or drop Guitar Pro files anywhere here.</p>
           </div>
         ) : (
           <div
