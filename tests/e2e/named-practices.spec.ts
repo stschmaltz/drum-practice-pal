@@ -1,4 +1,5 @@
-﻿import { test, expect } from './auth';
+/// <reference lib="dom" />
+import { test, expect } from './auth';
 import {
   bpm,
   openFreePractice,
@@ -76,4 +77,54 @@ test('a named warm-up follows the drummer to another device and keeps its time a
   await expect(page.getByTestId('practice-time')).toHaveCount(0);
   await expect(page.getByTestId('practice-tempo')).toHaveCount(0);
   expect(await freeSessionsOf(user)).toEqual(before);
+});
+
+test('similar names can be inspected and the chosen name read in full offline', async ({
+  page,
+  context,
+  user,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openFreePractice(page, user);
+  const picker = page.getByRole('group', { name: 'Working on' });
+  const names = [
+    'Double strokes across snare and rack tom with accents on 1',
+    'Double strokes across snare and rack tom with accents on 2',
+  ];
+  for (const name of names) {
+    await picker.getByRole('button', { name: 'New' }).click();
+    await picker.getByLabel('Practice name').fill(name);
+    await picker.getByRole('button', { name: 'Save' }).click();
+    await expect(picker.getByRole('form')).toHaveCount(0);
+  }
+  await context.setOffline(true);
+  try {
+    await expect(picker.getByRole('button', { name: 'New' })).toBeDisabled();
+    const all = picker.getByRole('button', { name: 'All', exact: true });
+    await expect(all).toBeVisible();
+    await all.click();
+    // An accessible name or a title can still be clipped on the touch screen.
+    const fullyDrawn = (name: string) =>
+      picker
+        .getByText(name, { exact: true })
+        .evaluateAll((elements) =>
+          elements.some(
+            (el) =>
+              el.clientHeight > 0 &&
+              el.scrollHeight <= el.clientHeight &&
+              el.scrollWidth <= el.clientWidth,
+          ),
+        );
+    for (const name of names) await expect.poll(() => fullyDrawn(name)).toBe(true);
+    const first = picker.getByRole('button', { name: names[0]!, exact: true });
+    await first.click();
+    await expect(first).toHaveAttribute('aria-pressed', 'true');
+    await expect(all).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(() => fullyDrawn(names[0]!)).toBe(true);
+    await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+  } finally {
+    await context.setOffline(false);
+  }
 });

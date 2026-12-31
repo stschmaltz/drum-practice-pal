@@ -47,6 +47,7 @@ export function PracticePicker({ list, active, choose }: Props) {
   const busy = write.isPending || pending > 0;
   const region = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState(3);
+  const [clipping, setClipping] = useState<'none' | 'active' | 'other'>('none');
   const field = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -110,6 +111,26 @@ export function PracticePicker({ list, active, choose }: Props) {
   const recent = list.slice(0, limit);
   if (active && !recent.some((p) => p.id === active.id)) recent[recent.length - 1] = active;
   const shown = panel === 'all' ? list : recent;
+  // Count alone cannot tell whether the names can be distinguished on a touch
+  // screen. Measure the rendered labels again after a rename, resize or font change.
+  useLayoutEffect(() => {
+    const box = region.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const labels = Array.from(box.querySelectorAll<HTMLElement>('[data-practice-label]'));
+    const measure = () => {
+      const clipped = labels.filter((label) => label.scrollHeight > label.clientHeight);
+      setClipping(
+        clipped.some((label) => label.dataset.practiceLabel === active?.id)
+          ? 'active'
+          : clipped.length
+            ? 'other'
+            : 'none',
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    labels.forEach((label) => observer.observe(label));
+    return () => observer.disconnect();
+  }, [active, list, panel, limit]);
   const duplicate =
     panel === 'rename' && list.some((p) => p.id !== active?.id && matchingPractice([p], draft));
   const editing = panel === 'rename' || panel === 'new';
@@ -127,7 +148,7 @@ export function PracticePicker({ list, active, choose }: Props) {
         >
           Just practising
         </button>
-        {(list.length > limit || panel === 'all') && (
+        {(list.length > limit || panel === 'all' || (list.length > 0 && clipping !== 'none')) && (
           <button
             type="button"
             className={quietButtonClass}
@@ -190,6 +211,7 @@ export function PracticePicker({ list, active, choose }: Props) {
               onClick={() => pick(p.id)}
             >
               <span
+                data-practice-label={p.id}
                 className={
                   panel === 'all' ? 'wrap-anywhere' : 'line-clamp-2 wrap-anywhere leading-tight'
                 }
@@ -199,6 +221,11 @@ export function PracticePicker({ list, active, choose }: Props) {
             </button>
           ))}
         </div>
+      )}
+      {active && clipping === 'active' && panel !== 'all' && (
+        <p aria-hidden="true" className="mt-1 text-center font-medium wrap-anywhere">
+          {active.name}
+        </p>
       )}
       {editing && (
         <form

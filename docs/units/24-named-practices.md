@@ -62,3 +62,9 @@ Twelve local Playwright scenarios passed across 390 x 844, 820 x 1180 and 1440 x
 From Songs, two taps start an unnamed or remembered click, three select a visible alternative and start it, and four start a new suggestion. The name makes a warm-up deliberate and the last audible click saves a setup step over a basic metronome. Working tempo describes the time spent. Only the drummer can judge the strokes. The ambiguous names above undermine deliberate choice.
 
 **Human check for Shane.** Over two weeks of warm-ups, check the order and suggestions, whether the next start picks up where you finished and whether the working tempo is easy to distinguish.
+
+## Build (fixes)
+
+QA round 1 found that two similar names could both be cut off before the distinguishing word. The picker now measures rendered labels. All opens the full names whenever a label is clipped, even with only two practices. A clipped active name also appears in full below the row. Both work offline. Picking a practice still takes one tap and uses the same tracker path.
+
+The new Playwright case in `tests/e2e/named-practices.spec.ts` failed on the QA build because All was missing. At 390 x 844 it checks both names for visible overflow before choosing, the full active name after choosing and the position of Play. Both named-practice cases passed in the three browser profiles.
