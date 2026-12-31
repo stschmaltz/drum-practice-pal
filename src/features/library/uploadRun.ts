@@ -54,6 +54,11 @@ export interface RunFile extends PickedFile {
 export interface UploadRun {
   files: readonly RunFile[];
   go: number;
+  /**
+   * How many of this go's latest files failed for the server's sake. Kept, not
+   * counted from the files: one picked again takes its failure off the list.
+   */
+  failures: number;
   stopped: StopReason | null;
 }
 
@@ -71,7 +76,8 @@ export function startRun(
 ): UploadRun {
   const go = (report?.go ?? 0) + 1;
   const before = report === null || canForget(report) ? [] : report.files;
-  return { files: withPicked(before, picked, go, { kind: 'queued' }), go, stopped: null };
+  const files = withPicked(before, picked, go, { kind: 'queued' });
+  return { files, go, failures: 0, stopped: null };
 }
 
 /**
@@ -128,21 +134,17 @@ export function withStep(run: UploadRun, id: number, step: UploadStep): UploadRu
 }
 
 export function withOutcome(run: UploadRun, id: number, outcome: FileOutcome): UploadRun {
-  const settled = withState(run, id, outcome);
+  const failures = failuresAfter(run.failures, outcome);
+  const settled = { ...withState(run, id, outcome), failures };
   if (outcome.kind !== 'failed') return settled;
   if (outcome.why === 'signIn') return stopRun(settled, 'signIn');
-  return failuresInARow(settled) >= FAILURES_IN_A_ROW ? stopRun(settled, 'failing') : settled;
+  return failures >= FAILURES_IN_A_ROW ? stopRun(settled, 'failing') : settled;
 }
 
-/** How many of this go's latest files failed for the server's sake, those refused on the device left out. */
-function failuresInARow(run: UploadRun): number {
-  let count = 0;
-  for (const { go, state } of run.files) {
-    if (go !== run.go || state.kind === 'queued') continue;
-    if (state.kind !== 'failed') count = 0;
-    else if (state.why !== 'file') count += 1;
-  }
-  return count;
+/** A file refused on the device says nothing about the server, either way. */
+function failuresAfter(failures: number, outcome: FileOutcome): number {
+  if (outcome.kind !== 'failed') return 0;
+  return outcome.why === 'file' ? failures : failures + 1;
 }
 
 /** Starts none of the files still queued. The one under way keeps its own ending. */
@@ -184,6 +186,7 @@ export function retryRun(run: UploadRun): UploadRun {
   const go = run.go + 1;
   return {
     go,
+    failures: 0,
     stopped: null,
     files: run.files.map((file) =>
       canRetry(file) ? { ...file, go, state: { kind: 'queued' } } : file,

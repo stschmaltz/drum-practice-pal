@@ -26,6 +26,7 @@ import {
 } from './uploadRun';
 import { UploadRunReport } from './UploadRunReport';
 import { STEP_LABELS } from './uploadSteps';
+import { useFocusKeptInRun } from './useFocusKeptInRun';
 import { useUploadRun } from './useUploadRun';
 
 /**
@@ -54,6 +55,7 @@ export function UploadPanel({
   children?: ReactNode;
 }) {
   const { run, add, cancel, retry, dismiss } = useUploadRun();
+  const { root, ...focusWatch } = useFocusKeptInRun(run);
   const online = useOnline();
   /** How many files are being dragged over the zone. */
   const [dragging, setDragging] = useState(0);
@@ -123,16 +125,20 @@ export function UploadPanel({
         {!online && (
           <OfflineNote>You're offline. Songs can be uploaded once you're back online.</OfflineNote>
         )}
-        <div aria-live="polite" className="flex flex-col gap-2">
-          {single && <SingleUpload file={single} onCancel={cancel} />}
+        <div ref={root} {...focusWatch} className="contents">
+          <div aria-live="polite" className="flex flex-col gap-2">
+            {single && <SingleUpload file={single} onCancel={cancel} />}
+          </div>
+          {run && !single && (
+            <UploadRunReport
+              run={run}
+              online={online}
+              onCancel={cancel}
+              onRetry={retry}
+              onDismiss={dismiss}
+            />
+          )}
         </div>
-        <UploadRunReport
-          run={single ? null : run}
-          online={online}
-          onCancel={cancel}
-          onRetry={retry}
-          onDismiss={dismiss}
-        />
         {/* Mounted, empty, from the start: only a change of its words is read. */}
         <p role="status" className="sr-only" data-testid="upload-announcement">
           {runAnnouncement(run)}
@@ -299,7 +305,7 @@ function UploadProgress({
       </p>
       {/* The insert can't be cancelled safely, so the button goes once it starts. */}
       {step !== 'saving' && (
-        <button type="button" className={buttonClass} onClick={onCancel}>
+        <button type="button" className={buttonClass} onClick={onCancel} data-run-focus="single">
           Cancel
         </button>
       )}

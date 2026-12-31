@@ -126,3 +126,10 @@ Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach
 **Questions for Shane:** none new (A to Z order, in QA). **Open:** Accepted MU.1 to MU.4 stand; not run in Safari or on a phone. No Carried forward line in the plan has been passed over twice.
 
 **Checked:** `npm run check` (199 files, 8,508 tests), `library` and `release-fixes` at the three sizes (63), the throwaway spec (12).
+
+## Copilot's review (PR #70)
+
+Both real, each fixed with a test that failed first.
+
+1. **Failures in a row were counted from the report's lines** (`uploadRun.ts`; checklist 1, new row). A failed file picked again takes its line out, and its failure with it, so a fourth file could go up after three. The run keeps the count now (`failures`): one more for a failure of the server's, back to none on an answer or a new go, untouched by a file refused on the device.
+2. **Cancel's focus was lost when one file became several** (`useFocusKeptInRun.ts`, out of `UploadRunReport.tsx`; checklist 5). The watch was round the card alone, not the single file's lines. It is round both now, so the run's Cancel takes it. The same rule now also hands a single file's Cancel to the picker when that upload ends, where focus fell to the page before.

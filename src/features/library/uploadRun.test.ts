@@ -130,6 +130,14 @@ describe('failures in a row', () => {
     expect(uploadAll(many(), lost, refused, lost, refused, lost).stopped).toBe('failing');
   });
 
+  it('still count once one of the files is picked again, which takes its line out of the report', () => {
+    let run = upload(startRun(files('a.gp', 'b.gp', 'c.gp', 'd.gp')), lost);
+    run = joinRun(withStep(run, 1, 'uploading'), files('a.gp'));
+    run = upload(withOutcome(run, 1, lost), lost);
+    expect(run.stopped).toBe('failing');
+    expect(tallyOf(run)).toMatchObject({ failed: 2, notUploaded: 2 });
+  });
+
   it('leave a run whose last file was the third with nothing left untried', () => {
     const run = uploadAll(startRun(files('a.gp', 'b.gp', 'c.gp')), lost, lost, lost);
     expect(tallyOf(run)).toMatchObject({ failed: 3, notUploaded: 0 });

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type FocusEvent } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { ExpandButton } from '@/components/ExpandButton';
 import { ProgressBar } from '@/components/ProgressMarks';
@@ -11,7 +11,6 @@ import {
   linkClass,
 } from '@/components/styles';
 import { songPath } from '@/lib/routes';
-import { findUploadPicker } from './uploadPicker';
 import { STEP_LABELS } from './uploadSteps';
 import {
   canCancel,
@@ -35,8 +34,7 @@ const LISTED = 5;
  * A run of several files: where it has got to, then one report in its place.
  * Neither is a live region: names and steps go by several times a second, and
  * UploadPanel says the start, every tenth file and the ending on its own.
- * Null (nothing picked, or the report dismissed) draws nothing, but stays
- * mounted to hand focus on.
+ * Its `data-run-focus` controls are where useFocusKeptInRun.ts hands focus.
  */
 export function UploadRunReport({
   run,
@@ -45,30 +43,22 @@ export function UploadRunReport({
   onRetry,
   onDismiss,
 }: {
-  run: UploadRun | null;
+  run: UploadRun;
   online: boolean;
   onCancel: () => void;
   onRetry: () => void;
   onDismiss: () => void;
 }) {
-  const shape = run === null ? 'none' : isRunning(run) ? 'progress' : 'report';
-  const { root, ...watch } = useFocusKeptInRun(shape, run?.go);
+  if (isRunning(run)) return <RunProgressCard run={run} onCancel={onCancel} />;
   return (
-    <div ref={root} {...watch} className="empty:hidden">
-      {run !== null &&
-        (shape === 'progress' ? (
-          <RunProgressCard run={run} onCancel={onCancel} />
-        ) : (
-          <RunOutcomeCard
-            // Another go's report opens folded.
-            key={run.go}
-            run={run}
-            online={online}
-            onRetry={onRetry}
-            onDismiss={onDismiss}
-          />
-        ))}
-    </div>
+    <RunOutcomeCard
+      // Another go's report opens folded.
+      key={run.go}
+      run={run}
+      online={online}
+      onRetry={onRetry}
+      onDismiss={onDismiss}
+    />
   );
 }
 
@@ -191,43 +181,4 @@ function NotAddedFile({ file }: { file: RunFile }) {
       )}
     </li>
   );
-}
-
-type RunShape = 'none' | 'progress' | 'report';
-
-/**
- * Cancel, "Try again" and Dismiss each leave the page by what they start, and
- * Cancel also by the run ending on its own. If that took focus with it, what
- * stands in its place gets it: the report, the run's Cancel, or the upload's
- * picker. Focus that is anywhere else is left alone. The go counts too: files
- * dropped offline make one report another's in the same place.
- */
-function useFocusKeptInRun(shape: RunShape, go: number | undefined) {
-  const root = useRef<HTMLDivElement>(null);
-  const lastFocused = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const last = lastFocused.current;
-    if (!last || last.isConnected) return;
-    lastFocused.current = null;
-    const active = document.activeElement;
-    if (active !== null && active !== document.body) return;
-    const next =
-      shape === 'none'
-        ? findUploadPicker()
-        : root.current?.querySelector<HTMLElement>(`[data-run-focus="${shape}"]`);
-    next?.focus({ preventScroll: true });
-  }, [shape, go]);
-  return {
-    root,
-    onFocus: (event: FocusEvent) => {
-      if (event.target instanceof HTMLElement) lastFocused.current = event.target;
-    },
-    // Given up while the control was there (a tap elsewhere), it isn't lost to the run. Another
-    // window coming to the front is no such thing: the control is still the page's active one.
-    onBlur: (event: FocusEvent) => {
-      if (event.target.isConnected && document.activeElement !== event.target) {
-        lastFocused.current = null;
-      }
-    },
-  };
 }

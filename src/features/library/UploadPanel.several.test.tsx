@@ -289,6 +289,49 @@ describe('files picked or dropped while others go up', () => {
     expect(requests.filter((kind) => kind === 'store')).toHaveLength(3);
   });
 
+  it('while one file goes up by itself, leave the focus its Cancel had on the run’s', async () => {
+    const lookUp = deferred();
+    instead['look up'] = [lookUp.promise];
+    renderPanel();
+    drop(gp('a.gp'));
+    const alone = await screen.findByRole('button', { name: 'Cancel' });
+    act(() => alone.focus());
+
+    drop(gp('b.gp'));
+    await progress();
+    expect(alone).not.toBeInTheDocument();
+    expect(cancel()).toHaveFocus();
+    lookUp.resolve(ok(null));
+    await report();
+  });
+
+  it('or not: one file cancelled by itself hands its Cancel’s focus to the picker', async () => {
+    const lookUp = deferred();
+    instead['look up'] = [lookUp.promise];
+    const { user } = renderPanel();
+    drop(gp('a.gp'));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    lookUp.resolve(ok(null));
+    expect(await screen.findByText('Upload cancelled. Nothing was saved.')).toBeInTheDocument();
+    expect(picker()).toHaveFocus();
+  });
+
+  it('while one file goes up by itself, take no focus that was put elsewhere', async () => {
+    const lookUp = deferred();
+    instead['look up'] = [lookUp.promise];
+    renderPanel();
+    drop(gp('a.gp'));
+    const alone = await screen.findByRole('button', { name: 'Cancel' });
+    act(() => alone.focus());
+    act(() => alone.blur());
+
+    drop(gp('b.gp'));
+    await progress();
+    expect(document.body).toHaveFocus();
+    lookUp.resolve(ok(null));
+    await report();
+  });
+
   it('while a Cancel is stopping it, are said at once and listed as not uploaded, and can go again', async () => {
     const store = deferred();
     instead['store'] = [store.promise];
