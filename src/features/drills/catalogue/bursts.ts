@@ -1,0 +1,123 @@
+import type { Drill } from '../drill';
+import { bothLeads, drillBar, strokeBar, strokes, times } from '../drillTex';
+
+/** Singles: short runs at full speed with room to recover, and ways to work the speed up. */
+export const BURSTS: readonly Drill[] = [
+  {
+    key: 'burst-one-beat',
+    name: 'One-beat bursts',
+    group: 'bursts',
+    trains: 'Going from relaxed to fast in one note.',
+    how: 'One beat of thirty-seconds, then three beats of sixteenths on the leading hand to recover. The lead swaps every four beats.',
+    startBpm: 60,
+    beatsPerBar: 2,
+    bars: bothLeads((hand) => [
+      drillBar(2, strokes('32', hand(times(4, 'R L'))), strokes('16', hand(times(4, 'R')))),
+      strokeBar(2, '16', hand(times(8, 'R'))),
+    ]),
+  },
+  {
+    key: 'burst-two-beats',
+    name: 'Two-beat bursts',
+    group: 'bursts',
+    trains: 'Holding fast singles for two beats.',
+    how: 'Two beats of thirty-seconds, then two of sixteenths on the leading hand. Keep the burst no louder than the recovery.',
+    startBpm: 55,
+    beatsPerBar: 2,
+    bars: bothLeads((hand) => [
+      strokeBar(2, '32', hand(times(8, 'R L'))),
+      strokeBar(2, '16', hand(times(8, 'R'))),
+    ]),
+  },
+  {
+    key: 'burst-three-beats',
+    name: 'Three-beat bursts',
+    group: 'bursts',
+    trains: 'Staying loose when there is little time to recover.',
+    how: 'Three beats of thirty-seconds with an accent on each click, then one beat of sixteenths. Breathe out through the burst.',
+    startBpm: 50,
+    beatsPerBar: 2,
+    bars: bothLeads((hand) => [
+      strokeBar(2, '32', hand(times(2, '>R L R L R L R L'))),
+      drillBar(2, strokes('32', hand('>R L R L R L R L')), strokes('16', hand(times(4, 'R')))),
+    ]),
+  },
+  {
+    key: 'five-note-bursts',
+    name: 'Five-note bursts',
+    group: 'bursts',
+    trains: 'Four fast notes that land on the off-beat.',
+    how: 'Four thirty-seconds and a longer accent. The next burst starts from the other hand.',
+    startBpm: 60,
+    beatsPerBar: 2,
+    bars: [
+      drillBar(
+        2,
+        strokes('32', 'R L R L'),
+        strokes('8', '>R'),
+        strokes('32', 'L R L R'),
+        strokes('8', '>L'),
+      ),
+    ],
+  },
+  {
+    key: 'herta',
+    name: 'Hertas',
+    group: 'bursts',
+    trains: 'Two quick notes and two slower ones, inside a triplet.',
+    how: 'Count a triplet and split its first note in two. The sticking stays right, left, right, left, then swaps.',
+    startBpm: 55,
+    beatsPerBar: 2,
+    bars: bothLeads((hand) => [
+      drillBar(
+        2,
+        strokes('16t', hand('R L')),
+        strokes('8t', hand('R L')),
+        strokes('16t', hand('R L')),
+        strokes('8t', hand('R L')),
+      ),
+    ]),
+  },
+  {
+    key: 'triplet-singles',
+    name: 'Singles in triplets',
+    group: 'bursts',
+    trains: 'Singles where the accent swaps hands every beat.',
+    how: 'Alternate the hands and accent each click. The weaker hand gets every other accent, so listen to those.',
+    startBpm: 80,
+    beatsPerBar: 4,
+    bars: [strokeBar(4, '8t', times(2, '>R L R >L R L'))],
+  },
+  {
+    key: 'sixteenths-to-sextuplets',
+    name: 'Sixteenths into sextuplets',
+    group: 'bursts',
+    trains: 'A small step up in speed, and back down again.',
+    how: 'Four beats of four, then four beats of six. The click stays put while the hands change gear.',
+    startBpm: 65,
+    beatsPerBar: 2,
+    bars: [
+      strokeBar(2, '16', times(2, '>R L R L')),
+      strokeBar(2, '16', times(2, '>R L R L')),
+      strokeBar(2, '16s', times(2, '>R L R L R L')),
+      strokeBar(2, '16s', times(2, '>R L R L R L')),
+    ],
+  },
+  {
+    key: 'singles-doubling-up',
+    name: 'Singles, doubling up',
+    group: 'bursts',
+    trains: 'Eighths, sixteenths and thirty-seconds at one tempo.',
+    how: 'Four beats at each speed, always from alternate hands. Set the click by the thirty-seconds, not by the eighths.',
+    startBpm: 55,
+    beatsPerBar: 2,
+    bars: [
+      strokeBar(2, '8', times(2, 'R L')),
+      strokeBar(2, '8', times(2, 'R L')),
+      strokeBar(2, '16', times(4, 'R L')),
+      strokeBar(2, '16', times(4, 'R L')),
+      strokeBar(2, '32', times(8, 'R L')),
+      strokeBar(2, '32', times(8, 'R L')),
+    ],
+  },
+];
