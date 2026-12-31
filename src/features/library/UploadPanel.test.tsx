@@ -264,17 +264,6 @@ describe('UploadPanel', () => {
     expect(inserts()).toHaveLength(1);
   });
 
-  it('refuses several dropped files at once, uploading none', async () => {
-    serve({});
-    renderPanel();
-    fireEvent.drop(screen.getByTestId('drop-zone'), {
-      dataTransfer: { files: [gpFile('a.gp'), gpFile('b.gp')] },
-    });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Drop one file at a time.');
-    await waitFor(() => expect(queryResult).not.toHaveBeenCalled());
-    expect(storageResult).not.toHaveBeenCalled();
-  });
-
   it('lets the same file be picked again after a refusal', async () => {
     serve({});
     const user = renderPanel();
@@ -529,15 +518,13 @@ describe('UploadPanel once the library has songs (compact)', () => {
     expect(screen.getByText('Drop the file to upload it')).toBeInTheDocument();
   });
 
-  it('a drop clears the outline, and several files dropped on the list are refused', async () => {
-    serve({});
+  it('a drop clears the outline, which counts the files where the browser says how many', () => {
     renderCompact();
     const list = screen.getByRole('list', { name: 'Songs' });
-    fireEvent.dragOver(list, fileDrag);
-    fireEvent.drop(list, { dataTransfer: { files: [gpFile('a.gp'), gpFile('b.gp')] } });
-    expect(screen.queryByText('Drop the file to upload it')).not.toBeInTheDocument();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Drop one file at a time.');
-    await settle();
-    expect(storageResult).not.toHaveBeenCalled();
+    const item = { kind: 'file' };
+    fireEvent.dragOver(list, { dataTransfer: { types: ['Files'], items: [item, item] } });
+    expect(screen.getByText('Drop the files to upload them')).toBeInTheDocument();
+    fireEvent.drop(list, { dataTransfer: { files: [] } });
+    expect(screen.queryByText('Drop the files to upload them')).not.toBeInTheDocument();
   });
 });

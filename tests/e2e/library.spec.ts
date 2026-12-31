@@ -5,6 +5,13 @@ import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { fixtures } from '../fixtures/sources.ts';
 import { expect, signIn, test, type E2eUser } from './auth';
+import {
+  auditScreen,
+  controlsWithoutFocusRing,
+  faults,
+  NO_FAULTS,
+  textSpillingOutOf,
+} from './designPage';
 import { chooseSongAction, songRows, userFiles } from './libraryPage';
 
 // Unit 04: upload, dedupe, refuse bad files, edit, delete, search and sort.
@@ -418,4 +425,127 @@ test('a new, empty library loads with the compact Upload, then opens the big dro
   await upload(page, fixture('groove-120'));
   await expect(page.getByRole('list').getByRole('link', { name: 'Groove 120' })).toBeVisible();
   await expect(page.getByText(/or drop one here/)).toHaveCount(0);
+});
+
+// Several files at once (after Unit 23) --------------------------------------
+
+const LONG_NAME = `${'Untitled_final_FINAL_'.repeat(8)}.gp`;
+
+/** Every fixture under its own name, a copy of the first, and `junk` files that are no tab. */
+const manyFiles = (junk: string[]) => [
+  ...fixtures.map(({ name }) => ({ name: `${name}.gp`, buffer: readFileSync(fixture(name)) })),
+  { name: 'copy.gp', buffer: readFileSync(fixture(fixtures[0]!.name)) },
+  ...junk.map((name) => ({ name, buffer: Buffer.from('not a tab at all') })),
+];
+
+const pick = (page: Page, files: { name: string; buffer: Buffer }[]) =>
+  uploadInput(page).setInputFiles(
+    files.map((file) => ({ ...file, mimeType: 'application/octet-stream' })),
+  );
+
+test('several files picked at once all go up, and the ones that can’t are said with why', async ({
+  user,
+  page,
+}) => {
+  await signIn(page, user, '/library');
+  // The page's own first read is over: what is counted from here is the run's.
+  await expect(page.getByText('No songs yet.')).toBeVisible();
+  const listReads: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && /\/rest\/v1\/songs\?.*offset=/.test(request.url())) {
+      listReads.push(request.url());
+    }
+  });
+  const junk = [LONG_NAME, ...Array.from({ length: 7 }, (_, i) => `notes ${i + 1}.gp`)];
+  await pick(page, manyFiles(junk));
+
+  const report = page.getByTestId('upload-report');
+  await expect(report).toBeVisible({ timeout: 20_000 });
+  await expect(report).toContainText(
+    `${fixtures.length} added, 1 already in your library, 8 couldn't be added`,
+  );
+  await expect(report).toContainText('No drum track found in “No Drums”.');
+  expect((await songRows(user)).map((song) => song.title).sort()).toEqual(
+    fixtures.map(({ expected }) => expected.title).sort(),
+  );
+  expect(await userFiles(user)).toHaveLength(fixtures.length);
+  await expect(
+    page.getByRole('heading', { name: `Your songs (${fixtures.length})` }),
+  ).toBeVisible();
+  // The list was read again once, at the end, not once a file.
+  await expect.poll(() => listReads.length).toBe(1);
+
+  // The same list at every size: five files, then all, none of it wider than the page.
+  const files = report.getByRole('listitem');
+  await expect(files).toHaveCount(5);
+  await expect(files.first()).toContainText("That isn't a Guitar Pro file.");
+  await report.getByRole('button', { name: 'Show all 9 files' }).click();
+  await expect(files).toHaveCount(9);
+  await expect(files.last()).toContainText(
+    `Already in your library as “${fixtures[0]!.expected.title}”.`,
+  );
+  expect(await textSpillingOutOf(report)).toEqual([]);
+  expect(faults(await auditScreen(page))).toEqual(NO_FAULTS);
+  expect((await controlsWithoutFocusRing(page)).missing).toEqual([]);
+
+  await report.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(report).toHaveCount(0);
+  await expect(uploadInput(page)).toBeFocused();
+});
+
+test('while several go up the songs under them stay put, and Cancel keeps what is in', async ({
+  user,
+  page,
+}) => {
+  const held: (() => void)[] = [];
+  await page.route('**/storage/v1/object/gp-files/**', async (route) => {
+    if (route.request().method() === 'POST') {
+      await new Promise<void>((resolve) => held.push(resolve));
+    }
+    await route.fallback();
+  });
+  await signIn(page, user, '/library');
+  const [first, second, ...rest] = manyFiles([]);
+  await pick(page, [first!, { ...second!, name: LONG_NAME }, ...rest]);
+  const progress = page.getByTestId('upload-progress');
+  const total = fixtures.length + 1;
+  const songsTop = async () => {
+    const box = await page.getByRole('heading', { name: /^Your songs/ }).boundingBox();
+    if (!box) throw new Error('No list of songs');
+    return box.y;
+  };
+
+  await expect(progress).toContainText(`Uploading 1 of ${total}`);
+  await expect.poll(() => held.length).toBe(1);
+  held[0]!();
+  // The first song opens the list; from then on only it grows.
+  await expect(progress).toContainText(`Uploading 2 of ${total}`);
+  await expect(progress).toContainText('Untitled_final');
+  await expect(page.getByRole('heading', { name: 'Your songs (1)' })).toBeVisible();
+  await expect.poll(() => held.length).toBe(2);
+  const top = await songsTop();
+  expect(await textSpillingOutOf(progress)).toEqual([]);
+  expect(faults(await auditScreen(page))).toEqual(NO_FAULTS);
+  held[1]!();
+  await expect(progress).toContainText(`Uploading 3 of ${total}`);
+  await expect(page.getByRole('heading', { name: 'Your songs (2)' })).toBeVisible();
+  await expect.poll(() => held.length).toBe(3);
+  expect(await songsTop()).toBe(top);
+
+  // Leaving Songs stops nothing, and the way back shows where it is.
+  await page.getByRole('link', { name: 'Stats', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
+  await page.getByRole('link', { name: 'Songs', exact: true }).click();
+  await expect(progress).toContainText(`Uploading 3 of ${total}`);
+
+  await progress.getByRole('button', { name: 'Cancel' }).click();
+  await expect(progress.getByRole('button', { name: 'Stopping…' })).toBeVisible();
+  held[2]!();
+  const report = page.getByTestId('upload-report');
+  await expect(report).toContainText(`2 added, ${total - 2} not uploaded`);
+  await expect(report).toBeFocused();
+  expect(await songRows(user)).toHaveLength(2);
+  // The third had reached Storage: its file is taken back.
+  await expect.poll(async () => (await userFiles(user)).length).toBe(2);
+  expect(held).toHaveLength(3);
 });

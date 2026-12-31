@@ -30,6 +30,10 @@ export interface SongMetadata {
 export const NO_DRUM_TRACK_NOTE =
   'No drum track found in this file. It will play the other parts and the metronome, with nothing to mute or read along with.';
 
+/** The second half of the note above, for several files at once (`drumlessNote` in uploadRun.ts). */
+export const NO_DRUM_TRACK_MEANS =
+  'The other parts and the metronome will play, with nothing to mute or read along with.';
+
 export type MetadataResult =
   | { ok: true; metadata: SongMetadata }
   | { ok: false; reason: 'no-bars' | 'no-tracks' | 'bad-tempo' };

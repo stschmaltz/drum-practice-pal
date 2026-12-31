@@ -1,0 +1,481 @@
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import userEvent from '@testing-library/user-event';
+import { Route } from 'react-router';
+import { SignOutButton } from '@/features/auth/SignOutButton';
+import { clearOfflineData } from '@/features/offline/offlineData';
+import { FAILURE_COPY } from '@/lib/errorCopy';
+import {
+  opArgs,
+  queryResult,
+  resetFakeSupabase,
+  storageResult,
+  type FakeResult,
+  type QueryCall,
+} from '@/test/fakeSupabase';
+import { expectLocked } from '@/test/locked';
+import { renderRoutes, settle, signedInAs, testQueryClient } from '@/test/render';
+import type { ParseResult } from './parseScore';
+import { SONG_FILE_MESSAGES } from './songFile';
+import { UploadPanel } from './UploadPanel';
+import { songKeys } from './useSongs';
+
+// Several files at once. One file's own behaviour is UploadPanel.test.tsx's, and the rules of a
+// run on their own are uploadRun.test.ts's; here they meet the real upload over a fake server.
+
+vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
+vi.mock('./parseScore', () => ({
+  parseScore: (_bytes: Uint8Array, fileName: string): ParseResult => ({
+    ok: true,
+    metadata: {
+      title: fileName.replace('.gp', ''),
+      artist: 'Band',
+      originalTempo: 120,
+      barCount: 16,
+      drumTrackIndex: fileName.startsWith('no-drums') ? null : 0,
+    },
+  }),
+}));
+
+const ok = (data: unknown): FakeResult => ({ data, error: null });
+const fail = (message: string, code?: string): FakeResult => ({
+  data: null,
+  error: { message, code },
+});
+const dropped = () => fail('TypeError: Failed to fetch', '');
+
+/** A Guitar Pro file whose bytes are its own, unless `like` names the file it is a copy of. */
+const gp = (name: string, like = name) =>
+  new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04]), like], name);
+const junk = (name: string) => new File(['not a tab'], name);
+
+/** Every request in the order it was made: "look up", "store", "remove", "save", "list". */
+let requests: string[];
+/** The songs table, by the hash of the file. */
+let saved: Map<string, Record<string, unknown>>;
+/** Answers in place of the server for one kind of request, in turn; null lets it through. */
+let instead: Record<string, (FakeResult | Promise<FakeResult> | null)[]>;
+
+function answer(kind: string, otherwise: () => FakeResult): Promise<FakeResult> {
+  requests.push(kind);
+  return Promise.resolve(instead[kind]?.shift() ?? otherwise());
+}
+
+function table(call: QueryCall): Promise<FakeResult> {
+  const row = opArgs(call, 'insert')?.[0] as Record<string, unknown> | undefined;
+  if (row) {
+    return answer('save', () => {
+      const song = { ...row, created_at: `2026-12-31T00:00:${10 + saved.size}Z` };
+      saved.set(row['file_hash'] as string, song);
+      return ok(song);
+    });
+  }
+  if (opArgs(call, 'range')) return answer('list', () => ok([]));
+  const hash = call.ops.find((op) => op.args[0] === 'file_hash')?.args[1] as string;
+  return answer('look up', () => ok(saved.get(hash) ?? null));
+}
+
+function deferred() {
+  let resolve!: (value: FakeResult) => void;
+  const promise = new Promise<FakeResult>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+const titles = () => [...saved.values()].map((song) => song['title']);
+const picker = () => screen.getByLabelText('Upload a Guitar Pro file');
+const progress = () => screen.findByTestId('upload-progress');
+const report = () => screen.findByTestId('upload-report');
+const said = () => screen.getByTestId('upload-announcement').textContent;
+const cancel = () => screen.getByRole('button', { name: /^(Cancel|Stopping…)$/ });
+/** Each file listed as not added, as "name: why". */
+const listed = async () =>
+  within(await report())
+    .getAllByRole('listitem')
+    .map((item) => [...item.querySelectorAll('span')].map((span) => span.textContent).join(': '));
+
+function renderPanel({ queryClient = testQueryClient() } = {}) {
+  const view = renderRoutes(
+    <Route
+      path="/"
+      element={
+        <>
+          <UploadPanel />
+          <SignOutButton />
+        </>
+      }
+    />,
+    { queryClient },
+  );
+  return { ...view, user: userEvent.setup() };
+}
+
+/** The page again, on the app's one client: coming back to Songs. */
+const comeBack = (queryClient: QueryClient) => renderPanel({ queryClient });
+
+beforeEach(() => {
+  resetFakeSupabase();
+  requests = [];
+  saved = new Map();
+  instead = {};
+  queryResult.mockImplementation(table);
+  storageResult.mockImplementation((call) =>
+    answer(call.method === 'upload' ? 'store' : call.method, () => ok({})),
+  );
+});
+
+describe('several files at once', () => {
+  it('go up one after another in the order picked, with one report', async () => {
+    const { user } = renderPanel();
+    expect(picker()).toHaveAttribute('multiple');
+    await user.upload(picker(), [gp('b.gp'), gp('a.gp'), gp('c.gp')]);
+
+    expect(await report()).toHaveTextContent('3 added');
+    expect(titles()).toEqual(['b', 'a', 'c']);
+    const one = ['look up', 'store', 'save'];
+    expect(requests.filter((kind) => kind !== 'list')).toEqual([...one, ...one, ...one]);
+    expect(within(await report()).queryByRole('list')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Try again/ })).not.toBeInTheDocument();
+    expect(picker()).toBeEnabled();
+  });
+
+  it('dropped together do the same, a folder among them refused by name', async () => {
+    renderPanel();
+    const folder = { kind: 'file', webkitGetAsEntry: () => ({ isDirectory: true, name: 'Tabs' }) };
+    const file = { kind: 'file', webkitGetAsEntry: () => ({ isDirectory: false, name: 'a.gp' }) };
+    fireEvent.drop(screen.getByTestId('drop-zone'), {
+      dataTransfer: {
+        files: [new File([], 'Tabs'), gp('a.gp'), gp('b.gp')],
+        items: [folder, file, file],
+      },
+    });
+    expect(await report()).toHaveTextContent("2 added, 1 couldn't be added");
+    expect(await listed()).toEqual([`Tabs: ${SONG_FILE_MESSAGES.folder}`]);
+  });
+
+  it('say which of how many, its step and its name, and take no other pick or drop meanwhile', async () => {
+    const store = deferred();
+    instead['store'] = [null, store.promise];
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp'), gp('c.gp')]);
+
+    await screen.findByText('Uploading b.gp…');
+    expect(await progress()).toHaveTextContent('Uploading 2 of 3');
+    expect(picker()).toBeDisabled();
+    fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [gp('late.gp')] } });
+    store.resolve(ok({}));
+
+    expect(await report()).toHaveTextContent('3 added');
+    expect(titles()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('a file that fails in the middle stops none of the others, and each says why', async () => {
+    instead['store'] = [null, dropped()];
+    const { user } = renderPanel();
+    await user.upload(picker(), [
+      gp('a.gp'),
+      junk('notes.gp'),
+      gp('lost.gp'),
+      gp('copy of a.gp', 'a.gp'),
+      gp('z.gp'),
+    ]);
+
+    expect(await report()).toHaveTextContent(
+      "2 added, 1 already in your library, 2 couldn't be added",
+    );
+    expect(titles()).toEqual(['a', 'z']);
+    expect(await listed()).toEqual([
+      `notes.gp: ${SONG_FILE_MESSAGES['not-guitar-pro']}`,
+      `lost.gp: ${FAILURE_COPY.network}`,
+      // The same file twice in one pick: one upload, and a duplicate.
+      'copy of a.gp: Already in your library as “a”.',
+    ]);
+    expect(await report()).not.toHaveTextContent('Failed to fetch');
+    expect(screen.getByRole('link', { name: 'Open “a”' })).toBeInTheDocument();
+  });
+
+  it('tries again only what can succeed, on the same files, and keeps the rest of the report', async () => {
+    instead['store'] = [dropped()];
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('lost.gp'), junk('notes.gp'), gp('z.gp')]);
+    expect(await report()).toHaveTextContent("1 added, 2 couldn't be added");
+
+    await user.click(screen.getByRole('button', { name: 'Try again (1 file)' }));
+    await waitFor(async () => expect(await report()).toHaveTextContent('2 added'));
+    expect(titles()).toEqual(['z', 'lost']);
+    expect(await listed()).toEqual([`notes.gp: ${SONG_FILE_MESSAGES['not-guitar-pro']}`]);
+    expect(screen.queryByRole('button', { name: /Try again/ })).not.toBeInTheDocument();
+  });
+
+  it('says files with no drum track once, together', async () => {
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('no-drums 1.gp'), gp('a.gp'), gp('no-drums 2.gp')]);
+    expect(await report()).toHaveTextContent(
+      'No drum track found in “no-drums 1” and “no-drums 2”.',
+    );
+  });
+
+  it('lists five files, then all of them, then five', async () => {
+    const { user } = renderPanel();
+    await user.upload(
+      picker(),
+      Array.from({ length: 7 }, (_, i) => junk(`${i}.gp`)),
+    );
+    expect(await listed()).toHaveLength(5);
+    await user.click(screen.getByRole('button', { name: 'Show all 7 files' }));
+    expect(await listed()).toHaveLength(7);
+    await user.click(screen.getByRole('button', { name: 'Show fewer files' }));
+    expect(await listed()).toHaveLength(5);
+  });
+
+  it('says aloud the start and the ending, in a region that was there before', async () => {
+    const store = deferred();
+    instead['store'] = [store.promise];
+    const { user } = renderPanel();
+    const region = screen.getByTestId('upload-announcement');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    await user.upload(picker(), [gp('a.gp'), junk('b.gp')]);
+    await screen.findByText('Uploading a.gp…');
+    expect(said()).toBe('Uploading 2 files.');
+    // The steps and names on screen are in no live region.
+    expect((await progress()).closest('[aria-live], [role="status"]')).toBeNull();
+    store.resolve(ok({}));
+    await report();
+    expect(said()).toBe("1 added, 1 couldn't be added.");
+    expect(screen.getByTestId('upload-announcement')).toBe(region);
+  });
+});
+
+describe('Cancel in the middle of several', () => {
+  it('during an upload removes that file, starts none of the rest and keeps what is in', async () => {
+    const store = deferred();
+    instead['store'] = [null, store.promise];
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp'), gp('c.gp'), gp('d.gp')]);
+    await screen.findByText('Uploading b.gp…');
+    await user.click(cancel());
+    expect(cancel()).toHaveTextContent('Stopping…');
+    expectLocked(cancel());
+    store.resolve(ok({}));
+
+    expect(await report()).toHaveTextContent('1 added, 3 not uploaded');
+    expect(titles()).toEqual(['a']);
+    expect(requests.filter((kind) => kind === 'store' || kind === 'remove')).toEqual([
+      'store',
+      'store',
+      'remove',
+    ]);
+    expect(await listed()).toEqual(
+      ['b', 'c', 'd'].map((name) => `${name}.gp: Not uploaded: you cancelled first.`),
+    );
+    // Cancel left the page with focus on it: the report has it, not <body>.
+    expect(await report()).toHaveFocus();
+    // And the rest can still go, without picking them again.
+    await user.click(screen.getByRole('button', { name: 'Try again (3 files)' }));
+    await waitFor(async () => expect(await report()).toHaveTextContent('4 added'));
+  });
+
+  it('once the row is being saved, that song still lands and the rest are not started', async () => {
+    const save = deferred();
+    const { user } = renderPanel();
+    instead['save'] = [save.promise];
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
+    await screen.findByText('Saving a.gp…');
+    await user.click(cancel());
+    save.resolve(ok({ id: 'a', title: 'a', drum_track_index: 0 }));
+
+    expect(await report()).toHaveTextContent('1 added, 1 not uploaded');
+    expect(requests).not.toContain('remove');
+  });
+
+  it('is locked while the last file is being saved: there is nothing left to cancel', async () => {
+    const save = deferred();
+    instead['save'] = [null, save.promise];
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
+    await screen.findByText('Saving b.gp…');
+    expectLocked(cancel());
+    await user.click(cancel());
+    save.resolve(ok({ id: 'b', title: 'b', drum_track_index: 0 }));
+    expect(await report()).toHaveTextContent('2 added');
+  });
+});
+
+describe('what stops several files', () => {
+  it('going offline: the rest are said as not uploaded, not tried, and go once back online', async () => {
+    const store = deferred();
+    instead['store'] = [null, store.promise];
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp'), gp('c.gp'), gp('d.gp')]);
+    await screen.findByText('Uploading b.gp…');
+    act(() => onlineManager.setOnline(false));
+    store.resolve(dropped());
+
+    expect(await report()).toHaveTextContent("1 added, 1 couldn't be added, 2 not uploaded");
+    expect(await listed()).toEqual([
+      `b.gp: ${FAILURE_COPY.network}`,
+      'c.gp: Not uploaded: the connection went first.',
+      'd.gp: Not uploaded: the connection went first.',
+    ]);
+    expect(requests.filter((kind) => kind === 'look up')).toHaveLength(2);
+
+    const again = screen.getByRole('button', { name: 'Try again (3 files)' });
+    expect(again).toBeDisabled();
+    expect(screen.getByText(/Songs can be uploaded once you're back online/)).toBeInTheDocument();
+    act(() => onlineManager.setOnline(true));
+    // Pressed as the connection goes, before the page has drawn it off.
+    act(() => {
+      onlineManager.setOnline(false);
+      fireEvent.click(again);
+    });
+    await settle();
+    expect(requests.filter((kind) => kind === 'look up')).toHaveLength(2);
+    act(() => onlineManager.setOnline(true));
+    await user.click(again);
+    await waitFor(async () => expect(await report()).toHaveTextContent('4 added'));
+    expect(titles()).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('a sign-in that has run out: the rest are not sent to be refused', async () => {
+    instead['look up'] = [null, fail('JWT expired', 'PGRST303')];
+    const { user } = renderPanel();
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp'), gp('c.gp')]);
+    expect(await report()).toHaveTextContent("1 added, 1 couldn't be added, 1 not uploaded");
+    expect(await listed()).toEqual([
+      `b.gp: ${FAILURE_COPY.signIn}`,
+      'c.gp: Not uploaded: your sign-in ran out first.',
+    ]);
+    expect(requests.filter((kind) => kind === 'look up')).toHaveLength(2);
+  });
+
+  it('a server that answers nothing while the device says it is online: three tries, not sixty', async () => {
+    instead['look up'] = Array.from({ length: 60 }, dropped);
+    const { user } = renderPanel();
+    await user.upload(
+      picker(),
+      Array.from({ length: 60 }, (_, i) => gp(`${i}.gp`)),
+    );
+    expect(await report()).toHaveTextContent("None added, 3 couldn't be added, 57 not uploaded");
+    expect(requests.filter((kind) => kind === 'look up')).toHaveLength(3);
+  });
+
+  it('a sign-out: nothing more is sent as nobody, or as whoever signs in next', async () => {
+    const store = deferred();
+    instead['store'] = [store.promise];
+    const { user, queryClient, unmount } = renderPanel();
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
+    await screen.findByText('Uploading a.gp…');
+    // What AuthProvider does on SIGNED_OUT; the guard takes the page away.
+    unmount();
+    queryClient.clear();
+    await act(() => clearOfflineData());
+
+    const other = renderRoutes(<Route path="/" element={<UploadPanel />} />, {
+      queryClient,
+      auth: signedInAs('user-2'),
+    });
+    store.resolve(ok({}));
+    await settle();
+    expect(requests.filter((kind) => kind === 'look up')).toHaveLength(1);
+    // The first user's file names are nothing to the second.
+    expect(screen.queryByTestId('upload-report')).not.toBeInTheDocument();
+    expect(picker()).toBeEnabled();
+    other.unmount();
+
+    comeBack(queryClient);
+    expect(await listed()).toEqual(['b.gp: Not uploaded: you were signed out first.']);
+  });
+});
+
+describe('Sign out while several files go up', () => {
+  it('waits between two files as well as during one', async () => {
+    const list = deferred();
+    const second = deferred();
+    instead['look up'] = [null, second.promise];
+    instead['list'] = [list.promise];
+    const { user, queryClient } = renderPanel();
+    const writes = () => queryClient.isMutating({ mutationKey: songKeys.writes('user-1') });
+    // Every change of the count from the press on: one write, from the first file to the last.
+    const counts: number[] = [];
+    queryClient.getMutationCache().subscribe(() => {
+      if (counts.at(-1) !== writes()) counts.push(writes());
+    });
+    await user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
+    await screen.findByText('Checking b.gp…');
+    const signOut = screen.getByRole('button', { name: 'Sign out' });
+    await waitFor(() => expect(signOut).toBeDisabled());
+    second.resolve(ok(null));
+    expect(await report()).toHaveTextContent('2 added');
+    list.resolve(ok([]));
+    await waitFor(() => expect(signOut).toBeEnabled());
+    expect(counts.filter((count) => count > 0)).toEqual([1]);
+    expect(counts.at(-1)).toBe(0);
+  });
+});
+
+describe('leaving Songs while several files go up', () => {
+  it('stops nothing: the rest go up, and how it went is there on the way back until dismissed', async () => {
+    const store = deferred();
+    instead['store'] = [store.promise];
+    const first = renderPanel();
+    await first.user.upload(picker(), [gp('a.gp'), junk('notes.gp'), gp('c.gp')]);
+    await screen.findByText('Uploading a.gp…');
+    first.unmount();
+    first.queryClient.mount();
+
+    // Back in the middle: where it has got to, with a Cancel, and no second run beside it.
+    const second = comeBack(first.queryClient);
+    expect(await progress()).toHaveTextContent('Uploading 1 of 3');
+    expect(picker()).toBeDisabled();
+    second.unmount();
+
+    store.resolve(ok({}));
+    await waitFor(() => expect(titles()).toEqual(['a', 'c']));
+    await settle();
+    // A file that wasn't added is still said, on every way back until it is put away.
+    comeBack(first.queryClient).unmount();
+    await settle();
+    const last = comeBack(first.queryClient);
+    expect(await listed()).toEqual([`notes.gp: ${SONG_FILE_MESSAGES['not-guitar-pro']}`]);
+    await last.user.click(screen.getByRole('button', { name: /^Dismiss/ }));
+    expect(screen.queryByTestId('upload-report')).not.toBeInTheDocument();
+    expect(picker()).toHaveFocus();
+    last.unmount();
+    comeBack(first.queryClient);
+    expect(screen.queryByTestId('upload-report')).not.toBeInTheDocument();
+    first.queryClient.unmount();
+  });
+
+  it('a report with nothing left to act on goes with the page, once it has been seen', async () => {
+    const first = renderPanel();
+    await first.user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
+    expect(await report()).toHaveTextContent('2 added');
+    first.unmount();
+    await settle();
+    comeBack(first.queryClient);
+    expect(screen.queryByTestId('upload-report')).not.toBeInTheDocument();
+  });
+});
+
+describe('under StrictMode', () => {
+  // At the root: a <StrictMode> further down doesn't run a mount's effects twice.
+  beforeEach(() => configure({ reactStrictMode: true }));
+  afterEach(() => configure({ reactStrictMode: false }));
+
+  it('each file goes up once, and a report from while the page was away survives the rehearsed unmount', async () => {
+    const store = deferred();
+    instead['store'] = [store.promise];
+    const first = renderPanel();
+    await first.user.upload(picker(), [gp('a.gp'), gp('b.gp')]);
+    await screen.findByText('Uploading a.gp…');
+    first.unmount();
+    store.resolve(ok({}));
+    await waitFor(() => expect(titles()).toEqual(['a', 'b']));
+    await settle();
+
+    comeBack(first.queryClient);
+    await settle();
+    expect(await report()).toHaveTextContent('2 added');
+    expect(requests.filter((kind) => kind === 'store')).toHaveLength(2);
+  });
+});

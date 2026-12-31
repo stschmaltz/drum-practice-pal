@@ -1,0 +1,273 @@
+/**
+ * The rules of a run of uploads: the files picked or dropped together, taken
+ * one after another in the order given. Pure: each function takes a run and
+ * returns the next one. uploadRunStore.ts keeps the run, driveUploadRun.ts
+ * does the uploading, and UploadPanel draws it.
+ *
+ * One file's failure stops nothing. What stops a run is anything that would
+ * fail every file after it too: a Cancel, no connection, a sign-in that has
+ * run out, a sign-out, or several failures in a row (a connection that says
+ * it is online and answers nothing). The files left are then said as not
+ * uploaded rather than tried one by one to fail.
+ */
+import type { FailureKind } from '@/lib/errorCopy';
+import type { LibrarySong, Song } from './songForm';
+import { NO_DRUM_TRACK_MEANS } from './songMetadata';
+import type { UploadStep } from './songsApi';
+
+/** A file as it was picked or dropped. A dropped folder comes as a file that can't be read. */
+export interface PickedFile {
+  file: File;
+  folder: boolean;
+}
+
+export type StopReason = 'cancelled' | 'offline' | 'signIn' | 'failing' | 'signedOut';
+
+/** `file`: refused for what it is, on this device, so trying it again can't help. */
+type FailureWhy = FailureKind | 'file';
+
+export type FileOutcome =
+  | { kind: 'added'; song: LibrarySong }
+  | { kind: 'duplicate'; song: Song }
+  | { kind: 'failed'; why: FailureWhy; copy: string }
+  | { kind: 'cancelled' };
+
+export type FileState =
+  | { kind: 'queued' }
+  | { kind: 'uploading'; step: UploadStep }
+  | { kind: 'notTried'; reason: StopReason }
+  | FileOutcome;
+
+export interface RunFile extends PickedFile {
+  /** Its place in the pick. */
+  id: number;
+  /** Which go it is in: the first, or a "Try again" after it. */
+  go: number;
+  state: FileState;
+}
+
+export interface UploadRun {
+  files: readonly RunFile[];
+  go: number;
+  stopped: StopReason | null;
+}
+
+/** This many files failing one after another for want of the server's answer stop the run. */
+export const FAILURES_IN_A_ROW = 3;
+
+export function startRun(picked: readonly PickedFile[]): UploadRun {
+  return {
+    files: picked.map((pick, id) => ({ ...pick, id, go: 1, state: { kind: 'queued' } })),
+    go: 1,
+    stopped: null,
+  };
+}
+
+const isUnsettled = ({ state }: RunFile) => state.kind === 'queued' || state.kind === 'uploading';
+
+/** True between two files as well as during one. */
+export function isRunning(run: UploadRun | null): boolean {
+  return run !== null && run.files.some(isUnsettled);
+}
+
+export function nextQueued(run: UploadRun): RunFile | null {
+  return run.files.find(({ state }) => state.kind === 'queued') ?? null;
+}
+
+function withState(run: UploadRun, id: number, state: FileState): UploadRun {
+  return { ...run, files: run.files.map((file) => (file.id === id ? { ...file, state } : file)) };
+}
+
+export function withStep(run: UploadRun, id: number, step: UploadStep): UploadRun {
+  return withState(run, id, { kind: 'uploading', step });
+}
+
+export function withOutcome(run: UploadRun, id: number, outcome: FileOutcome): UploadRun {
+  const settled = withState(run, id, outcome);
+  if (outcome.kind !== 'failed') return settled;
+  if (outcome.why === 'signIn') return stopRun(settled, 'signIn');
+  return failuresInARow(settled) >= FAILURES_IN_A_ROW ? stopRun(settled, 'failing') : settled;
+}
+
+/** How many of this go's latest files failed for the server's sake, those refused on the device left out. */
+function failuresInARow(run: UploadRun): number {
+  let count = 0;
+  for (const { go, state } of run.files) {
+    if (go !== run.go || state.kind === 'queued') continue;
+    if (state.kind !== 'failed') count = 0;
+    else if (state.why !== 'file') count += 1;
+  }
+  return count;
+}
+
+/** Starts none of the files still queued. The one under way keeps its own ending. */
+export function stopRun(run: UploadRun, reason: StopReason): UploadRun {
+  if (!isRunning(run) || run.stopped !== null) return run;
+  return {
+    ...run,
+    stopped: reason,
+    files: run.files.map((file) =>
+      file.state.kind === 'queued' ? { ...file, state: { kind: 'notTried', reason } } : file,
+    ),
+  };
+}
+
+/**
+ * Whether Cancel has anything to act on: files not started, or a current one
+ * whose insert hasn't begun (past that it can't be cancelled safely).
+ */
+export function canCancel(run: UploadRun): boolean {
+  if (run.stopped !== null) return false;
+  return run.files.some(
+    ({ state }) =>
+      state.kind === 'queued' || (state.kind === 'uploading' && state.step !== 'saving'),
+  );
+}
+
+/** Whether another try could end differently. Not for a file refused for what it is, or a duplicate. */
+function canRetry({ state }: RunFile): boolean {
+  if (state.kind === 'failed') return state.why !== 'file';
+  return state.kind === 'cancelled' || state.kind === 'notTried';
+}
+
+export function retryCount(run: UploadRun): number {
+  return run.files.filter(canRetry).length;
+}
+
+/** The same run with those files queued again; what is settled for good stays in its report. */
+export function retryRun(run: UploadRun): UploadRun {
+  const go = run.go + 1;
+  return {
+    go,
+    stopped: null,
+    files: run.files.map((file) =>
+      canRetry(file) ? { ...file, go, state: { kind: 'queued' } } : file,
+    ),
+  };
+}
+
+export interface RunProgress {
+  position: number;
+  total: number;
+  done: number;
+  fileName: string;
+  step: UploadStep;
+}
+
+/** Where this go has got to. */
+export function progressOf(run: UploadRun): RunProgress {
+  const files = run.files.filter((file) => file.go === run.go);
+  const done = files.filter((file) => !isUnsettled(file)).length;
+  const current = files.find(({ state }) => state.kind === 'uploading');
+  const shown = current ?? files.find(({ state }) => state.kind === 'queued');
+  // By its place, not by how many are done: a Cancel settles the files after it at once.
+  const position = shown ? files.indexOf(shown) + 1 : files.length;
+  return {
+    position,
+    total: files.length,
+    done: shown ? position - 1 : done,
+    fileName: shown?.file.name ?? '',
+    step: current?.state.kind === 'uploading' ? current.state.step : 'reading',
+  };
+}
+
+export interface RunTally {
+  added: number;
+  duplicates: number;
+  failed: number;
+  notUploaded: number;
+}
+
+export function tallyOf(run: UploadRun): RunTally {
+  const count = (...kinds: FileState['kind'][]) =>
+    run.files.filter(({ state }) => kinds.includes(state.kind)).length;
+  return {
+    added: count('added'),
+    duplicates: count('duplicate'),
+    failed: count('failed'),
+    notUploaded: count('cancelled', 'notTried'),
+  };
+}
+
+export function summaryText(run: UploadRun): string {
+  const { added, duplicates, failed, notUploaded } = tallyOf(run);
+  return [
+    `${added === 0 ? 'None' : added} added`,
+    duplicates > 0 && `${duplicates} already in your library`,
+    failed > 0 && `${failed} couldn't be added`,
+    notUploaded > 0 && `${notUploaded} not uploaded`,
+  ]
+    .filter((part) => part !== false)
+    .join(', ');
+}
+
+const NOT_TRIED_COPY: Record<StopReason, string> = {
+  cancelled: 'Not uploaded: you cancelled first.',
+  offline: 'Not uploaded: the connection went first.',
+  signIn: 'Not uploaded: your sign-in ran out first.',
+  failing: 'Not uploaded: the files before it kept failing.',
+  signedOut: 'Not uploaded: you were signed out first.',
+};
+
+/** Failures, then files never tried, then duplicates: what may need something done comes first. */
+const REPORT_ORDER: FileState['kind'][] = ['failed', 'cancelled', 'notTried', 'duplicate'];
+
+export function notAdded(run: UploadRun): RunFile[] {
+  return REPORT_ORDER.flatMap((kind) => run.files.filter(({ state }) => state.kind === kind));
+}
+
+/** Fixed copy for why a file isn't in the library by this run; empty for one that is, or may yet be. */
+export function whyNotAdded({ state }: RunFile): string {
+  switch (state.kind) {
+    case 'failed':
+      return state.copy;
+    case 'cancelled':
+      return NOT_TRIED_COPY.cancelled;
+    case 'notTried':
+      return NOT_TRIED_COPY[state.reason];
+    case 'duplicate':
+      return `Already in your library as “${state.song.title}”.`;
+    default:
+      return '';
+  }
+}
+
+const DRUMLESS_NAMED = 3;
+
+/** NO_DRUM_TRACK_NOTE for the whole run: the songs it is about, a few by name. Null for none. */
+export function drumlessNote(run: UploadRun): string | null {
+  const titles = run.files.flatMap(({ state }) =>
+    state.kind === 'added' && state.song.drum_track_index === null ? [`“${state.song.title}”`] : [],
+  );
+  if (titles.length === 0) return null;
+  const named = titles.slice(0, DRUMLESS_NAMED);
+  const more = titles.length - named.length;
+  const last = more > 0 ? `${more} more` : named.pop();
+  const list = named.length > 0 ? `${named.join(', ')} and ${last}` : last;
+  return `No drum track found in ${list}. ${NO_DRUM_TRACK_MEANS}`;
+}
+
+/**
+ * Whether leaving the page may drop the run: it is over and nothing is left
+ * to act on. A single file's outcome is one line, said once, as it always was.
+ */
+export function canForget(run: UploadRun): boolean {
+  if (isRunning(run)) return false;
+  const { failed, notUploaded } = tallyOf(run);
+  return run.files.length === 1 || failed + notUploaded === 0;
+}
+
+const SAID_EVERY = 10;
+
+/**
+ * What the live region holds for a run of several files: its start, every
+ * tenth file and its ending. The steps and names go by on screen only.
+ */
+export function runAnnouncement(run: UploadRun | null): string {
+  if (run === null || run.files.length === 1) return '';
+  if (!isRunning(run)) return `${summaryText(run)}.`;
+  const { done, total } = progressOf(run);
+  const tens = Math.floor(done / SAID_EVERY) * SAID_EVERY;
+  if (tens === 0) return `Uploading ${total === 1 ? '1 file' : `${total} files`}.`;
+  return `${tens} of ${total} files done.`;
+}
