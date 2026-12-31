@@ -61,6 +61,7 @@ export const OUTSIDE_NOTE_MAX_LENGTH = 80;
  * being one beat of the meter. The click score is written at 120, so they are
  * also the speed ratio's bounds times 120 (freeTempo.ts; a test keeps them equal).
  */
+export const FREE_PRACTICE_NAME_MAX_LENGTH = 60;
 export const FREE_BPM_MIN = 30;
 export const FREE_BPM_MAX = 240;
 /** free_sessions.beats_per_bar is between 1 and this. */

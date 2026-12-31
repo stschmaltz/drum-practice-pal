@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { ErrorAlert } from '@/components/ErrorAlert';
+import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { canChangeOptions, canPlay } from '@/features/player/controlGates';
 import type { PlayerOptions } from '@/features/player/playerOptions';
 import { isRunning } from '@/features/player/PlayerService';
@@ -8,6 +9,10 @@ import { useAllSessions } from '@/features/practice/useSessions';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { useToday } from '@/features/stats/useToday';
 import { NOTHING_SAID, saying } from '@/lib/announcement';
+import { practiceRows, recentPractices, recallSetting } from './freePractices';
+import { useFreePractices, useQueuedPractices } from './useFreePractices';
+import { PracticePicker } from './PracticePicker';
+import { PracticeHistory } from './PracticeHistory';
 import { BeatDisplay } from './BeatDisplay';
 import { BpmStepper } from './BpmStepper';
 import { stackGapClass } from './freeLayout';
@@ -54,7 +59,15 @@ import { useIdleStop } from './useIdleStop';
  */
 export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptions }) {
   const sessions = useAllSessions();
-  const remembered = lastFreeSetting(sessions.data);
+  const practices = useFreePractices();
+  const queued = useQueuedPractices();
+  const rows = practiceRows(sessions.data, queued);
+  const list = recentPractices(practices.data ?? [], rows);
+  const [selection, setSelection] = useState<{ id: string | null; naming: boolean } | null>(null);
+  const selectedId = selection ? selection.id : rows[0]?.practice_id;
+  const active = list.find((p) => p.id === selectedId) ?? null;
+  const history = active ? rows.filter((row) => row.practice_id === active.id) : [];
+  const remembered = history[0] ? recallSetting(history[0]) : lastFreeSetting(sessions.data);
   const [chosen, setChosen] = useState<FreeSetting | null>(null);
   const setting = chosen ?? remembered;
   const { bpm, meter } = setting;
@@ -73,6 +86,8 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   const silent = snapshot.metronomeVolume <= 0;
   const tracker = usePracticeTracker(player, snapshot, null, null, {
     click: { bpm, beatsPerBar, beatUnit },
+    practiceId: active?.id ?? null,
+    naming: selection?.naming,
     silent,
     countsUntil,
   });
@@ -88,6 +103,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
    */
   const changeSetting = (change: (setting: FreeSetting) => FreeSetting) => {
     if (!player || !canChangeOptions(player, player.getSnapshot())) return;
+    setSelection((current) => current ?? { id: active?.id ?? null, naming: false });
     setChosen((current) => change(current ?? remembered));
   };
   const changeBpm = (next: (bpm: number) => number) =>
@@ -107,6 +123,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
       return;
     }
     // What is on show is what plays, and what the session is logged at.
+    setSelection((current) => current ?? { id: active?.id ?? null, naming: false });
     setChosen((current) => current ?? remembered);
     setIdlePaused(false);
     player.play();
@@ -136,6 +153,13 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
     if (tapped !== null) changeBpm(() => tapped);
   };
 
+  function choose(id: string | null, naming: boolean) {
+    taps.current = [];
+    setSelection({ id, naming });
+    const last = rows.find((row) => row.practice_id === id);
+    if (id && id !== active?.id && last) setChosen(recallSetting(last));
+    else setChosen((current) => current ?? setting);
+  }
   const today = todayLine(freeSecondsToday(sessions.data, useToday()));
   // Said where today's line is while it applies: the beat display runs, and nothing is counted.
   const uncounted = snapshot.status === 'playing' && silent;
@@ -143,13 +167,21 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   return (
     <section
       aria-label="Metronome"
-      className={`flex flex-1 flex-col ${stackGapClass} short:grid short:flex-none short:grid-cols-2 short:items-center short:gap-x-6 short:gap-y-1.5`}
+      className={`flex flex-1 flex-col ${stackGapClass} short:grid short:flex-none short:grid-cols-2 short:items-center short:gap-x-6 short:gap-y-0.5`}
     >
       <HiddenScore scrollRef={scrollRef} scoreRef={scoreRef} />
 
+      <div className="short:col-start-1 short:row-start-1">
+        {practices.data && <PracticePicker list={list} active={active} choose={choose} />}
+        {practices.isLoadingError && (
+          <LoadErrorAlert compact onRetry={() => void practices.refetch()}>
+            Couldn't load practices.
+          </LoadErrorAlert>
+        )}
+      </div>
       {/* At the top: the controls below stay in reach (freeLayout.ts). */}
       <StatusRows
-        className="short:col-span-2 short:row-start-4"
+        className="short:col-span-2 short:row-start-5"
         today={today}
         uncounted={uncounted}
         idlePaused={idlePaused && !running}
@@ -159,7 +191,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
 
       {/* What the window has to spare goes above the beat, so it and the controls under it sit
           at the window's foot: the app's banner, when it comes, takes its room from here. */}
-      <div className="flex flex-1 flex-col items-center justify-end gap-2 short:col-start-1 short:row-start-1">
+      <div className="flex flex-1 flex-col items-center justify-end gap-2 short:col-start-1 short:row-start-2">
         {snapshot.status === 'error' && snapshot.error && (
           <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
         )}
@@ -167,14 +199,17 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
       </div>
 
       <MeterChoice
-        className="short:col-span-2 short:row-start-2"
+        className="short:col-span-2 short:row-start-3"
         meter={meter}
         disabled={optionsOff}
         onChange={(next) => changeSetting((current) => ({ ...current, meter: next }))}
       />
 
-      <div className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-start-1`}>
+      <div
+        className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-span-2 short:row-start-1`}
+      >
         <BpmStepper bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
+        {active && <PracticeHistory key={active.id} rows={history} />}
         <TapAndPlay
           player={player}
           snapshot={snapshot}
@@ -186,7 +221,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
       </div>
 
       <VolumeAndSounds
-        className="short:col-span-2 short:row-start-3"
+        className="short:col-span-2 short:row-start-4"
         player={player}
         snapshot={snapshot}
         disabled={optionsOff}

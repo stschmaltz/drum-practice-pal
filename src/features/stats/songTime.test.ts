@@ -86,6 +86,7 @@ describe('timeBySong', () => {
   it('is empty with nothing practised in the period', () => {
     expect(timeBySong([session('verse', at(2026, 1, 1), 60)], loops, 'week', now)).toEqual({
       songs: [],
+      practices: [],
       other: null,
       free: null,
       outside: null,

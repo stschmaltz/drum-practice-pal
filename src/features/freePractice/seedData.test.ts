@@ -45,6 +45,23 @@ describe('the seed’s free practice', () => {
     ).not.toBeNull();
   });
 
+  it('gives the other player two names, with a repeat at a different tempo and a distinct ending', () => {
+    const practices = seedUsers.find((user) => user.email === 'other@drumpal.test')!.freePractices!;
+    expect(practices.map((practice) => practice.name)).toEqual(['Double strokes', 'Paradiddles']);
+    const rows = seedFreeSessionRows(USER, practices[0]!.sessions, NOW, 'double-strokes');
+    expect(rows).toMatchObject([
+      { practice_id: 'double-strokes', bpm: 90, last_click_bpm: 90 },
+      {
+        practice_id: 'double-strokes',
+        bpm: 100,
+        last_click_bpm: 104,
+        last_click_beats_per_bar: 4,
+        last_click_beat_unit: 4,
+      },
+    ]);
+    expect(Date.parse(rows[1]!.started_at)).toBeGreaterThan(Date.parse(rows[0]!.started_at));
+  });
+
   it('sends the columns the app may insert, less the id the table makes', () => {
     const rows = seedFreeSessionRows(USER, demo.freeSessions!, NOW);
     expect(rows).toHaveLength(demo.freeSessions!.length);

@@ -12,6 +12,7 @@ import { throwIfError, unwrap } from '@/lib/supabaseResult';
 import {
   freeSessionInsert,
   FREE_SESSION_SELECT,
+  LEGACY_FREE_SELECT,
   type FreeSession,
   type NewFreeSession,
 } from './freeSessions';
@@ -29,9 +30,9 @@ import {
  * `logged`: the row is there (now, or from an earlier send of the same id).
  * `loopGone`: the loop (or, for a whole-song session, the song) was deleted,
  * and its history with it, so there is nothing to log to. Neither is a failure.
- * A free session hangs on nothing that can be deleted, so it is never `loopGone`.
+ * A free session survives its name being deleted. A late write then returns `loggedUnnamed`.
  */
-export type LogSessionResult = 'logged' | 'loopGone';
+export type LogSessionResult = 'logged' | 'loggedUnnamed' | 'loopGone';
 
 /**
  * Every session of one loop, newest first. One copy of each (uniqueById): the
@@ -112,19 +113,21 @@ async function fetchAllSongSessions(userId: string): Promise<SongSession[]> {
 }
 
 async function fetchAllFreeSessions(userId: string): Promise<FreeSession[]> {
-  const rows = await fetchAllPages(async (from, to) =>
-    unwrap(
-      await supabase
+  const rows = await fetchAllPages(async (from, to) => {
+    const read = <T extends typeof FREE_SESSION_SELECT | typeof LEGACY_FREE_SELECT>(fields: T) =>
+      supabase
         .from('free_sessions')
-        .select(FREE_SESSION_SELECT)
+        .select(fields)
         .eq('user_id', userId)
-        // A total order, so pages don't overlap or skip rows.
         .order('started_at')
         .order('id')
-        .range(from, to),
-      'free practice sessions',
-    ),
-  );
+        .range(from, to);
+    const result = await read(FREE_SESSION_SELECT);
+    if (result.error?.code === '42703' || result.error?.code === 'PGRST204') {
+      return unwrap(await read(LEGACY_FREE_SELECT), 'free practice sessions');
+    }
+    return unwrap(result, 'free practice sessions');
+  });
   return uniqueById(rows).map((row) => ({ ...row, kind: 'free' as const }));
 }
 
@@ -166,7 +169,15 @@ export async function logSession(userId: string, record: TrackedRecord): Promise
       : write.table === 'song_sessions'
         ? await supabase.from(write.table).upsert(write.row, options)
         : await supabase.from(write.table).upsert(write.row, options);
-  if (result.error?.code === PG.FOREIGN_KEY_VIOLATION) return 'loopGone';
+  if (result.error?.code === PG.FOREIGN_KEY_VIOLATION) {
+    if (write.table !== 'free_sessions') return 'loopGone';
+    if (write.row.practice_id) {
+      throwIfError(
+        await supabase.from(write.table).upsert({ ...write.row, practice_id: null }, options),
+      );
+      return 'loggedUnnamed';
+    }
+  }
   throwIfError(result);
   return 'logged';
 }
@@ -185,5 +196,13 @@ export async function logSessionOnExit(
   const write = sessionWrite(userId, record);
   const result = await keepaliveInsert(write.table, write.row, accessToken);
   if (result.ok) return 'logged';
-  return result.code === PG.FOREIGN_KEY_VIOLATION ? 'loopGone' : 'failed';
+  if (result.code !== PG.FOREIGN_KEY_VIOLATION) return 'failed';
+  if (write.table !== 'free_sessions') return 'loopGone';
+  if (!write.row.practice_id) return 'failed';
+  const retry = await keepaliveInsert(
+    write.table,
+    { ...write.row, practice_id: null },
+    accessToken,
+  );
+  return retry.ok ? 'loggedUnnamed' : 'failed';
 }

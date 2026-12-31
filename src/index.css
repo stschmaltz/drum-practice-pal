@@ -110,7 +110,7 @@
    * count-in's, but it shares its screen with the controls, so it follows the
    * window's smaller side and stops growing on a laptop.
    */
-  --text-beat: clamp(5rem, min(30vw, 30dvh), 13rem);
+  --text-beat: clamp(3rem, min(19vw, 19dvh), 10rem);
   --text-beat--line-height: 1;
 
   /*

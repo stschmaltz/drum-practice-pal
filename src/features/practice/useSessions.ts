@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { practiceKeys } from '@/features/freePractice/freePractices';
 import type { Song } from '@/features/library/songForm';
 import { songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
@@ -71,7 +72,11 @@ export function sessionLogged(queryClient: QueryClient, userId: string, record: 
       : sessions,
   );
   void queryClient.invalidateQueries({ queryKey: everyKey });
-  if (isFreeSessionRecord(record)) return;
+  if (isFreeSessionRecord(record)) {
+    if (record.practiceId)
+      void queryClient.invalidateQueries({ queryKey: practiceKeys.list(userId) });
+    return;
+  }
   if (!isSongSessionRecord(record)) loopSessionLogged(queryClient, userId, record);
   refreshSongsWhenIdle(queryClient, userId);
 }
@@ -165,6 +170,13 @@ function sessionEntry(userId: string, record: TrackedRecord): OutboxEntry {
   return { kind: 'session', id: record.id, userId, queuedAt: Date.now(), record };
 }
 
+export function loggedRecord(record: TrackedRecord, result: LogSessionResult): TrackedRecord {
+  if (result !== 'loggedUnnamed' || !isFreeSessionRecord(record)) return record;
+  const saved = { ...record };
+  delete saved.practiceId;
+  return saved;
+}
+
 /**
  * One definition of the write, for the hook, for a send after the screen has
  * gone and for the replay of sessions an earlier page left unsent. Offline it
@@ -182,8 +194,12 @@ function logSessionOptions(queryClient: QueryClient, userId: string, signedInAt:
       return queued;
     },
     ...queuedWriteRetry,
+    // A queued named write can meet the old schema while a release propagates.
+    retry: (count: number, error: Error) =>
+      queuedWriteRetry.retry(count, error) ||
+      (typeof error === 'object' && error !== null && 'code' in error && error.code === 'PGRST204'),
     onSuccess: (result: LogSessionResult, record: TrackedRecord) => {
-      if (result === 'logged') sessionLogged(queryClient, userId, record);
+      if (result !== 'loopGone') sessionLogged(queryClient, userId, loggedRecord(record, result));
       else sessionTargetGone(queryClient, userId, record);
     },
     // Answered either way: logged, its loop gone, or refused (it would be refused again).

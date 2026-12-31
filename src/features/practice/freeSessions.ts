@@ -9,7 +9,13 @@ import type { FreeSessionRecord } from './sessionTracker';
 type FreeSessionRow = Database['public']['Tables']['free_sessions']['Row'];
 type FreeSessionInsert = Database['public']['Tables']['free_sessions']['Insert'];
 
-export const FREE_SESSION_FIELDS = [
+const NAMED_FIELDS = [
+  'practice_id',
+  'last_click_bpm',
+  'last_click_beats_per_bar',
+  'last_click_beat_unit',
+] as const satisfies readonly (keyof FreeSessionRow)[];
+const LEGACY_FIELDS = [
   'id',
   'started_at',
   'duration_seconds',
@@ -18,20 +24,23 @@ export const FREE_SESSION_FIELDS = [
   'beat_unit',
 ] as const satisfies readonly (keyof FreeSessionRow)[];
 
+export const FREE_SESSION_FIELDS = [...LEGACY_FIELDS, ...NAMED_FIELDS] as const;
+export const LEGACY_FREE_SELECT = 'id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit';
 /** A literal, so supabase-js can type the selected row. Tested against FREE_SESSION_FIELDS. */
 export const FREE_SESSION_SELECT =
-  'id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit';
+  'id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit, practice_id, last_click_bpm, last_click_beats_per_bar, last_click_beat_unit';
 
 /**
  * A free practice session as the app holds it: the row, marked `kind: 'free'`
  * as it is read, so it can sit in one list with loops' and whole songs'
  * sessions (`AnySession`).
  */
-export type FreeSession = Pick<FreeSessionRow, (typeof FREE_SESSION_FIELDS)[number]> & {
-  kind: 'free';
-};
+export type FreeSession = Pick<FreeSessionRow, (typeof LEGACY_FIELDS)[number]> &
+  Partial<Pick<FreeSessionRow, (typeof NAMED_FIELDS)[number]>> & {
+    kind: 'free';
+  };
 
-/** The columns a client may insert (the free_sessions insert grant). created_at is the server's. */
+/** The original insert grant. Named sessions also supply NAMED_FIELDS. */
 export const FREE_SESSION_INSERT_FIELDS = [
   'id',
   'user_id',
@@ -44,7 +53,19 @@ export const FREE_SESSION_INSERT_FIELDS = [
 
 export type NewFreeSession = Required<
   Pick<FreeSessionInsert, (typeof FREE_SESSION_INSERT_FIELDS)[number]>
->;
+> &
+  Partial<Pick<FreeSessionInsert, (typeof NAMED_FIELDS)[number]>>;
+
+// Unnamed and old queued writes retain their exact pre-migration shape.
+function namedFields({ practiceId, lastClick }: FreeSessionRecord) {
+  if (!practiceId) return {};
+  return {
+    practice_id: practiceId,
+    last_click_bpm: lastClick?.bpm ?? null,
+    last_click_beats_per_bar: lastClick?.beatsPerBar ?? null,
+    last_click_beat_unit: lastClick?.beatUnit ?? null,
+  };
+}
 
 /** A tracked free session as the row to insert. The id is the tracker's, so a retry is a duplicate. */
 export function freeSessionInsert(userId: string, record: FreeSessionRecord): NewFreeSession {
@@ -56,6 +77,7 @@ export function freeSessionInsert(userId: string, record: FreeSessionRecord): Ne
     bpm: record.bpm,
     beats_per_bar: record.beatsPerBar,
     beat_unit: record.beatUnit,
+    ...namedFields(record),
   };
 }
 
@@ -69,6 +91,7 @@ export function freeSessionFromRecord(record: FreeSessionRecord): FreeSession {
     bpm: record.bpm,
     beats_per_bar: record.beatsPerBar,
     beat_unit: record.beatUnit,
+    ...namedFields(record),
   };
 }
 

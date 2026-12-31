@@ -1,11 +1,11 @@
 /**
  * "Where the time went": play time per song in the chosen period (Unit 17).
  * Pure. A loop's session belongs to its loop's song, and a whole song's
- * (Unit 21) to its song, named by the title read with it. Two kinds belong to
- * no song, and each is a row of its own, never folded into "Other", so the
- * rows still add up to the period's total: practice added by hand (Unit 22),
- * "Outside the app", and free practice (Unit 23), "Free practice".
+ * (Unit 21) to its song, named by the title read with it. Time added by
+ * hand and time in Free practice are never folded into "Other". Each named
+ * practice gets its own bar. The remaining click time shares one bar.
  */
+import type { PracticeName } from './practiceDays';
 import { isFreePractice, isOutsidePractice } from './sessionDay';
 import { practiceInRange, rangeStart, type StatsRange, type StatsSession } from './totals';
 
@@ -22,7 +22,12 @@ export interface SongTime {
   seconds: number;
 }
 
+interface PracticeTimeRow extends PracticeName {
+  seconds: number;
+}
+
 export interface TimeBySong {
+  practices?: PracticeTimeRow[];
   /** The songs with the most play time, most first: five, or all six when there are six. */
   songs: SongTime[];
   /**
@@ -33,9 +38,9 @@ export interface TimeBySong {
   other: { songs: number; seconds: number } | null;
   /** Practice added by hand in the period, as one row; null when there is none. */
   outside: { seconds: number } | null;
-  /** Free practice's play time in the period, as its own row; null when there was none. */
+  /** Unnamed free practice in the period, as its own row; null when there was none. */
   free: { seconds: number } | null;
-  /** All play time in the period: the songs, "Free practice", "Other" and "Outside the app" add up to it. */
+  /** All play time in the period, including unnamed and outside practice. */
   totalSeconds: number;
 }
 
@@ -54,10 +59,13 @@ export function timeBySong(
   range: StatsRange,
   now: Date,
   shown = SONG_TIME_SHOWN,
+  practices: readonly PracticeName[] = [],
 ): TimeBySong {
   const start = rangeStart(range, now);
   const loopsById = new Map(loops.map((loop) => [loop.id, loop]));
   const bySong = new Map<string, SongTime>();
+  const names = new Map(practices.map(({ id, name }) => [id, name]));
+  const byPractice = new Map<string, PracticeTimeRow>();
   let unknownSeconds = 0;
   let outsideSeconds = 0;
   let freeSeconds = 0;
@@ -70,7 +78,16 @@ export function timeBySong(
       continue;
     }
     if (isFreePractice(session)) {
-      freeSeconds += session.duration_seconds;
+      const id = session.practice_id;
+      const name = id ? names.get(id) : undefined;
+      if (id && name !== undefined && session.duration_seconds > 0) {
+        const row = byPractice.get(id) ?? { id, name, seconds: 0 };
+        row.seconds += session.duration_seconds;
+        byPractice.set(id, row);
+      } else {
+        // A remote deletion can reach the practice list before the sessions refetch.
+        freeSeconds += session.duration_seconds;
+      }
       continue;
     }
     const of = songOf(session, loopsById);
@@ -93,6 +110,9 @@ export function timeBySong(
   const otherSeconds = rest.reduce((total, song) => total + song.seconds, 0) + unknownSeconds;
   return {
     songs: ranked.slice(0, named),
+    practices: [...byPractice.values()].sort(
+      (a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    ),
     other:
       rest.length > 0 || unknownSeconds > 0 ? { songs: rest.length, seconds: otherSeconds } : null,
     outside: outsideSeconds > 0 ? { seconds: outsideSeconds } : null,
@@ -127,14 +147,15 @@ function songOf(
  * slivers), nor "Outside the app", unless nothing is named at all: then the
  * larger of the two.
  */
-export function songBarScale({ songs, other, outside, free }: TimeBySong): number {
-  const named = Math.max(songs[0]?.seconds ?? 0, free?.seconds ?? 0);
+export function songBarScale({ songs, other, outside, free, practices }: TimeBySong): number {
+  const named = Math.max(songs[0]?.seconds ?? 0, free?.seconds ?? 0, practices?.[0]?.seconds ?? 0);
   return named > 0 ? named : Math.max(other?.seconds ?? 0, outside?.seconds ?? 0);
 }
 
 /** A row of "Where the time went", as it is drawn. */
 export type TimeRow =
   | ({ kind: 'song' } & SongTime)
+  | ({ kind: 'practice' } & PracticeTimeRow)
   | { kind: 'free'; seconds: number }
   | { kind: 'other'; songs: number; seconds: number }
   | { kind: 'outside'; seconds: number };
@@ -145,12 +166,12 @@ export type TimeRow =
  * own order never changes), then the two muted rows whatever their time,
  * "Other" and last "Outside the app".
  */
-export function timeRows({ songs, other, outside, free }: TimeBySong): TimeRow[] {
+export function timeRows({ songs, other, outside, free, practices = [] }: TimeBySong): TimeRow[] {
   const rows: TimeRow[] = songs.map((song) => ({ kind: 'song', ...song }));
-  if (free) {
-    const after = rows.findIndex((row) => row.seconds < free.seconds);
-    rows.splice(after === -1 ? rows.length : after, 0, { kind: 'free', seconds: free.seconds });
-  }
+  for (const practice of practices) rows.push({ kind: 'practice', ...practice });
+  if (free) rows.push({ kind: 'free', seconds: free.seconds });
+  // Stable ties preserve each list's order, with songs before practices.
+  rows.sort((a, b) => b.seconds - a.seconds);
   if (other) rows.push({ kind: 'other', ...other });
   if (outside) rows.push({ kind: 'outside', seconds: outside.seconds });
   return rows;

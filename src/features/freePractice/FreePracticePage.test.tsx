@@ -18,6 +18,7 @@ import { FakePlayerEngine } from '@/test/fakePlayerEngine';
 import { renderRoutes, settle, testQueryClient } from '@/test/render';
 import { clickSectionOf, clickSections, type FreeMeter } from './clickScore';
 import { clickScoreBytes } from './clickScoreFile';
+import { practiceKeys } from './freePractices';
 import { FreePracticePage } from './FreePracticePage';
 import { SILENT_UNCOUNTED_COPY, todayLine } from './freeSetting';
 import { IDLE_PAUSED_COPY } from './idleStop';
@@ -53,6 +54,10 @@ const settingsRow: Settings = {
 };
 
 interface FreeRow {
+  practice_id?: string | null;
+  last_click_bpm?: number;
+  last_click_beats_per_bar?: number;
+  last_click_beat_unit?: number;
   id: string;
   started_at: string;
   duration_seconds: number;
@@ -73,11 +78,23 @@ const freeRow = (overrides: Partial<FreeRow> = {}): FreeRow => ({
 /** What the server holds: the user's settings and their free sessions. A logged session joins them. */
 const served: { settings: FakeResult; free: FreeRow[] } = { settings: ok(settingsRow), free: [] };
 
-function serve({ settings = settingsRow, free = [] as FreeRow[] } = {}) {
+function serve({
+  settings = settingsRow,
+  free = [] as FreeRow[],
+  practices = [] as { id: string; name: string }[],
+} = {}) {
   served.settings = ok(settings);
   served.free = free;
   queryResult.mockImplementation(async (call: QueryCall) => {
     if (call.table === 'user_settings') return served.settings;
+    if (call.table === 'free_practices') {
+      const inserted = opArgs(call, 'insert')?.[0] as { id: string; name: string } | undefined;
+      if (inserted) {
+        practices.push(inserted);
+        return ok(inserted);
+      }
+      return ok([...practices]);
+    }
     if (call.table === 'free_sessions') {
       const sent = opArgs(call, 'upsert')?.[0] as FreeRow | undefined;
       if (!sent) return ok(served.free);
@@ -2327,5 +2344,131 @@ describe('the page’s heading (23 Test round 2)', () => {
     expect(heading).not.toHaveAttribute('hidden');
     expect(heading).not.toHaveAttribute('aria-hidden');
     expect(heading.closest('[inert], [aria-hidden="true"], [hidden]')).toBeNull();
+  });
+});
+
+describe('Working on', () => {
+  it('keeps the end of a named session on this device and replays it after a remote delete', async () => {
+    const queryClient = testQueryClient();
+    const practice = {
+      id: 'a',
+      name: 'Fills',
+      created_at: new Date(T0).toISOString(),
+      last_practiced_at: null,
+    };
+    queryClient.setQueryData(['settings', USER], settingsRow);
+    queryClient.setQueryData(sessionKeys.every(USER), []);
+    queryClient.setQueryData(practiceKeys.list(USER), [practice]);
+    act(() => onlineManager.setOnline(false));
+    const { user, play, pause, seconds } = await openPage({ queryClient });
+    expect(step('New')).toBeDisabled();
+    await user.click(step('Fills'));
+    await typeBpm(user, '100');
+    await play();
+    seconds(480);
+    await typeBpm(user, '130');
+    seconds(60);
+    await pause();
+    await screen.findByText(/Ended at 130 BPM/);
+    await typeBpm(user, '140');
+    await user.click(step('Just practising'));
+    await user.click(step('Fills'));
+    expect(bpm()).toHaveTextContent('130');
+    expect(logged()).toEqual([]);
+    queryResult.mockImplementation(async (call) => {
+      if (call.table === 'user_settings') return ok(settingsRow);
+      const sent = opArgs(call, 'upsert')?.[0] as FreeRow | undefined;
+      if (!sent) return ok([]);
+      return sent.practice_id
+        ? { data: null, error: { code: '23503', message: 'gone' } }
+        : ok(null);
+    });
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(logged()).toHaveLength(2));
+    expect(logged()[1]).toEqual({ ...logged()[0], practice_id: null });
+    await waitFor(() => expect(screen.queryByTestId('session-waiting')).not.toBeInTheDocument());
+  });
+  it('keeps a short try out of history and offers all thirty names including a long name', async () => {
+    const long = 'a'.repeat(60);
+    serve({
+      practices: Array.from({ length: 30 }, (_, i) => ({
+        id: String(i),
+        name: i === 29 ? long : 'Practice ' + i,
+      })),
+    });
+    const { user, play, pause, seconds } = await openPage();
+    await user.click(step('All'));
+    await user.click(step(long));
+    await play();
+    seconds(15);
+    await pause();
+    await user.click(step('Just practising'));
+    await settle();
+    expect(logged()).toHaveLength(0);
+    expect(screen.queryByText(/Last time:/)).toBeNull();
+  });
+
+  it('names an open session and records only the last audible click alongside the most played click', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await typeBpm(user, '100');
+    await play();
+    seconds(480);
+    await user.click(step('New'));
+    await user.click(step('Double strokes'));
+    await waitFor(() => expect(step('Double strokes')).toHaveAttribute('aria-pressed', 'true'));
+    await typeBpm(user, '130');
+    seconds(60);
+    await pause();
+    await typeBpm(user, '140');
+    await waitFor(() =>
+      expect(logged()).toEqual([
+        expect.objectContaining({
+          practice_id: expect.any(String),
+          bpm: 100,
+          last_click_bpm: 130,
+          duration_seconds: 540,
+        }),
+      ]),
+    );
+    expect(bpm()).toHaveTextContent('140');
+    await user.click(step('History'));
+    expect(screen.getByText(/9 min · 100 BPM/)).toBeVisible();
+  });
+  it('switches named sessions without stopping, never remembers an unplayed dial', async () => {
+    const a = freeRow({
+      practice_id: 'a',
+      last_click_bpm: 130,
+      last_click_beats_per_bar: 4,
+      last_click_beat_unit: 4,
+    });
+    serve({
+      practices: [
+        { id: 'a', name: 'A' },
+        { id: 'b', name: 'B' },
+      ],
+      free: [
+        a,
+        freeRow({
+          id: 'second',
+          practice_id: 'b',
+          started_at: new Date(T0 - 86400000 * 2).toISOString(),
+          bpm: 93,
+        }),
+      ],
+    });
+    const { user, play, pause, seconds } = await openPage();
+    await waitFor(() => expect(bpm()).toHaveTextContent('130'));
+    await play();
+    seconds(45);
+    await user.click(step('B'));
+    expect(bpm()).toHaveTextContent('93');
+    expect(playButton()).toHaveAccessibleName('Pause');
+    seconds(35);
+    await pause();
+    await waitFor(() => expect(logged().map((s) => s.practice_id)).toEqual(['a', 'b']));
+    await typeBpm(user, '140');
+    await user.click(step('A'));
+    await user.click(step('B'));
+    expect(bpm()).toHaveTextContent('93');
   });
 });

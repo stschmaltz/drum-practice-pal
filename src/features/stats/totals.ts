@@ -35,7 +35,14 @@ export type SongStatsSession = Pick<
 /** Free practice's session (Unit 23): the metronome with no song, so no loop, no song and no speed. */
 export type FreeStatsSession = Pick<
   FreeSession,
-  'kind' | 'id' | 'started_at' | 'duration_seconds' | 'bpm' | 'beats_per_bar' | 'beat_unit'
+  | 'kind'
+  | 'id'
+  | 'started_at'
+  | 'duration_seconds'
+  | 'bpm'
+  | 'beats_per_bar'
+  | 'beat_unit'
+  | 'practice_id'
 >;
 
 /**

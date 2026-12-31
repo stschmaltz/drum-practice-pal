@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { EmptyState, LoadingLine } from '@/components/StatusMessages';
 import { linkClass, sectionHeadingClass } from '@/components/styles';
+import { useFreePractices } from '@/features/freePractice/useFreePractices';
 import { usePracticeLoops } from '@/features/loops/useLoops';
 import { AddedByYou } from '@/features/outside/AddedByYou';
 import { AddPracticeButton, AddPracticeOutcome } from '@/features/outside/AddPracticeButton';
@@ -27,6 +28,7 @@ import { LoopProgressList } from './LoopProgressList';
 import { NeglectedLoops } from './NeglectedLoops';
 import { PeriodTotals, StreakLine } from './PeriodTotals';
 import { PracticeHeatmap } from './PracticeHeatmap';
+import { PracticeTempoList } from './PracticeTempoList';
 import { hasRecords } from './records';
 import { RecordsList } from './RecordsList';
 import { isOutsidePractice } from './sessionDay';
@@ -209,6 +211,9 @@ function Stats({
 }) {
   const [range, setRange] = useStatsRange();
   const heatmapWeeks = practiceHeatmap(sessions, now, weekStartsOn);
+  const hasNamedTime = sessions.some((session) => session.kind === 'free' && session.practice_id);
+  const practices = useFreePractices(hasNamedTime);
+  const names = practices.data ?? [];
 
   return (
     <>
@@ -243,7 +248,27 @@ function Stats({
           title="Where the time went"
           aside={STATS_RANGE_HEADINGS[range]}
         >
-          <SongTimeBars sessions={sessions} loops={loops} range={range} now={now} />
+          {hasNamedTime && practices.isLoadingError && (
+            <LoadErrorAlert compact onRetry={() => void practices.refetch()}>
+              Couldn't load practice names. Their time is included in Free practice.
+            </LoadErrorAlert>
+          )}
+          {hasNamedTime && waitsForNetwork(practices) && (
+            <p className="text-sm text-ink-muted">
+              Practice names are unavailable offline. Their time is included in Free practice.
+            </p>
+          )}
+          {hasNamedTime && practices.isLoading ? (
+            <LoadingLine>Loading practice names…</LoadingLine>
+          ) : (
+            <SongTimeBars
+              sessions={sessions}
+              loops={loops}
+              practices={names}
+              range={range}
+              now={now}
+            />
+          )}
         </StatsSection>
         <StatsSection id="daily-heading" title="Last two weeks">
           <DailyMinutesChart days={dailyPractice(sessions, now)} now={now} />
@@ -256,6 +281,7 @@ function Stats({
         <NeglectedLoops sessions={sessions} loops={loops} now={now} />
       </StatsSection>
 
+      <PracticeTempoList sessions={sessions} practices={names} now={now} />
       <div className={pairClass}>
         <StatsSection
           id="heatmap-heading"

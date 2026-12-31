@@ -44,13 +44,13 @@ export type SongSource = Database['public']['Enums']['song_session_source'];
 
 /**
  * What is being practised: a loop, the whole song from one source, or free
- * practice (Unit 23: the metronome with no song; one target, whatever its BPM
+ * practice (Unit 23: the metronome with no song; one target per name, whatever its BPM
  * and meter). The tracker's key: a change of it ends the session under way.
  */
 export type PracticeTarget =
   | { kind: 'loop'; loopId: string }
   | { kind: 'song'; songId: string; source: SongSource }
-  | { kind: 'free' };
+  | { kind: 'free'; practiceId?: string };
 
 export function loopTarget(loopId: string): PracticeTarget {
   return { kind: 'loop', loopId };
@@ -62,13 +62,13 @@ export function wholeSongTarget(songId: string, source: SongSource): PracticeTar
 
 const FREE_TARGET: PracticeTarget = { kind: 'free' };
 
-export function freeTarget(): PracticeTarget {
-  return FREE_TARGET;
+export function freeTarget(practiceId?: string | null): PracticeTarget {
+  return practiceId ? { kind: 'free', practiceId } : FREE_TARGET;
 }
 
 /** One string per target, for a dependency list or a map: equal exactly when `sameTarget` is. */
 export function targetKey(target: PracticeTarget): string {
-  if (target.kind === 'free') return 'free';
+  if (target.kind === 'free') return target.practiceId ? `free:${target.practiceId}` : 'free';
   return target.kind === 'loop'
     ? `loop:${target.loopId}`
     : `song:${target.songId}:${target.source}`;
@@ -195,6 +195,8 @@ export interface SongSessionRecord {
  * app's terms. The BPM and meter are the ones most of it was played at.
  */
 export interface FreeSessionRecord {
+  practiceId?: string;
+  lastClick?: ClickSetting;
   kind: 'free';
   id: string;
   /** ISO timestamp. */
@@ -226,7 +228,7 @@ export function isLoopSessionRecord(record: TrackedRecord): record is SessionRec
 
 /** What a finished session was practice of. */
 export function recordTarget(record: TrackedRecord): PracticeTarget {
-  if (isFreeSessionRecord(record)) return freeTarget();
+  if (isFreeSessionRecord(record)) return freeTarget(record.practiceId);
   return isSongSessionRecord(record)
     ? wholeSongTarget(record.songId, record.source)
     : loopTarget(record.loopId);
@@ -267,6 +269,8 @@ export interface TrackerInput {
    * whoever feeds the tracker hands to `proveSounding`.
    */
   needsProof?: boolean;
+  /** The New form is naming an open, previously unnamed session. */
+  naming?: boolean;
 }
 
 export interface TrackerStep {
@@ -374,9 +378,20 @@ function recordOf(session: OpenSession): TrackedRecord | null {
   const durationSeconds = Math.min(Math.round(playedMs / 1000), SESSION_MAX_DURATION_SECONDS);
   const { speedRatio, click } = mainSetting(session);
   if (target.kind === 'free') {
-    return click === undefined
-      ? null
-      : { kind: 'free', id: session.id, startedAt, durationSeconds, ...click };
+    if (!click) return null;
+    const record: FreeSessionRecord = {
+      kind: 'free',
+      id: session.id,
+      startedAt,
+      durationSeconds,
+      ...click,
+    };
+    if (target.practiceId) {
+      record.practiceId = target.practiceId;
+      // Banking puts only nonzero sounding stretches here, most recent last.
+      record.lastClick = session.speedTimes.at(-1)?.click ?? click;
+    }
+    return record;
   }
   if (target.kind === 'song') {
     const { songId, source } = target;
@@ -463,6 +478,18 @@ export function observe(
 ): TrackerStep {
   const minPlayMs = minPlaySeconds * 1000;
 
+  // New can give this open sitting a name. Picking another existing target
+  // normally must end it, even when the previous one had no name.
+  if (
+    input.naming &&
+    state?.target.kind === 'free' &&
+    !state.target.practiceId &&
+    input.target?.kind === 'free' &&
+    input.target.practiceId &&
+    input.phase === 'sounding'
+  ) {
+    state = { ...state, target: input.target };
+  }
   if (state && !sameTarget(state.target, input.target)) {
     // Left the loop or the source. Only its own speeds count, never the input's:
     // "Play loop" on another loop sets that loop's saved speed in the same step.

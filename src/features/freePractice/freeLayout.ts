@@ -11,11 +11,11 @@
  */
 
 /**
- * The gap between the page's blocks: 8 px, and wider only in a `tall` window
- * (12 px on a phone, 16 px from 768 px). The base is the tight one, so a
+ * The gap between the page's blocks: 4 px, and wider only in a `tall` window
+ * (8 px on a phone, 16 px from 768 px). The base is the tight one, so a
  * window without height to spare needs no override.
  */
-export const stackGapClass = 'gap-2 tall:max-md:gap-3 tall:md:gap-4';
+export const stackGapClass = 'gap-1 tall:max-md:gap-2 tall:md:gap-4';
 
 /**
  * The rows the page speaks in, there from the first render and filled in

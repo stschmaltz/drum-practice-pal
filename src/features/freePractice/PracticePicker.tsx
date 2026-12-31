@@ -1,0 +1,290 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { ErrorAlert } from '@/components/ErrorAlert';
+import { OverflowMenu } from '@/components/OverflowMenu';
+import {
+  buttonClass,
+  quietButtonClass,
+  quietPressedButtonClass,
+  primaryButtonClass,
+  dangerButtonClass,
+  inputClass,
+  smallHeadingClass,
+  cardClass,
+} from '@/components/styles';
+import { isOnline, useOnline } from '@/lib/network';
+import { randomUuid } from '@/lib/randomUuid';
+import { FREE_PRACTICE_NAME_MAX_LENGTH } from '@/lib/schema';
+import { matchingPractice, practiceName, type FreePractice } from './freePractices';
+import { useEditPractice } from './useFreePractices';
+
+type Panel = 'new' | 'rename' | 'delete' | 'all';
+const suggestions = [
+  'Single strokes',
+  'Double strokes',
+  'Paradiddles',
+  'Flams',
+  'Grooves',
+  'Fills',
+  'Time',
+];
+interface Props {
+  list: FreePractice[];
+  active: FreePractice | null;
+  choose: (id: string | null, naming: boolean) => void;
+}
+
+export function PracticePicker({ list, active, choose }: Props) {
+  const online = useOnline();
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [editingId, setEditingId] = useState<string>();
+  const [draft, setDraft] = useState('');
+  const [newId, setNewId] = useState('');
+  const write = useEditPractice();
+  const busy = write.isPending;
+  const region = useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = useState(3);
+  const field = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const box = region.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      setLimit(Math.max(2, Math.floor(box.clientWidth / 104)));
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    if (panel === 'new' || panel === 'rename') field.current?.focus();
+    else if (panel) region.current?.querySelector<HTMLElement>('[data-expanded]')?.focus();
+  }, [panel]);
+  function open(next: Panel) {
+    if (busy) return;
+    write.reset();
+    setEditingId(active?.id);
+    setDraft(next === 'rename' ? (active?.name ?? '') : '');
+    if (next === 'new') setNewId(randomUuid());
+    setPanel(next);
+  }
+  function close() {
+    setPanel(null);
+    write.reset();
+    trigger.current?.focus({ preventScroll: true });
+  }
+  function pick(id: string | null, naming = false) {
+    if (busy) return;
+    choose(id, naming);
+    if (panel) close();
+  }
+  function save(raw: string) {
+    if (!isOnline() || busy) return;
+    const name = practiceName(raw);
+    if (!name) return;
+    if (panel === 'new') {
+      const found = matchingPractice(list, name);
+      if (found) {
+        pick(found.id, true);
+        return;
+      }
+      setDraft(name);
+      write.mutate(
+        { kind: 'create', id: newId, name },
+        {
+          onSuccess: (saved) => {
+            if (saved) {
+              choose(saved.id, true);
+              close();
+            }
+          },
+        },
+      );
+    } else if (panel === 'rename' && active && active.id === editingId && !duplicate) {
+      write.mutate({ kind: 'rename', id: active.id, name }, { onSuccess: close });
+    }
+  }
+  if ((panel === 'rename' || panel === 'delete') && editingId !== active?.id) setPanel(null);
+  const recent = list.slice(0, limit);
+  if (active && !recent.some((p) => p.id === active.id)) recent[recent.length - 1] = active;
+  const shown = panel === 'all' ? list : recent;
+  const duplicate =
+    panel === 'rename' && list.some((p) => p.id !== active?.id && matchingPractice([p], draft));
+  const editing = panel === 'rename' || panel === 'new';
+  const writable = online && !busy;
+  return (
+    <div ref={region} role="group" aria-label="Working on" className="min-w-0 text-sm">
+      <div className="flex items-center gap-1">
+        <span className={`${smallHeadingClass} mr-auto max-[24rem]:sr-only`}>Working on</span>
+        <button
+          type="button"
+          className={active ? quietButtonClass : quietPressedButtonClass}
+          disabled={busy}
+          aria-pressed={!active}
+          onClick={() => pick(null)}
+        >
+          Just practising
+        </button>
+        {(list.length > limit || panel === 'all') && (
+          <button
+            type="button"
+            className={quietButtonClass}
+            disabled={busy}
+            aria-expanded={panel === 'all'}
+            onClick={() => (panel === 'all' ? close() : open('all'))}
+          >
+            All
+          </button>
+        )}
+        <button
+          type="button"
+          ref={trigger}
+          aria-label="New"
+          className={online ? buttonClass : `${quietButtonClass} flex-col gap-0! py-0!`}
+          disabled={!writable}
+          aria-expanded={panel === 'new'}
+          onClick={() => (panel === 'new' ? close() : open('new'))}
+        >
+          New
+          {!online && <span className="text-xs">Online only</span>}
+        </button>
+        {active && !busy && (
+          <OverflowMenu
+            name={active.name}
+            items={[
+              {
+                id: 'rename',
+                label: 'Rename',
+                icon: 'edit',
+                disabled: !online,
+                onSelect: () => open('rename'),
+              },
+              {
+                id: 'delete',
+                label: 'Delete',
+                icon: 'trash',
+                danger: true,
+                disabled: !online,
+                onSelect: () => open('delete'),
+              },
+            ]}
+          />
+        )}
+      </div>
+
+      {shown.length > 0 && (
+        <div
+          className={panel === 'all' ? 'grid grid-cols-1 gap-1' : 'flex gap-1'}
+          {...(panel === 'all' ? { 'data-expanded': '', tabIndex: -1 } : {})}
+        >
+          {shown.map((p) => (
+            <button
+              type="button"
+              key={p.id}
+              disabled={busy}
+              title={p.name}
+              className={`${active?.id === p.id ? quietPressedButtonClass : quietButtonClass} min-w-0 flex-1`}
+              aria-pressed={active?.id === p.id}
+              onClick={() => pick(p.id)}
+            >
+              <span
+                className={
+                  panel === 'all' ? 'wrap-anywhere' : 'line-clamp-2 wrap-anywhere leading-tight'
+                }
+              >
+                {p.name}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {editing && (
+        <form
+          className={`${cardClass} mt-1 space-y-2 p-3`}
+          aria-label={panel === 'new' ? 'New practice' : 'Rename practice'}
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(draft);
+          }}
+        >
+          <label className="block">
+            Practice name
+            <input
+              ref={field}
+              className={`${inputClass} mt-1 block w-full`}
+              disabled={busy}
+              value={draft}
+              maxLength={FREE_PRACTICE_NAME_MAX_LENGTH}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                write.reset();
+              }}
+            />
+          </label>
+          {panel === 'new' && (
+            <div className="flex flex-wrap gap-1">
+              {suggestions.map((name) => (
+                <button
+                  type="button"
+                  key={name}
+                  className={quietButtonClass}
+                  disabled={!writable}
+                  onClick={() => save(name)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+          {duplicate && <ErrorAlert>That name is already in use.</ErrorAlert>}
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              className={primaryButtonClass}
+              disabled={!writable || !practiceName(draft) || duplicate}
+            >
+              Save
+            </button>
+            <button type="button" className={quietButtonClass} onClick={close} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {panel === 'delete' && active && (
+        <div
+          className={`${cardClass} p-3`}
+          data-expanded=""
+          tabIndex={-1}
+          role="group"
+          aria-label="Delete practice"
+        >
+          <p className="wrap-anywhere">
+            Delete {active.name}? Your time will stay under Free practice.
+          </p>
+          <button
+            type="button"
+            className={dangerButtonClass}
+            disabled={!writable}
+            onClick={() => {
+              if (writable && isOnline())
+                write.mutate(
+                  { kind: 'delete', id: active.id },
+                  {
+                    onSuccess: () => {
+                      choose(null, false);
+                      close();
+                    },
+                  },
+                );
+            }}
+          >
+            Delete
+          </button>
+          <button type="button" className={quietButtonClass} onClick={close} disabled={busy}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {write.isError && <ErrorAlert>Couldn't save this change. Try again.</ErrorAlert>}
+    </div>
+  );
+}

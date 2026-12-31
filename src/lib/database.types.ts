@@ -3,6 +3,34 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Tables: {
+      free_practices: {
+        Row: {
+          created_at: string;
+          id: string;
+          last_practiced_at: string | null;
+          name: string;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          last_practiced_at?: string | null;
+          name: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          last_practiced_at?: string | null;
+          name?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       free_sessions: {
         Row: {
           beat_unit: number;
@@ -11,6 +39,10 @@ export type Database = {
           created_at: string;
           duration_seconds: number;
           id: string;
+          last_click_beat_unit: number | null;
+          last_click_beats_per_bar: number | null;
+          last_click_bpm: number | null;
+          practice_id: string | null;
           started_at: string;
           user_id: string;
         };
@@ -22,6 +54,10 @@ export type Database = {
           created_at?: string;
           duration_seconds: number;
           id?: string;
+          last_click_beat_unit?: number | null;
+          last_click_beats_per_bar?: number | null;
+          last_click_bpm?: number | null;
+          practice_id?: string | null;
           started_at: string;
           user_id?: string;
         };
@@ -32,10 +68,22 @@ export type Database = {
           created_at?: string;
           duration_seconds?: number;
           id?: string;
+          last_click_beat_unit?: number | null;
+          last_click_beats_per_bar?: number | null;
+          last_click_bpm?: number | null;
+          practice_id?: string | null;
           started_at?: string;
           user_id?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: 'free_sessions_practice_fkey';
+            columns: ['practice_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'free_practices';
+            referencedColumns: ['id', 'user_id'];
+          },
+        ];
       };
       loops: {
         Row: {

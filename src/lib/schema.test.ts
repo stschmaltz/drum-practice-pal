@@ -13,6 +13,7 @@ import {
   FREE_BEATS_PER_BAR_MAX,
   FREE_BPM_MAX,
   FREE_BPM_MIN,
+  FREE_PRACTICE_NAME_MAX_LENGTH,
   SESSION_MAX_DURATION_SECONDS,
   OUTSIDE_MINUTES_MAX,
   OUTSIDE_MINUTES_MIN,
@@ -181,6 +182,12 @@ describe('matches the migrations', () => {
     );
     expect(songSessions).toContain(
       `speed_ratio between ${SPEED_RATIO_MIN} and ${SPEED_RATIO_MAX.toFixed(1)}`,
+    );
+  });
+
+  it('bounds named practices', () => {
+    expect(readMigration('20261231212225_free_practices.sql')).toContain(
+      `char_length(name) between 1 and ${FREE_PRACTICE_NAME_MAX_LENGTH}`,
     );
   });
 

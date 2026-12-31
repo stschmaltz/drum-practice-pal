@@ -46,6 +46,8 @@ export interface WholeSong {
  * practises.
  */
 export interface FreePractice {
+  practiceId?: string | null;
+  naming?: boolean;
   /** What the click is set to now: it is logged with the session, as a loop's speed is. */
   click: ClickSetting;
   /** The metronome's volume is at 0: the click runs unheard, and its time doesn't count (`freePhase`). */
@@ -77,6 +79,7 @@ export interface TrackerFeed {
   click?: ClickSetting;
   /** Free practice only: its time counts only between the player's proofs of sound (`TrackerInput.needsProof`). */
   needsProof?: boolean;
+  naming?: boolean;
 }
 
 /**
@@ -95,7 +98,7 @@ export function practiceTargetOf(
   wholeSong: WholeSong | null,
   free: FreePractice | null = null,
 ): PracticeTarget | null {
-  if (free !== null) return freeTarget();
+  if (free !== null) return freeTarget(free.practiceId);
   if (wholeSong?.recording) return wholeSongTarget(wholeSong.songId, wholeSong.recording.source);
   if (loopId !== null) return loopTarget(loopId);
   return wholeSong === null ? null : wholeSongTarget(wholeSong.songId, 'tab');
@@ -126,6 +129,7 @@ export function trackerFeed({
       speedRatio,
       click: free.click,
       needsProof: true,
+      ...(free.naming ? { naming: true } : {}),
     };
   }
   const recording = wholeSong?.recording ?? null;

@@ -28,6 +28,7 @@ import {
   logSessionUnobserved,
   queueSession,
   sessionLogged,
+  loggedRecord,
   sessionTargetGone,
   useLogSession,
 } from './useSessions';
@@ -162,7 +163,7 @@ export function usePracticeTracker(
           (result) => {
             setWaiting((records) => withoutRecord(records, record));
             setUnsaved((records) => withoutRecord(records, record));
-            if (result === 'logged') setLastLogged(record);
+            if (result !== 'loopGone') setLastLogged(loggedRecord(record, result));
           },
           () => {
             setWaiting((records) => withoutRecord(records, record));
@@ -201,9 +202,10 @@ export function usePracticeTracker(
             return;
           }
           void queued.release();
-          if (result === 'logged') {
-            sessionLogged(queryClient, userId, record);
-            setLastLogged(record);
+          if (result !== 'loopGone') {
+            const saved = loggedRecord(record, result);
+            sessionLogged(queryClient, userId, saved);
+            setLastLogged(saved);
           } else {
             sessionTargetGone(queryClient, userId, record);
           }
@@ -294,6 +296,8 @@ export function usePracticeTracker(
   const clickBpm = free?.click.bpm ?? 0;
   const clickBeatsPerBar = free?.click.beatsPerBar ?? 0;
   const clickBeatUnit = free?.click.beatUnit ?? 0;
+  const practiceId = free?.practiceId ?? null;
+  const naming = free?.naming ?? false;
   const clickSilent = free?.silent ?? false;
   useEffect(() => {
     latest.current = {
@@ -304,6 +308,8 @@ export function usePracticeTracker(
         ? {
             click: { bpm: clickBpm, beatsPerBar: clickBeatsPerBar, beatUnit: clickBeatUnit },
             silent: clickSilent,
+            practiceId,
+            naming,
           }
         : null,
       wholeSong:
@@ -337,6 +343,8 @@ export function usePracticeTracker(
     clickBeatsPerBar,
     clickBeatUnit,
     clickSilent,
+    practiceId,
+    naming,
     sync,
   ]);
 
