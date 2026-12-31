@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import type { Page } from '@playwright/test';
+import { CHARACTER_KEYS_STORAGE_KEY } from '../../src/features/shortcuts/characterKeysPreference';
 import { GROOVES } from '../../src/features/freePractice/grooves/catalogue.ts';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { test, expect } from './auth';
@@ -207,4 +208,71 @@ test('changing backing during the count-in replaces its meter and only the final
   if (error) throw error;
   expect(data).toMatchObject({ groove: null, bpm: 107 });
   expect(data.duration_seconds).toBeLessThan(5);
+});
+
+test('the paused drum guide is a named tab stop and its arrows scroll without changing tempo', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await expect(viewport(page)).not.toHaveAttribute('tabindex', '0');
+  await backing(page).selectOption('funk');
+  const guide = page.getByRole('group', { name: 'Drum guide' });
+  await expect(guide).toHaveAttribute('tabindex', '0');
+  await expect(guide.locator('svg').first()).toBeVisible();
+  const slower = page.getByRole('button', { name: 'Slower by 5 BPM' });
+  await slower.press('Shift+Tab');
+  await expect(guide).toBeFocused();
+  await expect(guide).toHaveCSS('outline-width', '2px');
+  const vertical = await guide.evaluate((el) => el.scrollHeight > el.clientHeight);
+  const offset = () =>
+    guide.evaluate((el, vertical) => (vertical ? el.scrollTop : el.scrollLeft), vertical);
+  const start = await offset();
+  await page.keyboard.press('ArrowDown');
+  if (!vertical) await page.keyboard.press('ArrowRight');
+  await expect.poll(offset).toBeGreaterThan(start);
+  await expect(bpm(page)).toHaveText('96');
+  await page.keyboard.press('Tab');
+  await expect(slower).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(bpm(page)).toHaveText('91');
+  await backing(page).selectOption('');
+  await expect(guide).toHaveCount(0);
+  await expect(viewport(page)).not.toHaveAttribute('tabindex', '0');
+});
+
+test('shortcut help stays reachable without character keys on a click and a backing', async ({
+  page,
+  user,
+}) => {
+  await page.addInitScript((key) => localStorage.setItem(key, 'off'), CHARACTER_KEYS_STORAGE_KEY);
+  await openFreePractice(page, user);
+  const help = page.getByRole('button', { name: 'Shortcuts', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  const sizes = [page.viewportSize()!];
+  if (sizes[0]!.width === 390) sizes.push({ width: 320, height: 568 }, { width: 844, height: 390 });
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    for (const key of ['', 'funk']) {
+      await backing(page).selectOption(key);
+      await expect(help).toBeVisible();
+      await backing(page).press('Tab');
+      await expect(help).toBeFocused();
+      const box = await help.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      await page.keyboard.press('?');
+      await expect(dialog).toHaveCount(0);
+      await page.keyboard.press('Enter');
+      await expect(dialog).toContainText('Play or pause');
+      await expect(dialog).toContainText('Tempo up or down');
+      await expect(dialog).toContainText('are off on this device');
+      await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(help).toBeFocused();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        size.width,
+      );
+    }
+  }
 });

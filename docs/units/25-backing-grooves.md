@@ -81,3 +81,9 @@ Before and after the pass, the full check passed 8,515 tests with two fixture sk
 Checked mute and playback gates, tracker tie ordering, owner scope, old-schema reads, grants, paging, cleanup, 1-based range conversion and the current carried-forward lists. No items require a third carry. The shared local database passed 435 tests with the destructive seed replacement excluded. The listening checks above remain open.
 
 The final browser run passed all 21 cases at the three sizes. Earlier runs twice observed an unexpected row on reopening offline (`offline.spec.ts`, line 291), also seen on the docs-only base. Nine diagnostic runs with network event logging passed. The cause remains unconfirmed. The offline test and its assertions are unchanged. The full check passed 8,518 tests with two fixture skips.
+
+## Build (fixes) after Copilot
+
+Both #72 findings reproduced in phone browser tests before the fixes. In `MetronomeParts.tsx` the visible drum guide now has a name, a tab stop and the shared focus ring. Up and down scroll the guide while focused. Tab away and the same keys adjust tempo again. Choosing None removes the tab stop and hides the guide from assistive technology.
+
+Shortcuts now has its own 44 px keyboard button beside Backing even in narrow and short windows. With Single-letter shortcuts off, Tab from Backing and press Enter to open help for the remaining keys. Escape returns focus. No new async windows. The two regression cases in `tests/e2e/backing-grooves.spec.ts` exercise focus, actual scrolling, unchanged BPM, returned focus and the smaller layouts. Added both missing checks to section 6 of `docs/review-checklist.md`.

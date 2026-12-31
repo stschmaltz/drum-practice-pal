@@ -1,6 +1,7 @@
 import type { Ref } from 'react';
 import { SegmentedControl } from '@/components/SegmentedControl';
-import { buttonClass, pressedButtonClass } from '@/components/styles';
+import { Icon } from '@/components/icons';
+import { buttonClass, focusRing, pressedButtonClass, quietButtonClass } from '@/components/styles';
 import { CountInCounter } from '@/features/player/CountInCounter';
 import {
   MetronomeVoiceControls,
@@ -10,7 +11,7 @@ import {
 } from '@/features/player/PlayerControls';
 import type { PlayerService, PlayerSnapshot } from '@/features/player/PlayerService';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
-import { SessionNotice, ShortcutsButton } from '@/features/song/playerScreen';
+import { SessionNotice } from '@/features/song/playerScreen';
 import { announcementText, type Announcement } from '@/lib/announcement';
 import { METRONOME_VOLUME_MAX, METRONOME_VOLUME_MIN } from '@/lib/schema';
 import { FREE_METERS, meterLabel, type FreeMeter } from './clickScore';
@@ -55,9 +56,16 @@ export function PracticeScore({
       <div
         ref={scrollRef}
         data-testid="score-viewport"
+        role={visible ? 'group' : undefined}
+        aria-label={visible ? 'Drum guide' : undefined}
+        tabIndex={visible ? 0 : undefined}
+        onKeyDown={(event) => {
+          // Keep native scrolling ahead of the window's tempo shortcuts.
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') event.stopPropagation();
+        }}
         className={
           visible
-            ? 'jam-score relative min-h-44 max-h-[40dvh] overflow-auto rounded-card shadow-card md:max-h-[min(40dvh,100dvh_-_40rem)]'
+            ? `${focusRing} jam-score relative min-h-44 max-h-[40dvh] overflow-auto rounded-card shadow-card md:max-h-[min(40dvh,100dvh_-_40rem)]`
             : 'sr-only'
         }
         aria-hidden={!visible}
@@ -234,7 +242,7 @@ export function TapAndPlay({
   onOpenShortcuts: () => void;
 }) {
   return (
-    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-8">
+    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-6 md:gap-x-8">
       <button
         type="button"
         className={`${buttonClass} h-14 w-full max-w-40 justify-self-start text-base`}
@@ -245,11 +253,17 @@ export function TapAndPlay({
         Tap
       </button>
       <PlayPauseButton player={player} snapshot={snapshot} round onToggle={onTogglePlay} />
-      <div className="flex min-w-0 items-center justify-end gap-1">
+      <div className="flex min-w-min items-center justify-end gap-1 max-md:-ml-4">
         <BackingChoice groove={groove} ready={ready} disabled={tapDisabled} onChange={onBacking} />
-        <div className="max-md:hidden short:hidden [&_span]:sr-only">
-          <ShortcutsButton onOpen={onOpenShortcuts} compact />
-        </div>
+        <button
+          type="button"
+          className={`${quietButtonClass} size-touch shrink-0 px-0!`}
+          aria-label="Shortcuts"
+          aria-haspopup="dialog"
+          onClick={onOpenShortcuts}
+        >
+          <Icon name="keyboard" />
+        </button>
       </div>
     </div>
   );
