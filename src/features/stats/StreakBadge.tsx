@@ -108,6 +108,8 @@ function StreakPreview({
       </button>
       {open && (
         <div
+          // Pressing the caption or legend must keep focus inside the preview.
+          tabIndex={-1}
           onFocus={() => setMode('pinned')}
           className="absolute top-full right-0 z-20 w-[17rem] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-4 shadow-dialog"
         >

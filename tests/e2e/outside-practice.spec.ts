@@ -86,8 +86,15 @@ test('a new user starts a streak from Stats, adds an earlier day and deletes a m
   const calendar = page.getByTestId('practice-heatmap');
   await expect(calendar).toBeInViewport({ ratio: 1 });
   await expect(calendar).toHaveAccessibleName('Practised on 2 days in the last 12 weeks.');
-  if (test.info().project.use.hasTouch) await streak.tap();
-  else await page.keyboard.press('Escape');
+  if (test.info().project.use.hasTouch) {
+    await streak.tap();
+  } else {
+    await streak.click();
+    await page.getByTestId('heatmap-days').click();
+    await expect(calendar).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(streak).toBeFocused();
+  }
   await expect(calendar).toBeHidden();
 
   // A typo: yesterday's put right by deleting it.

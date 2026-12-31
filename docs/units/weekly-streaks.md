@@ -121,3 +121,7 @@ Known and left (what the user sees, and how to reach it): on a device that holds
 - `StreakBadge.tsx` reuses the Stats heatmap for 12 weeks including this week, keeping the account's week start. This keeps the map compact even after years of practice. No extra taps to play, writes or new requests.
 - While open, a session refresh or midnight updates the map and count together. Losing the last streak removes both and their listeners.
 - Verify with `StatsPage.test.tsx`, `outside-practice.spec.ts` and `stats.spec.ts`. Hover from the flame onto the map, then leave. Tap or press Enter to pin it. Focus in the calendar keeps it open when the mouse leaves. Escape returns focus from the map, and an outside press closes it.
+
+## Build fixes for the Songs streak calendar
+
+Copilot on #69 found that pressing the caption closed the pinned calendar. A desktop Playwright test reproduced it. The panel now takes focus on an internal press without adding a Tab stop. The test checks that the calendar stays visible and Escape returns focus to the counter.
