@@ -1,8 +1,10 @@
 import type { Ref } from 'react';
 import { SegmentedControl } from '@/components/SegmentedControl';
-import { buttonClass } from '@/components/styles';
+import { buttonClass, pressedButtonClass } from '@/components/styles';
+import { CountInCounter } from '@/features/player/CountInCounter';
 import {
   MetronomeVoiceControls,
+  PlayerControls,
   PlayPauseButton,
   VolumeSlider,
 } from '@/features/player/PlayerControls';
@@ -14,6 +16,7 @@ import { METRONOME_VOLUME_MAX, METRONOME_VOLUME_MIN } from '@/lib/schema';
 import { FREE_METERS, meterLabel, type FreeMeter } from './clickScore';
 import { statusRowsClass } from './freeLayout';
 import { SILENT_UNCOUNTED_COPY } from './freeSetting';
+import { GROOVES, type Groove } from './grooves/catalogue';
 import { IDLE_PAUSED_COPY } from './idleStop';
 
 /**
@@ -30,19 +33,36 @@ interface PlayerViewProps {
 }
 
 /**
- * The click's score: rests, never shown. alphaTab still needs an element with
+ * The same elements host hidden rests and visible guides. alphaTab needs an element with
  * a width (it waits for one with no size), and plays one it can't see.
  */
-export function HiddenScore({
+export function PracticeScore({
+  snapshot,
+  visible,
   scrollRef,
   scoreRef,
 }: {
+  snapshot: PlayerSnapshot;
+  visible: boolean;
   scrollRef: Ref<HTMLDivElement>;
   scoreRef: Ref<HTMLDivElement>;
 }) {
   return (
-    <div ref={scrollRef} className="sr-only" aria-hidden="true" inert>
-      <div ref={scoreRef} className="w-160" />
+    <div className={visible ? 'relative w-full min-w-0' : 'contents'}>
+      {visible && <CountInCounter snapshot={snapshot} />}
+      <div
+        ref={scrollRef}
+        data-testid="score-viewport"
+        className={
+          visible
+            ? 'jam-score relative min-h-44 max-h-[40dvh] overflow-auto rounded-card shadow-card'
+            : 'sr-only'
+        }
+        aria-hidden={!visible}
+        inert={!visible}
+      >
+        <div ref={scoreRef} className={visible ? undefined : 'w-160'} />
+      </div>
     </div>
   );
 }
@@ -58,6 +78,7 @@ export function StatusRows({
   className,
   today,
   uncounted,
+  withBand,
   idlePaused,
   tracker,
   announcement,
@@ -67,6 +88,7 @@ export function StatusRows({
   today: string | null;
   /** The click runs at volume 0: said where today's line is, which is hidden meanwhile. */
   uncounted: boolean;
+  withBand: boolean;
   /** The idle stop paused the click and nothing has started it since. */
   idlePaused: boolean;
   tracker: PracticeTracker;
@@ -77,7 +99,11 @@ export function StatusRows({
     <div className={`${statusRowsClass} ${className}`} data-testid="free-status">
       <div className="min-h-0 short:whitespace-nowrap">
         <p role="status" className="text-ink-soft" data-testid="free-uncounted">
-          {uncounted ? SILENT_UNCOUNTED_COPY : ''}
+          {uncounted
+            ? withBand
+              ? "All sound is off. This time isn't counted."
+              : SILENT_UNCOUNTED_COPY
+            : ''}
         </p>
         <p className="text-ink-muted" hidden={uncounted} data-testid="free-today">
           {today}
@@ -108,11 +134,13 @@ export function MeterChoice({
   className,
   meter,
   disabled,
+  fixed,
   onChange,
 }: {
   className: string;
   meter: FreeMeter;
   disabled: boolean;
+  fixed?: boolean;
   onChange: (meter: FreeMeter) => void;
 }) {
   return (
@@ -120,7 +148,7 @@ export function MeterChoice({
       label="Meter"
       className={`${className} max-[22.5rem]:gap-0.5`}
       optionClassName="max-md:px-1"
-      options={FREE_METERS.map((offered) => ({
+      options={(fixed ? [meter] : FREE_METERS).map((offered) => ({
         value: meterLabel(offered),
         label: meterLabel(offered),
       }))}
@@ -146,7 +174,13 @@ export function TapAndPlay({
   onTap,
   onTogglePlay,
   onOpenShortcuts,
+  groove,
+  ready,
+  onBacking,
 }: PlayerViewProps & {
+  groove?: Groove;
+  ready: boolean;
+  onBacking: (key: string) => void;
   tapDisabled: boolean;
   onTap: () => void;
   /** The page's own Play/Pause: Space calls the same function. */
@@ -165,8 +199,34 @@ export function TapAndPlay({
         Tap
       </button>
       <PlayPauseButton player={player} snapshot={snapshot} round onToggle={onTogglePlay} />
-      <div className="justify-self-end">
-        <ShortcutsButton onOpen={onOpenShortcuts} compact />
+      <div className="flex min-w-0 items-center justify-end gap-1">
+        <label
+          className={`${groove ? pressedButtonClass : buttonClass} relative h-14 w-full max-w-40 flex-col gap-0! px-1! has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus has-[:disabled]:opacity-50`}
+        >
+          <span className="text-sm">Backing</span>
+          <span className="text-xs text-ink-soft">{groove?.style ?? 'None'} ▾</span>
+          <select
+            aria-label="Backing"
+            className="absolute inset-0 h-full w-full cursor-pointer text-base opacity-0"
+            disabled={tapDisabled || (!ready && !groove)}
+            value={groove?.key ?? ''}
+            onChange={(e) => onBacking(e.currentTarget.value)}
+          >
+            <option value="">None</option>
+            {Array.from(new Set(GROOVES.map((item) => item.style))).map((style) => (
+              <optgroup key={style} label={style}>
+                {GROOVES.filter((item) => item.style === style).map((item) => (
+                  <option key={item.key} value={item.key} disabled={!ready}>
+                    {item.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <div className="max-md:hidden short:hidden [&_span]:sr-only">
+          <ShortcutsButton onOpen={onOpenShortcuts} compact />
+        </div>
       </div>
     </div>
   );
@@ -181,12 +241,23 @@ export function VolumeAndSounds({
   player,
   snapshot,
   disabled,
-}: PlayerViewProps & { className: string; disabled: boolean }) {
+  groove,
+}: PlayerViewProps & { className: string; disabled: boolean; groove?: Groove }) {
+  if (groove)
+    return (
+      <div className={className}>
+        <PlayerControls
+          player={player}
+          snapshot={snapshot}
+          showPlayButton={false}
+          showSpeed={false}
+        />
+      </div>
+    );
   return (
     <div
       className={`flex flex-col gap-1 ${className} short:flex-row short:items-start short:gap-4`}
     >
-      {/* A row of its own: the slider's flex basis is a width, and in a column it was a height. */}
       <div className="flex min-w-0 short:min-w-min short:flex-[1_1_5rem]">
         <VolumeSlider
           label="Metronome volume"

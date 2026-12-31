@@ -9,10 +9,9 @@ import { clickSectionOf, type FreeMeter } from './clickScore';
 import { ratioOfBpm } from './freeTempo';
 
 /**
- * The player's starting options: the account's metronome volume and sounds,
- * at the page's BPM. The metronome is always on (off would be silence that
- * still counts as practice) and there is no count-in (it would be more of the
- * same click); neither has a control here.
+ * Start in click-only mode with the account's metronome volume and sounds.
+ * When a backing is selected, useClickPlayer applies the band's tempo, drum mute,
+ * metronome switch and count-in before Play.
  */
 export function freePlayerOptions(options: PlayerOptions, bpm: number): PlayerOptions {
   return {

@@ -17,6 +17,8 @@ import {
 import { FakePlayerEngine } from '@/test/fakePlayerEngine';
 import { renderRoutes, settle, testQueryClient } from '@/test/render';
 import { clickSectionOf, clickSections, type FreeMeter } from './clickScore';
+import { GROOVES } from './grooves/catalogue';
+import { grooveRange } from './backing';
 import { clickScoreBytes } from './clickScoreFile';
 import { practiceKeys } from './freePractices';
 import { FreePracticePage } from './FreePracticePage';
@@ -54,6 +56,7 @@ const settingsRow: Settings = {
 };
 
 interface FreeRow {
+  groove?: string | null;
   practice_id?: string | null;
   last_click_bpm?: number;
   last_click_beats_per_bar?: number;
@@ -118,7 +121,15 @@ function clickScoreLoaded() {
   const barTempos: number[] = [];
   const barMeters: Meter[] = [];
   let tick = 0;
-  for (const { meter, startBar, endBar, quarterTempo } of clickSections()) {
+  const sections = [
+    ...clickSections(),
+    ...GROOVES.map((groove) => ({
+      ...grooveRange(groove),
+      meter: groove.meter,
+      quarterTempo: (groove.bpm * 4) / groove.meter.beatUnit,
+    })),
+  ];
+  for (const { meter, startBar, endBar, quarterTempo } of sections) {
     const length = meter.beatsPerBar * ((QUARTER_TICKS * 4) / meter.beatUnit);
     for (let barNumber = startBar; barNumber <= endBar; barNumber++) {
       bars.push({ barIndex: barNumber - 1, start: tick, end: tick + length });
@@ -127,7 +138,14 @@ function clickScoreLoaded() {
       tick += length;
     }
   }
-  return { barCount: bars.length, trackCount: 1, bars, barTempos, barMeters };
+  return {
+    barCount: bars.length,
+    trackCount: 3,
+    trackNames: ['Drums', 'Bass', 'Keys'],
+    bars,
+    barTempos,
+    barMeters,
+  };
 }
 const loadedScore = clickScoreLoaded();
 
@@ -2762,5 +2780,115 @@ describe('Working on', () => {
     await user.click(step('A'));
     await user.click(step('B'));
     expect(bpm()).toHaveTextContent('93');
+  });
+});
+
+describe('switching backing without replacing the player', () => {
+  const backing = () => screen.getByRole('combobox', { name: 'Backing' });
+  const practice = { id: 'one', name: 'Warm-up' };
+  it('selects the predominant backing and its own tempo, with one clock through changes', async () => {
+    serve({
+      practices: [practice],
+      free: [
+        freeRow({ practice_id: 'one', groove: 'funk', bpm: 90, beats_per_bar: 4, beat_unit: 4 }),
+      ],
+    });
+    const { user, play, pause, seconds, engine } = await openPage();
+    await waitFor(() => expect(backing()).toHaveValue('funk'));
+    expect(bpm()).toHaveTextContent('90');
+    expect(engine.setSpeed).toHaveBeenLastCalledWith(0.9375);
+    await play();
+    seconds(20);
+    await user.click(step('Faster by 5 BPM'));
+    seconds(20);
+    await user.selectOptions(backing(), 'swing');
+    expect(bpm()).toHaveTextContent('140');
+    await user.click(step('Faster by 5 BPM'));
+    await user.click(step('Faster by 5 BPM'));
+    seconds(30);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({
+      practice_id: 'one',
+      groove: 'funk',
+      bpm: 95,
+      duration_seconds: 70,
+      last_click_bpm: null,
+    });
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    expect(engine.loadScore).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves a current click when returning from a band before the session ends', async () => {
+    serve({ practices: [practice], free: [freeRow({ practice_id: 'one', bpm: 90 })] });
+    const { user, play, pause, seconds } = await openPage();
+    await waitFor(() => expect(bpm()).toHaveTextContent('90'));
+    await user.click(step('Faster by 5 BPM'));
+    await play();
+    seconds(12);
+    await user.selectOptions(backing(), 'blues');
+    expect(bpm()).toHaveTextContent('60');
+    expect(meterRadio('12/8')).toBeDisabled();
+    seconds(25);
+    await user.selectOptions(backing(), '');
+    expect(meterRadio('6/8')).toBeChecked();
+    expect(bpm()).toHaveTextContent('95');
+    seconds(5);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({
+      groove: 'blues',
+      bpm: 60,
+      beats_per_bar: 12,
+      beat_unit: 8,
+      last_click_bpm: 95,
+      duration_seconds: 42,
+    });
+  });
+
+  it('disables exactly the steps that cannot change a backing tempo', async () => {
+    const { user } = await openPage();
+    await user.selectOptions(backing(), 'blues');
+    for (let i = 0; i < 6; i++) await user.click(step('Slower by 5 BPM'));
+    expect(bpm()).toHaveTextContent('30');
+    expect(step('Slower by 5 BPM')).toBeDisabled();
+    expect(step('Slower by 1 BPM')).toBeDisabled();
+    await user.click(step('Faster by 1 BPM'));
+    expect(step('Slower by 1 BPM')).toBeEnabled();
+  });
+
+  it('keeps the guide muted by default and logs nothing from a silent band and click', async () => {
+    const { user, play, pause, seconds } = await openPage();
+    await user.selectOptions(backing(), 'rock');
+    expect(step('Mute drums')).toHaveAttribute('aria-pressed', 'true');
+    await user.click(step('Mute all'));
+    setVolume(0);
+    await play();
+    seconds(65);
+    expect(uncounted()).toHaveTextContent('All sound is off');
+    await pause();
+    await settle();
+    expect(logged()).toHaveLength(0);
+  });
+
+  it('labels a retired backing and falls back to the last actual click', async () => {
+    serve({
+      practices: [practice],
+      free: [
+        freeRow({
+          practice_id: 'one',
+          groove: 'retired',
+          bpm: 88,
+          last_click_bpm: 91,
+          last_click_beats_per_bar: 3,
+          last_click_beat_unit: 4,
+        }),
+      ],
+    });
+    await openPage();
+    expect(await screen.findByText(/A groove no longer in the app/)).toBeVisible();
+    expect(backing()).toHaveValue('');
+    expect(bpm()).toHaveTextContent('91');
+    expect(meterRadio('3/4')).toBeChecked();
   });
 });

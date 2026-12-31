@@ -5,6 +5,7 @@ import { durationLabel, practiceDateLabel } from '@/features/practice/sessions';
 import { practiceDays } from '@/features/stats/practiceDays';
 import { dateOfDayKey } from '@/features/stats/days';
 import { useToday } from '@/features/stats/useToday';
+import { grooveLabel } from './backing';
 
 export function PracticeHistory({ rows }: { rows: FreeSession[] }) {
   const [open, setOpen] = useState(false);
@@ -19,11 +20,13 @@ export function PracticeHistory({ rows }: { rows: FreeSession[] }) {
         <p className="text-ink-soft">
           Last time: {last.bpm} BPM · {durationLabel(last.duration_seconds)} ·{' '}
           {practiceDateLabel(last.started_at, today)}
-          {last.last_click_bpm == null
-            ? ' · Working tempo'
-            : last.last_click_bpm !== last.bpm
-              ? ` · Ended at ${last.last_click_bpm} BPM`
-              : ''}
+          {last.groove
+            ? ' · ' + grooveLabel(last.groove)
+            : last.last_click_bpm == null
+              ? ' · Working tempo'
+              : last.last_click_bpm !== last.bpm
+                ? ` · Ended at ${last.last_click_bpm} BPM`
+                : ''}
         </p>
         <button
           type="button"

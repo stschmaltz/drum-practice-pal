@@ -47,6 +47,7 @@ export function createAlphaTabEngine({
   element,
   scrollElement,
   layout,
+  backingGuide,
 }: EngineMount): PlayerEngine {
   // destroy() aborts it, so leaving mid-load stops the download and never feeds a destroyed api.
   const soundFontDownload = new AbortController();
@@ -56,6 +57,16 @@ export function createAlphaTabEngine({
     // Without this, production builds look for fonts next to the lazy chunk
     // (/assets/font/) and nothing renders. The Vite plugin copies them to public/font.
     core: { fontDirectory: '/font/' },
+    // The collection's bar 766 is the first bar to the player. Its written quarter
+    // tempo can also differ from the actual click, especially on a 12/8 backing.
+    ...(backingGuide && {
+      notation: {
+        elements: new Map([
+          [alphaTab.NotationElement.BarNumber, false],
+          [alphaTab.NotationElement.EffectTempo, false],
+        ]),
+      },
+    }),
     // Colours and size from the design tokens (scoreTheme.ts).
     display: {
       layoutMode: toLayoutMode(layout),

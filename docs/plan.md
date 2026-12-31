@@ -1254,10 +1254,7 @@ Part of Shane's free practice request (2026-12-06): "with this metronome I'd lov
 
 **Decided by the agent.** Preserve the current 30–240 BPM storage bounds over supporting every possible ratio (principle 1). Start with the guide muted to make room for the drummer and offer it immediately for comparison (principle 2). Use the rock and funk entries as the first rehearsal cases. Unit 31 tests the transfer to a live riff (bet 15). **Open questions for Shane.** None blocking.
 
-**Carried forward**
-
-- From 23 Build: `free_sessions.bpm` is checked 30 to 240, and so is the page's BPM. A groove written above 120 (swing at 140) and played at twice its home tempo would exceed 240. Its session would be refused by the check and dropped, so the drummer sees "Couldn't save…" and that practice is lost. To reach it: a groove with a home tempo over 120, the tempo stepped past 240, Play for a minute, Pause. Resolve with the intersected limits above. Keep the database check.
-- From 23 Test: with the metronome's volume at 0 the Free practice page counts nothing and says "Volume is at 0, so this time isn't counted." (`FreePractice.silent`). With a groove sounding, a click at 0 is not silence: a drummer playing over the band with the click turned down would read that line and have nothing recorded. To reach it: a groove chosen, the metronome's volume at 0 (or its switch off), Play. `silent` must mean that nothing on the page sounds
+**Carried forward.** None. Unit 25 covers both Unit 23 cases with tempo limits and audible-band tests.
 
 ### 26 First listen in Jam
 

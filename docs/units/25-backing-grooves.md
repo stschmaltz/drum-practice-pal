@@ -1,0 +1,30 @@
+# 25 Backing grooves
+
+## Build
+
+### Walk-through before implementation
+
+- Day one with a song. Its player stays the same. Open Free practice, select rock and press Play. The guide shows what to play and the synth leaves the drums to the drummer.
+- Missing a tab, a named practice or a previous tempo. Just practising offers every groove at its own home tempo without setup. None still starts the click alone.
+- Offline after the app has loaded. The same bundled score holds the click and band. The persisted capability and sessions support selection and recall. Qualifying sessions use the existing outbox. A device with no successful read of the new schema keeps the click available.
+
+### Changes and decisions for Shane
+
+- `freePractice/grooves/catalogue.ts`, `clickScore.ts`, `scripts/generate-click-score.ts`, `click.gp` and score tests put eight original forms on one timeline. Each has a kit, bass and electric piano. The first 765 bars are the old hidden meter sections. The remaining 68 cover the eight forms. One player stays alive through a switch. Regenerate with `npm run click-score`.
+- `MetronomePanel`, `MetronomeParts`, `FreePracticePage`, `useClickPlayer`, `useFreePracticeShortcuts` and the player engine options expose a selector beside Play, with None by default. This keeps the slider usable in short windows. Only the selected guide is drawn. Its internal bar numbers and source tempo are hidden. Guide drums start muted on each new backing (the drummer's plan). The shared song controls include count-in, M and track levels.
+- `backing.ts`, `PracticeHistory` and page tests cover matching history, tempo limits, retired keys and the current click before a detour. Both issues from Unit 23 are closed. Audible playback with the click turned down counts. Zero output stops counting. Tempo intersects the player and storage limits. Swing permits 35–240 BPM and blues 30–120. The 12/8 click measures eighths. No estimate of how well someone played is made (honest over flattering).
+- `practice/` tracker, feed, sessions API, hooks, keys and tests choose the backing by total sounding time, then its winning tempo and meter, breaking ties by most recent play. Preserve the total duration and independent latest sounding click. A retired key displays fixed copy and loads click alone.
+- `20261231223338_free_session_groove.sql`, generated types and `tests/db/free-sessions.test.ts` add a nullable, length-checked key. Applied only to local Supabase. Old inserts still work. The new read falls back to the previous columns only on missing-column errors and detects support again on refresh. A missing column on replay remains retryable. The releasing human should verify migration ordering against main and check the hosted migration before enabling the feature.
+
+### Async windows and inputs
+
+- Settings, sessions, readiness and names can arrive independently. Until a successful schema read, the selector cannot start a band. A late result may restore untouched history. A local setting change or Play claims the current setup. Aborted reads cannot update readiness.
+- During player load the existing gates control edits and Play. The selected tempo and range apply before the next press. Switching during playback changes range on the same player. Switching during count-in restarts from the new first bar. M only applies with a backing. Going to None forces the click on with no count-in.
+- Muting, unmuting, changing practice, switching backing or stepping tempo can occur before a save. Tracker boundaries bank only eligible time. A pending write keeps its record and id through page exit or offline replay. Its response cannot reset a touched selection.
+
+### Verification and kit checks
+
+The extended click run caught a race in `tests/e2e/free-practice.spec.ts`. A seek can precede the first played sample. Wait for the same played reports the timing assertion reads.
+
+- `tests/e2e/backing-grooves.spec.ts` exercises every local groove offline on phone, tablet and desktop, checks home and boundary tempos, observed final-to-first bar transitions, uninterrupted playing status, mix and count-in controls, silence, saved BPM and reload. Browser position events do not measure acoustic gaps.
+- At the kit, start with rock and funk, try all eight at low, home and high tempo, listen through the turnaround and compare the guide in and out. Check the eighth-note pulse in blues. Decide which grooves feel useful, which to drop and which styles are missing. These listening checks remain open.

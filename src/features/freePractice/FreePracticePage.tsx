@@ -18,7 +18,7 @@ import { MetronomePanel } from './MetronomePanel';
  * player is made), gives way to the defaults when they can't be read, and
  * never takes a running click off the page once it has opened.
  *
- * The page is one window (`fillsWindow`, which has the app's shell give it the
+ * With no backing, the page is one window (`fillsWindow`, which has the app's shell give it the
  * window's height): the panel puts the tempo and Play at its foot, in reach
  * at arm's length, and what is left over goes to the beat display at the top.
  * So nothing scrolls in the windows phones really give it (measured down to

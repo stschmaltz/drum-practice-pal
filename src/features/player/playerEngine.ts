@@ -157,6 +157,8 @@ export interface WindowRect {
 }
 
 export interface EngineMount {
+  /** A backing guide is an excerpt from a collection. Its absolute bar and source tempo are private to the file. */
+  backingGuide?: boolean;
   /** Where the notation renders. */
   element: HTMLElement;
   /** The scroll container the cursor keeps in view. */
