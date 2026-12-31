@@ -2433,6 +2433,28 @@ describe('named practice interleavings', () => {
     await waitFor(() => expect(step('New')).toBeEnabled());
   });
 
+  it('reports a failed practice save after leaving and returning during the write', async () => {
+    const answer = holdPracticeInsert();
+    const { user, leave, queryClient } = await openPage();
+    await user.click(step('New'));
+    await user.click(step('Fills'));
+    await waitFor(() => expect(step('Cancel')).toBeDisabled());
+    leave();
+    engines.length = 0;
+    try {
+      await openPage({ queryClient });
+      expect(step('New')).toBeDisabled();
+    } finally {
+      answer({ data: null, error: { code: '42501', message: 'private detail' } });
+      queryClient.unmount();
+    }
+    await waitFor(() => expect(step('New')).toBeEnabled());
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save this change");
+    await user.click(step('Dismiss'));
+    await settle();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('keeps a running unnamed click when a late list would otherwise select the previous practice', async () => {
     serve({
       free: [
@@ -2500,6 +2522,53 @@ describe('named practice interleavings', () => {
 });
 
 describe('Working on', () => {
+  it('reopens on the latest unnamed offline practice instead of an older name', async () => {
+    const queryClient = testQueryClient();
+    queryClient.setQueryData(['settings', USER], settingsRow);
+    queryClient.setQueryData(sessionKeys.every(USER), [
+      { ...freeRow({ practice_id: 'a' }), kind: 'free' },
+    ]);
+    queryClient.setQueryData(practiceKeys.list(USER), [{ id: 'a', name: 'Fills' }]);
+    act(() => onlineManager.setOnline(false));
+    const { user, play, seconds, pause, leave } = await openPage({ queryClient });
+    await user.click(step('Just practising'));
+    await typeBpm(user, '115');
+    await play();
+    seconds(45);
+    await pause();
+    await screen.findByTestId('session-waiting');
+    leave();
+    engines.length = 0;
+    try {
+      await openPage({ queryClient });
+      await waitFor(() => expect(step('Just practising')).toHaveAttribute('aria-pressed', 'true'));
+      expect(bpm()).toHaveTextContent('115');
+    } finally {
+      act(() => onlineManager.setOnline(true));
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      queryClient.unmount();
+    }
+  });
+
+  it('names the open session through a muted gap without counting silence', async () => {
+    const { user, play, seconds, pause } = await openPage();
+    await play();
+    seconds(20);
+    setVolume(0);
+    await user.click(step('New'));
+    await user.click(step('Fills'));
+    await waitFor(() => expect(step('Fills')).toHaveAttribute('aria-pressed', 'true'));
+    seconds(40);
+    setVolume(80);
+    seconds(25);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    await settle();
+    expect(logged()).toEqual([
+      expect.objectContaining({ practice_id: expect.any(String), duration_seconds: 45 }),
+    ]);
+  });
+
   it('keeps the end of a named session on this device and replays it after a remote delete', async () => {
     const queryClient = testQueryClient();
     const practice = {

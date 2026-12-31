@@ -76,3 +76,17 @@ The new Playwright case in `tests/e2e/named-practices.spec.ts` failed on the QA 
 ## Readability
 
 Grouped the row width and label clipping checks in `usePracticeRow`. The picker now keeps the delete action beside the other edits, and rename reuses the name lookup while ignoring the current practice. Click recall selects a complete ending or the whole working setting without type assertions. Layout, focus, attribution and tempo rules are unchanged.
+
+## Review
+
+**Inventory.** The picker owns the edit panels, label observers and selection actions. The metronome owns the pinned choice and click. History and Stats own expansion. Queries hold names and session lists. Mutations create, rename and delete practices, with sign-out guards. The outbox subscription, tracker feed, sounding proofs, ordinary send, keepalive and replay carry attribution. The migration adds owner-scoped names, a composite reference, ending settings and a recency trigger. The seed scripts insert the other user's practice examples.
+
+**Findings fixed.** Each new regression failed before the fix.
+
+- Interleavings and recording, `sessionTracker.ts:490`. Naming a playing click during a muted gap split the sitting. Twenty seconds before and 25 after the gap could both disappear below the threshold. Carry the open target through naming and leave the silent time uncounted.
+- Interleavings and chronology, `useFreePractices.ts:26` and `MetronomePanel.tsx:70`. An unnamed offline visit after a named one reopened on the older name and tempo. Include unnamed outbox entries when resolving the latest practice and setting. Stats continues to count server rows.
+- Pending writes, `useFreePractices.ts:46` and `PracticePicker.tsx:287`. Returning while an edit was pending locked the picker but lost its failure notice. The picker now reads both the pending and failed states from the user's mutation cache and offers Dismiss after navigation.
+
+The two remaining items from Unit 23 belong to Unit 25's backing tempo bounds and audible-band gate. No older item needs carrying further. The kit checks remain open.
+
+**Verification.** The full check passed with 8,471 tests and two skips. Local database tests passed 434 checks, excluding the seed replacement on the shared stack. Playwright passed 127 cases and skipped 20 across Free practice, layout, named practices, offline and Stats. The same seed precondition failed at all three sizes before page sign-in (`stats.spec.ts:699`). The shared demo account has no Unit 23 free sessions. Leave it intact and verify that test on CI's freshly seeded database. All six named-practice cases passed again on the final picker build.

@@ -345,8 +345,8 @@ From 23 QA fix round 1. Any other screen that must be one window copies this: `f
 
 ### Named practices (Unit 24)
 
-- A free target may have a practice ID. New may name a sounding unnamed session in place. Every other change of target ends the previous one. Feed the target and click together through `trackerFeed`. The last positive stretch in `speedTimes` supplies the ending pair. Keep the original most-played pair for history. Choosing a name, a tempo or Play pins the choice against late reads.
-- `practiceRows` combines pending named sessions with the server's rows by ID, newest start first. Stats reads the server list. `practiceDays` supplies both history and Stats, with daily ties going to the slower BPM. A deleted practice leaves the session. Both send paths retry a foreign key refusal on a named free row under the same ID with `practice_id` cleared.
+- A free target may have a practice ID. New may name a playing unnamed session in place, including through a muted gap. Every other change of target ends the previous one. Feed the target and click together through `trackerFeed`. The last positive stretch in `speedTimes` supplies the ending pair. Keep the original most-played pair for history. Choosing a name, a tempo or Play pins the choice against late reads.
+- `practiceRows` combines all pending free sessions (including unnamed ones so the latest choice survives offline) with the server's rows by ID, newest start first. Stats reads the server list. `practiceDays` supplies both history and Stats, with daily ties going to the slower BPM. A deleted practice leaves the session. Both send paths retry a foreign key refusal on a named free row under the same ID with `practice_id` cleared.
 - A client waiting for schema keeps the old unnamed path. Check specifically for missing schema, never treat denied access as absence. Keep legacy writes valid and test both orders locally.
 - The picker comes before the metronome status rows. The tighter gaps and beat number in `freeLayout.ts` and `src/index.css` keep the unnamed click in one window. Expanded choices and history may scroll.
 

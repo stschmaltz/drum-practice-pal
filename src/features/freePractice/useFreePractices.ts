@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { watchOutbox } from '@/features/offline/outbox';
 import { freeSessionFromRecord, type FreeSession } from '@/features/practice/freeSessions';
 import { sessionKeys } from '@/features/practice/sessionKeys';
@@ -23,7 +23,7 @@ export function useQueuedPractices() {
         setSaved({
           owner: id,
           rows: (entries ?? []).flatMap((entry) =>
-            entry.kind === 'session' && entry.record.kind === 'free' && entry.record.practiceId
+            entry.kind === 'session' && entry.record.kind === 'free'
               ? [freeSessionFromRecord(entry.record)]
               : [],
           ),
@@ -41,7 +41,13 @@ export function useEditPractice() {
   const client = useQueryClient();
   const queryKey = practiceKeys.list(userId);
   const mutationKey = practiceKeys.writes(userId);
-  return useMutation({
+  // Navigating away detaches the form's observer. The next picker still needs
+  // to know the save is pending, and to show a refusal after it settles.
+  const writes = useMutationState({
+    filters: { mutationKey },
+    select: (mutation) => mutation.state.status,
+  });
+  const write = useMutation({
     mutationKey,
     networkMode: 'always',
     mutationFn: async (edit: Edit) => {
@@ -78,4 +84,14 @@ export function useEditPractice() {
       if (client.isMutating({ mutationKey }) === 1) void client.invalidateQueries({ queryKey });
     },
   });
+  return {
+    mutate: write.mutate,
+    isPending: write.isPending || writes.includes('pending'),
+    isError: writes.at(-1) === 'error',
+    reset() {
+      write.reset();
+      const cache = client.getMutationCache();
+      for (const failed of cache.findAll({ mutationKey, status: 'error' })) cache.remove(failed);
+    },
+  };
 }

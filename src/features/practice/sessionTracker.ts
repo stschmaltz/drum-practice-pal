@@ -486,7 +486,8 @@ export function observe(
     !state.target.practiceId &&
     input.target?.kind === 'free' &&
     input.target.practiceId &&
-    input.phase === 'sounding'
+    // Muting a playing click pauses the clock but leaves the same session open.
+    input.phase !== 'stopped'
   ) {
     state = { ...state, target: input.target };
   }
