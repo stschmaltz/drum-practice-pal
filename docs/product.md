@@ -74,6 +74,8 @@ Name the job before the data model. The ones we know:
 5. **Keep a song.** Come back to a song they have down, without setup.
 6. **Pick up where they left off**, on whichever device is nearest.
 7. **Practise without a song.** Rudiments, a lesson's exercise, time, jamming over a groove: to a metronome or a backing, with what is being worked on named in a line so its tempo is remembered and its progress shows (Shane, 2026-12-06). Free practice is the one place for it, a zone that new kinds of practice with no song are added to, not a new page each.
+8. **Play by ear with a band.** Join a cover the others know, hear the changes and recover from a missed cue. When someone brings just a riff, try different feels and give the verse and chorus their own shape. Practise both alone with a backing, then with other musicians (Shane, 2026-12-31).
+9. **Run their own practice in blocks.** Bring a plan for the time available (Shane, 2026-12-31). Move from a warm-up to a loop, a whole song or a jam without setting each up again. The drummer can skip, repeat or stay with a block. A timer can guide the sitting. The usual practice rules decide what counts.
 
 A feature that serves none of these needs a reason written beside it.
 
