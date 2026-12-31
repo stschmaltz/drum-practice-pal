@@ -20,8 +20,8 @@ export const DRAGS: readonly Drill[] = [
     trains: 'A drag and an accented tap, from alternate hands.',
     how: 'The accent is on the tap after the drag, on the off-beat.',
     startBpm: 60,
-    beatsPerBar: 4,
-    bars: [strokeBar(4, '8', 'dR >L dL >R dR >L dL >R')],
+    beatsPerBar: 2,
+    bars: [strokeBar(2, '8', 'dR >L dL >R')],
   },
   {
     key: 'double-drag-tap',
@@ -83,13 +83,10 @@ export const DRAGS: readonly Drill[] = [
     trains: 'An accent, then a paradiddle that starts with a drag.',
     how: 'One long accent, then the paradiddle with a drag on its first note. It fills two beats of triplets, so the last three notes are one beat.',
     startBpm: 80,
-    beatsPerBar: 4,
-    bars: [
-      drillBar(
-        4,
-        ...bothLeads((hand) => [strokes('4t', hand('>R')), strokes('8t', hand('dR L R R'))]),
-      ),
-    ],
+    beatsPerBar: 2,
+    bars: bothLeads((hand) => [
+      drillBar(2, strokes('4t', hand('>R')), strokes('8t', hand('dR L R R'))),
+    ]),
   },
   {
     key: 'drag-paradiddle-2',

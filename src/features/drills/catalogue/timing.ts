@@ -35,7 +35,7 @@ export const TIMING: readonly Drill[] = [
     name: 'Fours, fives and sixes',
     group: 'timing',
     trains: 'Placing five even notes between four and six.',
-    how: 'Say a five-beat word to feel the fives, such as "hippopotamus". The lead swaps on each beat of five.',
+    how: 'Say a five-syllable word to feel the fives, such as "hippopotamus". The lead swaps on each beat of five.',
     startBpm: 60,
     beatsPerBar: 2,
     bars: (['16', '16q', '16s', '16q'] as const).map(rung),
@@ -103,7 +103,7 @@ export const TIMING: readonly Drill[] = [
     name: 'Three over two',
     group: 'timing',
     trains: 'Three even notes in one hand against two in the other.',
-    how: 'Together, right, left, right. One hand plays with the click and the other spreads three notes over the same two beats, then they swap.',
+    how: 'Right hand on the floor tom, left on the snare, or both on a pad. The left plays with the click while the right spreads three notes over it, then they swap.',
     startBpm: 60,
     beatsPerBar: 2,
     bars: [
@@ -118,7 +118,7 @@ export const TIMING: readonly Drill[] = [
     name: 'Four over three',
     group: 'timing',
     trains: 'Four even notes in one hand against three in the other.',
-    how: 'The left plays with the click while the right plays every third sixteenth. Then the hands swap jobs.',
+    how: 'Right hand on the floor tom, left on the snare, or both on a pad. The left plays with the click while the right plays every third sixteenth, then they swap.',
     startBpm: 60,
     beatsPerBar: 3,
     bars: [
