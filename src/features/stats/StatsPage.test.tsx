@@ -358,12 +358,43 @@ describe('StatsPage', () => {
       expect(screen.queryByTestId('streak-weeks')).not.toBeInTheDocument();
     });
 
-    it('adds the weeks in words from two, in its text and its title', async () => {
+    it('keeps a hovered calendar open while it has focus and returns focus on Escape', async () => {
+      const user = userEvent.setup();
+      serve({ sessions: weekly(0), loops });
+      renderBadge();
+      const badge = await screen.findByTestId('streak');
+      await user.hover(badge);
+      const map = screen.getByRole('group', { name: 'Practice days map' });
+      badge.focus();
+      await user.tab();
+      expect(map).toHaveFocus();
+      await user.unhover(badge);
+      expect(map).toHaveFocus();
+      await user.keyboard('{Escape}');
+      expect(badge).toHaveFocus();
+      expect(map).not.toBeInTheDocument();
+    });
+
+    it('opens the calendar by keyboard and dismisses it on an outside press', async () => {
+      const user = userEvent.setup();
+      serve({ sessions: weekly(0, 1), loops });
+      renderBadge();
+      const badge = await screen.findByRole('button', { name: /Practice streak: 2 days/ });
+      badge.focus();
+      await user.keyboard('{Enter}');
+      expect(badge).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByTestId('heatmap-today')).toBeInTheDocument();
+      await user.click(document.body);
+      expect(badge).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByTestId('practice-heatmap')).not.toBeInTheDocument();
+    });
+
+    it('adds the weeks in words from two, in its text and accessible name', async () => {
       serve({ sessions: weekly(0, 7, 14), loops });
       renderBadge();
       const badge = await screen.findByTestId('streak');
       expect(badge).toHaveTextContent(/^Practice streak: 1 day, 3 weeks$/);
-      expect(badge).toHaveAttribute('title', 'Practice streak: 1 day, 3 weeks');
+      expect(badge).toHaveAccessibleName('Practice streak: 1 day, 3 weeks');
       expect(screen.getByTestId('streak-weeks')).toHaveTextContent('3 weeks');
     });
 
@@ -372,7 +403,7 @@ describe('StatsPage', () => {
       renderBadge();
       const badge = await screen.findByTestId('streak');
       expect(badge).toHaveTextContent(/^Practice streak: 2 weeks$/);
-      expect(badge).toHaveAttribute('title', 'Practice streak: 2 weeks');
+      expect(badge).toHaveAccessibleName('Practice streak: 2 weeks');
     });
 
     it('is nothing with neither: last week alone is no weekly streak', async () => {
