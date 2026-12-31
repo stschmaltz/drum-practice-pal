@@ -42,3 +42,23 @@ Build covered creation, duplicate names, recall, switching and deletion. Six add
 - A remote deletion during replay saved the time under Free practice but left the old list marked fresh. Both ordinary and keepalive sends now refresh the list using the original practice reference and cache the session without that reference.
 
 The named-practice Playwright flow passed on phone, tablet and desktop. Schema fallback in the page test uses simulated PostgREST errors. The database checks in Build used local Supabase.
+
+## QA
+
+**FAIL. One major issue.** At 390 x 844, create just two practices named "Double strokes across snare and rack tom with accents on 1" and the same ending in "on 2". Both controls show the same two truncated lines. All is absent because the list fits by count. The pressed button has no visible distinguishing text. A tap while playing can route the next stretch to the wrong practice without any visible way to check which one was picked. On a phone offline, Rename is unavailable too. See [the two identical labels](24-shots/phone-similar-names.png). Give touch users a way to inspect the complete names before selecting and verify the active one before Play.
+
+### Acceptance
+
+Twelve local Playwright scenarios passed across 390 x 844, 820 x 1180 and 1440 x 900 with real Supabase accounts scoped to each test. See [Free practice and Stats at each size](24-shots/). The visual inspection above failed despite the controls having distinct accessible names.
+
+- **Create and choose.** Pass for typed names, suggestions, case-insensitive duplicates, blank refusal, delayed creation and visibility on a second device. Fail for similar long names. With 30 names, All showed all 30, including the full 60-character label.
+- **Recall.** Pass. A nine-minute fixture at 100 ending at 130 showed 100 in history and 130 on the dial. Short real play at 100 then 130 followed by a paused 140 reopened at 130 on another device. Offline 101 then 131 followed by a paused 141 recalled 131. Uploading an older 110 after a newer 120 and discarding a brief 145 still reopened at 120. The exact eight-minute and one-minute split uses the automated tracker test.
+- **Attribution and deletion.** Pass by ID. Naming during playback retained the preceding time. A live switch banked two distinct rows at 130 and 85. Removing the practice on another device preserved both the saved session and the pending offline one as unnamed.
+- **History and Stats.** Pass. Eleven distinct days expanded beyond ten. Daily history and the first and latest working BPM matched the rows. Eight practices expanded beyond six. Deleted names left only Free practice time.
+- **Unnamed click.** Pass. It played directly without any music, loops or links. With the idle limit shortened, a silent hidden click saved nothing. A sounding hidden click stopped and counted only up to the limit.
+
+### Does it do its job?
+
+From Songs, two taps start an unnamed or remembered click, three select a visible alternative and start it, and four start a new suggestion. The name makes a warm-up deliberate and the last audible click saves a setup step over a basic metronome. Working tempo describes the time spent. Only the drummer can judge the strokes. The ambiguous names above undermine deliberate choice.
+
+**Human check for Shane.** Over two weeks of warm-ups, check the order and suggestions, whether the next start picks up where you finished and whether the working tempo is easy to distinguish.
