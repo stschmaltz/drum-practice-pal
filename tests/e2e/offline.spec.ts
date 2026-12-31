@@ -14,6 +14,7 @@ import {
   saveNewLoop,
 } from './loopsPage';
 import { persistedCacheHolds } from './deviceCache';
+import { DRILLS_PATH, drillReady, drillRows, PARADIDDLE } from './drillsPage';
 import { chooseSongAction } from './libraryPage';
 import {
   bpm,
@@ -316,6 +317,45 @@ test('offline, free practice opens and plays with no request, and its session re
 
 // 23 Test, bug 4 (fixed in QA fix round 1): the banner takes its room from the page's spare
 // height, so the page is one window offline too and Play is where it was.
+// Unit 26: every drill is in the app's own files, one never opened included.
+test('offline, a drill never opened before opens and plays, and its session reaches the server once', async ({
+  page,
+  context,
+  user,
+}) => {
+  test.setTimeout(90_000);
+  await shortSessions(page, 2);
+  await signIn(page, user, DRILLS_PATH);
+  await expect(drillRows(page, PARADIDDLE.name)).toBeVisible();
+  await serviceWorkerReady(page);
+
+  const offline = recordFreeSessionWritesWhileOffline(context);
+  await offline.goingOffline();
+  await page.reload();
+  await expect(banner(page)).toContainText("You're offline.");
+  await drillRows(page, PARADIDDLE.name).click();
+  await drillReady(page);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await page.waitForTimeout(4_000);
+  await playButton(page).click();
+
+  await expect(page.getByTestId('session-waiting')).toContainText('saved on this device');
+  await expect.poll(() => outboxCount(page)).toBe(1);
+  expect(offline.sent).toEqual([]);
+
+  await offline.goingOnline();
+  await freeSessionCount(user).toBe(1);
+  await expect.poll(() => outboxCount(page)).toBe(0);
+  // Opened again: nothing is sent twice.
+  await page.reload();
+  await drillReady(page);
+  await page.waitForTimeout(1_000);
+  const sessions = await freeSessionsOf(user);
+  expect(sessions).toHaveLength(1);
+  expect(sessions[0]).toMatchObject({ drill: PARADIDDLE.key, bpm: 70 });
+});
+
 test('offline on a phone the Free practice page is still one screen, with the “saved on this device” line in the window', async ({
   page,
   context,

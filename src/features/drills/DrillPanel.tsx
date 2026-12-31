@@ -124,13 +124,14 @@ export function DrillPanel({
       style={{ '--jam-bar-height': `${stickyBarHeight}px` } as CSSProperties}
     >
       <SessionNotice tracker={tracker} loops={undefined} showLogged={false} />
-      {/* The practice screen's band: from 1024 px, and in a short window, one row with the
-          tempo and Play on its centre (at its end in a short window, where the name needs the
-          width); below that they are a row of their own. */}
+      {/* The practice screen's band. From 1024 px one row, the tempo and Play on its centre;
+          in a short window one row too, with them at its end, where the name needs the width.
+          Otherwise Play is at the end of the name's row and the tempo has the next one to
+          itself: beside Play, a BPM of three figures ran past a phone's edge. */}
       <div
         ref={stickyBarRef}
         data-testid="drill-bar"
-        className={`sticky top-0 ${fullBleedBarClass} grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] short:grid-cols-[minmax(0,1fr)_auto]`}
+        className={`sticky top-0 ${fullBleedBarClass} grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 gap-y-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] short:grid-cols-[minmax(0,1fr)_auto]`}
       >
         <div className="flex min-w-0 flex-col gap-0.5">
           <h1 className="truncate text-xl font-bold tracking-tight lg:text-2xl" title={drill.name}>
@@ -140,9 +141,14 @@ export function DrillPanel({
             {drillGroupName(drill.group)} · <PlayerStatusText snapshot={snapshot} />
           </p>
         </div>
-        <div className="col-span-2 row-start-2 flex items-center justify-self-center gap-4 max-[22.5rem]:gap-2 lg:col-span-1 lg:col-start-2 lg:row-start-1 short:col-span-1 short:col-start-2 short:row-start-1">
-          <BpmStepper bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
-          <PlayPauseButton player={player} snapshot={snapshot} round onToggle={togglePlay} />
+        {/* No box of its own where its two parts are placed one by one. */}
+        <div className="contents items-center gap-4 lg:flex short:flex">
+          <div className="col-span-3 row-start-2 w-full max-w-md justify-self-center lg:w-auto short:w-auto">
+            <BpmStepper bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
+          </div>
+          <div className="col-start-3 row-start-1">
+            <PlayPauseButton player={player} snapshot={snapshot} round onToggle={togglePlay} />
+          </div>
         </div>
         <div className="col-start-2 row-start-1 justify-self-end lg:col-start-3 short:hidden">
           <ShortcutsButton onOpen={shortcuts.openHelp} compact />

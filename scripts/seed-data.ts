@@ -157,6 +157,12 @@ export const seedUsers: SeedUser[] = [
       { daysAgo: 12, minutes: 5, bpm: 80, beatsPerBar: 4, beatUnit: 4 },
       { daysAgo: 5, minutes: 9, bpm: 92, beatsPerBar: 4, beatUnit: 4 },
       { daysAgo: 1, minutes: 6, bpm: 96, beatsPerBar: 6, beatUnit: 8 },
+      // Drills (Unit 26): one worked at over three days, so its screen says where it started
+      // and "Lately" has two. The metronome's page passes them over.
+      { daysAgo: 12, minutes: 4, bpm: 70, beatsPerBar: 4, beatUnit: 4, drill: 'single-paradiddle' },
+      { daysAgo: 5, minutes: 5, bpm: 78, beatsPerBar: 4, beatUnit: 4, drill: 'single-paradiddle' },
+      { daysAgo: 3, minutes: 3, bpm: 62, beatsPerBar: 2, beatUnit: 4, drill: 'flam-tap' },
+      { daysAgo: 1, minutes: 4, bpm: 84, beatsPerBar: 4, beatUnit: 4, drill: 'single-paradiddle' },
     ],
     songs: [
       {
