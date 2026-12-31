@@ -64,3 +64,9 @@ Returning from Songs to a named backing with history left only 5 of 80 pixels of
 ## QA recheck
 
 **Pass.** Repeated the same Funk in E return from Songs on each device. Play now spans y795–875 on [desktop](25-shots/desktop-groove.png), y635–699 on phone and y995–1075 on tablet. Desktop retains 260 px for the scrollable guide. The full check passed with 8,515 tests and two fixture skips. The listening checks remain open.
+
+## Readability
+
+Moved the backing picker into `BackingChoice` and grouped its fixed catalogue once in display order. The notice for uncounted time now names its message separately from the condition for displaying it. A single helper supplies playback fields for both the session insert and the cached row. The picker keeps the same DOM, availability rules and order. The session shapes and omission rules are unchanged.
+
+Before and after the pass, the full check passed 8,515 tests with two fixture skips and all nine backing browser checks passed at phone, tablet and desktop sizes.

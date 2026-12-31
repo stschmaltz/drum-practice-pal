@@ -72,11 +72,9 @@ function namedFields({ practiceId, lastClick }: FreeSessionRecord) {
   };
 }
 
-/** A tracked free session as the row to insert. The id is the tracker's, so a retry is a duplicate. */
-export function freeSessionInsert(userId: string, record: FreeSessionRecord): NewFreeSession {
+// Use the same playback fields in the cached session and the insert.
+function sessionFields(record: FreeSessionRecord) {
   return {
-    id: record.id,
-    user_id: userId,
     started_at: record.startedAt,
     duration_seconds: record.durationSeconds,
     bpm: record.bpm,
@@ -87,18 +85,21 @@ export function freeSessionInsert(userId: string, record: FreeSessionRecord): Ne
   };
 }
 
+/** A tracked free session as the row to insert. The id is the tracker's, so a retry is a duplicate. */
+export function freeSessionInsert(userId: string, record: FreeSessionRecord): NewFreeSession {
+  return {
+    id: record.id,
+    user_id: userId,
+    ...sessionFields(record),
+  };
+}
+
 /** The row a just-logged session will read back as, for the cache of every session until the refetch. */
 export function freeSessionFromRecord(record: FreeSessionRecord): FreeSession {
   return {
     kind: 'free',
     id: record.id,
-    started_at: record.startedAt,
-    duration_seconds: record.durationSeconds,
-    bpm: record.bpm,
-    beats_per_bar: record.beatsPerBar,
-    beat_unit: record.beatUnit,
-    ...namedFields(record),
-    ...(record.groove ? { groove: record.groove } : {}),
+    ...sessionFields(record),
   };
 }
 

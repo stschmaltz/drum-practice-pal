@@ -88,7 +88,7 @@ export function StatusRows({
   className: string;
   /** "Today: 12 min of free practice"; null before any is logged today. */
   today: string | null;
-  /** The click runs at volume 0: said where today's line is, which is hidden meanwhile. */
+  /** Silence replaces today's total with an explanation while playback runs. */
   uncounted: boolean;
   withBand: boolean;
   /** The idle stop paused the click and nothing has started it since. */
@@ -97,15 +97,14 @@ export function StatusRows({
   /** A key's change of tempo, for the page's live region. */
   announcement: Announcement;
 }) {
+  const silenceNotice = withBand
+    ? "All sound is off. This time isn't counted."
+    : SILENT_UNCOUNTED_COPY;
   return (
     <div className={`${statusRowsClass} ${className}`} data-testid="free-status">
       <div className="min-h-0 short:whitespace-nowrap">
         <p role="status" className="text-ink-soft" data-testid="free-uncounted">
-          {uncounted
-            ? withBand
-              ? "All sound is off. This time isn't counted."
-              : SILENT_UNCOUNTED_COPY
-            : ''}
+          {uncounted && silenceNotice}
         </p>
         <p className="text-ink-muted" hidden={uncounted} data-testid="free-today">
           {today}
@@ -164,6 +163,51 @@ export function MeterChoice({
   );
 }
 
+const groovesByStyle = Array.from(new Set(GROOVES.map((groove) => groove.style)), (style) => ({
+  style,
+  grooves: GROOVES.filter((groove) => groove.style === style),
+}));
+
+function BackingChoice({
+  groove,
+  ready,
+  disabled,
+  onChange,
+}: {
+  groove?: Groove;
+  ready: boolean;
+  disabled: boolean;
+  onChange: (key: string) => void;
+}) {
+  // If schema support disappears during playback, None still lets the drummer leave the band.
+  return (
+    <label
+      className={`${groove ? pressedButtonClass : buttonClass} relative h-14 w-full max-w-40 flex-col gap-0! px-1! has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus has-[:disabled]:opacity-50`}
+    >
+      <span className="text-sm">Backing</span>
+      <span className="text-xs text-ink-soft">{groove?.style ?? 'None'} ▾</span>
+      <select
+        aria-label="Backing"
+        className="absolute inset-0 h-full w-full cursor-pointer text-base opacity-0"
+        disabled={disabled || (!ready && !groove)}
+        value={groove?.key ?? ''}
+        onChange={(e) => onChange(e.currentTarget.value)}
+      >
+        <option value="">None</option>
+        {groovesByStyle.map(({ style, grooves }) => (
+          <optgroup key={style} label={style}>
+            {grooves.map((item) => (
+              <option key={item.key} value={item.key} disabled={!ready}>
+                {item.name}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /**
  * Tap, Play and the shortcuts' button, in one row. Tap is hit over and over in
  * time with a stick hand: a large target at the row's near edge, a column's
@@ -202,30 +246,7 @@ export function TapAndPlay({
       </button>
       <PlayPauseButton player={player} snapshot={snapshot} round onToggle={onTogglePlay} />
       <div className="flex min-w-0 items-center justify-end gap-1">
-        <label
-          className={`${groove ? pressedButtonClass : buttonClass} relative h-14 w-full max-w-40 flex-col gap-0! px-1! has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus has-[:disabled]:opacity-50`}
-        >
-          <span className="text-sm">Backing</span>
-          <span className="text-xs text-ink-soft">{groove?.style ?? 'None'} ▾</span>
-          <select
-            aria-label="Backing"
-            className="absolute inset-0 h-full w-full cursor-pointer text-base opacity-0"
-            disabled={tapDisabled || (!ready && !groove)}
-            value={groove?.key ?? ''}
-            onChange={(e) => onBacking(e.currentTarget.value)}
-          >
-            <option value="">None</option>
-            {Array.from(new Set(GROOVES.map((item) => item.style))).map((style) => (
-              <optgroup key={style} label={style}>
-                {GROOVES.filter((item) => item.style === style).map((item) => (
-                  <option key={item.key} value={item.key} disabled={!ready}>
-                    {item.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
+        <BackingChoice groove={groove} ready={ready} disabled={tapDisabled} onChange={onBacking} />
         <div className="max-md:hidden short:hidden [&_span]:sr-only">
           <ShortcutsButton onOpen={onOpenShortcuts} compact />
         </div>
