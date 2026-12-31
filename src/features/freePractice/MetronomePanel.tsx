@@ -67,7 +67,8 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   const selectedId = selection ? selection.id : rows[0]?.practice_id;
   const active = list.find((p) => p.id === selectedId) ?? null;
   const history = active ? rows.filter((row) => row.practice_id === active.id) : [];
-  const remembered = history[0] ? recallSetting(history[0]) : lastFreeSetting(rows);
+  // practiceRows already broke timestamp ties by ID for the selection above.
+  const remembered = history[0] ? recallSetting(history[0]) : lastFreeSetting(rows.slice(0, 1));
   const [chosen, setChosen] = useState<FreeSetting | null>(null);
   const setting = chosen ?? remembered;
   const { bpm, meter } = setting;

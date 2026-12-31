@@ -12,6 +12,7 @@ import {
   cardClass,
 } from '@/components/styles';
 import { isOnline, useOnline } from '@/lib/network';
+import { pointerIsFine } from '@/lib/pointer';
 import { randomUuid } from '@/lib/randomUuid';
 import { FREE_PRACTICE_NAME_MAX_LENGTH } from '@/lib/schema';
 import { matchingPractice, practiceName, type FreePractice } from './freePractices';
@@ -46,10 +47,12 @@ export function PracticePicker({ list, active, choose }: Props) {
   const editing = panel === 'rename' || panel === 'new';
   const duplicate = panel === 'rename' && !!matchingPractice(list, draft, active?.id);
   const { region, shown, showAllButton, showActiveName } = usePracticeRow(list, active, panel);
+  const form = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (panel === 'new' || panel === 'rename') field.current?.focus();
+    if (panel === 'new' || panel === 'rename')
+      (pointerIsFine() ? field.current : form.current)?.focus();
     else if (panel) region.current?.querySelector<HTMLElement>('[data-expanded]')?.focus();
   }, [panel, region]);
 
@@ -144,9 +147,13 @@ export function PracticePicker({ list, active, choose }: Props) {
           ref={trigger}
           aria-label="New"
           className={online ? buttonClass : `${quietButtonClass} flex-col gap-0! py-0!`}
-          disabled={!writable}
+          aria-disabled={!writable}
           aria-expanded={panel === 'new'}
-          onClick={() => (panel === 'new' ? close() : open('new'))}
+          onClick={() => {
+            if (!writable || !isOnline()) return;
+            if (panel === 'new') close();
+            else open('new');
+          }}
         >
           New
           {!online && <span className="text-xs">Online only</span>}
@@ -209,6 +216,8 @@ export function PracticePicker({ list, active, choose }: Props) {
       )}
       {editing && (
         <form
+          ref={form}
+          tabIndex={-1}
           className={`${cardClass} mt-1 space-y-2 p-3`}
           aria-label={panel === 'new' ? 'New practice' : 'Rename practice'}
           onSubmit={(e) => {

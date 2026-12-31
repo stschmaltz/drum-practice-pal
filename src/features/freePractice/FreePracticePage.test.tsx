@@ -2370,7 +2370,8 @@ describe('named practice interleavings', () => {
     await user.click(step('New'));
     await user.click(step('Fills'));
     await waitFor(() => expect(step('Save')).toBeDisabled());
-    for (const name of ['New', 'Just practising', 'Existing', 'Cancel', 'Fills']) {
+    expect(step('New')).toHaveAttribute('aria-disabled', 'true');
+    for (const name of ['Just practising', 'Existing', 'Cancel', 'Fills']) {
       expect(step(name)).toBeDisabled();
     }
     expect(screen.getByLabelText('Practice name')).toBeDisabled();
@@ -2414,6 +2415,21 @@ describe('named practice interleavings', () => {
     expect(logged()[1]?.duration_seconds).toBeCloseTo(57 * 60, -1);
   });
 
+  it('returns focus to New after a delayed save and refuses a press until then', async () => {
+    const answer = holdPracticeInsert();
+    const { user } = await openPage();
+    await user.click(step('New'));
+    await user.click(step('Fills'));
+    try {
+      await waitFor(() => expect(step('Cancel')).toBeDisabled());
+      fireEvent.click(step('New'));
+      await settle();
+      expect(step('Cancel')).toBeDisabled();
+    } finally {
+      answer(ok({ id: 'created', name: 'Fills' }));
+    }
+    await waitFor(() => expect(step('New')).toHaveFocus());
+  });
   it('keeps editing locked across navigation while an earlier save is pending', async () => {
     const answer = holdPracticeInsert();
     const { user, leave, queryClient } = await openPage();
@@ -2424,13 +2440,13 @@ describe('named practice interleavings', () => {
     engines.length = 0;
     try {
       await openPage({ queryClient });
-      expect(step('New')).toBeDisabled();
+      expect(step('New')).toHaveAttribute('aria-disabled', 'true');
       expect(playButton()).toBeEnabled();
     } finally {
       answer(ok({ id: 'created', name: 'Fills' }));
       queryClient.unmount();
     }
-    await waitFor(() => expect(step('New')).toBeEnabled());
+    await waitFor(() => expect(step('New')).toHaveAttribute('aria-disabled', 'false'));
   });
 
   it('reports a failed practice save after leaving and returning during the write', async () => {
@@ -2443,12 +2459,12 @@ describe('named practice interleavings', () => {
     engines.length = 0;
     try {
       await openPage({ queryClient });
-      expect(step('New')).toBeDisabled();
+      expect(step('New')).toHaveAttribute('aria-disabled', 'true');
     } finally {
       answer({ data: null, error: { code: '42501', message: 'private detail' } });
       queryClient.unmount();
     }
-    await waitFor(() => expect(step('New')).toBeEnabled());
+    await waitFor(() => expect(step('New')).toHaveAttribute('aria-disabled', 'false'));
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save this change");
     await user.click(step('Dismiss'));
     await settle();
@@ -2517,11 +2533,66 @@ describe('named practice interleavings', () => {
     ]);
     queryResult.mockImplementation(respond);
     await queryClient.invalidateQueries({ queryKey: practiceKeys.list(USER) });
-    expect(await screen.findByRole('button', { name: 'New' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'New' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
   });
 });
 
 describe('Working on', () => {
+  it.each([false, true])(
+    'uses one timestamp tie-break for name and setting (reversed: %s)',
+    async (reversed) => {
+      const free = [
+        freeRow({ id: 'a', practice_id: 'name', bpm: 100 }),
+        freeRow({ id: 'z', practice_id: null, bpm: 140 }),
+      ];
+      serve({ practices: [{ id: 'name', name: 'Fills' }], free: reversed ? free.reverse() : free });
+      await openPage();
+      await screen.findByRole('button', { name: 'Fills' });
+      expect(step('Just practising')).toHaveAttribute('aria-pressed', 'true');
+      expect(bpm()).toHaveTextContent('140');
+    },
+  );
+  it.each([false, true])(
+    'focuses New and Rename without forcing a keyboard, fine pointer %s',
+    async (fine) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: fine && query === '(pointer: fine)',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
+      serve({ practices: [{ id: 'a', name: 'Fills' }] });
+      const { user } = await openPage();
+      await user.click(step('New'));
+      expect(
+        screen.getByRole(fine ? 'textbox' : 'form', {
+          name: fine ? 'Practice name' : 'New practice',
+        }),
+      ).toHaveFocus();
+      await user.click(step('Cancel'));
+      await user.click(step('Fills'));
+      await user.click(step('More actions for Fills'));
+      await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+      expect(
+        screen.getByRole(fine ? 'textbox' : 'form', {
+          name: fine ? 'Practice name' : 'Rename practice',
+        }),
+      ).toHaveFocus();
+    },
+  );
+  it('returns focus to New after offline cancellation and refuses offline activation', async () => {
+    const { user } = await openPage();
+    await user.click(step('New'));
+    act(() => onlineManager.setOnline(false));
+    await user.click(step('Cancel'));
+    expect(step('New')).toHaveFocus();
+    fireEvent.click(step('New'));
+    await settle();
+    expect(screen.queryByRole('form')).toBeNull();
+  });
+
   it('reopens on the latest unnamed offline practice instead of an older name', async () => {
     const queryClient = testQueryClient();
     queryClient.setQueryData(['settings', USER], settingsRow);
@@ -2582,7 +2653,7 @@ describe('Working on', () => {
     queryClient.setQueryData(practiceKeys.list(USER), [practice]);
     act(() => onlineManager.setOnline(false));
     const { user, play, pause, seconds } = await openPage({ queryClient });
-    expect(step('New')).toBeDisabled();
+    expect(step('New')).toHaveAttribute('aria-disabled', 'true');
     await user.click(step('Fills'));
     await typeBpm(user, '100');
     await play();

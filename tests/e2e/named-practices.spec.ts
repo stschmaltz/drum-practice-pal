@@ -19,6 +19,9 @@ test('a named warm-up follows the drummer to another device and keeps its time a
   await openFreePractice(page, user);
   const picker = page.getByRole('group', { name: 'Working on' });
   await picker.getByRole('button', { name: 'New' }).click();
+  const form = picker.getByRole('form', { name: 'New practice' });
+  const fine = await page.evaluate(() => window.matchMedia('(pointer: fine)').matches);
+  await expect(fine ? form.getByLabel('Practice name') : form).toBeFocused();
   await picker.getByRole('button', { name: 'Double strokes' }).click();
   const doubles = picker.getByRole('button', { name: 'Double strokes', exact: true });
   await expect(doubles).toHaveAttribute('aria-pressed', 'true');
@@ -99,7 +102,12 @@ test('similar names can be inspected and the chosen name read in full offline', 
   }
   await context.setOffline(true);
   try {
-    await expect(picker.getByRole('button', { name: 'New' })).toBeDisabled();
+    const add = picker.getByRole('button', { name: 'New' });
+    await expect(add).toBeDisabled();
+    await add.focus();
+    await expect(add).toBeFocused();
+    await add.press('Enter');
+    await expect(picker.getByRole('form')).toHaveCount(0);
     const all = picker.getByRole('button', { name: 'All', exact: true });
     await expect(all).toBeVisible();
     await all.click();

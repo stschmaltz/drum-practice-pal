@@ -90,3 +90,9 @@ Grouped the row width and label clipping checks in `usePracticeRow`. The picker 
 The two remaining items from Unit 23 belong to Unit 25's backing tempo bounds and audible-band gate. No older item needs carrying further. The kit checks remain open.
 
 **Verification.** The full check passed with 8,471 tests and two skips. Local database tests passed 434 checks, excluding the seed replacement on the shared stack. Playwright passed 127 cases and skipped 20 across Free practice, layout, named practices, offline and Stats. The same seed precondition failed at all three sizes before page sign-in (`stats.spec.ts:699`). The shared demo account has no Unit 23 free sessions. Leave it intact and verify that test on CI's freshly seeded database. All six named-practice cases passed again on the final picker build.
+
+## Build (fixes after Copilot on #71)
+
+The unnamed click now takes its working BPM and meter from the session that won the selection tie. New and Rename focus the form on touch and the text field with a fine pointer. New stays focusable while locked and guards activation, so a delayed save or offline cancellation can return focus to it. No new async window.
+
+The regressions reproduced before the fixes. Tests cover tied sessions in either order, both pointer types and presses during the lock. All six named-practice browser cases passed on phone, tablet and desktop. The checklist now covers ties across related values and opening forms on touch. Its existing focus check covers disabled return targets.
