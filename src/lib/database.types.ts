@@ -38,6 +38,7 @@ export type Database = {
           bpm: number;
           created_at: string;
           duration_seconds: number;
+          groove: string | null;
           id: string;
           last_click_beat_unit: number | null;
           last_click_beats_per_bar: number | null;
@@ -53,6 +54,7 @@ export type Database = {
           bpm: number;
           created_at?: string;
           duration_seconds: number;
+          groove?: string | null;
           id?: string;
           last_click_beat_unit?: number | null;
           last_click_beats_per_bar?: number | null;
@@ -67,6 +69,7 @@ export type Database = {
           bpm?: number;
           created_at?: string;
           duration_seconds?: number;
+          groove?: string | null;
           id?: string;
           last_click_beat_unit?: number | null;
           last_click_beats_per_bar?: number | null;

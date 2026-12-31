@@ -13,6 +13,7 @@ import {
   freeSessionInsert,
   FREE_SESSION_SELECT,
   LEGACY_FREE_SELECT,
+  NAMED_FREE_SELECT,
   type FreeSession,
   type NewFreeSession,
 } from './freeSessions';
@@ -66,16 +67,20 @@ export async function fetchLoopSessions(
  * Stats page, the streak, the overview's summary and the Free practice page
  * work everything out from these. All four tables are read to the end.
  */
-export async function fetchAllSessions(userId: string): Promise<AnySession[]> {
+export async function fetchAllSessions(
+  userId: string,
+  onGrooveSupport?: (ready: boolean) => void,
+): Promise<AnySession[]> {
   const [loopSessions, songSessions, outside, freeSessions] = await Promise.all([
     fetchAllLoopSessions(userId),
     fetchAllSongSessions(userId),
     fetchAllOutsidePractice(userId),
     fetchAllFreeSessions(userId),
   ]);
+  onGrooveSupport?.(freeSessions.groovesReady);
   // By day, then start (an entry added by hand first in its day). A stable sort, so each
   // table's own order (by start, then id) holds within an instant.
-  return [...loopSessions, ...songSessions, ...outside, ...freeSessions].sort(compareSessions);
+  return [...loopSessions, ...songSessions, ...outside, ...freeSessions.rows].sort(compareSessions);
 }
 
 async function fetchAllLoopSessions(userId: string): Promise<PracticeSession[]> {
@@ -112,9 +117,23 @@ async function fetchAllSongSessions(userId: string): Promise<SongSession[]> {
   return uniqueById(rows).map((row) => ({ ...row, kind: 'song' as const }));
 }
 
-async function fetchAllFreeSessions(userId: string): Promise<FreeSession[]> {
+export function isMissingSessionColumn(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error.code === '42703' || error.code === 'PGRST204')
+  );
+}
+
+async function fetchAllFreeSessions(userId: string) {
+  let groovesReady = true;
   const rows = await fetchAllPages(async (from, to) => {
-    const read = <T extends typeof FREE_SESSION_SELECT | typeof LEGACY_FREE_SELECT>(fields: T) =>
+    const read = <
+      T extends typeof FREE_SESSION_SELECT | typeof NAMED_FREE_SELECT | typeof LEGACY_FREE_SELECT,
+    >(
+      fields: T,
+    ) =>
       supabase
         .from('free_sessions')
         .select(fields)
@@ -122,13 +141,21 @@ async function fetchAllFreeSessions(userId: string): Promise<FreeSession[]> {
         .order('started_at')
         .order('id')
         .range(from, to);
-    const result = await read(FREE_SESSION_SELECT);
-    if (result.error?.code === '42703' || result.error?.code === 'PGRST204') {
-      return unwrap(await read(LEGACY_FREE_SELECT), 'free practice sessions');
+    // A rollout can land the UI before the additive migration. Keep the
+    // previous version's attribution fields whenever they are available.
+    if (groovesReady) {
+      const current = await read(FREE_SESSION_SELECT);
+      if (!isMissingSessionColumn(current.error)) return unwrap(current, 'free practice sessions');
+      groovesReady = false;
     }
-    return unwrap(result, 'free practice sessions');
+    const named = await read(NAMED_FREE_SELECT);
+    if (!isMissingSessionColumn(named.error)) return unwrap(named, 'free practice sessions');
+    return unwrap(await read(LEGACY_FREE_SELECT), 'free practice sessions');
   });
-  return uniqueById(rows).map((row) => ({ ...row, kind: 'free' as const }));
+  return {
+    groovesReady,
+    rows: uniqueById(rows).map((row): FreeSession => ({ ...row, kind: 'free' })),
+  };
 }
 
 /** Where a record goes and as what row: one table per kind of session. */

@@ -1788,9 +1788,18 @@ describe('free practice (Unit 23)', () => {
     const { engine, player } = loopPlayer();
     const queryClient = testQueryClient();
     const hook = renderHook(
-      ({ click: now, silent = false }: { click: Click; silent?: boolean }) =>
+      ({
+        click: now,
+        silent = false,
+        groove,
+      }: {
+        click: Click;
+        silent?: boolean;
+        groove?: string;
+      }) =>
         usePracticeTracker(player, usePlayerSnapshot(player), null, null, {
           click: now,
+          groove,
           silent,
           countsUntil,
         }),
@@ -1798,6 +1807,7 @@ describe('free practice (Unit 23)', () => {
         wrapper: wrapperFor(queryClient, signedInAs(USER)),
         initialProps: { click: initial, silent: silentAtFirst } as {
           click: Click;
+          groove?: string;
           silent?: boolean;
         },
         reactStrictMode: strict,
@@ -1819,6 +1829,23 @@ describe('free practice (Unit 23)', () => {
       });
     return { engine, player, queryClient, hook, seconds, asleep, play, pause };
   }
+
+  it('switches backing at the same BPM and counts only audible parts of the mix', async () => {
+    const view = renderFree();
+    view.hook.rerender({ click: click(120), groove: 'a' });
+    view.play();
+    view.seconds(20);
+    view.hook.rerender({ click: click(120), groove: 'b' });
+    view.seconds(15);
+    view.hook.rerender({ click: click(120), groove: 'b', silent: true });
+    view.seconds(50);
+    view.hook.rerender({ click: click(120), groove: 'b' });
+    view.seconds(10);
+    view.pause();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    expect(freeLogged()[0]).toMatchObject({ groove: 'b', duration_seconds: 45, bpm: 120 });
+  });
 
   it('a minute to the click is one free session, with its start, duration, BPM and meter', async () => {
     const view = renderFree(click(96, 6, 8));
@@ -2067,6 +2094,7 @@ describe('free practice (Unit 23)', () => {
         left({
           kind: 'free',
           id: 'free-left',
+          groove: 'archived-key',
           startedAt,
           durationSeconds: 300,
           bpm: 88,
@@ -2124,6 +2152,7 @@ describe('free practice (Unit 23)', () => {
       expect(sentTo('free_sessions')).toEqual([
         {
           id: 'free-left',
+          groove: 'archived-key',
           user_id: USER,
           started_at: '2026-11-22T18:00:00.000Z',
           duration_seconds: 300,

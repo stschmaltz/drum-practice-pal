@@ -298,7 +298,8 @@ export function usePracticeTracker(
   const clickBeatUnit = free?.click.beatUnit ?? 0;
   const practiceId = free?.practiceId ?? null;
   const naming = free?.naming ?? false;
-  const clickSilent = free?.silent ?? false;
+  const groove = free?.groove ?? null;
+  const silent = free?.silent ?? false;
   useEffect(() => {
     latest.current = {
       loopId: activeLoopId,
@@ -307,7 +308,8 @@ export function usePracticeTracker(
       free: isFree
         ? {
             click: { bpm: clickBpm, beatsPerBar: clickBeatsPerBar, beatUnit: clickBeatUnit },
-            silent: clickSilent,
+            groove,
+            silent,
             practiceId,
             naming,
           }
@@ -342,7 +344,8 @@ export function usePracticeTracker(
     clickBpm,
     clickBeatsPerBar,
     clickBeatUnit,
-    clickSilent,
+    groove,
+    silent,
     practiceId,
     naming,
     sync,

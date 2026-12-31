@@ -50,7 +50,8 @@ export interface FreePractice {
   naming?: boolean;
   /** What the click is set to now: it is logged with the session, as a loop's speed is. */
   click: ClickSetting;
-  /** The metronome's volume is at 0: the click runs unheard, and its time doesn't count (`freePhase`). */
+  groove?: string | null;
+  /** Both the metronome and any backing are inaudible. */
   silent?: boolean;
 }
 
@@ -77,6 +78,7 @@ export interface TrackerFeed {
   speedRatio: number;
   /** Free practice only: the click the time is banked under (`TrackerInput.click`). */
   click?: ClickSetting;
+  groove?: string;
   /** Free practice only: its time counts only between the player's proofs of sound (`TrackerInput.needsProof`). */
   needsProof?: boolean;
   naming?: boolean;
@@ -128,6 +130,7 @@ export function trackerFeed({
       phase: freePhase(status, free.silent),
       speedRatio,
       click: free.click,
+      ...(free.groove ? { groove: free.groove } : {}),
       needsProof: true,
       ...(free.naming ? { naming: true } : {}),
     };

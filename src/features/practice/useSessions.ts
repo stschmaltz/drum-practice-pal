@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { practiceKeys } from '@/features/freePractice/freePractices';
 import type { Song } from '@/features/library/songForm';
 import { songKeys } from '@/features/library/useSongs';
@@ -18,6 +24,7 @@ import { sessionKeys } from './sessionKeys';
 import {
   fetchAllSessions,
   fetchLoopSessions,
+  isMissingSessionColumn,
   logSession,
   type LogSessionResult,
 } from './sessionsApi';
@@ -49,8 +56,24 @@ export function useAllSessions() {
   const user = useSignedInUser();
   return useQuery({
     queryKey: sessionKeys.every(user.id),
-    queryFn: () => fetchAllSessions(user.id),
+    queryFn: (context) =>
+      fetchAllSessions(user.id, (ready) => {
+        if (!context.signal.aborted)
+          context.client.setQueryData(sessionKeys.grooves(user.id), ready);
+      }),
   });
+}
+
+// Even an empty history proves the server accepts the column. Persist that
+// fact beside the history so an offline start needs no separate schema probe.
+export function useGroovesReady(): boolean {
+  const user = useSignedInUser();
+  return (
+    useQuery<boolean>({
+      queryKey: sessionKeys.grooves(user.id),
+      queryFn: skipToken,
+    }).data === true
+  );
 }
 
 /**
@@ -200,10 +223,9 @@ function logSessionOptions(queryClient: QueryClient, userId: string, signedInAt:
       return queued;
     },
     ...queuedWriteRetry,
-    // A queued named write can meet the old schema while a release propagates.
+    // A queued named or backed write can meet the old schema while a release propagates.
     retry: (count: number, error: Error) =>
-      queuedWriteRetry.retry(count, error) ||
-      (typeof error === 'object' && error !== null && 'code' in error && error.code === 'PGRST204'),
+      queuedWriteRetry.retry(count, error) || isMissingSessionColumn(error),
     onSuccess: (result: LogSessionResult, record: TrackedRecord) => {
       if (result !== 'loopGone') sessionLogged(queryClient, userId, record, result);
       else sessionTargetGone(queryClient, userId, record);
