@@ -40,3 +40,9 @@ Chromium on a local build with throwaway accounts. Two independent cases at each
 The month now works as a list of playable instructions. A phone timer alone cannot bring up the chosen loop, carry an unfinished edit or remember the block. The orange clock and Play stand out, with fewer decisions in the way. The plain metronome still has substantial space above the beat on a tall tablet. A long draft still takes scrolling, and each missing source has to be chosen or skipped. Time describes eligible playback. It cannot establish whether the drummer played along or improved.
 
 **At the kit** — try matching a week against entering it by hand, playing a mixed hour with sticks in hand, and resuming after a break. Check if the cue and clock are readable, whether restarting the step clock is acceptable, and whether the review changes what to repeat. Physical reach, audibility, other browsers and playing with another person remain unverified.
+
+## Readability
+
+The metronome panel now separates the playing step, the picker and the routine library. The buttons and heading live with the other controls in `MetronomeParts.tsx`. Layout choices live in `freeLayout.ts`. The score stays mounted across all three views. In `useRoutine.ts`, `activePlan` is the saved queue being played while `draft` remains the editable work. Import names distinguish the material being matched from the count of steps still open. The same durations, fast paths and recovery options apply.
+
+To verify the boundaries, start with an unfinished draft, play a saved loop and return. Check that the draft survives and that closing the library returns focus to Routines. In a month preview change the selected sessions while matching a material and check that only relevant matches remain.

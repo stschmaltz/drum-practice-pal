@@ -1,8 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Icon } from '@/components/icons';
-import { buttonClass, focusRing } from '@/components/styles';
+import { buttonClass } from '@/components/styles';
 import { RoutineLibrary, ResumeRoutine } from '@/features/routines/RoutineLibrary';
-import { RIFF_TITLE } from '@/features/routines/riff';
 import { RoutineRunner } from '@/features/routines/RoutineRunner';
 import { useRoutineVisit } from '@/features/routines/visit';
 import { useRoutine } from '@/features/routines/useRoutine';
@@ -23,7 +21,7 @@ import { PracticePicker } from './PracticePicker';
 import { PracticeHistory } from './PracticeHistory';
 import { BeatDisplay } from './BeatDisplay';
 import { BpmStepper } from './BpmStepper';
-import { stackGapClass } from './freeLayout';
+import { metronomeLayout, stackGapClass } from './freeLayout';
 import { FREE_PLAYER_ERROR_MESSAGES } from './freePlayer';
 import { freeSecondsToday, lastFreeSetting, todayLine } from './freeSetting';
 import {
@@ -37,6 +35,8 @@ import {
 } from './backing';
 import { BPM_STEP } from './freeTempo';
 import {
+  RoutineButtons,
+  RoutineHeader,
   PracticeScore,
   MeterChoice,
   StatusRows,
@@ -238,29 +238,7 @@ export function MetronomePanel({
   // Said where today's line is while it applies: the beat display runs, and nothing is counted.
   const uncounted = snapshot.status === 'playing' && silent;
 
-  const trigger = !routine.editing && (
-    <>
-      <button
-        className={`${buttonClass} px-1! text-sm tall:flex-1 tall:gap-2 tall:text-base`}
-        type="button"
-        ref={routine.trigger}
-        onClick={() => routine.setEditing(true)}
-      >
-        <Icon name="calendar" className="hidden size-5 text-brand tall:block" />
-        Routines
-      </button>
-      <button
-        type="button"
-        ref={routine.riffTrigger}
-        aria-disabled={!routine.canStartRiff}
-        onClick={routine.startRiff}
-        className={`${buttonClass} mr-auto px-1! py-0! text-sm leading-tight max-sm:not-tall:max-w-22 tall:flex-[1.4] tall:text-base short:max-w-20 short:px-0!`}
-      >
-        <Icon name="music" className="hidden size-5 text-brand tall:block" />
-        {RIFF_TITLE}
-      </button>
-    </>
-  );
+  const routineButtons = <RoutineButtons routine={routine} />;
   return (
     <>
       {editing ? (
@@ -280,10 +258,10 @@ export function MetronomePanel({
         data-routine-run={!!run || undefined}
         data-routine-workspace={editing || undefined}
         aria-label={editing ? 'Routine workspace' : 'Metronome'}
-        className={`flex flex-1 flex-col ${stackGapClass} ${editing ? '' : 'short:grid'} short:flex-none short:grid-cols-2 ${editing ? '' : 'short:items-center'} short:gap-x-6 short:gap-y-0.5 ${run ? 'xl:tall:grid xl:tall:flex-none xl:tall:grid-cols-2 xl:tall:gap-x-8 xl:tall:gap-y-4' : ''}`}
+        className={metronomeLayout({ editing, hasRun: !!run })}
       >
         <div className="short:col-start-1 short:row-start-1 xl:tall:row-span-4">
-          {run ? (
+          {run && (
             <RoutineRunner
               routine={routine}
               controls={controls}
@@ -294,34 +272,25 @@ export function MetronomePanel({
               name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
               running={running}
             />
-          ) : editing ? null : practices.data ? (
-            <PracticePicker list={list} active={active} choose={choose} routines={trigger} />
-          ) : (
-            trigger
           )}
-          {!run && !routine.editing && <ResumeRoutine routine={routine} />}
-          {routine.editing && (
+          {!run && !editing && (
+            <>
+              {practices.data ? (
+                <PracticePicker
+                  list={list}
+                  active={active}
+                  choose={choose}
+                  routines={routineButtons}
+                />
+              ) : (
+                routineButtons
+              )}
+              <ResumeRoutine routine={routine} />
+            </>
+          )}
+          {editing && (
             <RoutineLibrary
-              header={
-                <div className="flex items-center gap-3 pb-3">
-                  <h1
-                    ref={heading}
-                    tabIndex={-1}
-                    className={`${focusRing} mr-auto text-2xl font-bold tracking-tight md:text-3xl`}
-                  >
-                    Routines
-                  </h1>
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    disabled={routine.library.busy}
-                    onClick={routine.close}
-                  >
-                    <Icon name="close" />
-                    Close
-                  </button>
-                </div>
-              }
+              header={<RoutineHeader routine={routine} headingRef={heading} />}
               routine={routine}
               current={{
                 practiceId: active?.id ?? null,

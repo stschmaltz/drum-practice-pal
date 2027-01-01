@@ -28,15 +28,17 @@ const kinds = {
 };
 
 export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
-  const all = () => new Set(plan.routines.map((_, i) => i));
-  const [selected, select] = useState(all);
+  const allIndexes = () => new Set(plan.routines.map((_, i) => i));
+  const [selected, select] = useState(allIndexes);
   const [choices, bind] = useState(new Map<string, Binding>());
-  const [matching, match] = useState<string | null>(null);
-  const { materials, bindings, open, totalOpen, duration } = importSelection(
-    plan,
-    selected,
-    choices,
-  );
+  const [matchingKey, setMatchingKey] = useState<string | null>(null);
+  const {
+    materials,
+    bindings,
+    open: openCounts,
+    totalOpen,
+    duration,
+  } = importSelection(plan, selected, choices);
   const list = useRef<HTMLElement>(null);
   const summary = useRef<HTMLDivElement>(null);
   const names = new Set(saved.map((p) => p.name.toLowerCase()));
@@ -51,18 +53,18 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
     if (selected.has(i)) names.add(name.toLowerCase());
     return selected.has(i) && duplicate;
   });
-  const enabled = canSave && selected.size > 0 && matching === null;
+  const enabled = canSave && selected.size > 0 && matchingKey === null;
   const allSelected = selected.size === plan.routines.length;
   function choose(key: string, target?: Binding) {
     const next = new Map(choices);
     if (target) next.set(key, target);
     else next.delete(key);
     bind(next);
-    match(null);
+    setMatchingKey(null);
   }
   function changeSelection(next: Set<number>) {
     // A change can remove the open picker or change the source it accepts.
-    match(null);
+    setMatchingKey(null);
     select(next);
   }
   return (
@@ -132,7 +134,7 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
                 <button
                   type="button"
                   className={quietButtonClass}
-                  onClick={() => changeSelection(allSelected ? new Set() : all())}
+                  onClick={() => changeSelection(allSelected ? new Set() : allIndexes())}
                 >
                   {allSelected ? 'Clear selection' : 'Select all'}
                 </button>
@@ -147,7 +149,7 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
                   repeated={repeated.has(routine.name)}
                   conflict={!!conflicts[i]}
                   selected={selected.has(i)}
-                  open={open[i] ?? 0}
+                  openCount={openCounts[i] ?? 0}
                   expandedInitially={plan.routines.length === 1}
                   bindings={bindings}
                   toggle={() => {
@@ -171,9 +173,9 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
                   key={material.key}
                   material={material}
                   binding={bindings.get(material.key)}
-                  expanded={matching === material.key}
-                  open={() => match(material.key)}
-                  cancel={() => match(null)}
+                  expanded={matchingKey === material.key}
+                  open={() => setMatchingKey(material.key)}
+                  cancel={() => setMatchingKey(null)}
                   choose={(target) => choose(material.key, target)}
                 />
               ))}
@@ -207,7 +209,7 @@ function RoutineChoice({
   selected,
   conflict,
   repeated,
-  open,
+  openCount,
   expandedInitially,
   bindings,
   toggle,
@@ -217,7 +219,7 @@ function RoutineChoice({
   selected: boolean;
   conflict: boolean;
   repeated: boolean;
-  open: number;
+  openCount: number;
   expandedInitially: boolean;
   bindings: ReadonlyMap<string, Binding>;
   toggle: () => void;
@@ -241,7 +243,7 @@ function RoutineChoice({
             <span className="block font-semibold">{repeated ? name : routine.name}</span>
             <span id={description} className="block text-ink-muted tabular-nums">
               {importDuration(routine.steps)}
-              {open > 0 && ' · ' + open + ' open'}
+              {openCount > 0 && ' · ' + openCount + ' open'}
             </span>
           </span>
         </label>

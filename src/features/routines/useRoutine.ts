@@ -77,7 +77,7 @@ export function useRoutine({
     visit?.saved ? (visit.draftSteps ?? []) : (visit?.steps ?? []),
   );
   // Trying a saved plan uses its own queue, leaving the unfinished draft intact.
-  const [saved, setSaved] = useState<SavedRoutine | undefined>(
+  const [activePlan, setActivePlan] = useState<SavedRoutine | undefined>(
     visit?.saved && visit.index !== null ? { ...visit.saved, steps: visit.steps } : undefined,
   );
   // Closing the panel keeps the draft, including its retry identity after a lost response.
@@ -85,7 +85,8 @@ export function useRoutine({
   const [editor, setEditor] = useState<RoutineIdentity | null>(visit?.draftEdit?.editor ?? null);
   // Opening the starter must leave any unfinished draft and its retry identity intact.
   const [riff, setRiff] = useState<RoutineWrite | null>(null);
-  const steps = riff?.steps ?? saved?.steps ?? (editor ? draft : withPracticeNames(draft, list));
+  const steps =
+    riff?.steps ?? activePlan?.steps ?? (editor ? draft : withPracticeNames(draft, list));
   const [editing, setEditing] = useState(initialEditing);
   const [run, setRun] = useState<RoutineRun | null>(null);
   // Losing the target invalidates preparation until an explicit Retry or replacement,
@@ -120,7 +121,7 @@ export function useRoutine({
   }
   function startSaved(plan: SavedRoutine, index: number) {
     if (!canStartSaved(plan, index)) return;
-    setSaved(plan);
+    setActivePlan(plan);
     enter(index, undefined, plan.steps, plan);
   }
   useLayoutEffect(() => {
@@ -146,10 +147,10 @@ export function useRoutine({
     player?.stopForStep();
     setRun(null);
     setRiff(null);
-    if (saved) {
-      clearPosition(id, saved.id);
+    if (activePlan) {
+      clearPosition(id, activePlan.id);
       setPosition(positionFor(id));
-      setSaved(undefined);
+      setActivePlan(undefined);
     }
     close();
   }
@@ -158,7 +159,7 @@ export function useRoutine({
     index: number,
     replacement?: RoutineStep,
     queue: readonly RoutineStep[] = steps,
-    owner = saved,
+    owner = activePlan,
   ) {
     const step = replacement ?? queue[index];
     // The starter saves an immutable copy, so changing feel cannot change a pending write.
@@ -234,7 +235,7 @@ export function useRoutine({
     steps,
     setSteps,
     editing,
-    setEditing,
+    openLibrary: () => setEditing(true),
     trigger,
     riffTrigger,
     riff,

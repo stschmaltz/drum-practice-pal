@@ -15,11 +15,13 @@ function stillFits(material: Material, target: Binding) {
 export function importDuration(steps: readonly PortableStep[]) {
   const minutes = steps.reduce((total, step) => total + (step.minutes ?? 0), 0);
   const untimed = steps.filter((step) => !step.minutes).length;
+  // Keep one-hour sessions in minutes, as in the routine list.
   const hours = Math.floor(minutes / 60);
+  const shownMinutes = hours > 1 ? minutes % 60 : minutes;
   return [
     steps.length + (steps.length === 1 ? ' step' : ' steps'),
     hours > 1 && hours + ' hr',
-    hours > 1 ? minutes % 60 && (minutes % 60) + ' min' : minutes && minutes + ' min',
+    shownMinutes && shownMinutes + ' min',
     untimed && untimed + ' untimed',
   ]
     .filter(Boolean)
