@@ -59,3 +59,9 @@ After the database committed a save but the response was lost, closing and reope
 Yes. From Songs, the plain click takes two taps, a saved plan takes four and Resume takes three. A first whole tab works with no loops or links. Without music, a click-only plan keeps the cues and order a basic metronome lacks. No time was credited for navigating plans, resuming a whole tab without playing or leaving a silenced click hidden through the shortened idle stop. The position is an invitation to return, never evidence of completion.
 
 **Human check for Shane.** Interrupt the second of two similar steps. Is the right cue enough to pick up where you left off, or does resetting the timer lose useful context?
+
+## Build (fixes)
+
+The phone regression first failed on the original list. Two identically named plans with the same opening cue and different second cues gave no way to distinguish the buttons. `routineHints` in `savedRoutine.ts` finds a step whose label or instruction identifies each plan within its name group. When no single step distinguishes it, the first step and its plan's position in the group appear together. Unique names keep their existing summary.
+
+`RoutineLibrary` shows the hint in the list and delete confirmation, and connects it to each action for screen readers. A refreshed list recalculates hints. Deletion still checks the selected ID and revision. No new asynchronous work. Pure tests cover differing cues, labels and identical copies. The browser regression deletes the second copy and verifies the first still opens at its original cues.

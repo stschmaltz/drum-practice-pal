@@ -40,6 +40,39 @@ export function planSummary(steps: readonly RoutineStep[]) {
     .join(' · ');
 }
 
+/** Names and durations may match even when only the final instruction changed. */
+export function routineHints(plans: readonly SavedRoutine[]) {
+  const groups = new Map<string, SavedRoutine[]>();
+  for (const plan of plans) {
+    const name = plan.name.toLowerCase();
+    const group = groups.get(name) ?? [];
+    group.push(plan);
+    groups.set(name, group);
+  }
+  const hints = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const counts = new Map<string, number>();
+    const options = group.map((plan) =>
+      plan.steps.map((step, index) => {
+        const text = [`Step ${index + 1}`, step.label, step.cue.trim()].filter(Boolean).join(' · ');
+        counts.set(text, (counts.get(text) ?? 0) + 1);
+        return text;
+      }),
+    );
+    group.forEach((plan, index) => {
+      const descriptions = options[index] ?? [];
+      const unique = descriptions.find((text) => counts.get(text) === 1);
+      hints.set(
+        plan.id,
+        unique ??
+          [`Routine ${index + 1} of ${group.length}`, descriptions[0]].filter(Boolean).join(' · '),
+      );
+    });
+  }
+  return hints;
+}
+
 export function resumeIndex(plan: SavedRoutine, position: RoutinePosition) {
   if (plan.id !== position.routineId || plan.revision !== position.revision) return null;
   const index = plan.steps.findIndex((step) => step.id === position.stepId);

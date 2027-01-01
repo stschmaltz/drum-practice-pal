@@ -21,6 +21,7 @@ import {
   resumeIndex,
   validatePlan,
   planSummary,
+  routineHints,
   MAX_ROUTINE_NAME,
   type SavedRoutine,
   type RoutineWrite,
@@ -110,6 +111,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
   const [loading, setLoading] = useState(false);
   const online = useOnline();
   const writable = online && !!query.data;
+  const hints = routineHints(query.data ?? []);
   const locked = busy || loading;
   const saveField = useRef<HTMLInputElement>(null);
   const submit = useRef<HTMLDivElement>(null);
@@ -316,78 +318,93 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
           className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}
         >
           <h2 className="font-semibold">Saved routines</h2>
-          {query.data.map((plan) => (
-            <div
-              key={plan.id}
-              className="flex flex-wrap items-center gap-1 border-t border-line py-1"
-            >
-              <div data-plan={plan.id} tabIndex={-1} className={`${focusRing} mr-auto min-w-0`}>
-                <button
-                  type="button"
-                  disabled={saving || (online && query.isFetching)}
-                  className={`${buttonClass} text-left wrap-anywhere`}
-                  onClick={() => routine.startSaved(plan, 0)}
-                >
-                  {plan.name}
-                </button>
-                <p className="text-ink-soft">{planSummary(plan.steps)}</p>
-              </div>
-              {deleting?.id === plan.id ? (
-                <div role="group" aria-label="Confirm deletion" className="min-w-0 wrap-anywhere">
-                  <p>Delete {plan.name}? Your music and practice history stay.</p>
+          {query.data.map((plan) => {
+            const hint = hints.get(plan.id);
+            const description = hint ? `routine-detail-${plan.id}` : undefined;
+            return (
+              <div
+                key={plan.id}
+                className="flex flex-wrap items-center gap-1 border-t border-line py-1"
+              >
+                <div data-plan={plan.id} tabIndex={-1} className={`${focusRing} mr-auto min-w-0`}>
                   <button
                     type="button"
-                    className={dangerButtonClass}
-                    disabled={!writable}
-                    onClick={() => remove(deleting)}
+                    aria-describedby={description}
+                    disabled={saving || (online && query.isFetching)}
+                    className={`${buttonClass} text-left wrap-anywhere`}
+                    onClick={() => routine.startSaved(plan, 0)}
                   >
-                    Delete routine
+                    {plan.name}
                   </button>
-                  <button
-                    type="button"
-                    ref={cancel}
-                    className={buttonClass}
-                    onClick={() => {
-                      confirmDelete(null);
-                      focusPlan(plan.id);
-                    }}
-                  >
-                    Cancel
-                  </button>
+                  <p className="text-ink-soft">{planSummary(plan.steps)}</p>
+                  {hint && (
+                    <p className="wrap-anywhere" id={description}>
+                      {hint}
+                    </p>
+                  )}
                 </div>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={!writable}
-                    className={quietButtonClass}
-                    onClick={() => load(plan)}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!writable}
-                    className={quietButtonClass}
-                    onClick={() => load(copyOf(plan))}
-                  >
-                    Duplicate
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!writable}
-                    className={quietButtonClass}
-                    onClick={() => {
-                      confirmDelete(plan);
-                      focusWhenReady(() => cancel.current);
-                    }}
-                  >
-                    Delete
-                  </button>
-                </>
-              )}
-            </div>
-          ))}
+                {deleting?.id === plan.id ? (
+                  <div role="group" aria-label="Confirm deletion" className="min-w-0 wrap-anywhere">
+                    <p>Delete {plan.name}? Your music and practice history stay.</p>
+                    {hint && <p>{hint}</p>}
+                    <button
+                      type="button"
+                      aria-describedby={description}
+                      className={dangerButtonClass}
+                      disabled={!writable}
+                      onClick={() => remove(deleting)}
+                    >
+                      Delete routine
+                    </button>
+                    <button
+                      type="button"
+                      ref={cancel}
+                      className={buttonClass}
+                      onClick={() => {
+                        confirmDelete(null);
+                        focusPlan(plan.id);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!writable}
+                      aria-describedby={description}
+                      className={quietButtonClass}
+                      onClick={() => load(plan)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!writable}
+                      aria-describedby={description}
+                      className={quietButtonClass}
+                      onClick={() => load(copyOf(plan))}
+                    >
+                      Duplicate
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!writable}
+                      aria-describedby={description}
+                      className={quietButtonClass}
+                      onClick={() => {
+                        confirmDelete(plan);
+                        focusWhenReady(() => cancel.current);
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
     </fieldset>

@@ -52,6 +52,34 @@ async function pausedAt(page: Page, cue: string) {
   await expect(playButton(page)).toHaveText('Play');
 }
 
+test('same-name routines show the differing step in the list and delete confirmation', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await savePair(page, 'Daily warm-up');
+  await expect(saved(page)).not.toContainText('Accent every fourth stroke');
+  await savedButton(page, 'Duplicate').click();
+  await nameField(page).fill('Daily warm-up');
+  await cues(page).last().fill('Keep the left hand quiet');
+  await press(page, 'Save routine');
+  const names = savedButton(page, 'Daily warm-up');
+  await expect(names).toHaveCount(2);
+  await expect(names.first()).toHaveAccessibleDescription(/Step 2.*Accent every fourth stroke/);
+  await expect(names.last()).toHaveAccessibleDescription(/Step 2.*Keep the left hand quiet/);
+  await expect(saved(page).getByText(/Keep the left hand quiet/)).toBeVisible();
+  await savedButton(page, 'Delete').last().click();
+  await expect(saved(page).getByRole('group', { name: 'Confirm deletion' })).toContainText(
+    'Keep the left hand quiet',
+  );
+  await press(page, 'Delete routine');
+  await expect(names).toHaveCount(1);
+  await expect(saved(page)).not.toContainText('Accent every fourth stroke');
+  await names.click();
+  await press(page, 'Next');
+  await pausedAt(page, 'Accent every fourth stroke');
+});
+
 test('before the migration the draft still plays and saves practice, then refresh enables plans', async ({
   page,
   user,

@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_FREE_METER } from '@/features/freePractice/clickScore';
-import { stepFromRow, stepToRow, planSummary, validatePlan, resumeIndex } from './savedRoutine';
+import {
+  stepFromRow,
+  stepToRow,
+  routineHints,
+  planSummary,
+  validatePlan,
+  resumeIndex,
+} from './savedRoutine';
 import {
   positionFor,
   clearPosition,
@@ -31,6 +38,17 @@ const plan = { id: 'routine', name: 'Morning', revision: 3, steps: [click, loop]
 const pointer = { routineId: 'routine', revision: 3, stepId: 'step-2' };
 
 describe('saved routines', () => {
+  it('only adds hints for matching names and finds the first unique cue or label', () => {
+    const second = { ...plan, id: 'second', steps: [click, { ...loop, cue: 'Light touch' }] };
+    const third = { ...plan, id: 'third', steps: [click, { ...loop, label: 'Outro' }] };
+    const hints = routineHints([plan, second, third, { ...plan, id: 'fourth', name: 'Evening' }]);
+    expect(hints.size).toBe(3);
+    expect(hints.get(plan.id)).toBe('Step 2 · Doubles · Stay quiet');
+    expect(hints.get(second.id)).toContain('Light touch');
+    expect(hints.get(third.id)).toContain('Outro');
+    const identical = routineHints([plan, { ...plan, id: 'other' }]);
+    expect(identical.get(plan.id)).not.toEqual(identical.get('other'));
+  });
   it('preserves occurrence order, click suggestions, meter and the material keys', () => {
     const rec = {
       ...loop,
