@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { onlineManager } from '@tanstack/react-query';
+import { notifyManager, onlineManager } from '@tanstack/react-query';
 import { restoredCacheIsStale } from '@/features/offline/queryPersister';
 import { offlineGeneration } from '@/features/offline/offlineData';
 import { Route } from 'react-router';
@@ -582,6 +582,35 @@ describe('the list’s sections', () => {
     );
     expect(shownTitles().at(-1)).toBe('Chorus Fill');
     await waitFor(() => expect(moreButton('Chorus Fill')).toHaveFocus());
+  });
+
+  it('a form closed as fresh data draws the list again hands focus on, not to the row about to go', async () => {
+    serveLibrary(many);
+    const { user, queryClient } = renderLibrary('/library?q=halo');
+    await screen.findByRole('list');
+    await settle();
+    await chooseSongAction(user, 'Halo', 'Edit');
+    const readAs = (title: string) =>
+      queryClient.setQueryData<LibrarySong[]>(songKeys.forUser('user-1'), (songs) =>
+        songs?.map((s) => (s.id === 'halo' ? { ...s, title } : s)),
+      );
+    // Renamed on another device: out of the search, and held there by its open form.
+    act(() => void readAs('Crown'));
+    await settle();
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    // The data and the press in one render: the list is drawn with the form closed, its song still held.
+    notifyManager.setScheduler((callback) => callback());
+    try {
+      act(() => {
+        fireEvent.click(cancel);
+        readAs('Crowns');
+      });
+    } finally {
+      notifyManager.setScheduler((callback) => setTimeout(callback, 0));
+    }
+    expect(await screen.findByText('No songs match your search.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search title or artist')).toHaveFocus();
   });
 
   it('a deleted song hands focus to the next row on show, across a heading', async () => {

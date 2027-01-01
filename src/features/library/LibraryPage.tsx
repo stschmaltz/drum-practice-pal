@@ -127,8 +127,13 @@ function useLibraryView() {
  */
 function useSongsInEdit(songs: readonly LibrarySong[]) {
   const [held, setHeld] = useState<ReadonlyMap<string, LibrarySong>>(new Map());
-  // The same map for a handler or a focus hand-over that runs before the next render.
+  // The same map for a handler that runs before the next render.
   const heldNow = useRef(held);
+  // As last drawn, for the focus hand-over: a song just let go is still in its old place.
+  const heldShown = useRef(held);
+  useEffect(() => {
+    heldShown.current = held;
+  }, [held]);
   const songsNow = useRef(songs);
   useEffect(() => {
     songsNow.current = songs;
@@ -143,7 +148,7 @@ function useSongsInEdit(songs: readonly LibrarySong[]) {
     heldNow.current = next;
     setHeld(next);
   }, []);
-  const isHeld = useCallback((songId: string) => heldNow.current.has(songId), []);
+  const isHeld = useCallback((songId: string) => heldShown.current.has(songId), []);
   return { held, isHeld, onEditingChange };
 }
 
