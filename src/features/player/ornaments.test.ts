@@ -136,6 +136,18 @@ describe('a flam’s grace note', () => {
     }
   });
 
+  it('lasts until its main note, however it is placed', () => {
+    const score = exercise('flam-tap');
+    for (const bpm of [60, 160]) {
+      placeFlams(score, bpm);
+      const beats = score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats;
+      const graces = beats.filter((beat) => beat.graceType !== alphaTab.model.GraceType.None);
+      expect(graces.length).toBeGreaterThan(0);
+      for (const grace of graces)
+        expect(grace.playbackStart + grace.playbackDuration).toBe(grace.nextBeat!.playbackStart);
+    }
+  });
+
   it('is placed, not moved: again for another tempo, and back, gives the same', () => {
     const score = exercise('flam-tap');
     const first = notesOf(midiFor(score, 60).file);

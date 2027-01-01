@@ -26,10 +26,12 @@ export const SCORE_RESOURCES = {
 } as const;
 
 /**
- * alphaTab's `display.scale`. Left at its default: the engine's tap hit-test,
- * highlight and scroll maths read alphaTab's bounds as page pixels, and at 1.15
- * taps in the phone's horizontal layout missed their bar (12 Build). Raising
- * it needs those to divide by the scale first; see Unit 13's carried forward list.
+ * alphaTab's `display.scale` for a song. Left at its default: at 1.15 taps in
+ * the phone's horizontal layout missed their bar (12 Build). In page layout,
+ * where exercises are scaled (`exerciseScale`), alphaTab's bounds are page
+ * pixels at every scale and taps, highlight, cursor and scroll all land (33
+ * QA fix round 1). Horizontal layout has not been tried again since; see Unit
+ * 13's carried forward list.
  */
 export const NOTATION_SCALE = 1;
 

@@ -666,7 +666,8 @@ test('real practice is not lost: the main thread held for three seconds, two sou
     });
   });
   await startClick(page);
-  await expect.poll(async () => (await soundReports(page)).length).toBeGreaterThan(0);
+  // Of samples played: a start reports a move first, which a slow machine can be caught between.
+  await expect.poll(async () => (await playedReports(page)).length).toBeGreaterThan(0);
   const playingAt = await page.evaluate(
     () => (window as unknown as { __playingAt: number }).__playingAt,
   );

@@ -98,23 +98,34 @@ Run, Chromium only: my own scripts for all 95 drills at two sizes, the audio, ei
 
 ### Questions for Shane
 
-1. A search field on the drills list? Recommended: yes, beside the filter.
-2. On a phone, bigger letters by putting eight notes on a line, so a bar of paradiddles becomes two? Recommended: yes, after trying the 15 px letters on the stand. The click's accent would then come every two beats.
-3. **Human check** (plan): are the stickings and rhythms right on the drills you know, is it readable from the throne, which drills are missing or filler. Add: do the flams sound like flams once issue 2 is fixed.
+1. A search field on the drills list: built as the default, beside the filter. Keep it?
+2. Eight notes a line on a phone, so a bar of paradiddles becomes two and the letters can grow again? Not built: to be judged once you have tried the bigger letters on a stand. The click's accent would then come every two beats.
+3. **Human check** (plan): are the stickings and rhythms right on the drills you know, is it readable from the throne, which drills are missing or filler. Add: do the flams, drags and the buzz roll sound right with "Hear it"?
 
-## Build (QA fix round 1): half done, handed over
+## Build (QA fix round 1)
 
-Stopped part-way through (commit `ed7d50f`). Typecheck is red and 4 unit tests fail. No e2e has been run on this code, nothing has been seen in the app or heard, and nobody has reviewed it.
+Every item is fixed, with tests, except the wording. The numbers are QA's issues.
 
-**In the code, unproven:** the sticking in bold 15 px sans (`STICKING_FONT`), an exercise's notation scaled to its box (`exerciseScale`), paper kept above the playing line, grace notes at `pp`, flams 30 ms wide and buzz strokes written as bounces (`src/features/player/ornaments.ts`), and a lead-in so an opening grace note doesn't put beat one late.
+1. **Sticking.** Letters are bold upright sans, 15 / 22.5 / 18.75 / 30 px at 390 / 820 / 844 x 390 / 1440 (12 px serif italic before). The scale comes from the box (`exerciseScale`: 1, 1.5, 1.25, 2); a phone on its side stops at 1.25, or a two-line drill shows one line. All 95 drills at the four sizes, and again in 7,000 px windows at the three widths so every line is drawn: no letters touching (least gap 3.3 / 6.4 / 4.9 / 8.5 px), none cut, no sideways scroll, and the music fills 96 to 99% of the box. In page layout alphaTab's bounds are page pixels at every scale, so nothing needed dividing: taps, highlight, cursor and scroll were checked at each size, resting, and the cursor and scroll playing, and after turns.
+2. **Hear it.** Flam at 60 BPM, from the app's own sound: the grace comes 28 to 30 ms before the main note at 0.24 against 0.93 (125 ms and 0.88 against 0.90 before). 30 ms is the middle of 20 to 40, and is kept in time, not ticks. A tempo changed mid-play leaves the gap until the next start (20 to 22 ms at 200 BPM, placed at 120). Drags keep their 62 ms, now soft. The buzz roll is a soft first bounce and a run that fades, 30 ms apart closing to 14, and is drawn with a "z". Offline, every round's first grace and the repeat seam are there. Flams move in the score before the MIDI is made, not on `midiLoad`, so the cursor and the grace before beat one stay right.
+3. 20 px of paper stays above the playing line, and every drill opens unscrolled with its first line whole.
+4. "No practice logged yet", then "Today: 2 min on this drill"; with a past, "Last time: …" and "Today: 6 min · Started at 55 BPM". "Logged" because practice waiting on the device isn't counted in it.
+5. to 8. The text no longer sends the click down. "Drills" goes back to the same place, filter and search. The list has a search by name. A drill with flams or drags says "Letter: the main stroke's hand. Grace: the other hand." Also the two wording slips, and no "Bar 1 of 1".
 
-**To do, in order**
+**Beat one after a count-in** came 105 to 139 ms late on a flam at 120 BPM, its grace note first. Now a flam's comes 27 to 73 ms after its place over 60, 120 and 240 BPM, mostly near 45, a drag's 28 to 72, and a plain drill's 32 to 68 in the same measurement (44 to 66 before this round). What all of them share was there before, and was not looked into. The click through the seam is even: 300.4 ms at every beat of the bar at 200 BPM.
 
-1. Make it green: `PlayerService.countIn.test.ts` uses `straightBars` and `LEAD_MS` without having them; `drillTex.test.ts` ("writes accents, rests, flams…") doesn't match what is written now.
-2. Prove QA's majors 1 and 2 in the app: taps, highlight, scroll and cursor at each scale and after a rotation; all 95 drills at 390, 820, 844 x 390 and 1440 for overlaps and clipping; the flams', drags' and buzz roll's sound through the offline exporter, every round's first grace included; the click still even at the seam.
-3. QA's issues 4 to 8: a line where a drill has never been practised and after a session is logged; the "Two bars in, two bars out" text; the "Drills" link keeping the reader's place; a search field on the list (in the URL); a line saying a flam's or drag's letter is the main stroke's hand. Then the two wording slips, and no "Bar 1 of 1".
-4. Test, a second QA pass on those issues, and Review: none has been done. Unit 33 is Full size.
+### Async windows and inputs
 
-**To settle with Shane first:** whether this goes in before or after Unit 24 (PR #71). The two conflict in nine files (the session tracker, its feed and hook, `freeSessions.ts`, `MetronomePanel.tsx`, `totals.ts`, the seed data and two docs). If Unit 24 goes first, this unit's migration has to be renamed to sort after `20261231212225_free_practices.sql`, and a drill takes Unit 24's rule for the tempo it reopens at (`reopensAtBpm`).
+- **A count-in running, BPM changed:** the MIDI is made again under it, and beat one still lands (heard, 60 to 100). **Playing, BPM changed:** no rebuild until Pause. **Sound changed:** the flams are placed in the same rebuild (heard at rest, not while playing). **The device turned while playing:** redrawn, playback goes on; for a moment the cursor can be off the line (1 sample of 24, 150 ms apart). **Back asked for, pressed again:** one step only. **Sessions not read:** both lines stay empty.
 
-**Before the build is live:** this unit's migration goes to the hosted project by hand first (docs/release.md).
+### Run, and not run
+
+Chromium only. Green: `drills.spec.ts` (30, 4 of them skipped by project), "drill" in `design.spec.ts` and `offline.spec.ts` (6). `free-practice.spec.ts`: one test ("real practice is not lost") failed now and then. It does so on the code before this round too (2 of 18): it read the first report of sound before there was one. The test now waits for it. `npm run check` is green; a Stats test in it broke on 1 January whatever the code (two days ago was last year, and its date has a comma), and was corrected. Break checks: 12 rules broken one at a time; 11 caught, the twelfth has a test now.
+
+**Not run:** the rest of the e2e suite (after the merge with the practice stack), Safari, a real phone, and nobody has heard it by ear.
+
+### Open
+
+- In a tall drill the score box scrolls inside itself: 22 of 95 on a phone, 6 on a tablet, 64 on a phone on its side, 14 on a laptop.
+- Unit 24 conflicts with this unit in nine files. If it goes first, this unit's migration is renamed to sort after `20261231212225_free_practices.sql`, and a drill takes its rule for the tempo it reopens at (`reopensAtBpm`).
+- This unit's migration goes to the hosted project by hand before the build is live (docs/release.md).

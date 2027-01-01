@@ -1045,7 +1045,8 @@ describe('StatsPage, edges', () => {
       expect(songTimes()).toEqual(['Groove 12015 min', 'Other25 min']);
       expect(text('total-time')).toBe('40 min');
       expect(text('record-session')).toBe('25 min');
-      expect(text('record-session-when')).not.toMatch(/Fill|undefined|,/);
+      // No name and comma before the date (which has a comma of its own in another year).
+      expect(text('record-session-when')).not.toMatch(/Fill|undefined|^\D*,/);
     });
   });
 
