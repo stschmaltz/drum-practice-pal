@@ -4,6 +4,14 @@ Read this before designing a feature, writing a unit into `docs/plan.md`, or bui
 
 Where each claim here comes from (Shane's words, something seen in use, published research, or an agent's guess), what the app sits beside, and the bets not yet tested are in `docs/product-evidence.md`. A claim with no evidence there is a guess, and is marked as one.
 
+## General purpose, built for Shane’s needs
+
+Start each proposal with a real decision Shane makes while practising. Name the friction and what would get easier to play, hear or compare. Then describe a second musician making the same decision with different material, time or equipment. Include one observable check for each person in the plan. A hypothetical example tests flexibility. It does not count as evidence of demand.
+
+For example, Shane needs to repeat a named exercise at a tempo he chooses. A player with three minutes and a pad should also be able to start a short exercise, leave the next one untimed and return to either without a chart, a coach or a calendar. Durations, dates, names, repertoire and cues belong to the player's material. Presets are shortcuts. Keep the simple path available to someone who has no plan.
+
+If the benefit disappears when the repertoire changes, try putting the detail in the plan or an editable example. If a new setting only serves an imagined use, leave it out. The design should make the original problem easier to solve.
+
 ## The whole sitting
 
 Judge the path from opening the app to choosing a prepared session, playing, pausing, returning and deciding what to repeat. With a month of work loaded, can the drummer see what to press and what to play from the kit? Compare the view before and after, including what the screen makes the drummer read, decide, type or scroll past. Passing each feature in isolation left that question open for Shane on 2027-01-01.
@@ -31,7 +39,7 @@ Three questions go with that test, and a design answers each in writing:
 
 ## Who it is for
 
-One drummer first. Shane, 2026-12-06: "an intermediate drummer trying to streamline practice and track their progress to increase motivation."
+Shane is the first drummer we design for. In his words, 2026-12-06: "an intermediate drummer trying to streamline practice and track their progress to increase motivation."
 
 - They can already play. They are learning real songs, mostly from tabs, and working on technique between them
 - They practise alone or rehearse with other musicians, 20 to 60 minutes at a time, several days a week rather than every day

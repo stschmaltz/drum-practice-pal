@@ -587,6 +587,8 @@ Never push a commit you didn't make without saying so first.
 
 ## Whole-session QA
 
+Plan from a real need Shane describes. Give each practice feature a second case with a different routine, material or amount of time. Record both outcomes in the unit. Try the app without a prepared plan as well. Inspect and operate the actual UI by hand, including a non-default path. Record what was awkward, what changed and what still needs a physical kit.
+
 For a change to a practice flow, review the connected screens at kit distance, including the way in and the return. Inspect the actual screenshots at each size. Use realistic volumes (a synthetic 16-session, 80-step month for plans), count taps, scrolling and repeated decisions, and compare with the previous screens. Treat unclear hierarchy and unnecessary work as QA findings even if the interaction tests pass. Never publish a personal plan or its screenshots.
 
 ## Stage workflow

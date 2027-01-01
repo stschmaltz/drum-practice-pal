@@ -1,6 +1,8 @@
 # Write a coaching plan for PracticePal
 
-A version 1 plan is one UTF-8 JSON file. A coach can prepare it without signing in or knowing any account details. Start with the [example hour and 20-minute alternative](../tests/fixtures/plans/coaching-plan.json). To try a plan without a library, save the following as `pulse.json`.
+A version 1 plan is one UTF-8 JSON file. A coach can prepare it without signing in or knowing any account details. Start with the [example hour and 20-minute alternative](../tests/fixtures/plans/coaching-plan.json). For a plan with repeated named exercises, open Free practice and choose New to name each one before importing. Prepare any charts and loops you want to match. You can leave a match open. The imported instruction is still available.
+
+To try a plan without a library, save the following as `pulse.json`.
 
 ```json
 {

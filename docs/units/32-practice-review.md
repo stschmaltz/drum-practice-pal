@@ -68,3 +68,7 @@ No issues found. Shane's human check for Bet 16 is to use the review to choose o
 - Stable keys keep target links focused across time and tempo updates. Link names include the alias and details to distinguish identical titles, sources and meters. Keys stay out of the summary.
 - **Async windows and inputs.** A sync or edit that changes preview text invalidates pending feedback even if the original text comes back. It keeps the field and button mounted. A late denial still announces failure for the current request, but moving focus cancels automatic selection. The system clipboard write itself can finish after navigation.
 - **Verify.** Focus a link during replay. Check its details in the screen reader links list. Copy by keyboard, toggle offline, then reconnect with the textarea focused. Deny a copy after tabbing away. Check tomorrow's entries are absent until midnight and compare the saved-duration note in the screen and clipboard.
+
+## Return to an exercise from Review · #80
+
+Each named exercise row now opens the meter and backing the drummer chose. The player looks up the latest actual tempo for that setup, including a session’s audible ending click. A retired backing falls back to a click. Opening the page stays silent. A newer 4/4 session used to displace a chosen 3/4 or swing row. Component regressions reproduced both cases. The Playwright case in practice-review.spec.ts starts from a 3/4 row at 88 BPM with a newer 4/4 session at 115 BPM. The final reflection asks what to keep practising for any review period.
