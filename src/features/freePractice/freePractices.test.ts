@@ -1,8 +1,9 @@
 import { expect, it, vi, beforeEach } from 'vitest';
-import { queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
+import { opArgs, queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
 import {
   practiceRows,
   recallSetting,
+  dayEndings,
   practiceName,
   matchingPractice,
   PRACTICE_FIELDS,
@@ -41,6 +42,41 @@ it('does not double count a session in transit or let an older replay displace t
   expect(rows).toEqual([session, old]);
   expect(recentPractices([{ ...row, id: 'second' }, row], rows)[0]).toEqual(row);
 });
+describe('where a day ended, beside its most-played BPM', () => {
+  const at = (hour: number, over = {}) => ({
+    ...session,
+    id: String(hour),
+    started_at: new Date(2026, 11, 28, hour).toISOString(),
+    last_click_beats_per_bar: 4,
+    last_click_beat_unit: 4,
+    ...over,
+  });
+  const ending = (...rows: ReturnType<typeof at>[]) => [...dayEndings(rows).values()];
+  it('is the last session of the day, not the longest or the first listed', () => {
+    const long = at(9, { last_click_bpm: 130 });
+    const last = at(18, { duration_seconds: 40, last_click_bpm: 95 });
+    expect(ending(long, last)).toEqual(['95 BPM']);
+    expect(ending(last, long)).toEqual(['95 BPM']);
+  });
+  it('says nothing when it is the day’s working click, also when that is another session’s', () => {
+    expect(ending(at(9, { last_click_bpm: 100 }))).toEqual([]);
+    const settled = at(18, { bpm: 120, duration_seconds: 60, last_click_bpm: 100 });
+    expect(ending(at(9), settled)).toEqual([]);
+  });
+  it('says nothing when the last session kept no ending, never an earlier one’s', () => {
+    const none = {
+      last_click_bpm: null,
+      last_click_beats_per_bar: null,
+      last_click_beat_unit: null,
+    };
+    expect(ending(at(9), at(18, none))).toEqual([]);
+  });
+  it('names the meter when most of the day was in another, even at the same BPM', () => {
+    const sixEight = { last_click_beats_per_bar: 6, last_click_beat_unit: 8 };
+    expect(ending(at(9, { last_click_bpm: 100, ...sixEight }))).toEqual(['100 BPM in 6/8']);
+    expect(ending(at(9, { last_click_bpm: 90, ...sixEight }))).toEqual(['90 BPM in 6/8']);
+  });
+});
 it('matches trimmed names, rejects a blank and a 61-character name', () => {
   expect(matchingPractice([row], ' dOUBLES ')).toEqual(row);
   expect(practiceName('  ')).toBeNull();
@@ -53,6 +89,19 @@ it('resolves the owning row on a race, never invents one', async () => {
   await expect(createPractice('me', 'loser', 'doubles')).resolves.toEqual(row);
   queryResult.mockResolvedValueOnce(conflict).mockResolvedValueOnce({ data: [], error: null });
   await expect(createPractice('me', 'loser', 'doubles')).rejects.toBeDefined();
+});
+it('a save whose lost answer hid that it landed takes the name as corrected since', async () => {
+  const landed = { ...row, id: 'form', name: 'Doubls' };
+  queryResult
+    .mockResolvedValueOnce({ error: { code: '23505', message: 'taken id' }, data: null })
+    .mockResolvedValueOnce({ data: [landed], error: null })
+    .mockResolvedValueOnce({ data: { ...landed, name: 'Doubles' }, error: null });
+  await expect(createPractice('me', 'form', 'Doubles')).resolves.toMatchObject({
+    id: 'form',
+    name: 'Doubles',
+  });
+  const rename = queryResult.mock.calls[2]![0];
+  expect(opArgs(rename, 'update')).toEqual([{ name: 'Doubles' }]);
 });
 it('disables the UI for a missing table, leaves permission failures visible', async () => {
   queryResult.mockResolvedValueOnce({

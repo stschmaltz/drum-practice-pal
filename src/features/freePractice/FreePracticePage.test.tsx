@@ -2483,7 +2483,9 @@ describe('named practice interleavings', () => {
       queryClient.unmount();
     }
     await waitFor(() => expect(step('New')).toHaveAttribute('aria-disabled', 'false'));
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save this change");
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't save this change. The server refused it.",
+    );
     await user.click(step('Dismiss'));
     await settle();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -2742,7 +2744,7 @@ describe('Working on', () => {
     );
     expect(bpm()).toHaveTextContent('140');
     await user.click(step('History'));
-    expect(screen.getByText(/9 min · 100 BPM/)).toBeVisible();
+    expect(screen.getByText('9 min · 100 BPM · ended at 130 BPM')).toBeVisible();
   });
   it('switches named sessions without stopping, never remembers an unplayed dial', async () => {
     const a = freeRow({
