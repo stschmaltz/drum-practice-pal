@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useIsMutating } from '@tanstack/react-query';
 import { randomUuid } from '@/lib/randomUuid';
-import { makeRiff } from './riff';
 import { useSignedInUser } from '@/lib/auth';
 import type { PlayerService } from '@/features/player/PlayerService';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
@@ -13,6 +12,7 @@ import {
   type FreePractice,
 } from '@/features/freePractice/freePractices';
 import type { PracticeSetting } from '@/features/freePractice/backing';
+import { makeRiff } from './riff';
 import { clearPosition, positionFor, rememberPosition } from './routinePosition';
 import type { RoutineIdentity, RoutineWrite, SavedRoutine } from './savedRoutine';
 import { useSavedRoutines } from './useSavedRoutines';
@@ -46,7 +46,15 @@ function pendingFreeSessions(tracker: PracticeTracker) {
   return pending;
 }
 
-/** Every transition except Repeat stops the outgoing source before changing the controls. */
+// Only an unsaved draft follows practice renames. Saved steps can have custom labels.
+function withPracticeNames(draft: readonly RoutineStep[], list: readonly FreePractice[]) {
+  return draft.map((step) => {
+    const practice = list.find((p) => p.id === step.practiceId);
+    return practice ? { ...step, label: practice.name } : step;
+  });
+}
+
+/** Changing steps stops playback. Repeating a timed step only resets its clock. */
 export function useRoutine({
   player,
   tracker,
@@ -68,18 +76,9 @@ export function useRoutine({
   // Closing the panel keeps the draft, including its retry identity after a lost response.
   const previousWrite = useRef<RoutineWrite | null>(visit?.draftEdit?.previousWrite ?? null);
   const [editor, setEditor] = useState<RoutineIdentity | null>(visit?.draftEdit?.editor ?? null);
-  // A saved block can have its own name even when two blocks share a practice.
-  // Keep its text through edits. The runner shows the live practice separately.
-  // Keep the disposable starter separate from a closed editor's unsaved changes.
+  // Opening the starter must leave any unfinished draft and its retry identity intact.
   const [riff, setRiff] = useState<RoutineWrite | null>(null);
-  const steps =
-    riff?.steps ??
-    (editor || saved
-      ? draft
-      : draft.map((step) => {
-          const practice = list.find((p) => p.id === step.practiceId);
-          return practice ? { ...step, label: practice.name } : step;
-        }));
+  const steps = riff?.steps ?? (editor || saved ? draft : withPracticeNames(draft, list));
   const [editing, setEditing] = useState(false);
   const [run, setRun] = useState<RoutineRun | null>(null);
   // Losing the target invalidates preparation until an explicit Retry or replacement,

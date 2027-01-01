@@ -7,10 +7,10 @@ import {
   inputClass,
 } from '@/components/styles';
 import { isOnline, useOnline } from '@/lib/network';
-import type { RoutineWrite } from './savedRoutine';
 import { grooveFor, grooveLabel } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
 import { GROOVES } from '@/features/freePractice/grooves/catalogue';
+import type { RoutineWrite } from './savedRoutine';
 import { PracticeChoices } from './PracticeChoices';
 import { SongStepPicker } from './SongStepPicker';
 import { timerLabel } from './routine';
@@ -40,7 +40,11 @@ export function RoutineRunner({
   name,
 }: Props) {
   const { index, step, prepared } = run;
-  const next = routine.steps[index + 1];
+  const { riff, steps } = routine;
+  const next = steps[index + 1];
+  const practiceLabel = name ?? (prepared ? 'Just practising' : step.label);
+  // Timed steps reset only the timer. The untimed starter restarts the pass paused.
+  const repeat = riff ? () => routine.enter(index, step) : routine.repeat;
   const heading = useStepHeading(step, controls);
   return (
     <section aria-label="Current step" className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}>
@@ -50,35 +54,20 @@ export function RoutineRunner({
           tabIndex={-1}
           ref={heading}
         >
-          {index + 1}/{routine.steps.length} ·{' '}
-          {routine.riff ? step.label : (name ?? (prepared ? 'Just practising' : step.label))}
+          {index + 1}/{steps.length} · {riff ? step.label : practiceLabel}
           {step.grooveKey && ' · ' + grooveLabel(step.grooveKey)}
         </h2>
-        {routine.riff ? (
-          <select
-            className={`${inputClass} w-auto! py-0!`}
-            aria-label="Feel"
-            value={index}
-            onChange={(e) => routine.enter(Number(e.currentTarget.value))}
-          >
-            {routine.steps.map((pass, i) => (
-              <option key={pass.id} value={i}>
-                {pass.label}
-              </option>
-            ))}
-          </select>
-        ) : (
-          prepared && (
-            <StepTime
-              key={step.id + ':' + run.restart}
-              run={run}
-              eligibleMs={eligibleMs}
-              running={running}
-            />
-          )
+        {riff && <FeelPicker routine={routine} index={index} />}
+        {!riff && prepared && (
+          <StepTime
+            key={step.id + ':' + run.restart}
+            run={run}
+            eligibleMs={eligibleMs}
+            running={running}
+          />
         )}
       </div>
-      {!routine.riff && prepared && step.label !== (name ?? 'Just practising') && (
+      {!riff && prepared && step.label !== practiceLabel && (
         <p className="wrap-anywhere">Block · {step.label}</p>
       )}
       {prepared ? (
@@ -97,12 +86,12 @@ export function RoutineRunner({
           onKeyDown={(e) => {
             if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation();
           }}
-          className={`${focusRing} ${routine.riff ? '' : 'max-h-20 overflow-auto'} text-base wrap-anywhere whitespace-pre-wrap`}
+          className={`${focusRing} ${riff ? '' : 'max-h-20 overflow-auto'} text-base wrap-anywhere whitespace-pre-wrap`}
         >
           {step.cue}
         </p>
       )}
-      {next && !routine.riff && (
+      {next && !riff && (
         <p className="text-ink-soft wrap-anywhere">
           Next: {next.label}
           {next.grooveKey && ' · ' + grooveLabel(next.grooveKey)}
@@ -117,17 +106,8 @@ export function RoutineRunner({
         >
           Previous
         </button>
-        {routine.riff && prepared && (
-          <button
-            type="button"
-            className={`${quietButtonClass} px-2!`}
-            onClick={() => routine.enter(index, step)}
-          >
-            Repeat
-          </button>
-        )}
-        {prepared && step.minutes !== null && (
-          <button type="button" className={`${quietButtonClass} px-2!`} onClick={routine.repeat}>
+        {prepared && (riff || step.minutes !== null) && (
+          <button type="button" className={`${quietButtonClass} px-2!`} onClick={repeat}>
             Repeat
           </button>
         )}
@@ -144,8 +124,25 @@ export function RoutineRunner({
           End
         </button>
       </div>
-      {routine.riff && <SaveRiff plan={routine.riff} routine={routine} />}
+      {riff && <SaveRiff plan={riff} routine={routine} />}
     </section>
+  );
+}
+
+function FeelPicker({ routine, index }: { routine: Routine; index: number }) {
+  return (
+    <select
+      className={`${inputClass} w-auto! py-0!`}
+      aria-label="Feel"
+      value={index}
+      onChange={(e) => routine.enter(Number(e.currentTarget.value))}
+    >
+      {routine.steps.map((pass, i) => (
+        <option key={pass.id} value={i}>
+          {pass.label}
+        </option>
+      ))}
+    </select>
   );
 }
 

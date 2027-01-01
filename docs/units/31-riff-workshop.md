@@ -50,3 +50,9 @@ Full check passed 8,685 tests with two skips. All 15 exercise browser cases pass
 From Songs it takes three taps to sound the exercise, Free practice, One riff, three feels and Play. No chart, link, loop, previous practice or saved routine is needed. The ordinary click still takes two taps. The fixed phrase gives the drummer a way to hear what their part changes under the same band. The exercise makes that comparison deliberate and offers variety. Its time measures playback. Only a drummer can judge the feel and whether it is fun.
 
 No open QA issues. **Human check for Shane.** Leave the app stopped and try a second feel over a friend's riff. Can you signal the return and lift the chorus without watching the screen?
+
+## Readability
+
+- Extracted the feel picker from `RoutineRunner` and shared the Repeat button. Its action still restarts a riff pass paused or resets just the clock for a timed step.
+- Moved live draft labels into `withPracticeNames` in `useRoutine`. The starter stays independent of the draft, and saved blocks keep their custom labels.
+- Before and after, `npm run check` passed 8,685 tests with two skips. The riff and timed routine Playwright suites passed all 27 cases across the three device sizes on both runs.
