@@ -741,7 +741,10 @@ function createMetronomeTrack(api: alphaTab.AlphaTabApi) {
     midiReloaded() {
       if (reload === null || reload.resumed) return;
       reload.resumed = true;
-      api.tickPosition = reload.tick;
+      // The range can have changed since the tick was kept (another backing chosen).
+      const { playbackRange: range } = api;
+      const outside = range && (reload.tick < range.startTick || reload.tick >= range.endTick);
+      api.tickPosition = outside ? range.startTick : reload.tick;
       api.play();
     },
 
