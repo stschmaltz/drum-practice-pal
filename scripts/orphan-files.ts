@@ -16,7 +16,7 @@ const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * An upload whose insert answer was lost keeps its file on purpose, because the insert
- * may still commit (AGENTS.md, Polish and release). A day is far past any such insert.
+ * may still commit (docs/agents/library.md). A day is far past any such insert.
  */
 export const DEFAULT_OLDER_THAN_HOURS = 24;
 

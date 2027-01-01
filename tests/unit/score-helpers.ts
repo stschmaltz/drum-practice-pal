@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as alphaTab from '@coderline/alphatab';
 import type { BarTicks } from '../../src/features/player/barTicks.ts';
+import { drumTrackIndexOf } from '../../src/features/library/drumTrack.ts';
 import { barStartTempos } from '../../src/features/player/tempo.ts';
 
 const settings = new alphaTab.Settings();
@@ -20,10 +21,9 @@ export function tempoAtBar(score: alphaTab.model.Score, barNumber: number): numb
   return tempo;
 }
 
-/** 0-based index of the first percussion track, or null when there is none. */
+/** 0-based index of the drum kit's track, by the app's own rule, or null when there is none. */
 export function drumTrackIndex(score: alphaTab.model.Score): number | null {
-  const index = score.tracks.findIndex((track) => track.staves[0]?.isPercussion);
-  return index === -1 ? null : index;
+  return drumTrackIndexOf(score);
 }
 
 /**
