@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { Icon } from '@/components/icons';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import {
@@ -164,12 +164,11 @@ function StepFields({
 }: {
   step: RoutineStep;
   currentBpm: number | null;
-  update: (patch: Partial<Pick<RoutineStep, 'minutes' | 'cue' | 'suggestedBpm'>>) => void;
+  update: (
+    patch: Partial<Pick<RoutineStep, 'minutes' | 'cue' | 'suggestedBpm' | 'capturedBpm'>>,
+  ) => void;
 }) {
-  // A backing has no click BPM to offer. Keep the checkbox available after
-  // opting out, so the same press can put the previous suggestion back.
-  const [previousBpm, setPreviousBpm] = useState(step.suggestedBpm);
-  const bpm = step.suggestedBpm ?? currentBpm ?? previousBpm;
+  const bpm = step.suggestedBpm ?? currentBpm ?? step.capturedBpm ?? null;
   return (
     <>
       <SegmentedControl
@@ -190,8 +189,7 @@ function StepFields({
               if (event.key === ' ') event.stopPropagation();
             }}
             onChange={(event) => {
-              setPreviousBpm(bpm);
-              update({ suggestedBpm: event.currentTarget.checked ? bpm : null });
+              update({ capturedBpm: bpm, suggestedBpm: event.currentTarget.checked ? bpm : null });
             }}
           />
           Suggest {bpm} BPM if new

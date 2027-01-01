@@ -85,3 +85,17 @@ From Free practice a fresh timed click takes five taps through Routines, Add cur
 - `MetronomePanel.tsx:342`, checklist 2, control gates. When a backing became unavailable, the previous band's mixer was still live. An unresolved step now hides that mixer and removes its shortcut from help until the drummer chooses a usable source. Both defects failed their component checks before the fixes.
 
 **Verification.** Reviewed against `origin/unit-26`. No outstanding carried items. `npm run check` passed 8,582 tests with two skips. Timed routines, backing grooves, named practices, Free practice layout and First listen passed 58 browser cases with 14 device-specific skips across all three sizes. The kit check for the quiet cue remains open.
+
+## Build (fixes) — PR #74
+
+Reproduced all four Copilot findings before changing the relevant code.
+
+- `FreePracticePage` now keys the settings gate by account. Switching users clears the visit and waits for the new account's saved volume. Reconnecting the same account still keeps a running click.
+- `usePracticeTracker` and `useRoutine` measure confirmed playback from Start or Repeat. At 4:59 a stalled synth used to reach zero before any further sound. Position reports now advance only the part of a confirmed interval after the reset. The session's save threshold and duration rules are unchanged.
+- `RoutineDraft` keeps the click BPM on the occurrence when the checkbox is cleared. Close and End can remount the draft on a backing without losing the option to restore that suggestion.
+- A prepared practice removed on another device now stops the player and clears the step's preparation. A late worker response or Space cannot continue it under Just practising. Retry, an explicit unnamed choice or navigation is required.
+- QA reproduced the offline picker wrapping onto two rows with wider labels in landscape. Reduced horizontal padding on short screens. The original kept-session checks and wider-label regression passed twice.
+
+**Async windows and inputs.** Settings can arrive after an account switch. Only the current account's query can open its player. While waiting for playback proof, Repeat sets the next interval's earliest start. A practice refetch can invalidate a running target, which stops the source before the drummer can play again. A later refetch restoring the name still requires Retry.
+
+**Verification.** `npm run check` passed 8,587 tests with two skips. The timed routines, backing grooves and Free practice layout suites passed 34 browser tests with 14 device-specific skips.

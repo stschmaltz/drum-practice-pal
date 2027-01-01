@@ -16,6 +16,8 @@ export interface RoutineStep {
   label: string;
   grooveKey: string | null;
   meter: FreeMeter;
+  /** The disabled suggestion must survive closing the draft while on a backing. */
+  capturedBpm?: number;
   suggestedBpm: number | null;
   minutes: number | null;
   cue: string;

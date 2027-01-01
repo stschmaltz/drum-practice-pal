@@ -1,7 +1,8 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, render, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
-import { Route } from 'react-router';
+import { AuthContext } from '@/lib/auth';
+import { MemoryRouter, Route } from 'react-router';
 import type { BarTicks } from '@/features/player/barTicks';
 import type { Meter } from '@/features/player/countIn';
 import type { EngineMount } from '@/features/player/playerEngine';
@@ -15,7 +16,7 @@ import {
   type QueryCall,
 } from '@/test/fakeSupabase';
 import { FakePlayerEngine } from '@/test/fakePlayerEngine';
-import { renderRoutes, settle, testQueryClient } from '@/test/render';
+import { renderRoutes, settle, testQueryClient, signedInAs, wrapperFor } from '@/test/render';
 import { clickSectionOf, clickSections, type FreeMeter } from './clickScore';
 import { GROOVES } from './grooves/catalogue';
 import { grooveRange } from './backing';
@@ -3034,6 +3035,74 @@ describe('Timed routines', () => {
     show('Add current');
     fireEvent.click(screen.getByText('5 min'));
   }
+
+  it('waits for the next account settings before opening a new player', async () => {
+    const Wrapper = wrapperFor(testQueryClient());
+    const page = (id: string) => (
+      <Wrapper>
+        <MemoryRouter>
+          <AuthContext value={signedInAs(id)}>
+            <FreePracticePage />
+          </AuthContext>
+        </MemoryRouter>
+      </Wrapper>
+    );
+    const { rerender } = render(page(USER));
+    await waitFor(() => expect(engines[0]?.loadScore).toHaveBeenCalled());
+    addFive();
+    served.settings = ok({ ...settingsRow, metronome_volume: 0.37 });
+    rerender(page('user-2'));
+    expect(screen.getByText(/Loading the metronome/)).toBeVisible();
+    await waitFor(() => expect(engines[1]?.loadScore).toHaveBeenCalled());
+    act(() => engines[1]!.finishLoading(loadedScore));
+    expect(volumeSlider()).toHaveValue('37');
+    show('Routines');
+    expect(step('Start')).toBeDisabled();
+  });
+
+  it('keeps disabled click suggestions available across Close and End on a backing', async () => {
+    const { user } = await openPage();
+    addFive();
+    show('Close');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Backing' }), 'rock');
+    show('Routines');
+    show('Add current');
+    const checkbox = () => screen.getByRole('checkbox', { name: 'Suggest 120 BPM if new' });
+    fireEvent.click(checkbox());
+    show('Close');
+    show('Routines');
+    expect(checkbox()).not.toBeChecked();
+    show('Start');
+    show('Next');
+    show('End');
+    show('Routines');
+    expect(checkbox()).not.toBeChecked();
+    fireEvent.click(checkbox());
+    expect(checkbox()).toBeChecked();
+  });
+
+  it('blocks playback when a prepared step is removed remotely', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    const { play, queryClient, seconds, answer, engine } = await openPage();
+    show('Doubles');
+    addFive();
+    show('Start');
+    await play();
+    seconds(35);
+    serve();
+    queryClient.setQueryData(practiceKeys.list(USER), []);
+    await screen.findByText('This practice is unavailable.');
+    expect(playButton()).toBeDisabled();
+    expect(screen.queryByRole('timer')).toBeNull();
+    answer(true);
+    fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
+    await settle();
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    expect(logged()).toEqual([expect.objectContaining({ practice_id: 'a', duration_seconds: 35 })]);
+    show('Use unnamed');
+    expect(playButton()).toBeEnabled();
+    expect(screen.getByRole('timer')).toHaveTextContent('5:00');
+  });
 
   it('freezes at one second, lets the phrase finish, and keeps Repeat in one session', async () => {
     const { play, pause, seconds, engine } = await openPage();

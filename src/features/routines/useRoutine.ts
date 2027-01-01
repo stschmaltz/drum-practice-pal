@@ -51,6 +51,15 @@ export function useRoutine({
   });
   const [editing, setEditing] = useState(false);
   const [run, setRun] = useState<RoutineRun | null>(null);
+  // Losing the target invalidates preparation until an explicit Retry or replacement,
+  // even if a later refetch brings the practice back.
+  if (run?.prepared && run.step.practiceId && run.step.practiceId !== currentPracticeId) {
+    setRun({ ...run, prepared: null });
+  }
+  useLayoutEffect(() => {
+    if (run && !run.prepared) player?.stopForStep();
+  }, [player, run]);
+
   const trigger = useRef<HTMLButtonElement>(null);
   const restoring = useRef(false);
   const { id } = useSignedInUser();
@@ -85,9 +94,11 @@ export function useRoutine({
       step.practiceId && !practice
         ? null
         : resolveStep(step, history, setting, ready, currentPracticeId);
-    const startMs = tracker.eligibleMs();
-    player?.stopForStep();
-    if (prepared) apply(step.practiceId, prepared.setting);
+    const startMs = tracker.startTimer();
+    if (prepared) {
+      player?.stopForStep();
+      apply(step.practiceId, prepared.setting);
+    }
     setEditing(false);
     setRun({
       index,
@@ -100,7 +111,7 @@ export function useRoutine({
 
   function repeat() {
     if (!run?.prepared || run.step.minutes === null) return;
-    setRun({ ...run, startMs: tracker.eligibleMs(), restart: run.restart + 1 });
+    setRun({ ...run, startMs: tracker.startTimer(), restart: run.restart + 1 });
   }
 
   return { steps, setSteps, editing, setEditing, trigger, saving, run, enter, end, close, repeat };

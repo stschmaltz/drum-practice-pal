@@ -29,6 +29,10 @@ import { MetronomePanel } from './MetronomePanel';
  */
 export function FreePracticePage() {
   const user = useSignedInUser();
+  return <AccountPractice key={user.id} />;
+}
+
+function AccountPractice() {
   const settings = useSettings();
   // Settings are waited for only before the player first opens. Opened offline on the
   // defaults, the settings read that starts on reconnect (pending, now fetching) must
@@ -56,7 +60,6 @@ export function FreePracticePage() {
             </p>
           )}
           <MetronomePanel
-            key={user.id}
             initialOptions={
               settings.data ? playerOptionsFromSettings(settings.data) : DEFAULT_PLAYER_OPTIONS
             }
