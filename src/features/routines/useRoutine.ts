@@ -1,0 +1,90 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useIsMutating } from '@tanstack/react-query';
+import { useSignedInUser } from '@/lib/auth';
+import type { PlayerService } from '@/features/player/PlayerService';
+import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
+import { freeSessionFromRecord, type FreeSession } from '@/features/practice/freeSessions';
+import { isFreeSessionRecord } from '@/features/practice/sessionTracker';
+import {
+  practiceKeys,
+  practiceRows,
+  type FreePractice,
+} from '@/features/freePractice/freePractices';
+import type { PracticeSetting } from '@/features/freePractice/backing';
+import { resolveStep, type PreparedStep, type RoutineStep } from './routine';
+
+interface Inputs {
+  player: PlayerService | null;
+  tracker: PracticeTracker;
+  setting: PracticeSetting;
+  list: readonly FreePractice[];
+  rows: readonly FreeSession[];
+  ready: boolean;
+  apply: (practiceId: string | null, setting: PracticeSetting) => void;
+}
+
+export interface RoutineRun {
+  index: number;
+  step: RoutineStep;
+  prepared: PreparedStep | null;
+  startMs: number;
+  restart: number;
+}
+
+/** Every transition except Repeat stops the outgoing source before changing the controls. */
+export function useRoutine({ player, tracker, setting, list, rows, ready, apply }: Inputs) {
+  const [steps, setSteps] = useState<readonly RoutineStep[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [run, setRun] = useState<RoutineRun | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const restoring = useRef(false);
+  const { id } = useSignedInUser();
+  const saving = useIsMutating({ mutationKey: practiceKeys.writes(id) }) > 0;
+  useLayoutEffect(() => {
+    if (restoring.current && !editing && !run) {
+      restoring.current = false;
+      trigger.current?.focus();
+    }
+  }, [editing, run]);
+
+  function close() {
+    restoring.current = true;
+    setEditing(false);
+  }
+  function end() {
+    player?.stopForStep();
+    setRun(null);
+    close();
+  }
+
+  function enter(index: number, replacement?: RoutineStep) {
+    const step = replacement ?? steps[index];
+    if (!step || saving) return;
+    // The last setting can be in the tracker, mutation queue or database on two quick presses.
+    const ending = tracker.endingFreeSession();
+    const pending = tracker.waiting.filter(isFreeSessionRecord).map(freeSessionFromRecord);
+    if (ending) pending.push(ending);
+    const history = practiceRows([...rows], pending);
+    const practice = list.find((p) => p.id === step.practiceId);
+    const prepared =
+      step.practiceId && !practice ? null : resolveStep(step, history, setting, ready);
+    const startMs = tracker.eligibleMs();
+    player?.stopForStep();
+    if (prepared) apply(step.practiceId, prepared.setting);
+    setEditing(false);
+    setRun({
+      index,
+      step: { ...step, label: practice?.name ?? step.label },
+      prepared,
+      startMs,
+      restart: 0,
+    });
+  }
+
+  function repeat() {
+    if (!run?.prepared || run.step.minutes === null) return;
+    setRun({ ...run, startMs: tracker.eligibleMs(), restart: run.restart + 1 });
+  }
+
+  return { steps, setSteps, editing, setEditing, trigger, saving, run, enter, end, close, repeat };
+}

@@ -286,8 +286,8 @@ export class PlayerService {
   /** The loaded score's track names, by index; empty until it has loaded. */
   private trackNames: readonly string[] = [];
   private trackPlayback: readonly TrackPlayback[] = [];
-  /** Until a new engine start, even a late worker reply cannot undo Reveal. */
-  private revealPaused = false;
+  /** Until a new engine start, even a late worker reply cannot undo Reveal or a routine step change. */
+  private holdingPlayback = false;
   /** The engine was last sent Drums only's mutes, which it keeps until every track is sent again. */
   private engineHoldsDrumsOnly = false;
   private soundFontRequested = false;
@@ -341,7 +341,7 @@ export class PlayerService {
     this.pendingSeek = null;
     this.trackNames = [];
     this.trackPlayback = [];
-    this.revealPaused = false;
+    this.holdingPlayback = false;
     this.update({
       status: 'loading',
       error: null,
@@ -418,11 +418,23 @@ export class PlayerService {
    * the worker answers. Send the pause even then, before changing the mix.
    */
   pauseForReveal(): void {
+    this.holdPlayback(false);
+  }
+
+  /** Routine handoff. Rewind and reject pending starts until the drummer presses Play. */
+  stopForStep(): void {
+    this.holdPlayback(true);
+  }
+
+  private holdPlayback(rewind: boolean): void {
     if (this.disposed || !this.isLoaded()) return;
     this.haltRequested = true;
-    this.revealPaused = true;
+    this.holdingPlayback = true;
     this.stopCountInClicks();
-    this.engine.pause();
+    if (rewind) {
+      this.pendingSeek = null;
+      this.engine.stop();
+    } else this.engine.pause();
     this.update({ status: 'ready', countIn: null });
     this.wakeLock.setActive(false);
   }
@@ -830,7 +842,7 @@ export class PlayerService {
       if (this.disposed) return;
       if (this.snapshot.status === 'error') return;
       if (this.snapshot.status === 'loading' && !playing) return;
-      if (playing && this.revealPaused) {
+      if (playing && this.holdingPlayback) {
         this.engine.pause();
         return;
       }
@@ -845,7 +857,7 @@ export class PlayerService {
       this.wakeLock.setActive(playing);
     });
     engine.on('position', ({ tick, seek }) => {
-      if (this.revealPaused && !seek) return;
+      if (this.holdingPlayback && !seek) return;
       if (this.disposed || this.isOutsideRange(tick) || this.isStaleAfterSeek(tick)) return;
       this.lastTick = tick;
       const barIndex = barIndexAtTick(this.bars, tick);
@@ -1002,7 +1014,7 @@ export class PlayerService {
 
   /** Every engine.play() goes through here. */
   private startEngine(): void {
-    this.revealPaused = false;
+    this.holdingPlayback = false;
     this.playCalledOff = false;
     this.engine.play();
   }

@@ -45,14 +45,17 @@ export function backingSetting(groove: Groove, history: readonly FreeSession[]):
   return { groove, meter: groove.meter, bpm: limitTempo(saved?.bpm ?? groove.bpm, groove) };
 }
 
-export function clickSetting(history: readonly FreeSession[]): FreeSetting {
-  const row = history.find(
-    (s) =>
-      !s.groove ||
-      (s.last_click_bpm != null &&
-        s.last_click_beats_per_bar != null &&
-        s.last_click_beat_unit != null),
+export function hasClick(s: FreeSession) {
+  return (
+    !s.groove ||
+    (s.last_click_bpm != null &&
+      s.last_click_beats_per_bar != null &&
+      s.last_click_beat_unit != null)
   );
+}
+
+export function clickSetting(history: readonly FreeSession[]): FreeSetting {
+  const row = history.find(hasClick);
   return row ? recallSetting(row) : DEFAULT_FREE_SETTING;
 }
 

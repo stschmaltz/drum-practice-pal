@@ -3026,3 +3026,127 @@ describe('switching backing without replacing the player', () => {
     expect(logged()[0]).toMatchObject({ groove: 'swing', duration_seconds: 60, bpm: 140 });
   });
 });
+
+describe('Timed routines', () => {
+  const show = (name: string) => fireEvent.click(step(name));
+  function addFive() {
+    show('Routines');
+    show('Add current');
+    fireEvent.click(screen.getByText('5 min'));
+  }
+
+  it('freezes at one second, lets the phrase finish, and keeps Repeat in one session', async () => {
+    const { play, pause, seconds, engine } = await openPage();
+    addFive();
+    show('Start');
+    expect(screen.getByRole('timer')).toHaveTextContent('5:00');
+    await play();
+    seconds(299);
+    await pause();
+    asleep(20);
+    await waitFor(() => expect(screen.getByRole('timer')).toHaveTextContent('0:01'));
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 299 });
+    await play();
+    seconds(1);
+    await waitFor(() => expect(screen.getByRole('timer')).toHaveTextContent('Time up'));
+    expect(playButton()).toHaveTextContent('Pause');
+    expect(logged()).toHaveLength(1);
+    show('Repeat');
+    expect(screen.getByRole('timer')).toHaveTextContent('5:00');
+    expect(playButton()).toHaveTextContent('Pause');
+    seconds(40);
+    show('End');
+    expect(engine.stop).toHaveBeenCalled();
+    await waitFor(() => expect(logged()).toHaveLength(2));
+    expect(logged()[1]).toMatchObject({ duration_seconds: 41 });
+  });
+
+  it('uses eligible playback including short intervals, never a muted minute or stopped time', async () => {
+    const { play, pause, seconds } = await openPage();
+    addFive();
+    show('Start');
+    await play();
+    seconds(10);
+    await pause();
+    asleep(60);
+    await play();
+    setVolume(0);
+    seconds(60);
+    setVolume(80);
+    seconds(21);
+    await pause();
+    await waitFor(() => expect(screen.getByRole('timer')).toHaveTextContent('4:29'));
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 31, bpm: 120 });
+  });
+
+  it('does not play the previous practice if the selected name disappears', async () => {
+    serve({
+      practices: [
+        { id: 'a', name: 'Doubles' },
+        { id: 'b', name: 'Singles' },
+      ],
+    });
+    const { queryClient, engine } = await openPage();
+    show('Doubles');
+    addFive();
+    show('Close');
+    show('Singles');
+    queryClient.setQueryData(practiceKeys.list(USER), [{ id: 'b', name: 'Singles' }]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Doubles' })).toBeNull());
+    show('Routines');
+    show('Start');
+    expect(screen.getByText('This practice is unavailable.')).toBeVisible();
+    fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
+    await settle();
+    expect(engine.play).not.toHaveBeenCalled();
+    show('Use unnamed');
+    expect(screen.getByRole('timer')).toHaveTextContent('5:00');
+    expect(playButton()).toBeEnabled();
+  });
+
+  it('requires an explicit fallback when the backing is unavailable', async () => {
+    const { user, queryClient } = await openPage();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Backing' }), 'rock');
+    addFive();
+    show('Add current');
+    queryClient.setQueryData(sessionKeys.grooves(USER), false);
+    await settle();
+    show('Start');
+    expect(screen.getByText('This backing is unavailable.')).toBeVisible();
+    expect(playButton()).toBeDisabled();
+    show('Skip');
+    show('Click only');
+    expect(screen.getByRole('timer')).toHaveTextContent('Untimed');
+    expect(playButton()).toBeEnabled();
+    await settle();
+    expect(logged()).toHaveLength(0);
+  });
+
+  it('keeps the last played click on immediate advance and rejects a stale start', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    const { play, seconds, answer, engine } = await openPage();
+    show('Doubles');
+    addFive();
+    show('Add current');
+    show('Start');
+    show('Faster by 5 BPM');
+    await play();
+    seconds(31);
+    show('Next');
+    expect(screen.getByRole('timer')).toHaveTextContent('Untimed');
+    expect(bpm()).toHaveTextContent('125');
+    answer(true);
+    expect(playButton()).toHaveTextContent('Play');
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    show('Previous');
+    show('Next');
+    show('End');
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    await settle();
+    expect(logged()).toEqual([
+      expect.objectContaining({ practice_id: 'a', duration_seconds: 31, last_click_bpm: 125 }),
+    ]);
+  });
+});

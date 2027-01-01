@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { OverflowMenu } from '@/components/OverflowMenu';
 import {
@@ -30,12 +30,13 @@ const suggestions = [
 ];
 
 interface Props {
+  routines?: ReactNode;
   list: FreePractice[];
   active: FreePractice | null;
   choose: (id: string | null, naming: boolean) => void;
 }
 
-export function PracticePicker({ list, active, choose }: Props) {
+export function PracticePicker({ list, active, choose, routines }: Props) {
   const online = useOnline();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [editingId, setEditingId] = useState<string>();
@@ -120,8 +121,10 @@ export function PracticePicker({ list, active, choose }: Props) {
   if ((panel === 'rename' || panel === 'delete') && editingId !== active?.id) setPanel(null);
   return (
     <div ref={region} role="group" aria-label="Working on" className="min-w-0 text-sm">
-      <div className="flex items-center gap-1">
-        <span className={`${smallHeadingClass} mr-auto max-[24rem]:sr-only`}>Working on</span>
+      <div className="flex flex-wrap items-center gap-1">
+        {routines || (
+          <span className={`${smallHeadingClass} mr-auto max-[24rem]:sr-only`}>Working on</span>
+        )}
         <button
           type="button"
           className={active ? quietButtonClass : quietPressedButtonClass}

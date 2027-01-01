@@ -1,0 +1,181 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  buttonClass,
+  cardClass,
+  focusRing,
+  quietButtonClass,
+  inputClass,
+} from '@/components/styles';
+import { grooveLabel } from '@/features/freePractice/backing';
+import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
+import { GROOVES } from '@/features/freePractice/grooves/catalogue';
+import { timerLabel } from './routine';
+import type { RoutineRun, useRoutine } from './useRoutine';
+
+type Routine = ReturnType<typeof useRoutine>;
+
+interface Props {
+  routine: Routine;
+  run: RoutineRun;
+  eligibleMs: () => number;
+  running: boolean;
+  ready: boolean;
+  bpm: number;
+  name: string | null;
+}
+
+export function RoutineRunner({ routine, run, eligibleMs, running, ready, bpm, name }: Props) {
+  const { index, step, prepared } = run;
+  const next = routine.steps[index + 1];
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [step]);
+  const missingPractice = !!step.practiceId && !name;
+  return (
+    <section aria-label="Current step" className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}>
+      <div className="flex items-start justify-between gap-2">
+        <h2
+          className={`${focusRing} min-w-0 font-semibold wrap-anywhere`}
+          tabIndex={-1}
+          ref={heading}
+        >
+          {index + 1}/{routine.steps.length} · {name ?? (prepared ? 'Just practising' : step.label)}
+          {step.grooveKey && ' · ' + grooveLabel(step.grooveKey)}
+        </h2>
+        {prepared && (
+          <StepTime
+            key={step.id + ':' + run.restart}
+            run={run}
+            eligibleMs={eligibleMs}
+            running={running}
+          />
+        )}
+      </div>
+      {prepared ? (
+        <p className="text-ink-soft">
+          {meterLabel(prepared.setting.meter)} ·{' '}
+          {prepared.setting.bpm === bpm ? prepared.source : 'Adjusted'} · {bpm} BPM
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-1">
+          {missingPractice ? (
+            <>
+              <p>This practice is unavailable.</p>
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() =>
+                  routine.enter(index, { ...step, practiceId: null, label: 'Just practising' })
+                }
+              >
+                Use unnamed
+              </button>
+            </>
+          ) : (
+            <>
+              <p>This backing is unavailable.</p>
+              {ready && (
+                <select
+                  aria-label="Choose backing"
+                  className={inputClass}
+                  value=""
+                  onChange={(e) =>
+                    routine.enter(index, { ...step, grooveKey: e.currentTarget.value })
+                  }
+                >
+                  <option disabled value="">
+                    Choose backing
+                  </option>
+                  {GROOVES.map((g) => (
+                    <option key={g.key} value={g.key}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() =>
+                  routine.enter(index, { ...step, grooveKey: null, meter: DEFAULT_FREE_METER })
+                }
+              >
+                Click only
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {step.cue && (
+        <p
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation();
+          }}
+          className={`${focusRing} max-h-20 overflow-auto text-base wrap-anywhere whitespace-pre-wrap`}
+        >
+          {step.cue}
+        </p>
+      )}
+      {next && (
+        <p className="text-ink-soft wrap-anywhere">
+          Next: {next.label}
+          {next.grooveKey && ' · ' + grooveLabel(next.grooveKey)}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <button
+          type="button"
+          className={`${quietButtonClass} px-2!`}
+          disabled={!index}
+          onClick={() => routine.enter(index - 1)}
+        >
+          Previous
+        </button>
+        {prepared && step.minutes !== null && (
+          <button type="button" className={`${quietButtonClass} px-2!`} onClick={routine.repeat}>
+            Repeat
+          </button>
+        )}
+        {next && (
+          <button
+            type="button"
+            className={`${buttonClass} text-sm`}
+            onClick={() => routine.enter(index + 1)}
+          >
+            {prepared ? 'Next' : 'Skip'}
+          </button>
+        )}
+        <button type="button" className={`${quietButtonClass} px-2!`} onClick={routine.end}>
+          End
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** The interval only redraws the clock. The tracker owns eligibility and the quiet end has no action. */
+function StepTime({ run, eligibleMs, running }: Pick<Props, 'run' | 'eligibleMs' | 'running'>) {
+  const { minutes } = run.step;
+  const [label, setLabel] = useState(() => timerLabel(minutes, 0));
+  useEffect(() => {
+    if (minutes === null) return;
+    const read = () => setLabel(timerLabel(minutes, eligibleMs() - run.startMs));
+    read();
+    if (!running) return;
+    const timer = window.setInterval(read, 250);
+    return () => window.clearInterval(timer);
+  }, [eligibleMs, minutes, run.startMs, running]);
+  return (
+    <div className="shrink-0 font-semibold tabular-nums">
+      <span role="timer" className={label === 'Time up' ? 'text-lg text-brand' : 'text-lg'}>
+        {label}
+      </span>
+      <span className="sr-only" role="status">
+        {label === 'Time up' ? 'Time up. Keep playing or move on.' : ''}
+      </span>
+    </div>
+  );
+}

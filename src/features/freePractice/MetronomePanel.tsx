@@ -1,4 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { buttonClass } from '@/components/styles';
+import { RoutineDraft } from '@/features/routines/RoutineDraft';
+import { RoutineRunner } from '@/features/routines/RoutineRunner';
+import { useRoutine } from '@/features/routines/useRoutine';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { canChangeOptions, canPlay } from '@/features/player/controlGates';
@@ -88,8 +92,24 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
     countsUntil,
   });
 
+  const routine = useRoutine({
+    player,
+    tracker,
+    setting,
+    list,
+    rows,
+    ready,
+    apply(id, next) {
+      taps.current = [];
+      setSelection({ id, naming: false });
+      setChosen(next);
+      setIdlePaused(false);
+    },
+  });
+  const { run } = routine;
+  const blocked = !!run && !run.prepared;
   const running = isRunning(snapshot.status);
-  const optionsOff = !canChangeOptions(player, snapshot);
+  const optionsOff = blocked || !canChangeOptions(player, snapshot);
   const beat = useClickBeat(player, !groove && snapshot.status === 'playing', beatsPerBar);
 
   /**
@@ -98,7 +118,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
    * presses before a render add up. The page's setting is its own from here.
    */
   const changeSetting = (change: (setting: PracticeSetting) => PracticeSetting) => {
-    if (!player || !canChangeOptions(player, player.getSnapshot())) return;
+    if (blocked || !player || !canChangeOptions(player, player.getSnapshot())) return;
     setSelection((current) => current ?? { id: active?.id ?? null, naming: false });
     setChosen((current) => change(current ?? remembered));
   };
@@ -114,7 +134,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
    * straight from the press with nothing awaited: iOS starts audio only there.
    */
   const togglePlay = () => {
-    if (!player) return;
+    if (!player || blocked) return;
     const now = player.getSnapshot();
     if (!canPlay(player, now)) return;
     if (isRunning(now.status)) {
@@ -137,7 +157,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   // A key's change is said: focus is rarely on the stepper when an arrow is pressed.
   const [announcement, setAnnouncement] = useState(NOTHING_SAID);
   const stepTempo = (direction: 1 | -1) => {
-    if (!player || !canChangeOptions(player, player.getSnapshot())) return;
+    if (blocked || !player || !canChangeOptions(player, player.getSnapshot())) return;
     const next = limitTempo(shownBpm.current + direction * BPM_STEP, groove);
     if (next === shownBpm.current) return;
     shownBpm.current = next;
@@ -145,7 +165,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
     setAnnouncement((last) => saying(last, `${next} BPM`));
   };
   function toggleMetronome() {
-    if (!player || !groove || !canChangeOptions(player, player.getSnapshot())) return;
+    if (blocked || !player || !groove || !canChangeOptions(player, player.getSnapshot())) return;
     const on = !player.getSnapshot().metronomeOn;
     player.setMetronomeOn(on);
     setAnnouncement((last) => saying(last, on ? 'Metronome on' : 'Metronome off'));
@@ -192,13 +212,55 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   // Said where today's line is while it applies: the beat display runs, and nothing is counted.
   const uncounted = snapshot.status === 'playing' && silent;
 
+  const trigger = !routine.editing && (
+    <button
+      className={`${buttonClass} mr-auto px-1! text-sm`}
+      type="button"
+      ref={routine.trigger}
+      onClick={() => routine.setEditing(true)}
+    >
+      Routines
+    </button>
+  );
   return (
     <section
       aria-label="Metronome"
       className={`flex flex-1 flex-col ${stackGapClass} short:grid short:flex-none short:grid-cols-2 short:items-center short:gap-x-6 short:gap-y-0.5`}
     >
       <div className="short:col-start-1 short:row-start-1">
-        {practices.data && <PracticePicker list={list} active={active} choose={choose} />}
+        {run ? (
+          <RoutineRunner
+            routine={routine}
+            run={run}
+            eligibleMs={tracker.eligibleMs}
+            ready={ready}
+            bpm={bpm}
+            name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
+            running={running}
+          />
+        ) : practices.data ? (
+          <PracticePicker list={list} active={active} choose={choose} routines={trigger} />
+        ) : (
+          trigger
+        )}
+        {routine.editing && (
+          <RoutineDraft
+            steps={routine.steps}
+            current={{
+              practiceId: active?.id ?? null,
+              label: active?.name ?? 'Just practising',
+              meter,
+              grooveKey: groove?.key ?? null,
+              suggestedBpm: groove ? null : bpm,
+              minutes: null,
+              cue: '',
+            }}
+            onChange={routine.setSteps}
+            onStart={() => routine.enter(0)}
+            startDisabled={routine.saving}
+            onClose={routine.close}
+          />
+        )}
         {practices.isLoadingError && (
           <LoadErrorAlert compact onRetry={() => void practices.refetch()}>
             Couldn't load practices.
@@ -207,7 +269,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
       </div>
       {/* At the top: the controls below stay in reach (freeLayout.ts). */}
       <StatusRows
-        className="short:col-span-2 short:row-start-5"
+        className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none' : ''}`}
         today={today}
         uncounted={uncounted}
         withBand={!!groove}
@@ -218,7 +280,9 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
 
       {/* What the window has to spare goes above the beat, so it and the controls under it sit
           at the window's foot: the app's banner, when it comes, takes its room from here. */}
-      <div className="flex min-w-0 flex-1 flex-col items-center justify-end gap-2 short:col-start-1 short:row-start-2">
+      <div
+        className={`flex min-w-0 flex-1 flex-col items-center justify-end gap-2 short:col-start-1 short:row-start-2 ${run ? 'order-2 short:order-none' : ''}`}
+      >
         {snapshot.status === 'error' && snapshot.error && (
           <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
         )}
@@ -226,9 +290,9 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
           scrollRef={scrollRef}
           scoreRef={scoreRef}
           snapshot={snapshot}
-          visible={!!groove}
+          visible={!!groove && !blocked}
         />
-        {groove ? (
+        {blocked ? null : groove ? (
           <p className="text-center text-sm text-ink-soft">
             {groove.name} · {groove.bars} bars · {beatUnit === 8 ? 'Eighth' : 'Quarter'} note click
           </p>
@@ -237,25 +301,31 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         )}
       </div>
 
-      <MeterChoice
-        className="short:col-span-2 short:row-start-3"
-        meter={meter}
-        disabled={optionsOff || !!groove}
-        fixed={!!groove}
-        onChange={(next) =>
-          changeSetting((current) => (current.groove ? current : { ...current, meter: next }))
-        }
-      />
+      {!run && (
+        <MeterChoice
+          className="short:col-span-2 short:row-start-3"
+          meter={meter}
+          disabled={optionsOff || !!groove}
+          fixed={!!groove}
+          onChange={(next) =>
+            changeSetting((current) => (current.groove ? current : { ...current, meter: next }))
+          }
+        />
+      )}
 
       <div
         className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-span-2 short:row-start-1`}
       >
-        <BpmStepper groove={groove} bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
-        {active && <PracticeHistory key={active.id} rows={history} />}
+        {!blocked && (
+          <BpmStepper groove={groove} bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
+        )}
+        {!run && active && <PracticeHistory key={active.id} rows={history} />}
         <TapAndPlay
           player={player}
           snapshot={snapshot}
           tapDisabled={optionsOff}
+          fixed={!!run}
+          blocked={blocked}
           groove={groove}
           ready={ready}
           onBacking={chooseBacking}
@@ -266,7 +336,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
       </div>
 
       <VolumeAndSounds
-        className="short:col-span-2 short:row-start-4"
+        className="order-4 short:col-span-2 short:row-start-4 short:order-none"
         player={player}
         snapshot={snapshot}
         disabled={optionsOff}

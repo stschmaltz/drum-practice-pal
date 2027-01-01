@@ -361,6 +361,11 @@ From 23 QA fix round 1. Any other screen that must be one window copies this: `f
 - A client waiting for schema keeps the old unnamed path. Check specifically for missing schema, never treat denied access as absence. Keep legacy writes valid and test both orders locally.
 - The picker comes before the metronome status rows. The tighter gaps and beat number in `freeLayout.ts` and `src/index.css` keep the unnamed click in one window. Expanded choices and history may scroll.
 
+### Timed routines (Unit 27)
+
+- `useRoutine` owns the visit-only draft and run inside the signed-in user's metronome. A step ID identifies one occurrence. Its practice ID and backing key resolve independently on entry. `resolveStep` keeps the chosen click meter and reads actual click history ahead of a suggestion. Include the tracker's qualifying `endingFreeSession()` and pending rows when advancing before a save completes.
+- `stopForStep()` cancels pending starts and rewinds before switching the setup. Only Play releases the hold. The runner reads `eligibleMs()` from the tracker, including short discarded sessions and the current interval. Its redraw interval never advances playback, writes practice or switches steps. Repeat only changes the baseline.
+
 ## Keyboard shortcuts and focus (from Unit 10)
 
 - Keys are pure rules in `src/features/shortcuts/shortcuts.ts`: `KEY_BINDINGS` (key to action), `resolveShortcut(press, { focus, helpOpen, characterKeys })` and the input guard `focusKindOf(element)` (text fields, selects and contenteditable take every key; a range slider its arrows and page keys; buttons none, so Space is play/pause wherever focus is and Enter still presses a button). A screen's `keydown` listener asks it through `focusKindOfTarget(event.target)` (`keyTarget.ts`, which reads the element off the DOM, so `shortcuts.ts` stays free of it): `useSongShortcuts` and `useFreePracticeShortcuts` both do, and so does the next screen with keys of its own. Ctrl, Cmd, Alt and Shift (except `?`) are the browser's. The overlay's rows come from the same bindings (`shortcutHelp()`); a new shortcut is a binding, a help row and a case in `useSongShortcuts`, and the tests fail if the row is missing.

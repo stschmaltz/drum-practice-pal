@@ -225,6 +225,8 @@ export function TapAndPlay({
   player,
   snapshot,
   tapDisabled,
+  fixed,
+  blocked,
   onTap,
   onTogglePlay,
   onOpenShortcuts,
@@ -236,6 +238,8 @@ export function TapAndPlay({
   ready: boolean;
   onBacking: (key: string) => void;
   tapDisabled: boolean;
+  fixed?: boolean;
+  blocked?: boolean;
   onTap: () => void;
   /** The page's own Play/Pause: Space calls the same function. */
   onTogglePlay: () => void;
@@ -252,9 +256,21 @@ export function TapAndPlay({
       >
         Tap
       </button>
-      <PlayPauseButton player={player} snapshot={snapshot} round onToggle={onTogglePlay} />
+      <PlayPauseButton
+        player={blocked ? null : player}
+        snapshot={snapshot}
+        round
+        onToggle={onTogglePlay}
+      />
       <div className="flex min-w-min items-center justify-end gap-1 max-md:-ml-4">
-        <BackingChoice groove={groove} ready={ready} disabled={tapDisabled} onChange={onBacking} />
+        {!fixed && (
+          <BackingChoice
+            groove={groove}
+            ready={ready}
+            disabled={tapDisabled}
+            onChange={onBacking}
+          />
+        )}
         <button
           type="button"
           className={`${quietButtonClass} size-touch shrink-0 px-0!`}
