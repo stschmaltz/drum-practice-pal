@@ -17,6 +17,7 @@
   - Parts add up to their total. What has no name goes under "Other".
   - Nothing is said that only restates one day: no comparison with an empty period, no weekly streak of one week, no records before the second day.
   - A record stands until it is beaten.
+  - A calendar starts at the first practice day, with no empty squares before it: they would read as days missed (Shane, 2027-01-01).
 - Days are local calendar days: step them with `addDays`, never by 24 hours. Screens take `now` from `useToday()`.
 - Weeks start on the account's day. Every function counted in calendar weeks takes `weekStartsOn` with no default, and a screen says nothing in weeks until `useWeekStart()` has an answer.
 - Each kind of number has one writer in `statLabels.ts`, and each date one in `dateLabels.ts`. Copy is English whatever the browser's language (`COPY_LOCALE`): never a bare `toLocaleString()` or `Intl` with no locale.
