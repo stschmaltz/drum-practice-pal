@@ -75,3 +75,20 @@ The phone regression first failed on the original list. Two identically named pl
 Extracted the saved list from the draft editor in `RoutineLibrary.tsx`. The editor still owns the confirmation and the revision selected for deletion. `writeFor` keeps the unchanged-draft retry rule together. In `savedRoutine.ts`, possible hints now travel with their plan IDs when names repeat.
 
 The shared QA baseline and the post-refactor run each passed `npm run check` with 8,636 tests and two skips. All 24 saved-routine browser cases passed before and after across phone, tablet and desktop. No behavior change intended.
+
+## Review
+
+### Inventory
+
+- `useSavedRoutines` and `routinesApi` read every page under the signed-in account, save with `save_routine` and delete by revision. The migration adds owner-scoped routines and steps.
+- `routinePosition`, `AuthProvider` and `unsentWrites` handle local progress, account changes and pending writes. `useRoutine` subscribes to storage events and removes the listener on unmount.
+- `MetronomePanel`, `RoutineLibrary`, `ResumeRoutine` and `RoutineDraft` manage editing, retry, confirmation and restarting. `RoutineRunner`, `useRoutine`, `RoutineRoutes` and `visit` carry playback and recovery between players. No new engine or script.
+
+### Findings
+
+- **State across player replacement.** `src/features/routines/useRoutine.ts:67,145` and `visit.ts:9` carried the draft steps through a song but lost the routine name, revision and write ID. Trying an edit after a lost save response could lead to a second plan. The in-memory visit now carries the editor and last write separately from saved playback. `tests/e2e/saved-routines.spec.ts:432` lost the name before the fix and checks the complete retry payload after End.
+- **State kept per item.** `src/features/routines/RoutineRunner.tsx:69` left the first missing step's picker open after Skip to a second missing step. Recovery now remounts by step ID. `tests/e2e/saved-routines.spec.ts:474` failed to find the second Replace control before the fix and checks that the old picker closes.
+
+### Verification
+
+Both regressions failed on phone before the fixes. The saved, mixed and timed routine suites passed all 72 cases across phone, tablet and desktop. `npm run check` passed with 8,636 tests and two skips. Database tests passed 446 cases, excluding the seed test because the local stack is shared. The physical kit check from QA remains open.

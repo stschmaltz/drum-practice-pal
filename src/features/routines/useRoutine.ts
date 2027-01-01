@@ -64,8 +64,8 @@ export function useRoutine({
     visit?.index === null ? undefined : visit?.saved,
   );
   // Closing the panel keeps the draft, including its retry identity after a lost response.
-  const previousWrite = useRef<RoutineWrite | null>(null);
-  const [editor, setEditor] = useState<RoutineIdentity | null>(null);
+  const previousWrite = useRef<RoutineWrite | null>(visit?.draftEdit?.previousWrite ?? null);
+  const [editor, setEditor] = useState<RoutineIdentity | null>(visit?.draftEdit?.editor ?? null);
   // A second device may rename a target while the draft or next cue is visible.
   const steps = draft.map((step) => {
     const practice = list.find((p) => p.id === step.practiceId);
@@ -143,6 +143,7 @@ export function useRoutine({
       navigation?.move({
         steps: queue,
         saved: owner,
+        draftEdit: !owner && editor ? { editor, previousWrite: previousWrite.current } : undefined,
         index,
         replacement,
         pending: pending.concat(visit?.pending ?? []),

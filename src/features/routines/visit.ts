@@ -1,11 +1,13 @@
 import { createContext, useContext, useState } from 'react';
 import type { FreeSession } from '@/features/practice/freeSessions';
-import type { RoutineIdentity } from './savedRoutine';
+import type { RoutineIdentity, RoutineWrite } from './savedRoutine';
 import type { RoutineStep } from './routine';
 
 export interface RoutineVisit {
   steps: readonly RoutineStep[];
   saved?: RoutineIdentity;
+  /** Trying a draft across players keeps its retry identity without recording a saved run. */
+  draftEdit?: { editor: RoutineIdentity; previousWrite: RoutineWrite | null };
   /** End returns the draft to the metronome without selecting a step. */
   index: number | null;
   replacement?: RoutineStep;

@@ -66,7 +66,7 @@ export function RoutineRunner({
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-1">
-          <StepRecovery run={run} routine={routine} name={name} ready={ready} />
+          <StepRecovery key={step.id} run={run} routine={routine} name={name} ready={ready} />
         </div>
       )}
       {step.cue && (

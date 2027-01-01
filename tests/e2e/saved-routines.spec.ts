@@ -428,3 +428,80 @@ test('a lost save response reuses the same identities, while Duplicate creates a
     { name: 'Only once', revision: 1 },
   ]);
 });
+
+test('trying a mixed draft keeps the edited plan and write identity through End', async ({
+  page,
+  user,
+}) => {
+  await signIn(page, user);
+  await uploadFixture(page, 'multi-track', 'Multi Track');
+  await navLink(page, 'Free practice').click();
+  await press(page, 'Routines');
+  await press(page, 'Add song');
+  await page
+    .getByRole('region', { name: 'Choose a song' })
+    .getByRole('button', { name: /^Multi Track/ })
+    .click();
+  await press(page, 'Whole tab');
+  await press(page, 'Save');
+  await saveAs(page, 'Whole band');
+  await savedButton(page, 'Edit').click();
+  await nameField(page).fill('Edited band');
+  await cues(page).fill('Listen for the pickup');
+  const writes: unknown[] = [];
+  await page.route('**/rest/v1/rpc/save_routine*', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    writes.push(route.request().postDataJSON());
+    if (writes.length > 1) return route.continue();
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort('failed');
+  });
+  await press(page, 'Save routine');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await press(page, 'Start');
+  await expect(current(page)).toContainText('Listen for the pickup');
+  await press(page, 'End');
+  await press(page, 'Routines');
+  await expect(cues(page)).toHaveValue('Listen for the pickup');
+  await expect(nameField(page)).toHaveValue('Edited band');
+  await press(page, 'Save routine');
+  await expect(nameField(page)).toHaveCount(0);
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual(writes[0]);
+  await expect(savedButton(page, 'Edited band')).toHaveCount(1);
+});
+
+test('skipping a missing step closes its replacement picker before the next missing step', async ({
+  page,
+  user,
+}) => {
+  const plan = crypto.randomUUID();
+  const { error } = await admin.from('routines').insert({
+    id: plan,
+    user_id: user.id,
+    name: 'Lost targets',
+    write_id: crypto.randomUUID(),
+  });
+  if (error) throw error;
+  const steps = await admin.from('routine_steps').insert(
+    ['Intro', 'Solo'].map((label, position) => ({
+      id: crypto.randomUUID(),
+      user_id: user.id,
+      routine_id: plan,
+      position,
+      kind: 'loop',
+      label,
+    })),
+  );
+  if (steps.error) throw steps.error;
+  await openFreePractice(page, user);
+  await press(page, 'Routines');
+  await savedButton(page, 'Lost targets').click();
+  await expect(current(page)).toContainText('Intro');
+  await press(page, 'Replace');
+  await expect(current(page).getByRole('region', { name: 'Choose a song' })).toBeVisible();
+  await press(page, 'Skip');
+  await expect(current(page)).toContainText('Solo');
+  await expect(current(page).getByRole('button', { name: 'Replace' })).toBeVisible();
+  await expect(current(page).getByRole('region', { name: 'Choose a song' })).toHaveCount(0);
+});
