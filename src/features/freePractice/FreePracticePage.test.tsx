@@ -6,6 +6,7 @@ import { MemoryRouter, Route } from 'react-router';
 import type { BarTicks } from '@/features/player/barTicks';
 import type { Meter } from '@/features/player/countIn';
 import type { EngineMount } from '@/features/player/playerEngine';
+import { VisitContext, type RoutineVisit } from '@/features/routines/visit';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import type { Settings } from '@/features/settings/settingsForm';
 import {
@@ -3035,6 +3036,45 @@ describe('Timed routines', () => {
     show('Add current');
     fireEvent.click(screen.getByText('5 min'));
   }
+
+  it.each([
+    { suggestedBpm: null, expected: 125 },
+    { suggestedBpm: 95, expected: 95 },
+  ])(
+    'returns to an unnamed click before the outbox loads with suggestion $suggestedBpm',
+    async ({ suggestedBpm, expected }) => {
+      const visit: RoutineVisit = {
+        steps: [
+          {
+            id: 'return',
+            label: 'Just practising',
+            practiceId: null,
+            grooveKey: null,
+            meter: { beatsPerBar: 4, beatUnit: 4 },
+            suggestedBpm,
+            minutes: null,
+            cue: '',
+          },
+        ],
+        index: 0,
+        pending: [{ ...freeRow({ bpm: 125, practice_id: null }), kind: 'free' }],
+      };
+      renderRoutes(
+        <Route
+          path="/practice"
+          element={
+            <VisitContext value={{ visit, move: vi.fn() }}>
+              <FreePracticePage />
+            </VisitContext>
+          }
+        />,
+        { path: '/practice' },
+      );
+      const current = await screen.findByRole('region', { name: 'Current step' });
+      expect(bpm()).toHaveTextContent(String(expected));
+      expect(current).toHaveTextContent('4/4');
+    },
+  );
 
   it('waits for the next account settings before opening a new player', async () => {
     const Wrapper = wrapperFor(testQueryClient());

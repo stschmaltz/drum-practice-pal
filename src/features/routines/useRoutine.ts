@@ -34,11 +34,11 @@ export interface RoutineRun {
 }
 
 /** A new step can start before the previous click enters the outbox or finishes saving. */
-function pendingFreeSessions(tracker: PracticeTracker, carried: readonly FreeSession[] = []) {
+function pendingFreeSessions(tracker: PracticeTracker) {
   const ending = tracker.endingFreeSession();
   const pending = tracker.waiting.filter(isFreeSessionRecord).map(freeSessionFromRecord);
   if (ending) pending.push(ending);
-  return pending.concat(carried);
+  return pending;
 }
 
 /** Every transition except Repeat stops the outgoing source before changing the controls. */
@@ -95,10 +95,15 @@ export function useRoutine({
   function enter(index: number, replacement?: RoutineStep) {
     const step = replacement ?? steps[index];
     if (!step || saving) return;
-    const pending = pendingFreeSessions(tracker, visit?.pending);
+    const pending = pendingFreeSessions(tracker);
     if (step.song) {
       player?.stopForStep();
-      navigation?.move({ steps, index, replacement, pending });
+      navigation?.move({
+        steps,
+        index,
+        replacement,
+        pending: pending.concat(visit?.pending ?? []),
+      });
       return;
     }
     const history = practiceRows([...rows], pending);

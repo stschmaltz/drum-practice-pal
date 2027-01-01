@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { buttonClass } from '@/components/styles';
 import { RoutineDraft } from '@/features/routines/RoutineDraft';
 import { RoutineRunner } from '@/features/routines/RoutineRunner';
+import { useRoutineVisit } from '@/features/routines/visit';
 import { useRoutine } from '@/features/routines/useRoutine';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
@@ -58,7 +59,10 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   const sessions = useAllSessions();
   const practices = useFreePractices();
   const queued = useQueuedPractices();
-  const rows = practiceRows(sessions.data, queued);
+  // An unnamed step without a suggestion takes the current click on its first render.
+  // Its last session may still be travelling to the outbox when the song ends.
+  const carried = useRoutineVisit()?.visit?.pending;
+  const rows = practiceRows(sessions.data, carried ? queued.concat(carried) : queued);
   const list = recentPractices(practices.data ?? [], rows);
   const [selection, setSelection] = useState<{ id: string | null; naming: boolean } | null>(null);
   const selectedId = selection ? selection.id : rows[0]?.practice_id;
