@@ -89,3 +89,57 @@ test('from Songs, choose a later block in a prepared month and resume it after l
   await expect(page.getByRole('button', { name: 'Routines' })).toBeFocused();
   expect(await freeSessionsOf(user)).toEqual([]);
 });
+
+test('build and reopen a three-minute pad warm-up followed by untimed practice with an empty library', async ({
+  page,
+  user,
+}) => {
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const draft = page.getByRole('region', { name: 'Routine draft' });
+  const cues = draft.getByLabel('Instruction (optional)');
+  const warmUp = 'Let each stick rebound freely.';
+  const explore = 'Improvise accents over the same pulse.';
+  const name = 'Pad before rehearsal';
+  await signIn(page, user);
+  await page.getByRole('link', { name: 'Free practice', exact: true }).click();
+  await press('Routines');
+  await press('Add current');
+  const duration = draft.getByRole('combobox', { name: 'Other duration in minutes' });
+  await duration.selectOption('3');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  );
+  await cues.fill(warmUp);
+  await press('Duplicate');
+  const second = draft.getByRole('listitem').last();
+  await second.getByText('Untimed', { exact: true }).click();
+  await cues.last().fill(explore);
+  await press('Save');
+  await page.getByRole('textbox', { name: 'Routine name' }).fill(name);
+  await press('Save routine');
+  await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+
+  // Start from the saved copy, with no draft left in memory.
+  await page.goto('/');
+  await page.getByRole('link', { name: /Start a session/ }).click();
+  await press(name);
+  const current = page.getByRole('region', { name: 'Current step' });
+  const play = page.getByRole('button', { name: 'Play', exact: true });
+  const timer = current.getByRole('timer');
+  async function ready(cue: string, time: string) {
+    await expect(play).toBeEnabled({ timeout: 15_000 });
+    await expect(timer).toHaveText(time);
+    for (const item of [current.getByText(cue, { exact: true }), timer, play]) {
+      await expect(item).toBeInViewport({ ratio: 1 });
+      expect(await clearOfTabs(item)).toBe(true);
+    }
+  }
+  await ready(warmUp, '3:00');
+  await press('Play');
+  await expect(timer).toHaveText(/^2:5\d$/, { timeout: 10_000 });
+  await press('Next');
+  await ready(explore, 'Untimed');
+  await press('End');
+  await expect(page.getByRole('button', { name: 'Routines' })).toBeFocused();
+  expect(await freeSessionsOf(user)).toEqual([]);
+});
