@@ -49,6 +49,15 @@ describe('extractSongMetadata', () => {
     expect(nothing.ok && nothing.metadata.title).toBe('Untitled');
   });
 
+  it('takes the tab’s own notes out of the title, from the score or the file name', () => {
+    const titleOf = (title: string, fileName: string) => {
+      const result = extractSongMetadata(score({ title, artist: 'Weezer' }), fileName);
+      return result.ok && result.metadata.title;
+    };
+    expect(titleOf('BUDDY HOLLY - Standard Tuning', 'x.gp')).toBe('Buddy Holly');
+    expect(titleOf('', 'Weezer - Undone (Drop D).gp')).toBe('Undone');
+  });
+
   it('refuses an empty score, which is what alphaTab makes of junk bytes', () => {
     expect(extractSongMetadata(score({ masterBars: [] }), 'x.gp')).toEqual({
       ok: false,
