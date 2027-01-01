@@ -1,0 +1,27 @@
+# 31 One riff, three feels
+
+## Build
+
+### Walk-through before coding
+
+- A drummer with a song can go straight to the chart. The exercise is optional, one tap from Free practice and another for Play.
+- With no songs, practices or history, jump straight to the return or stay on one feel. There is no setup, timer, required name or rating.
+- Offline after the app and backing capability have loaded, the band is bundled and saved copies use the routine cache. If the backing is unavailable, choose Click only or another available groove explicitly. No automatic substitution.
+
+### Decisions and files
+
+- One starter in `MetronomePanel` beside Routines keeps choice with the drummer (principle 2). `PracticePicker` makes room on small screens. `riff.ts` supplies ordinary untimed steps with distinct IDs. Unit 25's eight-bar Funk in E at 96 BPM already has the same bass and harmony across passes and a closing run back to one. No new score or recording.
+- `useRoutine` keeps a disposable queue separate from unfinished edits. `RoutineRunner` offers a feel picker and Repeat. Each transition stops first. Reusing a backing resets the guide mute and consecutive unnamed steps on that backing carry the current BPM, including saved copies. The regular tracker decides whether anything counted (principle 1).
+- Save as routine writes a normal copy under the exercise name. Rename, edit and resume from Routines. The starter never grades the drummer or infers a live cue.
+
+### Async windows and inputs
+
+- The routine list can load while playing, moving between feels or ending. Only Save needs a writable library. A missing backing blocks Play, even by keyboard, until explicit recovery.
+- Save uses one immutable plan and write ID per run. Pending writes lock another save and editors. Jump, Play, Repeat and End remain available, with no change to the sent plan. The result is scoped to its plan ID and account. After End see Routines for the result. On failure retry within the same run. Offline copies remain playable.
+- No new playback timers. The existing step stop cancels count-in and playback before the next instruction. A late session acknowledgement cannot start a pass or set its speed.
+
+### Verification
+
+- `riff.test.ts` initially failed on the missing module. It checks identities and the catalogue. `FreePracticePage.test.tsx` covers recovery, draft preservation and no time for reading. `tests/e2e/riff.spec.ts` covers the band, jump, tempo, guide reset and offline reload.
+- `npm run check` passed with 8,683 tests and two skips. Playwright passed all nine exercise cases across phone, tablet and desktop plus the seven phone layout tests. The first layout run exposed extra wrapping offline at 360 × 640 and scrolling at 844 × 390. Tighter padding and a shorter offline label resolved both. `AGENTS.md` documents how Repeat and tempo carry work.
+- At the kit try click only, then band only, then mute both and check the uncounted line. Change BPM, unmute the guide, move to another feel and check for silence until Play. Save and edit a copy. For a live rehearsal leave the app stopped, let a guitarist stretch the phrase and signal the return. Can the drummer change feel and lift the chorus without watching the screen? This remains a human check (bet 15). Outside practice stays separate.

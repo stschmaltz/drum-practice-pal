@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useIsMutating } from '@tanstack/react-query';
+import { randomUuid } from '@/lib/randomUuid';
+import { makeRiff } from './riff';
 import { useSignedInUser } from '@/lib/auth';
 import type { PlayerService } from '@/features/player/PlayerService';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
@@ -68,13 +70,16 @@ export function useRoutine({
   const [editor, setEditor] = useState<RoutineIdentity | null>(visit?.draftEdit?.editor ?? null);
   // A saved block can have its own name even when two blocks share a practice.
   // Keep its text through edits. The runner shows the live practice separately.
+  // Keep the disposable starter separate from a closed editor's unsaved changes.
+  const [riff, setRiff] = useState<RoutineWrite | null>(null);
   const steps =
-    editor || saved
+    riff?.steps ??
+    (editor || saved
       ? draft
       : draft.map((step) => {
           const practice = list.find((p) => p.id === step.practiceId);
           return practice ? { ...step, label: practice.name } : step;
-        });
+        }));
   const [editing, setEditing] = useState(false);
   const [run, setRun] = useState<RoutineRun | null>(null);
   // Losing the target invalidates preparation until an explicit Retry or replacement,
@@ -87,10 +92,11 @@ export function useRoutine({
   }, [player, run]);
 
   const trigger = useRef<HTMLButtonElement>(null);
-  const restoring = useRef(false);
+  const riffTrigger = useRef<HTMLButtonElement>(null);
+  const restoring = useRef<'riff' | 'routine' | null>(null);
   const { id } = useSignedInUser();
   const [position, setPosition] = useState(() => positionFor(id));
-  const library = useSavedRoutines(editing || !!position);
+  const library = useSavedRoutines(editing || !!position || !!riff);
   const saving = useIsMutating({ mutationKey: practiceKeys.writes(id) }) > 0 || library.busy;
 
   useLayoutEffect(() => {
@@ -112,18 +118,27 @@ export function useRoutine({
   }
   useLayoutEffect(() => {
     if (restoring.current && !editing && !run) {
-      restoring.current = false;
-      trigger.current?.focus();
+      const button = restoring.current === 'riff' ? riffTrigger : trigger;
+      restoring.current = null;
+      button.current?.focus();
     }
   }, [editing, run]);
 
+  const canStartRiff = !saving && !run && !editing;
+  function startRiff() {
+    if (!canStartRiff) return;
+    const plan = makeRiff(randomUuid);
+    setRiff(plan);
+    enter(0, undefined, plan.steps);
+  }
   function close() {
-    restoring.current = true;
+    restoring.current = riff ? 'riff' : 'routine';
     setEditing(false);
   }
   function end() {
     player?.stopForStep();
     setRun(null);
+    setRiff(null);
     if (saved) {
       clearPosition(id, saved.id);
       setPosition(positionFor(id));
@@ -140,7 +155,8 @@ export function useRoutine({
     owner = saved,
   ) {
     const step = replacement ?? queue[index];
-    if (!step || saving) return;
+    // The starter saves an immutable copy, so changing feel cannot change a pending write.
+    if (!step || (saving && !riff)) return;
     const pending = pendingFreeSessions(tracker);
     if (step.song) {
       player?.stopForStep();
@@ -165,6 +181,15 @@ export function useRoutine({
     const startMs = tracker.startTimer();
     if (prepared) {
       player?.stopForStep();
+      if (prepared.setting.groove && prepared.setting.groove.key === setting.groove?.key) {
+        // Reusing the engine skips its normal guide reset. Keep a drummer's
+        // adjustment between passes, including in an unnamed saved sequence.
+        player?.setDrumsMuted(true);
+        if (run?.prepared && !run.step.practiceId && !step.practiceId) {
+          prepared.setting.bpm = setting.bpm;
+          prepared.source = 'Current backing';
+        }
+      }
       apply(step.practiceId, prepared.setting);
     }
     setEditing(false);
@@ -197,6 +222,10 @@ export function useRoutine({
     editing,
     setEditing,
     trigger,
+    riffTrigger,
+    riff,
+    canStartRiff,
+    startRiff,
     saving,
     run,
     enter,

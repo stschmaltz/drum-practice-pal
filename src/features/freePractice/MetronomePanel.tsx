@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { buttonClass } from '@/components/styles';
 import { RoutineLibrary, ResumeRoutine } from '@/features/routines/RoutineLibrary';
+import { RIFF_TITLE } from '@/features/routines/riff';
 import { RoutineRunner } from '@/features/routines/RoutineRunner';
 import { useRoutineVisit } from '@/features/routines/visit';
 import { useRoutine } from '@/features/routines/useRoutine';
@@ -219,14 +220,25 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   const uncounted = snapshot.status === 'playing' && silent;
 
   const trigger = !routine.editing && (
-    <button
-      className={`${buttonClass} mr-auto px-1! text-sm`}
-      type="button"
-      ref={routine.trigger}
-      onClick={() => routine.setEditing(true)}
-    >
-      Routines
-    </button>
+    <>
+      <button
+        className={`${buttonClass} px-1! text-sm`}
+        type="button"
+        ref={routine.trigger}
+        onClick={() => routine.setEditing(true)}
+      >
+        Routines
+      </button>
+      <button
+        type="button"
+        ref={routine.riffTrigger}
+        disabled={!routine.canStartRiff}
+        onClick={routine.startRiff}
+        className={`${buttonClass} mr-auto px-1! py-0! text-sm leading-tight max-sm:max-w-22 short:max-w-20 short:px-0!`}
+      >
+        {RIFF_TITLE}
+      </button>
+    </>
   );
   return (
     <section

@@ -6,6 +6,8 @@ import {
   quietButtonClass,
   inputClass,
 } from '@/components/styles';
+import { isOnline, useOnline } from '@/lib/network';
+import type { RoutineWrite } from './savedRoutine';
 import { grooveFor, grooveLabel } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
 import { GROOVES } from '@/features/freePractice/grooves/catalogue';
@@ -48,19 +50,35 @@ export function RoutineRunner({
           tabIndex={-1}
           ref={heading}
         >
-          {index + 1}/{routine.steps.length} · {name ?? (prepared ? 'Just practising' : step.label)}
+          {index + 1}/{routine.steps.length} ·{' '}
+          {routine.riff ? step.label : (name ?? (prepared ? 'Just practising' : step.label))}
           {step.grooveKey && ' · ' + grooveLabel(step.grooveKey)}
         </h2>
-        {prepared && (
-          <StepTime
-            key={step.id + ':' + run.restart}
-            run={run}
-            eligibleMs={eligibleMs}
-            running={running}
-          />
+        {routine.riff ? (
+          <select
+            className={`${inputClass} w-auto! py-0!`}
+            aria-label="Feel"
+            value={index}
+            onChange={(e) => routine.enter(Number(e.currentTarget.value))}
+          >
+            {routine.steps.map((pass, i) => (
+              <option key={pass.id} value={i}>
+                {pass.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          prepared && (
+            <StepTime
+              key={step.id + ':' + run.restart}
+              run={run}
+              eligibleMs={eligibleMs}
+              running={running}
+            />
+          )
         )}
       </div>
-      {prepared && step.label !== (name ?? 'Just practising') && (
+      {!routine.riff && prepared && step.label !== (name ?? 'Just practising') && (
         <p className="wrap-anywhere">Block · {step.label}</p>
       )}
       {prepared ? (
@@ -79,12 +97,12 @@ export function RoutineRunner({
           onKeyDown={(e) => {
             if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation();
           }}
-          className={`${focusRing} max-h-20 overflow-auto text-base wrap-anywhere whitespace-pre-wrap`}
+          className={`${focusRing} ${routine.riff ? '' : 'max-h-20 overflow-auto'} text-base wrap-anywhere whitespace-pre-wrap`}
         >
           {step.cue}
         </p>
       )}
-      {next && (
+      {next && !routine.riff && (
         <p className="text-ink-soft wrap-anywhere">
           Next: {next.label}
           {next.grooveKey && ' · ' + grooveLabel(next.grooveKey)}
@@ -99,6 +117,15 @@ export function RoutineRunner({
         >
           Previous
         </button>
+        {routine.riff && prepared && (
+          <button
+            type="button"
+            className={`${quietButtonClass} px-2!`}
+            onClick={() => routine.enter(index, step)}
+          >
+            Repeat
+          </button>
+        )}
         {prepared && step.minutes !== null && (
           <button type="button" className={`${quietButtonClass} px-2!`} onClick={routine.repeat}>
             Repeat
@@ -117,7 +144,39 @@ export function RoutineRunner({
           End
         </button>
       </div>
+      {routine.riff && <SaveRiff plan={routine.riff} routine={routine} />}
     </section>
+  );
+}
+
+function SaveRiff({ plan, routine }: { plan: RoutineWrite; routine: Routine }) {
+  const online = useOnline();
+  const { query, write } = routine.library;
+  const canSave = online && !!query.data && !routine.saving;
+  if (write.isSuccess && write.data?.id === plan.id) return <p role="status">Routine saved</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        className={`${quietButtonClass} px-2!`}
+        disabled={!canSave}
+        onClick={() => {
+          if (canSave && isOnline()) write.mutate({ kind: 'save', plan });
+        }}
+      >
+        Save as routine
+      </button>
+      {!online ? (
+        <span>Online only</span>
+      ) : query.isLoadingError || query.data === null ? (
+        <button type="button" className={buttonClass} onClick={() => void query.refetch()}>
+          Retry loading routines
+        </button>
+      ) : (
+        write.isError &&
+        write.variables.plan.id === plan.id && <p role="alert">Couldn’t save. Try again.</p>
+      )}
+    </div>
   );
 }
 

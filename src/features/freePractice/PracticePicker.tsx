@@ -121,13 +121,13 @@ export function PracticePicker({ list, active, choose, routines }: Props) {
   if ((panel === 'rename' || panel === 'delete') && editingId !== active?.id) setPanel(null);
   return (
     <div ref={region} role="group" aria-label="Working on" className="min-w-0 text-sm">
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1 short:gap-0.5">
         {routines || (
           <span className={`${smallHeadingClass} mr-auto max-[24rem]:sr-only`}>Working on</span>
         )}
         <button
           type="button"
-          className={`${active ? quietButtonClass : quietPressedButtonClass} short:px-1!`}
+          className={`${active ? quietButtonClass : quietPressedButtonClass} max-sm:max-w-20 max-sm:px-1! max-sm:py-0! short:max-w-18 short:px-0! short:py-0!`}
           disabled={busy}
           aria-pressed={!active}
           onClick={() => pick(null)}
@@ -149,7 +149,11 @@ export function PracticePicker({ list, active, choose, routines }: Props) {
           type="button"
           ref={trigger}
           aria-label="New"
-          className={online ? buttonClass : `${quietButtonClass} flex-col gap-0! py-0! short:px-1!`}
+          className={
+            online
+              ? `${buttonClass} max-sm:px-2! short:px-2!`
+              : `${quietButtonClass} flex-col gap-0! px-1! py-0!`
+          }
           aria-disabled={!writable}
           aria-expanded={panel === 'new'}
           onClick={() => {
@@ -159,7 +163,7 @@ export function PracticePicker({ list, active, choose, routines }: Props) {
           }}
         >
           New
-          {!online && <span className="text-xs">Online only</span>}
+          {!online && <span className="text-xs">Offline</span>}
         </button>
         {active && !busy && (
           <OverflowMenu

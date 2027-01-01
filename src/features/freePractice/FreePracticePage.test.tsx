@@ -3242,6 +3242,40 @@ describe('Timed routines', () => {
     expect(meterRadio('6/8')).toBeChecked();
   });
 
+  it('keeps a closed draft and records nothing for moving between feels', async () => {
+    const { engine } = await openPage();
+    addFive();
+    show('Close');
+    show('One riff, three feels');
+    fireEvent.change(screen.getByLabelText('Feel'), { target: { value: '3' } });
+    expect(screen.getByText(/Lift the chorus/)).toBeVisible();
+    asleep(60);
+    show('Repeat');
+    show('Previous');
+    expect(screen.getByText(/offbeat hats/)).toBeVisible();
+    show('End');
+    show('Routines');
+    show('Start');
+    expect(screen.getByRole('timer')).toHaveTextContent('5:00');
+    await settle();
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(logged()).toHaveLength(0);
+  });
+
+  it('offers the click when the exercise backing is unavailable', async () => {
+    const { queryClient } = await openPage();
+    queryClient.setQueryData(sessionKeys.grooves(USER), false);
+    await settle();
+    show('One riff, three feels');
+    expect(screen.getByText('This backing is unavailable.')).toBeVisible();
+    expect(playButton()).toBeDisabled();
+    show('Click only');
+    expect(playButton()).toBeEnabled();
+    expect(screen.getByText(/Kick on 1 and 3/)).toBeVisible();
+    await settle();
+    expect(logged()).toHaveLength(0);
+  });
+
   it('requires an explicit fallback when the backing is unavailable', async () => {
     const { user, queryClient } = await openPage();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Backing' }), 'rock');
