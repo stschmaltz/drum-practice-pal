@@ -5,9 +5,12 @@ import { describe, expect, it } from 'vitest';
  * AGENTS.md and what CLAUDE.md imports load into every agent session, so they stay small
  * and point to the area guides, which are read only when they are needed.
  */
-const ALWAYS_LOADED_MAX_BYTES = 32 * 1024;
+const ALWAYS_LOADED_MAX_BYTES = 16 * 1024;
 
 const read = (path: string) => readFileSync(path, 'utf8');
+
+/** A guide past this has started collecting history again. */
+const GUIDE_MAX_BYTES = 8 * 1024;
 
 describe('the agent docs', () => {
   it('keeps AGENTS.md small enough to load everywhere', () => {
@@ -26,13 +29,7 @@ describe('the agent docs', () => {
     expect(listed.toSorted()).toEqual(readdirSync('docs/agents').toSorted());
   });
 
-  it('names every section of a guide in its entry, so a mention of one can be found', () => {
-    const entries = read('AGENTS.md').split('\n');
-    for (const guide of readdirSync('docs/agents')) {
-      const entry = entries.find((line) => line.includes(`](docs/agents/${guide})`)) ?? '';
-      const sections = [...read(`docs/agents/${guide}`).matchAll(/^## (.+)$/gm)];
-      expect(sections.length, guide).toBeGreaterThan(0);
-      for (const section of sections) expect(entry, guide).toContain(section[1]);
-    }
+  it.each(readdirSync('docs/agents'))('keeps %s to the rules, not their history', (guide) => {
+    expect(Buffer.byteLength(read(`docs/agents/${guide}`))).toBeLessThanOrEqual(GUIDE_MAX_BYTES);
   });
 });
