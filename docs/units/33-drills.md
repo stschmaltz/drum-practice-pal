@@ -101,3 +101,20 @@ Run, Chromium only: my own scripts for all 95 drills at two sizes, the audio, ei
 1. A search field on the drills list? Recommended: yes, beside the filter.
 2. On a phone, bigger letters by putting eight notes on a line, so a bar of paradiddles becomes two? Recommended: yes, after trying the 15 px letters on the stand. The click's accent would then come every two beats.
 3. **Human check** (plan): are the stickings and rhythms right on the drills you know, is it readable from the throne, which drills are missing or filler. Add: do the flams sound like flams once issue 2 is fixed.
+
+## Build (QA fix round 1): half done, handed over
+
+Stopped part-way through (commit `ed7d50f`). Typecheck is red and 4 unit tests fail. No e2e has been run on this code, nothing has been seen in the app or heard, and nobody has reviewed it.
+
+**In the code, unproven:** the sticking in bold 15 px sans (`STICKING_FONT`), an exercise's notation scaled to its box (`exerciseScale`), paper kept above the playing line, grace notes at `pp`, flams 30 ms wide and buzz strokes written as bounces (`src/features/player/ornaments.ts`), and a lead-in so an opening grace note doesn't put beat one late.
+
+**To do, in order**
+
+1. Make it green: `PlayerService.countIn.test.ts` uses `straightBars` and `LEAD_MS` without having them; `drillTex.test.ts` ("writes accents, rests, flams…") doesn't match what is written now.
+2. Prove QA's majors 1 and 2 in the app: taps, highlight, scroll and cursor at each scale and after a rotation; all 95 drills at 390, 820, 844 x 390 and 1440 for overlaps and clipping; the flams', drags' and buzz roll's sound through the offline exporter, every round's first grace included; the click still even at the seam.
+3. QA's issues 4 to 8: a line where a drill has never been practised and after a session is logged; the "Two bars in, two bars out" text; the "Drills" link keeping the reader's place; a search field on the list (in the URL); a line saying a flam's or drag's letter is the main stroke's hand. Then the two wording slips, and no "Bar 1 of 1".
+4. Test, a second QA pass on those issues, and Review: none has been done. Unit 33 is Full size.
+
+**To settle with Shane first:** whether this goes in before or after Unit 24 (PR #71). The two conflict in nine files (the session tracker, its feed and hook, `freeSessions.ts`, `MetronomePanel.tsx`, `totals.ts`, the seed data and two docs). If Unit 24 goes first, this unit's migration has to be renamed to sort after `20261231212225_free_practices.sql`, and a drill takes Unit 24's rule for the tempo it reopens at (`reopensAtBpm`).
+
+**Before the build is live:** this unit's migration goes to the hosted project by hand first (docs/release.md).
