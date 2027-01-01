@@ -268,8 +268,10 @@ describe('heatmapSummary', () => {
 });
 
 describe('heatmapMonths', () => {
+  // Began before every map here, so each of its days is drawn.
+  const longAgo = [session(at(2020, 1, 1))];
   const columns = (today: Date) =>
-    heatmapMonths(practiceHeatmap([], today, 26)).map(({ column, date }) => [
+    heatmapMonths(practiceHeatmap(longAgo, today, 26)).map(({ column, date }) => [
       column,
       date.getMonth(),
     ]);
@@ -300,7 +302,10 @@ describe('heatmapMonths', () => {
   // on the last column, with 13 units to the edge of the drawing: "Nov" was cut off.
   it('ends a name in the last columns at its column’s right edge, so it is never cut off', () => {
     const anchors = (today: Date) =>
-      heatmapMonths(practiceHeatmap([], today, 26)).map(({ column, anchor }) => [column, anchor]);
+      heatmapMonths(practiceHeatmap(longAgo, today, 26)).map(({ column, anchor }) => [
+        column,
+        anchor,
+      ]);
     // Thursday 5 November: November's first week is the last column.
     expect(anchors(at(2026, 11, 5)).at(-1)).toEqual([25, 'end']);
     // A week on it has a column to its right, still too few for a name.
@@ -310,10 +315,26 @@ describe('heatmapMonths', () => {
     expect(anchors(now).every(([, anchor]) => anchor === 'start')).toBe(true);
   });
 
+  // Copilot review on #89: 28 to 31 December have no square, and the one on 1 January read "Dec".
+  it('names the opening week by its first day drawn, not by days from before the start', () => {
+    const named = (today: Date) =>
+      heatmapMonths(practiceHeatmap([session(at(2027, 1, 1))], today)).map(({ column, date }) => [
+        column,
+        date.getMonth(),
+      ]);
+    expect(named(at(2027, 1, 1, 18))).toEqual([[0, 0]]);
+    // Once, though the next week is the first to begin in January.
+    expect(named(at(2027, 1, 28))).toEqual([[0, 0]]);
+    expect(named(at(2027, 2, 25))).toEqual([
+      [0, 0],
+      [5, 1],
+    ]);
+  });
+
   // A new drummer's map is a column or two: one name, ending where there is room for it.
   it('names one month on a map too short for two', () => {
     const shown = (weeks: number, today: Date) =>
-      heatmapMonths(practiceHeatmap([], today, weeks)).map(({ column, date, anchor }) => [
+      heatmapMonths(practiceHeatmap(longAgo, today, weeks)).map(({ column, date, anchor }) => [
         column,
         date.getMonth(),
         anchor,

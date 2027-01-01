@@ -188,16 +188,18 @@ const MONTH_LABEL_MIN_COLUMNS = 3;
 
 /**
  * Where the heatmap names a month: the column of the first week that starts
- * in it. The part-month the map opens on is named at column 0 only when the
- * next month's name is far enough along not to run into it.
+ * in it. The map's first week goes by its first day drawn, which is later than
+ * the week's own first day when the drummer began mid-week. The part-month the
+ * map opens on is named at column 0 only when the next month's name is far
+ * enough along not to run into it.
  */
 export function heatmapMonths(
   weeks: readonly (readonly HeatmapDay[])[],
 ): { column: number; date: Date; anchor: 'start' | 'end' }[] {
   const labels: { column: number; date: Date; anchor: 'start' | 'end' }[] = [];
-  weeks.forEach((week, column) => {
-    const firstDay = week[0]?.date;
-    const before = weeks[column - 1]?.[0]?.date;
+  const firstDrawn = weeks.map((week) => week.find((day) => !day.beforeStart)?.date);
+  firstDrawn.forEach((firstDay, column) => {
+    const before = firstDrawn[column - 1];
     if (!firstDay) return;
     if (column === 0 || (before && before.getMonth() !== firstDay.getMonth())) {
       // A name needs the width of a few columns. With fewer than that from its own column
