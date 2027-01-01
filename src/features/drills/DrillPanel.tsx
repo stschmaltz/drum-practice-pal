@@ -240,7 +240,7 @@ function DrillLines({
   idlePaused: boolean;
 }) {
   return (
-    <div className="grid grid-cols-1 text-sm text-ink-muted tabular-nums md:grid-cols-2 md:gap-x-6">
+    <div className="grid grid-cols-1 text-sm text-ink-muted tabular-nums lg:grid-cols-2 lg:gap-x-6">
       <div className="min-h-5">
         <p role="status" className="text-ink-soft" data-testid="free-uncounted">
           {uncounted ? SILENT_UNCOUNTED_COPY : ''}

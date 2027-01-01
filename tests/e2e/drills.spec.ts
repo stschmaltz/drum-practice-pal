@@ -207,14 +207,15 @@ test('a drill’s notation, BPM and Play are in the window with nothing scrolled
   user,
 }, testInfo) => {
   await addFreeSession(user, {
-    startedAt: daysAgo(9),
+    startedAt: daysAgo(410),
     seconds: 600,
     bpm: 70,
     drill: PARADIDDLE.key,
   });
   await addFreeSession(user, {
-    startedAt: daysAgo(3),
-    seconds: 720,
+    startedAt: daysAgo(400),
+    // With the year in its date too, about as long as the line gets.
+    seconds: 4320,
     bpm: 92,
     drill: PARADIDDLE.key,
   });
@@ -226,6 +227,8 @@ test('a drill’s notation, BPM and Play are in the window with nothing scrolled
     await route.fallback();
   });
   await openDrill(page, user);
+  // Fonts differ by device: where they run a little wider, the lines still have to fit.
+  await page.addStyleTag({ content: '[data-testid^="drill-"] { letter-spacing: 0.03em }' });
   const parts = async () => ({
     bar: await boxOf(drillBar(page), 'the band'),
     score: await scoreBox(page),
@@ -235,7 +238,7 @@ test('a drill’s notation, BPM and Play are in the window with nothing scrolled
   await expect(lastTimeLine(page)).toHaveText('');
   const before = await parts();
   release();
-  await expect(lastTimeLine(page)).toHaveText('Last time: 92 BPM · 12 min · 3 days ago');
+  await expect(lastTimeLine(page)).toHaveText(/^Last time: 92 BPM · 1 h 12 min · \w+ \d+, \d{4}$/);
   await expect(drillTodayLine(page)).toHaveText('Started at 70 BPM');
   await expect(drillBpm(page)).toHaveText('92');
   expect(await parts()).toEqual(before);
