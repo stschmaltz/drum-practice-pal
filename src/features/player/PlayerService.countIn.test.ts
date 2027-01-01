@@ -4,13 +4,14 @@ import {
   engineFinishesPass,
   enginePlays,
   EVERY_REPEAT,
+  LEAD_MS,
   LOOP_START_TICK,
   loopingBars5To8,
   setupCountIn,
   START_DELAY_MS,
   START_ONLY,
 } from '@/test/countInPlayer';
-import { TEMPO_CHANGE_BAR_TEMPOS, TICKS_PER_BAR } from '@/test/fakePlayerEngine';
+import { straightBars, TEMPO_CHANGE_BAR_TEMPOS, TICKS_PER_BAR } from '@/test/fakePlayerEngine';
 import type { Meter } from './countIn';
 
 const WALTZ: Meter = { beats: 3, beatValue: 4 };
