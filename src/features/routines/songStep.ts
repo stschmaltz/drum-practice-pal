@@ -8,7 +8,7 @@ import {
 import { loopTarget, wholeSongTarget } from '@/features/practice/sessionTracker';
 import type { Song } from '@/features/library/songForm';
 import { barsLabel, type Loop } from '@/features/loops/loopForm';
-import type { RecordingSource } from '@/features/recordings/songLinks';
+import { SONG_LINK_KIND_LABELS, type RecordingSource } from '@/features/recordings/songLinks';
 
 /** A recording can be replaced without changing the link row's id. Keep both identities. */
 export type SongTarget = { songId: string } & (
@@ -23,6 +23,26 @@ export function songLabel(song: Pick<Song, 'title' | 'artist'>) {
 
 export function loopLabel(loop: Pick<Loop, 'name' | 'start_bar' | 'end_bar'>) {
   return `${loop.name} · ${barsLabel(loop.start_bar, loop.end_bar)}`;
+}
+
+/** Keep the cue, but show the song and planned bars as they are on entry. */
+export function currentSongLabel(
+  song: Pick<Song, 'title' | 'artist'>,
+  target: SongTarget,
+  loops?: readonly Loop[],
+): string | null {
+  const title = songLabel(song);
+  switch (target.kind) {
+    case 'loop': {
+      const loop = loops?.find((row) => row.id === target.loopId);
+      return loop ? `${title} · ${loopLabel(loop)}` : null;
+    }
+    case 'recording':
+      return `${title} · ${SONG_LINK_KIND_LABELS[target.kindName]}`;
+    case 'tab':
+    case 'first':
+      return `${title} · ${target.kind === 'tab' ? 'Whole tab' : 'First listen'}`;
+  }
 }
 
 export function pathFor(target: SongTarget | undefined) {

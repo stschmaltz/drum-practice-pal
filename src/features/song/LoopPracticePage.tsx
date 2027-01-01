@@ -53,7 +53,7 @@ import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { loopPractised, useSittingRecorder } from '@/features/practice/useVisitSittings';
 import { SongRoutine } from '@/features/routines/SongRoutine';
 import { useSongClock } from '@/features/routines/songClock';
-import { checkingStepTarget, useRoutineVisit } from '@/features/routines/visit';
+import { useCheckingStepTarget, useRoutineVisit } from '@/features/routines/visit';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { clockLabel } from '@/features/stats/statLabels';
 import { useOnline, waitsForNetwork } from '@/lib/network';
@@ -109,7 +109,7 @@ export function LoopPracticePage() {
 function PracticeScreen({ song, loopId }: { song: Song; loopId: string }) {
   const verify = !!useRoutineVisit()?.visit;
   const loops = useLoops(song.id, { verify });
-  if (verify && checkingStepTarget(loops)) return <LoadingLine>Checking loop…</LoadingLine>;
+  if (useCheckingStepTarget(loops) && verify) return <LoadingLine>Checking loop…</LoadingLine>;
   const lookup = lookUpPracticeLoop(loops, loopId);
 
   const back = <BackLink to={songPath(song.id)}>{song.title}</BackLink>;
@@ -319,6 +319,8 @@ function PracticePlayer({
     },
   );
   useSongClock({
+    material: song,
+    loops: loops.data,
     tracker,
     player,
     current: practiceTargetOf(practice.activeLoop?.id ?? null, null),

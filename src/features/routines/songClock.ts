@@ -1,12 +1,15 @@
 import { createContext, useContext, useLayoutEffect, type ReactNode } from 'react';
+import type { Song } from '@/features/library/songForm';
+import type { Loop } from '@/features/loops/loopForm';
 import type { PlayerService } from '@/features/player/PlayerService';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
 import type { RecordingPlayer } from '@/features/recordings/recordingPlayer';
 import { sameTarget, type PracticeTarget } from '@/features/practice/sessionTracker';
 import { usePlannedSong } from './visit';
-import { practiceFor } from './songStep';
+import { currentSongLabel, practiceFor } from './songStep';
 
 export interface SongClock {
+  label: string | null;
   eligibleMs: () => number;
   stop: () => void;
   onTarget: boolean;
@@ -21,6 +24,8 @@ export const SongClockContext = createContext<((clock: SongClock | null) => void
 
 /** The existing tracker owns both the saved time and the step's elapsed time. */
 export function useSongClock({
+  material,
+  loops,
   tracker,
   player,
   video,
@@ -29,6 +34,8 @@ export function useSongClock({
   running,
   inJamBar = false,
 }: {
+  material: Song;
+  loops?: readonly Loop[];
   tracker: PracticeTracker;
   player: PlayerService | null;
   video?: RecordingPlayer | null;
@@ -39,12 +46,14 @@ export function useSongClock({
 }) {
   const attach = useContext(SongClockContext);
   const song = usePlannedSong();
+  const label = song ? currentSongLabel(material, song, loops) : null;
   const onTarget = !!song && sameTarget(practiceFor(song), current);
   const { eligibleMs } = tracker;
   useLayoutEffect(() => {
     if (!song || !attach || !available) return;
     const requested = practiceFor(song);
     attach({
+      label,
       eligibleMs: () => eligibleMs(requested),
       stop: () => {
         video?.pause();
@@ -55,5 +64,5 @@ export function useSongClock({
       onTarget,
     });
     return () => attach(null);
-  }, [attach, song, eligibleMs, player, video, running, onTarget, available, inJamBar]);
+  }, [attach, song, label, eligibleMs, player, video, running, onTarget, available, inJamBar]);
 }

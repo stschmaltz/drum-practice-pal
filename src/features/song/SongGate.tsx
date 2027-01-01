@@ -6,7 +6,7 @@ import { EmptyState, LoadingLine } from '@/components/StatusMessages';
 import { linkClass } from '@/components/styles';
 import type { Song } from '@/features/library/songForm';
 import { useSong } from '@/features/library/useSongs';
-import { checkingStepTarget, useRoutineVisit } from '@/features/routines/visit';
+import { useCheckingStepTarget, useRoutineVisit } from '@/features/routines/visit';
 import { waitsForNetwork } from '@/lib/network';
 import { isUuid } from '@/lib/randomUuid';
 import { SONGS_PATH } from '@/lib/routes';
@@ -27,7 +27,7 @@ export function SongGate({
   const validId = isUuid(songId);
   const verify = !!useRoutineVisit()?.visit;
   const song = useSong(songId, { enabled: validId, verify });
-  if (verify && checkingStepTarget(song)) return <LoadingLine>Checking song…</LoadingLine>;
+  if (useCheckingStepTarget(song) && verify) return <LoadingLine>Checking song…</LoadingLine>;
 
   if (!validId || song.data === null) return <SongNotFound />;
   if (waitsForNetwork(song)) {

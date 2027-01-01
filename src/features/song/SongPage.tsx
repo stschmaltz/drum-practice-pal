@@ -195,6 +195,7 @@ function SongScreen({ song, firstListen }: { song: Song; firstListen: boolean })
   // A loop practised from the panel, and the whole song, are summed up on the song's overview.
   useSittingRecorder(song.id, practisedOn(tab.value.loop, wholeSong), tracker.sitting);
   useSongClock({
+    material: song,
     tracker,
     player: tab.value.player,
     video: recording.player,

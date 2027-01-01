@@ -67,3 +67,14 @@ Seven taps from Songs start a new saved-loop sequence. A whole tab without loops
 - The song, loop and recording gates share the same initial verification check. The timer and recording selector read the planned song from the same hook. Recording identity still requires both the link and video to match.
 - Named the pending free-session collection so entry into a step makes the handoff between players easier to follow. The order of pending rows and the timer baseline are unchanged.
 - Before and after this pass, the full check passed 8,610 tests with two fixture skips and 21 mixed-routine browser cases at three sizes.
+
+## Review
+
+**Inventory.** Reviewed the diff against `origin/unit-27`. `RoutineDraft` and `SongStepPicker` own focus, search and target selection. `RoutineRoutes`, the account boundary, visit context and `useRoutine` own route changes, draft recovery and pending free sessions. `SongRoutine`, `RoutineRunner`, `useSongClock` and `usePracticeTracker` attach the active player, display the clock and account for each target. `SongGate`, both player pages, `useSongSources` and the song, link and loop queries handle late reads, playback gates, pedal detours and source selection. No new mutation, migration, script or engine listener.
+
+- **Interleavings, fixed.** At `visit.ts:23`, accepting a cached target offline still let the first reconnect read remove its running player. Held the loop read after reconnect and saw Pause disappear. The shared entry check now closes once per occurrence and stays closed during later reads. The test verifies the clock advances during the held read and that End saves one session.
+- **Round trips and visible state, fixed.** At `SongRoutine.tsx:58`, changing Intro, bars 1 to 2, on another device left the old range in the step heading above a player ready at Pickup, bars 2 to 4. The picker and attached player now derive the label from current song and loop rows. The cue and draft remain unchanged and missing sources still have a fallback label. The new browser case failed on the old heading.
+
+**Other checks.** Inspected replacement, pending reads, account changes, repeated targets, clock ownership, shortcut detours, URL state and cleanup. Existing list hooks handle paging. The new test writes use scoped throwaway users and check errors. No overdue Carried forward items.
+
+**Verification.** The full check passed 8,610 tests with two fixture skips. Database tests passed 435 cases, excluding seed replacement on the shared stack. The three-size browser run passed 54 mixed, timed and First listen cases after the reconnect fix. All 27 mixed cases passed after adding the label regression and fix.

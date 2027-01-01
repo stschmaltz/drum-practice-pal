@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
 import type { FreeSession } from '@/features/practice/freeSessions';
 import type { RoutineStep } from './routine';
 
@@ -18,10 +18,17 @@ interface Navigation {
 
 export const VisitContext = createContext<Navigation | null>(null);
 
-/** A cached target can change before its turn. Wait for the entry read, but keep
- * a playing step mounted during later refetches and use cached rows offline. */
-export function checkingStepTarget(query: { isFetching: boolean; isFetchedAfterMount: boolean }) {
-  return query.isFetching && !query.isFetchedAfterMount;
+/** Each occurrence mounts fresh. After accepting an offline cache or a pending
+ * edit, the first fetch can start mid-song and must not tear down the player. */
+export function useCheckingStepTarget(query: {
+  isFetching: boolean;
+  isFetchedAfterMount: boolean;
+}) {
+  const [entered, setEntered] = useState(!query.isFetching);
+  if (entered) return false;
+  if (query.isFetching && !query.isFetchedAfterMount) return true;
+  setEntered(true);
+  return false;
 }
 
 export function useRoutineVisit() {

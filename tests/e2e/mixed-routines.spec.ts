@@ -290,6 +290,55 @@ test('a late Drumless player cannot steal the tab or start the following Origina
 
 test.describe('offline routine', () => {
   test.use({ serviceWorkers: 'allow' });
+  test('reconnecting a cached loop keeps the player and the timer running during verification', async ({
+    page,
+    context,
+    user,
+  }) => {
+    await setup(page, user);
+    await openSongOverview(page, 'Multi Track');
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+      .toBe(true);
+    await openPractice(page, 'Intro');
+    await openDraft(page);
+    await addSource(page, /^Intro /);
+    await timeLast(page, 'Keep playing');
+    await context.setOffline(true);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let requested = false;
+    try {
+      await expect(page.getByTestId('app-banner')).toContainText("You're offline");
+      await press(page, 'Start');
+      await pausedAt(page, 'Keep playing');
+      await sound(page);
+      const prior = await timer(page).innerText();
+      await page.route('**/rest/v1/loops?*', async (route) => {
+        requested = true;
+        await held;
+        await route.continue();
+      });
+      await context.setOffline(false);
+      await expect.poll(() => requested).toBe(true);
+      await expect(playButton(page)).toHaveText('Pause', { timeout: 2000 });
+      await expect(timer(page)).not.toHaveText(prior);
+      await expect(timer(page)).not.toHaveText('5:00');
+    } finally {
+      release();
+      await context.setOffline(false);
+    }
+    await press(page, 'End');
+    await expect(bpm(page)).toBeVisible();
+    await sessionCount(user).toBe(1);
+  });
+
   test('skip an unavailable recording to play a cached loop, then replay its save once', async ({
     page,
     context,
@@ -457,4 +506,28 @@ test('skipping a pending loop check discards its late answer, and Repeat never s
   const [saved] = await songSessionsOf(user);
   expect(saved?.duration_seconds).toBeGreaterThanOrEqual(5);
   expect(await sessionsOf(user)).toEqual([]);
+});
+
+test('a loop edited after planning shows its current name and bars above the player', async ({
+  page,
+  user,
+}) => {
+  const intro = await setup(page, user);
+  await openDraft(page);
+  await addSource(page, /^Intro /);
+  await timeLast(page, 'Keep the pickup');
+  const { error } = await admin
+    .from('loops')
+    .update({ name: 'Pickup', start_bar: 2, end_bar: 4 })
+    .eq('user_id', user.id)
+    .eq('id', intro.id)
+    .select('id')
+    .single();
+  if (error) throw error;
+
+  await press(page, 'Start');
+  await pausedAt(page, 'Keep the pickup');
+  await expect(page.getByRole('heading', { name: 'Pickup', exact: true })).toBeVisible();
+  await expect(current(page)).toContainText('Pickup · Bars 2 to 4');
+  await expect(current(page)).not.toContainText('Intro');
 });

@@ -55,7 +55,7 @@ export function SongRoutine({ children }: { children: ReactNode }) {
               : `${focusRing} min-w-0 font-semibold wrap-anywhere`
           }
         >
-          {index + 1}/{steps.length} · {step.label}
+          {index + 1}/{steps.length} · {clock?.label ?? step.label}
         </h2>
         {compact && step.cue && (
           <p className="line-clamp-2 min-w-0 font-semibold wrap-anywhere">{step.cue}</p>

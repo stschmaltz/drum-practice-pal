@@ -9,7 +9,7 @@ import { ratioToPercent } from '@/features/player/speed';
 import { SONG_LINK_KIND_LABELS, videoSources } from '@/features/recordings/songLinks';
 import { useSongLinks, useUsableLinks } from '@/features/recordings/useSongLinks';
 import { waitsForNetwork } from '@/lib/network';
-import { loopLabel, songLabel, type SongTarget } from './songStep';
+import { currentSongLabel, loopLabel, songLabel, type SongTarget } from './songStep';
 
 interface Props {
   onPick: (target: SongTarget, label: string) => void;
@@ -92,26 +92,24 @@ function Sources({ song, onPick }: { song: Song; onPick: Props['onPick'] }) {
   const links = useSongLinks(song.id);
   const videos = videoSources(useUsableLinks(links) ?? []);
   const songId = song.id;
-  const pick = (target: SongTarget, source: string) =>
-    onPick(target, `${songLabel(song)} · ${source}`);
+  function pick(target: SongTarget) {
+    const label = currentSongLabel(song, target, loops.data);
+    if (label) onPick(target, label);
+  }
   return (
     <>
       <p className="font-semibold wrap-anywhere">
         {songLabel(song)} · {songFactsLabel(song)}
       </p>
       <div className="flex flex-wrap gap-1">
-        <button
-          type="button"
-          className={choiceClass}
-          onClick={() => pick({ kind: 'tab', songId }, 'Whole tab')}
-        >
+        <button type="button" className={choiceClass} onClick={() => pick({ kind: 'tab', songId })}>
           Whole tab
         </button>
         {song.drum_track_index !== null && (
           <button
             type="button"
             className={choiceClass}
-            onClick={() => pick({ kind: 'first', songId }, 'First listen')}
+            onClick={() => pick({ kind: 'first', songId })}
           >
             First listen
           </button>
@@ -126,10 +124,7 @@ function Sources({ song, onPick }: { song: Song; onPick: Props['onPick'] }) {
               type="button"
               className={choiceClass}
               onClick={() =>
-                pick(
-                  { kind: 'recording', songId, kindName: source, linkId: link.id, videoId },
-                  name,
-                )
+                pick({ kind: 'recording', songId, kindName: source, linkId: link.id, videoId })
               }
             >
               {name}
@@ -141,7 +136,7 @@ function Sources({ song, onPick }: { song: Song; onPick: Props['onPick'] }) {
             key={loop.id}
             type="button"
             className={choiceClass}
-            onClick={() => pick({ kind: 'loop', songId, loopId: loop.id }, loopLabel(loop))}
+            onClick={() => pick({ kind: 'loop', songId, loopId: loop.id })}
           >
             {loopLabel(loop)} · {ratioToPercent(loop.speed_ratio)}%
           </button>
