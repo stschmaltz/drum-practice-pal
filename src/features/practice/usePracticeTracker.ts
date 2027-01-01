@@ -114,7 +114,8 @@ export function usePracticeTracker(
   const { mutateAsync: logSession } = useLogSession();
 
   const tracker = useRef<TrackerState>(null);
-  const closedMs = useRef(0);
+  const confirmedMs = useRef(0);
+  const timerStartedAt = useRef(-Infinity);
   const [lastLogged, setLastLogged] = useState<TrackedRecord | null>(null);
   const [unsaved, setUnsaved] = useState<TrackedRecord[]>([]);
   // Sent through the mutation and not answered yet: offline, these are waiting for the connection.
@@ -271,11 +272,11 @@ export function usePracticeTracker(
         { ...feed, now, target: leaving ? null : feed.target },
         { newId: randomUuid, minPlaySeconds: sessionMinPlaySeconds() },
       );
-      // A timer includes short sessions that were discarded and fractional
-      // seconds that were rounded for storage. Naming in place keeps the id.
+      // Free practice accrues on sample reports below. Other sources count
+      // through the stop, even if the resulting session is too short to save.
       const previous = tracker.current;
-      if (previous && previous.id !== step.state?.id) {
-        closedMs.current += playedMsAt(previous, now);
+      if (previous && previous.target.kind !== 'free' && previous.id !== step.state?.id) {
+        confirmedMs.current += playedMsAt(previous, now);
       }
       tracker.current = step.state;
       // What is really open, also as the page is left: a page that comes back from the
@@ -382,7 +383,19 @@ export function usePracticeTracker(
       // The synth also reports where it moved to (a change of tempo, a stop's return to
       // the start), sound or no sound: only a position for samples played is proof.
       if (seek) return;
-      tracker.current = proveSounding(tracker.current, trackerNow());
+      const previous = tracker.current;
+      const heard = proveSounding(previous, trackerNow());
+      // Only a proof can advance a free countdown. After a stall, proveSounding
+      // moves playingSince past the gap. Repeat can also cut into this interval.
+      if (
+        previous?.provenAt !== undefined &&
+        heard?.playingSince != null &&
+        heard.provenAt !== undefined
+      ) {
+        const from = Math.max(previous.provenAt, heard.playingSince, timerStartedAt.current);
+        confirmedMs.current += Math.max(0, heard.provenAt - from);
+      }
+      tracker.current = heard;
     });
   }, [player, isFree, trackerNow]);
 
@@ -428,11 +441,20 @@ export function usePracticeTracker(
     [],
   );
 
-  /** Elapsed practice since mount, including every target, under the same sound and idle gates. */
+  /** Read the countdown's total without borrowing time a later stall could retract. */
   const eligibleMs = useCallback(() => {
     const session = tracker.current;
-    return closedMs.current + (session ? playedMsAt(session, trackerNow()) : 0);
+    return (
+      confirmedMs.current +
+      (session && session.target.kind !== 'free' ? playedMsAt(session, trackerNow()) : 0)
+    );
   }, [trackerNow]);
+
+  /** Mark the next step's baseline without splitting or changing the open session. */
+  const startTimer = useCallback(() => {
+    timerStartedAt.current = trackerNow();
+    return eligibleMs();
+  }, [eligibleMs, trackerNow]);
 
   /** Recall on a step change needn't wait for the departing practice's write. */
   const endingFreeSession = useCallback(() => {
@@ -443,6 +465,7 @@ export function usePracticeTracker(
   }, [trackerNow]);
 
   return {
+    startTimer,
     eligibleMs,
     endingFreeSession,
     lastLogged,

@@ -1835,6 +1835,40 @@ describe('free practice (Unit 23)', () => {
   }
 
   describe('eligible time for a routine', () => {
+    it('never reaches zero from an unconfirmed tail or loses the first resumed seconds after Repeat', async () => {
+      const view = renderFree();
+      const { eligibleMs, startTimer } = view.hook.result.current;
+      view.play();
+      view.seconds(299);
+      view.asleep(2);
+      expect(eligibleMs()).toBe(299000);
+      const restart = startTimer();
+      view.asleep(10);
+      expect(eligibleMs() - restart).toBe(0);
+      view.seconds(3);
+      expect(eligibleMs() - restart).toBe(3000);
+      view.pause();
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 302 });
+    });
+
+    it('clips a short interval spanning Repeat while preserving the full saved session', async () => {
+      const view = renderFree();
+      const { eligibleMs, startTimer } = view.hook.result.current;
+      view.play();
+      view.seconds(30);
+      view.asleep(2);
+      const restart = startTimer();
+      view.asleep(1);
+      view.seconds(2);
+      expect(eligibleMs() - restart).toBe(3000);
+      view.asleep(1);
+      view.pause();
+      expect(eligibleMs() - restart).toBe(3000);
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 36 });
+    });
+
     it('previews only a qualifying free session without splitting it or saving the preview', async () => {
       const view = renderFree();
       const { endingFreeSession, eligibleMs } = view.hook.result.current;
