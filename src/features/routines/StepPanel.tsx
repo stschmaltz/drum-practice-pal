@@ -50,7 +50,7 @@ export function StepHeading({
           {title}
         </span>
         {target && (
-          <span title={target} className="block truncate font-medium text-ink-soft">
+          <span title={target} className="block wrap-anywhere font-medium text-ink-soft">
             {target}
           </span>
         )}

@@ -1479,7 +1479,7 @@ None yet.
 
 ### Follow-up to 24–32 · Play a prepared month
 
-Shane, 2027-01-01. Evaluate the shipped work as one practice session. Playing over managing decides the layout. Make routines reachable directly from Songs. Put resume and saved sessions ahead of editing, let players find a session by exercise, see missing materials and start from a chosen step in the outline, keep a draft across saved runs, and make a long plan easy to preview and match. The current instruction, time, Play and next step must be legible together where space allows. Keep separate decisions to prepare a step and sound it. Preserve plain click, missing material, offline and honest time behaviour.
+Shane, 2027-01-01. Evaluate the shipped work as one practice session. Playing over managing decides the layout. Make routines reachable directly from Songs. Put resume and saved sessions ahead of editing, let players find a session by exercise, see missing materials and start from a chosen step in the outline, keep a draft across saved runs, and make a long plan easy to preview and match. The current instruction, time, Play and next step must be legible together where space allows. Keep separate decisions to prepare a step and sound it. From the private review, let the drummer tap a whole row to return to that work or choose a routine. Preserve plain click, missing material, offline and honest time behaviour.
 
 QA walks a 16-session, 80-step month at all three sizes, checks a return mid-plan and a missing item, compares the old screens and reports work left to the drummer. See [practice flow](units/practice-flow.md).
 

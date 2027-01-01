@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { Icon } from '@/components/icons';
 import { Link } from 'react-router';
 import {
   buttonClass,
   cardClass,
+  focusRing,
   inputClass,
   linkClass,
   sectionHeadingClass,
@@ -48,7 +50,7 @@ export function PracticeReview({
 
   return (
     <>
-      <p>{review.dates}</p>
+      <p className="text-sm text-ink-soft tabular-nums">{review.dates}</p>
       {notice && (
         <p role="status" className={warningNoteClass}>
           {notice}
@@ -68,8 +70,8 @@ export function PracticeReview({
       ) : (
         <>
           <div className={cardClass + ' p-4'}>
-            <h3 className={sectionHeadingClass}>{review.total}</h3>
-            <ul className="mt-2 text-ink-soft tabular-nums">
+            <h3 className="text-xl font-bold tracking-tight tabular-nums">{review.total}</h3>
+            <ul className="mt-3 grid gap-x-6 gap-y-1 text-sm text-ink-soft tabular-nums lg:grid-cols-2">
               {review.sources.map((source) => (
                 <li key={source}>{source}</li>
               ))}
@@ -83,6 +85,14 @@ export function PracticeReview({
               <li>Which part fell apart?</li>
               <li>What should stay in next month's plan?</li>
             </ul>
+            <Link
+              className={buttonClass + ' mt-4'}
+              to={FREE_PRACTICE_PATH}
+              state={{ openRoutines: true }}
+            >
+              <Icon name="calendar" className="size-5 text-brand" />
+              Choose a routine
+            </Link>
           </div>
           <Preview key={review.dates} review={review} notice={notice} />
         </>
@@ -101,26 +111,38 @@ function PlayedTargets({ review }: { review: Review }) {
           'Speeds show the first and last practice days for each setup. ' + SETUP_TIME_NOTE + ' '}
         Song time can include part of a song.
       </p>
-      <ul className="divide-y divide-line">
-        {review.rows.map(({ key, alias, name, details, to, practiceId }) => (
-          <li key={key} className="py-2 wrap-anywhere">
-            {to ? (
-              <Link
-                className={linkClass}
-                aria-label={[name, alias, details].filter(Boolean).join(' · ')}
-                to={to}
-                state={practiceId ? { reviewPractice: practiceId } : undefined}
-              >
-                {name || alias}
-              </Link>
-            ) : (
-              alias
-            )}
-            <p className="text-sm text-ink-soft tabular-nums">
-              {alias} · {details}
-            </p>
-          </li>
-        ))}
+
+      <ul className={cardClass + ' mt-3 divide-y divide-line px-4'}>
+        {review.rows.map(({ key, alias, name, details, to, practiceId }) => {
+          const label = (
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              <span className="block font-semibold">{name || alias}</span>
+              <span className="block text-sm text-ink-soft tabular-nums">
+                {name && alias + ' · '}
+                {details}
+              </span>
+            </span>
+          );
+          return (
+            <li key={key}>
+              {to ? (
+                <Link
+                  className={
+                    focusRing + ' flex min-h-touch items-center gap-3 py-3 hover:text-brand'
+                  }
+                  aria-label={[name, alias, details].filter(Boolean).join(' · ')}
+                  to={to}
+                  state={practiceId ? { reviewPractice: practiceId } : undefined}
+                >
+                  {label}
+                  <Icon name="chevronDown" className="size-5 -rotate-90 text-brand" />
+                </Link>
+              ) : (
+                <div className="flex py-3">{label}</div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

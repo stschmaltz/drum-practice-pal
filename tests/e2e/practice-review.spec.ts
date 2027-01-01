@@ -35,6 +35,10 @@ test('review opens an earlier named practice without starting a session', async 
   const preview = page.getByLabel('Summary to copy');
   await expect(preview).toHaveValue(/Exercise 1 · Click · 4\/4 · 8 min · 88 BPM/);
   await expect(preview).not.toHaveValue(/Left hand/);
+  await expect(page.getByRole('link', { name: 'Choose a routine' })).toHaveAttribute(
+    'href',
+    '/practice',
+  );
   // Capture exactly what would leave the browser without touching the system clipboard.
   await page.evaluate(() => {
     let first = true;
