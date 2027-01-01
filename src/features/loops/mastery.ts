@@ -41,9 +41,12 @@ export const isMastered = ({ finished, total }: Mastery) => total > 0 && finishe
 export const masteryFraction = ({ finished, total }: Mastery) =>
   total === 0 ? 0 : finished / total;
 
-/** The line under a song's name: "No loops yet", "2 of 4 loops mastered", "Mastered". */
-export function masteryLine(mastery: Mastery): string {
-  if (mastery.total === 0) return 'No loops yet';
+/**
+ * The line under a song's name: "2 of 4 loops mastered", "Mastered". Null for a song with no
+ * loops: most of a long library has none, and would say so on every row.
+ */
+export function masteryLine(mastery: Mastery): string | null {
+  if (mastery.total === 0) return null;
   if (isMastered(mastery)) return 'Mastered';
   return `${mastery.finished} of ${mastery.total} ${mastery.total === 1 ? 'loop' : 'loops'} mastered`;
 }

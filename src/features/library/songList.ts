@@ -1,22 +1,16 @@
 /**
- * Search and sort for the library list. Pure, so node tests cover them; the
- * page keeps the query and sort in the URL.
+ * Search, order and sections for the library list. Pure, so node tests cover
+ * them; the page keeps the query and sort in the URL.
  */
+import { COPY_LOCALE } from '@/lib/copyLocale';
+import { foldText } from './foldText';
 import type { LibrarySong, Song } from './songForm';
 
-export const LIBRARY_SORTS = ['practiced', 'added'] as const;
+export const LIBRARY_SORTS = ['practiced', 'artist', 'title', 'added'] as const;
 export type LibrarySort = (typeof LIBRARY_SORTS)[number];
 
 export function isLibrarySort(value: string | null): value is LibrarySort {
   return (LIBRARY_SORTS as readonly (string | null)[]).includes(value);
-}
-
-/** Case- and accent-insensitive, so "beyonce" finds "Beyoncé". */
-function searchable(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLocaleLowerCase();
 }
 
 /**
@@ -28,11 +22,11 @@ export function searchSongs<T extends Pick<Song, 'id' | 'title' | 'artist'>>(
   query: string,
   keep: ReadonlySet<string> = new Set(),
 ): T[] {
-  const words = searchable(query).split(/\s+/).filter(Boolean);
+  const words = foldText(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return [...songs];
   return songs.filter((song) => {
     if (keep.has(song.id)) return true;
-    const haystack = searchable(`${song.title} ${song.artist}`);
+    const haystack = foldText(`${song.title} ${song.artist}`);
     return words.every((word) => haystack.includes(word));
   });
 }
@@ -44,22 +38,106 @@ const time = (timestamp: string | null | undefined) =>
 const lastActive = (song: Pick<LibrarySong, 'last_practiced_at' | 'last_played_at'>) =>
   Math.max(time(song.last_practiced_at), time(song.last_played_at));
 
+/** Names in order as a reader looks for them: "3 AM" before "99 Red Balloons", no case or accents. */
+const byName = new Intl.Collator(COPY_LOCALE, { sensitivity: 'base', numeric: true });
+
+/** What a name is filed under: The Beatles under B, A Hard Day's Night under H. */
+const filedUnder = (name: string) =>
+  foldText(name)
+    .trim()
+    .replace(/^(?:the|an?)\s+(?=\S)/, '');
+
+type Named = Pick<LibrarySong, 'id' | 'title' | 'artist'>;
+type Timed = Pick<LibrarySong, 'id' | 'created_at' | 'last_practiced_at' | 'last_played_at'>;
+
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+const byTitle = (a: Named, b: Named) =>
+  byName.compare(filedUnder(a.title), filedUnder(b.title)) || byId(a, b);
+
+/** By artist, then title; songs with no artist last. */
+function byArtist(a: Named, b: Named): number {
+  const [artistA, artistB] = [filedUnder(a.artist), filedUnder(b.artist)];
+  if (artistA === '' || artistB === '') {
+    if (artistA !== artistB) return artistA === '' ? 1 : -1;
+  }
+  return byName.compare(artistA, artistB) || byTitle(a, b);
+}
+
+const byAdded = (a: Timed, b: Timed) => time(b.created_at) - time(a.created_at) || byId(a, b);
+
+function byPractice(a: Timed, b: Timed): number {
+  const [timeA, timeB] = [lastActive(a), lastActive(b)];
+  return timeA === timeB ? byAdded(a, b) : timeB - timeA;
+}
+
 /**
  * "practiced": most recently practiced or played along to first, songs with
  * neither after, newest upload first among those. "added": newest upload first.
+ * "artist" and "title": alphabetical.
  */
-export function sortSongs<
-  T extends Pick<LibrarySong, 'created_at' | 'last_practiced_at' | 'last_played_at' | 'id'>,
->(songs: readonly T[], sort: LibrarySort): T[] {
-  return [...songs].sort((a, b) => {
-    if (sort === 'practiced') {
-      const byPractice = lastActive(b) - lastActive(a);
-      // NaN when neither was practiced (-Infinity minus -Infinity): fall through.
-      if (byPractice !== 0 && !Number.isNaN(byPractice)) return byPractice;
-    }
-    const byAdded = time(b.created_at) - time(a.created_at);
-    if (byAdded !== 0) return byAdded;
-    // Same timestamp: keep a stable order across refetches.
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  });
+export function sortSongs<T extends Named & Timed>(songs: readonly T[], sort: LibrarySort): T[] {
+  const compare = { practiced: byPractice, artist: byArtist, title: byTitle, added: byAdded }[sort];
+  return [...songs].sort(compare);
 }
+
+/** A stretch of the list under a heading of its own; `heading` null where the list needs none. */
+export interface SongSection<T> {
+  key: string;
+  heading: string | null;
+  /** The heading is the songs' artist, so their rows needn't say it again. */
+  isArtist: boolean;
+  songs: T[];
+}
+
+/**
+ * The list as it is drawn. By recent practice it is the songs under way, the
+ * latest first, then the ones not started, by artist: with dozens of those, the
+ * few being worked on stay at the top and the rest can be looked through. By
+ * artist it is a section an artist. By title or date added it is one list.
+ *
+ * `isStarted` says whether a song has been begun; the page knows its loops.
+ */
+export function songSections<T extends Named & Timed>(
+  songs: readonly T[],
+  sort: LibrarySort,
+  isStarted: (song: T) => boolean,
+): SongSection<T>[] {
+  const sorted = sortSongs(songs, sort);
+  if (sort === 'artist') return artistSections(sorted);
+  const whole = { key: 'all', heading: null, isArtist: false };
+  if (sort !== 'practiced') return [{ ...whole, songs: sorted }];
+
+  const started = sorted.filter(isStarted);
+  const waiting = sorted.filter((song) => !isStarted(song)).sort(byArtist);
+  // One kind only: a heading would just say the list's own name again.
+  if (started.length === 0 || waiting.length === 0) {
+    return [{ ...whole, songs: [...started, ...waiting] }];
+  }
+  return [
+    { key: 'started', heading: 'Started', isArtist: false, songs: started },
+    { key: 'waiting', heading: 'Not started yet', isArtist: false, songs: waiting },
+  ];
+}
+
+/** Takes songs sorted by artist. One artist spelled two ways ("blink-182", "Blink‐182") is one section. */
+function artistSections<T extends Named>(sorted: readonly T[]): SongSection<T>[] {
+  const sections = new Map<string, SongSection<T>>();
+  for (const song of sorted) {
+    const filed = filedUnder(song.artist);
+    const section = sections.get(filed);
+    if (section) section.songs.push(song);
+    else {
+      sections.set(filed, {
+        key: `artist:${filed}`,
+        heading: song.artist.trim() || 'No artist',
+        isArtist: true,
+        songs: [song],
+      });
+    }
+  }
+  return [...sections.values()];
+}
+
+/** Practised, or one of its recordings opened. */
+export const hasBeenPlayed = (song: Timed) => lastActive(song) !== -Infinity;

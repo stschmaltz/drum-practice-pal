@@ -135,7 +135,8 @@ docs/
 - A drop target for files reacts only to a drag that carries files (`event.dataTransfer.types` includes `Files`, `carriesFiles` in `UploadPanel.tsx`): once the library has songs the whole list takes a dropped file, and a song card's link or selected text dragged across it must not draw "Drop the file to upload it". Component tests fire `dragOver` with `{ dataTransfer: { types: ['Files'] } }`.
 - Destructive actions confirm inline in the item (`SongListItem`'s `ConfirmDelete`), with no modal, and aren't optimistic.
 - Search and sort that should survive going back live in the URL (`useSearchParams`, `replace: true`), validated against a known list (`isLibrarySort`, `statsRangeFrom`). Never echo the query back as a message.
-- Keep list search and sort in their own pure module (songList.ts: searchSongs, sortSongs), separate from the form module's columns and edit validation.
+- Keep list search and sort in their own pure module (songList.ts: searchSongs, sortSongs, and songSections, the list as drawn), separate from the form module's columns and edit validation.
+- A list in sections is one `<ul>` with the headings as items of it (`LibraryPage`), so a row that changes section keeps its element and whatever is open in it. Names are compared with `foldText`, never `toLowerCase` alone: tab files spell them with typographic hyphens and apostrophes. A tab's own notes leave a title once, at upload (`cleanSongTitle`); a title the user typed is never rewritten.
 - Build in-app links that take a parameter with the helpers in src/lib/routes.ts (songPath(id)), not template strings. UI copy shared by two components (NO_DRUM_TRACK_NOTE) lives in a pure module, not exported from a component file.
 - `tests/fixtures/gp/no-drums.gp` is a guitar-only fixture for the null `drum_track_index` path; `repeats.gp` (Unit 08) has a repeat, so two of its bars play twice.
 

@@ -1085,6 +1085,32 @@ Shane (2026-12-06): "I want to be able to free practice to metronome and have th
 
 None left (23 Review): each open issue of Build, Test and both QA rounds was fixed, is in the Accepted section (23.1 to 23.9), is a row of Open human checks, or is a question under "Asked of Shane" above. Two lines were handed to Unit 25.
 
+### After 23: a songs list that holds 66 songs
+
+Shane, 2027-01-01, with 66 songs in the app: "since we have so many songs now, we need some structure to organize this. Also fix the titles, they shouldn't be things like - standard tuning. This list needs some way to manage it a bit better." Notes, and the proposal for lists the drummer names: `docs/units/songs-list.md`.
+
+**Goal:** the songs being worked on are at the top, any other song is found in one look, and a song is called by its name.
+
+**What it does for a drummer, and what it can't.** Practice starts: the few songs under way aren't lost among sixty that aren't. It can't know why a song is there (the band's set, one for next year): only the drummer can say that, which is what the proposal is about.
+
+**Scope** (nothing stored, no migration)
+
+- "Recently practised", the default, is two sections: "Started" (practised, a recording opened, or a loop made; the latest first) and "Not started yet" (by artist, then title). One kind only, and there are no headings
+- Two more orders. "Artist" has a heading an artist, whose rows don't repeat it; "Title" is one list. Both alphabetical, without a leading The, A or An, "Song 2" before "Song 10", songs with no artist last
+- A row says nothing about loops for a song with none (it said "No loops yet" on 64 rows of 66)
+- Search takes a keyboard's hyphen and apostrophe for a tab file's typographic ones ("blink-182")
+- As a file is uploaded, the tab's own notes are taken out of its title (`songTitle.ts`): tunings, versions of the transcription, "Album Version", "Studio", the artist's name, trademark signs, a title all in capitals. What makes a different recording stays ("(Live)", "(Acoustic)", "Part 2"). A title the drummer types is never touched
+
+**Acceptance:** with a long library the started songs lead and the rest go by artist; each order shows every song once; an edit form open in a row keeps what was typed when the order or the search changes; a song given another artist moves there once saved, with focus on it; each title shape above uploads as the song's name.
+
+**Decided by the agent:** sections from practice, not a status to set; "Not started yet" by artist, not newest first ("Recently added" still has that); two transcriptions of one song upload with the same name, since the notes that told them apart are what is taken out.
+
+**Human check:** pick a song not yet started, on the phone at the kit: is it found faster by the sections, by Artist, or by typing?
+
+**Carried forward**
+
+None yet.
+
 ### 24 Named practices
 
 Shane (2026-12-06): "We probably need some way to save or keep track of practices we're doing, like so I know to roll up and I'm doing oh doubles with Jon Wooten or oh I'm doing funk style practice."
@@ -1407,7 +1433,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 - More Free practice tools: a lesson link or video on a practice, a timer or intervals, a rudiment chart
 - Practice routines (sequence of loops)
 - ~~Stats: speed over time, weekly practice time, streaks~~ (shipped in Units 16 and 17)
-- Setlists built on jam mode
+- Setlists built on jam mode. Lists of songs the drummer names come first, proposed in `docs/units/songs-list.md`; a setlist is one of those with an order
 - Full track mixer: volumes, and saving per song (per-track mute and Mute all shipped in Unit 16)
 - Remember jam speed per song
 - Notes per loop
