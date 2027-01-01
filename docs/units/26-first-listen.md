@@ -60,3 +60,13 @@ Yes. From Songs, choose a song, First listen, Play. Reveal and Replay with drums
 Named the kit and backing checks in `firstListen.ts`. Mix preparation now says which gate it expects. The temporary mix and replay buttons each have a named handler for the keyboard focus handoff. The sticky controls and score positioning use the same visible playback check. The natural ending still reveals the last played bar even when the cursor has already returned to bar one.
 
 Before and after these changes, `npm run check` passed 8,548 tests with two skips and all 18 First listen browser cases passed at phone, tablet and desktop sizes.
+
+## Review
+
+**Inventory.** The overview and route select a keyed Jam visit. SongScreen and useSongSources choose the tab. SongPlayer gates loop links, shortcuts, drag, seek, mixer and score visibility. FirstListenControls and useFirstListen hold consent, the temporary mix, end listener, revealed bar and keyboard handoffs. useHeightOf observes the sticky transport after Reveal. PlayerService holds the paused worker gate and generated track facts. The alphaTab engine publishes those facts before transforming MIDI. The browser probe watches frames and worker commands. No new mutations, persistence, scripts or migrations.
+
+**Gates, src/features/song/firstListen.ts:14 and src/features/player/alphaTabEngine.ts:668.** A kit containing only rests passed the track check, offering a replay with no drum notes. The gate now checks for positive-velocity notes on the selected kit independently of its mute. This keeps an explicitly muted guide available for replay. The gate and generated MIDI regressions failed before the change and passed after it. Existing checklist coverage is “Enabled when the action would refuse”.
+
+**Behaviour and hygiene.** Reviewed the complete parent diff, including conditional controls, late worker replies through count-in, focus replacement, subscriptions, StrictMode cleanup, route hints, 1-based reveal and natural ending, and the existing whole-song clock. No outstanding code findings or aged carried items. The listening check stays open.
+
+**Verification.** Full check passed 8,549 tests with two skips. First listen, Jam, drum mix and shortcut browser suites passed 118 cases across three sizes with 11 skips.

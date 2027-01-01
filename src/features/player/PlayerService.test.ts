@@ -1082,9 +1082,9 @@ describe('First listen in the shared player', () => {
     service.load(bytes);
     engine.finishLoading({ trackNames: ['Bass', 'Guitar', 'Kit'] });
     engine.fire('trackPlayback', [
-      { percussion: false, playable: true },
-      { percussion: false, playable: false },
-      { percussion: true, playable: true },
+      { percussion: false, playable: true, hasNotes: true },
+      { percussion: false, playable: false, hasNotes: false },
+      { percussion: true, playable: true, hasNotes: true },
     ]);
     service.setTrackMuted(0, true);
     expect(service.getSnapshot().tracks).toMatchObject([

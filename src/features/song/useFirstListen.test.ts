@@ -10,9 +10,9 @@ it('restores a temporary mix once after StrictMode remount and an exit during st
   player.load(new Uint8Array([1]));
   engine.finishLoading();
   engine.fire('trackPlayback', [
-    { percussion: false, playable: true },
-    { percussion: true, playable: true },
-    { percussion: false, playable: true },
+    { percussion: false, playable: true, hasNotes: true },
+    { percussion: true, playable: true, hasNotes: true },
+    { percussion: false, playable: true, hasNotes: true },
   ]);
   player.setTrackMuted(0, true);
   player.setDrumsOnly(true);
@@ -45,9 +45,9 @@ it('rechecks the mix and current loop before acting on stale play and replay pre
   player.load(new Uint8Array([1]));
   engine.finishLoading();
   engine.fire('trackPlayback', [
-    { percussion: false, playable: true },
-    { percussion: true, playable: true },
-    { percussion: true, playable: true },
+    { percussion: false, playable: true, hasNotes: true },
+    { percussion: true, playable: true, hasNotes: true },
+    { percussion: true, playable: true, hasNotes: true },
   ]);
   const { result, unmount } = renderHook(() => useFirstListen(true, player));
   try {

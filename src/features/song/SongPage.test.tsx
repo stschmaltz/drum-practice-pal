@@ -5835,9 +5835,9 @@ describe('First listen', () => {
     prepareEngine = (engine) => {
       engine.on('scoreLoaded', () =>
         engine.fire('trackPlayback', [
-          { percussion: false, playable: true },
-          { percussion: true, playable: true },
-          { percussion: false, playable: true },
+          { percussion: false, playable: true, hasNotes: true },
+          { percussion: true, playable: true, hasNotes: true },
+          { percussion: false, playable: true, hasNotes: true },
         ]),
       );
     };
@@ -5921,9 +5921,9 @@ describe('First listen', () => {
     const engine = await loadPlayer();
     act(() =>
       engine.fire('trackPlayback', [
-        { percussion: false, playable: false },
-        { percussion: true, playable: true },
-        { percussion: true, playable: true },
+        { percussion: false, playable: false, hasNotes: false },
+        { percussion: true, playable: true, hasNotes: true },
+        { percussion: true, playable: true, hasNotes: true },
       ]),
     );
     expect(screen.getByText(/needs a drum part/)).toBeVisible();

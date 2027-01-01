@@ -665,6 +665,7 @@ export function trackPlaybackFor(
     percussion:
       playbackInfo.primaryChannel === PERCUSSION_CHANNEL ||
       staves.some((staff) => staff.isPercussion),
+    hasNotes: sounding.has(index),
     playable:
       sounding.has(index) &&
       playbackInfo.volume > 0 &&

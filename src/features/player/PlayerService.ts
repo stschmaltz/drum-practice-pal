@@ -1132,6 +1132,7 @@ export class PlayerService {
           was.muted === track.muted &&
           was.drums === track.drums &&
           was.percussion === track.percussion &&
+          was.hasNotes === track.hasNotes &&
           was.playable === track.playable
         );
       });

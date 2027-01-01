@@ -1,4 +1,4 @@
-﻿// @vitest-environment node
+// @vitest-environment node
 import * as alphaTab from '@coderline/alphatab';
 import { loadScoreFile } from '../../../tests/unit/score-helpers';
 import { trackPlaybackFor } from './alphaTabEngine';
@@ -18,10 +18,22 @@ describe('First listen tracks in a generated MIDI', () => {
   it('distinguishes the kit from both instruments in one merged MIDI track', () => {
     const { score, midi } = band();
     expect(trackPlaybackFor(score, midi)).toEqual([
-      { percussion: true, playable: true },
-      { percussion: false, playable: true },
-      { percussion: false, playable: true },
+      { percussion: true, playable: true, hasNotes: true },
+      { percussion: false, playable: true, hasNotes: true },
+      { percussion: false, playable: true, hasNotes: true },
     ]);
+  });
+
+  it('distinguishes an empty kit from one muted by the file before an explicit replay', () => {
+    const { score, midi } = band();
+    score.tracks[0]!.playbackInfo.isMute = true;
+    expect(trackPlaybackFor(score, midi)[0]).toMatchObject({ hasNotes: true, playable: false });
+    for (const track of midi.tracks) {
+      for (const event of track.events) {
+        if (event instanceof alphaTab.midi.NoteOnEvent && event.track === 0) event.noteVelocity = 0;
+      }
+    }
+    expect(trackPlaybackFor(score, midi)[0]).toMatchObject({ hasNotes: false, playable: false });
   });
 
   it('excludes tracks with no played notes, even if a zero velocity note was generated', () => {

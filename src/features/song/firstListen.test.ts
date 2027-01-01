@@ -1,6 +1,6 @@
 import { listenGate } from './firstListen';
 
-const kit = { index: 0, name: 'Kit', drums: true, muted: false, percussion: true };
+const kit = { index: 0, name: 'Kit', drums: true, muted: false, percussion: true, hasNotes: true };
 const bass = {
   index: 1,
   name: 'Bass',
@@ -32,6 +32,7 @@ describe('first listen', () => {
       [kit, { ...bass, percussion: true }],
       [kit, { ...bass, playable: false }],
       [{ ...kit, percussion: false }, bass],
+      [{ ...kit, hasNotes: false }, bass],
     ]) {
       expect(listenGate({ ...mix, tracks })).toBe('unavailable');
     }
