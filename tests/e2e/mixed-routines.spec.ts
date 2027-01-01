@@ -1,0 +1,360 @@
+/// <reference lib="dom" />
+import type { Page } from '@playwright/test';
+import { createAdminClient } from '../../scripts/supabase-admin.ts';
+import { expect, signIn, test, type E2eUser } from './auth';
+import { bpm } from './freePracticePage';
+import { openSongOverview, playButton, uploadFixture, viewport } from './playerPage';
+import {
+  addLoops,
+  freeSessionCount,
+  freeSessionsOf,
+  loopsOf,
+  navLink,
+  nudge,
+  openPractice,
+  practiceSpeed,
+  sessionCount,
+  sessionsOf,
+  shortSessions,
+  songSessionCount,
+  songSessionsOf,
+} from './practicePage';
+import {
+  EMBED_URL,
+  PLAYER_API_URL,
+  recordingFrame,
+  saveRecordings,
+  stubServices,
+  videoStub,
+  WATCH_URL,
+} from './recordingsPage';
+
+const admin = createAdminClient();
+const draft = (page: Page) => page.getByRole('region', { name: 'Routine draft' });
+const current = (page: Page) => page.getByRole('region', { name: 'Current step' });
+const timer = (page: Page) => current(page).getByRole('timer');
+const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+
+async function setup(page: Page, user: E2eUser) {
+  test.setTimeout(90_000);
+  await shortSessions(page, 2);
+  await signIn(page, user);
+  await uploadFixture(page, 'multi-track', 'Multi Track');
+  await addLoops(user, [
+    { name: 'Intro', firstBar: 1, lastBar: 2 },
+    { name: 'Bridge', firstBar: 5, lastBar: 6 },
+  ]);
+  const { data, error } = await admin
+    .from('loops')
+    .update({ speed_ratio: 0.7 })
+    .eq('user_id', user.id)
+    .eq('name', 'Intro')
+    .select('id,song_id')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+async function openDraft(page: Page) {
+  await navLink(page, 'Free practice').click();
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await press(page, 'Routines');
+}
+
+async function addSource(page: Page, source: string | RegExp) {
+  const add = draft(page).getByRole('button', { name: 'Add song' });
+  await expect(add).toBeVisible();
+  await add.click();
+  await page
+    .getByRole('region', { name: 'Choose a song' })
+    .getByRole('button', { name: /^Multi Track/ })
+    .click();
+  await page
+    .getByRole('region', { name: 'Choose a source' })
+    .getByRole('button', { name: source, exact: true })
+    .click();
+}
+
+async function timeLast(page: Page, cue: string) {
+  const item = draft(page).getByRole('listitem').last();
+  await item.getByText('5 min', { exact: true }).click();
+  await item.getByLabel('Instruction (optional)').fill(cue);
+}
+
+async function pausedAt(page: Page, cue: string) {
+  await expect(current(page)).toContainText(cue);
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await expect(playButton(page)).toHaveText('Play');
+  await expect(timer(page)).toHaveText('5:00');
+}
+
+async function sound(page: Page) {
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect(timer(page)).toHaveText(/4:5[0-7]/, { timeout: 10_000 });
+}
+
+test('a warm-up, a saved loop twice, a tab and First listen keep distinct cues, tempos and session owners', async ({
+  page,
+  user,
+}) => {
+  const intro = await setup(page, user);
+  await navLink(page, 'Free practice').click();
+  await press(page, 'New');
+  await press(page, 'Double strokes');
+  await expect(page.getByRole('button', { name: 'Double strokes', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await press(page, 'Routines');
+  await press(page, 'Add current');
+  await timeLast(page, 'Even pairs');
+  await addSource(page, /^Intro .*70%/);
+  await timeLast(page, 'Hands alone');
+  await draft(page).getByRole('button', { name: 'Duplicate' }).last().click();
+  await draft(page).getByLabel('Instruction (optional)').last().fill('Hands and feet');
+  await addSource(page, 'Whole tab');
+  await timeLast(page, 'Play through');
+  await addSource(page, 'First listen');
+  await timeLast(page, 'Wait for a cue');
+  await press(page, 'Add current');
+  await timeLast(page, 'Return to doubles');
+
+  await press(page, 'Start');
+  await pausedAt(page, 'Even pairs');
+  await press(page, 'Faster by 5 BPM');
+  await sound(page);
+  await press(page, 'Next');
+  await pausedAt(page, 'Hands alone');
+  await expect(page).toHaveURL(new RegExp('/loops/' + intro.id + '$'));
+  await expect(practiceSpeed(page)).toHaveText('70%');
+  await freeSessionCount(user).toBe(1);
+  expect((await freeSessionsOf(user))[0]?.bpm).toBe(125);
+  await nudge(page, 'Faster').click();
+  await expect(practiceSpeed(page)).toHaveText('75%');
+  await expect
+    .poll(async () => (await loopsOf(user)).find((loop) => loop.id === intro.id)?.speed_ratio)
+    .toBe(0.75);
+  await sound(page);
+  await press(page, 'Next');
+  await pausedAt(page, 'Hands and feet');
+  await expect(practiceSpeed(page)).toHaveText('75%');
+  await sessionCount(user).toBe(1);
+  expect((await sessionsOf(user))[0]).toMatchObject({ loop_id: intro.id, speed_ratio: 0.75 });
+
+  // Advancing without playing the second copy must neither log nor finish it.
+  await press(page, 'Next');
+  await pausedAt(page, 'Play through');
+  await expect(page.getByTestId('jam-speed')).toHaveText('100%');
+  await sound(page);
+  await press(page, 'Next');
+  await pausedAt(page, 'Wait for a cue');
+  await expect(viewport(page)).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Reveal', exact: true })).toBeEnabled();
+  await songSessionCount(user).toBe(1);
+  await sound(page);
+  await press(page, 'Reveal');
+  await expect(playButton(page)).toHaveText('Play');
+  await expect(viewport(page)).toBeVisible();
+  await songSessionCount(user).toBe(2);
+  await press(page, 'Next');
+  await pausedAt(page, 'Return to doubles');
+  await expect(bpm(page)).toHaveText('125');
+  await press(page, 'End');
+  await expect(current(page)).toHaveCount(0);
+  await expect(playButton(page)).toBeEnabled();
+  expect(
+    (await songSessionsOf(user)).map((row) => [row.song_id, row.source, row.speed_ratio]),
+  ).toEqual([
+    [intro.song_id, 'tab', 1],
+    [intro.song_id, 'tab', 1],
+  ]);
+  expect(await sessionsOf(user)).toHaveLength(1);
+  expect(await freeSessionsOf(user)).toHaveLength(1);
+  expect((await loopsOf(user)).find((loop) => loop.id === intro.id)).toMatchObject({
+    status: 'active',
+    finished_at: null,
+  });
+});
+
+test('a pedal changes the playing loop but the timer belongs only to the prepared bars', async ({
+  page,
+  user,
+}) => {
+  const intro = await setup(page, user);
+  await openDraft(page);
+  await addSource(page, /^Intro /);
+  await timeLast(page, 'Close the gap');
+  await press(page, 'Add current');
+  await press(page, 'Start');
+  await pausedAt(page, 'Close the gap');
+  await sound(page);
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  await page.keyboard.press('PageDown');
+  await expect(page.getByRole('heading', { name: 'Bridge', exact: true })).toBeVisible();
+  await expect(playButton(page)).toHaveText('Pause');
+  await sessionCount(user).toBe(1);
+  const frozen = await timer(page).innerText();
+  await page.waitForTimeout(3_000);
+  await expect(timer(page)).toHaveText(frozen);
+  await page.keyboard.press('PageUp');
+  await expect(page.getByRole('heading', { name: 'Intro', exact: true })).toBeVisible();
+  await expect(timer(page)).not.toHaveText(frozen);
+  await sessionCount(user).toBe(2);
+  const bridge = (await loopsOf(user)).find((loop) => loop.name === 'Bridge')!;
+  expect((await sessionsOf(user)).map((row) => row.loop_id)).toEqual([intro.id, bridge.id]);
+  await press(page, 'Next');
+  await expect(bpm(page)).toBeVisible();
+  await expect(playButton(page)).toHaveText('Play');
+  expect(await songSessionsOf(user)).toEqual([]);
+});
+
+test('a late Drumless player cannot steal the tab or start the following Original', async ({
+  page,
+  context,
+  user,
+}) => {
+  await stubServices(context);
+  const intro = await setup(page, user);
+  await openSongOverview(page, 'Multi Track');
+  await saveRecordings(page, 'Multi Track', {
+    Original: WATCH_URL,
+    Drumless: 'https://www.youtube.com/watch?v=aBcDeFgHiJk',
+  });
+  await openDraft(page);
+  await addSource(page, 'Drumless');
+  await timeLast(page, 'Listen first');
+  await addSource(page, 'Whole tab');
+  await timeLast(page, 'Read the part');
+  await addSource(page, 'Original');
+  await timeLast(page, 'Check the change');
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let asked = false;
+  await context.route(PLAYER_API_URL, async (route) => {
+    asked = true;
+    await held;
+    await route.fallback();
+  });
+  try {
+    await press(page, 'Start');
+    await expect(recordingFrame(page)).toHaveAttribute('src', /embed\/aBcDeFgHiJk/);
+    await expect.poll(() => asked).toBe(true);
+    await expect(current(page)).toContainText('Drumless');
+    await expect(timer(page)).toHaveText('5:00');
+    await press(page, 'Next');
+    await pausedAt(page, 'Read the part');
+  } finally {
+    release();
+  }
+  await expect(recordingFrame(page)).toHaveCount(0);
+  await expect(playButton(page)).toHaveText('Play');
+  await press(page, 'Next');
+  await expect(current(page)).toContainText('Original');
+  await expect(recordingFrame(page)).toHaveAttribute('src', EMBED_URL);
+  await expect(timer(page)).toHaveText('5:00');
+  const video = videoStub(page);
+  await video.tapPlay();
+  await expect(timer(page)).toHaveText(/4:5[0-7]/, { timeout: 10_000 });
+  await press(page, 'End');
+  await expect(recordingFrame(page)).toHaveCount(0);
+  await expect(bpm(page)).toBeVisible();
+  await songSessionCount(user).toBe(1);
+  expect((await songSessionsOf(user))[0]).toMatchObject({
+    source: 'original',
+    song_id: intro.song_id,
+  });
+  expect(await sessionsOf(user)).toEqual([]);
+});
+
+test.describe('offline routine', () => {
+  test.use({ serviceWorkers: 'allow' });
+  test('skip an unavailable recording to play a cached loop, then replay its save once', async ({
+    page,
+    context,
+    user,
+  }) => {
+    await stubServices(context);
+    const intro = await setup(page, user);
+    await openSongOverview(page, 'Multi Track');
+    await saveRecordings(page, 'Multi Track', { Original: WATCH_URL });
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    // The first load installs the service worker. The next is its client.
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+      .toBe(true);
+    await openPractice(page, 'Intro');
+    await openDraft(page);
+    await addSource(page, 'Original');
+    await addSource(page, /^Intro /);
+    await timeLast(page, 'Two bars');
+    await context.setOffline(true);
+    try {
+      await expect(page.getByTestId('app-banner')).toContainText("You're offline");
+      await press(page, 'Start');
+      await expect(current(page)).toContainText('Original');
+      await expect(current(page).getByRole('button', { name: 'Skip' })).toBeEnabled();
+      await expect(recordingFrame(page)).toHaveCount(0);
+      await expect(playButton(page)).toHaveCount(0);
+      await press(page, 'Skip');
+      await pausedAt(page, 'Two bars');
+      await expect(practiceSpeed(page)).toHaveText('70%');
+      await sound(page);
+      await press(page, 'End');
+      await expect(bpm(page)).toBeVisible();
+      expect(await sessionsOf(user)).toEqual([]);
+    } finally {
+      await context.setOffline(false);
+    }
+    await sessionCount(user, { timeout: 15_000 }).toBe(1);
+    expect((await sessionsOf(user))[0]).toMatchObject({ loop_id: intro.id, speed_ratio: 0.7 });
+    expect(await songSessionsOf(user)).toEqual([]);
+  });
+});
+
+test('remote deletion leaves a recoverable slot, never a playable fallback', async ({
+  page,
+  user,
+}) => {
+  const intro = await setup(page, user);
+  await openDraft(page);
+  await addSource(page, /^Intro /);
+  await timeLast(page, 'Try again');
+  await press(page, 'Add current');
+  const { error } = await admin
+    .from('loops')
+    .delete()
+    .eq('user_id', user.id)
+    .eq('id', intro.id)
+    .select('id')
+    .single();
+  if (error) throw error;
+  await press(page, 'Start');
+  await expect(page.getByRole('heading', { name: 'Loop not found' })).toBeVisible();
+  await expect(current(page)).toContainText('Intro');
+  await expect(current(page).getByRole('button', { name: 'Retry' })).toBeEnabled();
+  await expect(current(page).getByRole('button', { name: 'Skip' })).toBeEnabled();
+  await expect(playButton(page)).toHaveCount(0);
+  await press(page, 'Replace');
+  await page
+    .getByRole('region', { name: 'Choose a song' })
+    .getByRole('button', { name: /^Multi Track/ })
+    .click();
+  await page
+    .getByRole('region', { name: 'Choose a source' })
+    .getByRole('button', { name: /^Bridge / })
+    .click();
+  await pausedAt(page, 'Try again');
+  await expect(page.getByRole('heading', { name: 'Bridge', exact: true })).toBeVisible();
+  await press(page, 'End');
+  await expect(bpm(page)).toBeVisible();
+  expect(await sessionsOf(user)).toEqual([]);
+  expect(await songSessionsOf(user)).toEqual([]);
+});
