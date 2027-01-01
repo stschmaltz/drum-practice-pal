@@ -1,4 +1,4 @@
-// Song lists (20261207000000_song_lists.sql) from the app's side: who can read and
+// Song lists (20270101210000_song_lists.sql) from the app's side: who can read and
 // write them, what a client may send, the name's rules, and what deleting a list, a
 // song or a user takes with it.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

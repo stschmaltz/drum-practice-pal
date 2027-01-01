@@ -258,7 +258,7 @@ describe('matches the migrations', () => {
   });
 
   it('a song list’s name', () => {
-    expect(readMigration('20261207000000_song_lists.sql')).toContain(
+    expect(readMigration('20270101210000_song_lists.sql')).toContain(
       `check (char_length(name) between 1 and ${SONG_LIST_NAME_MAX_LENGTH})`,
     );
   });
