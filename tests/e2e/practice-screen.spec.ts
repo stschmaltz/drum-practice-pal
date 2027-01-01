@@ -79,7 +79,7 @@ test('the header is one band, shot at each size', async ({ page, user }, testInf
   await openMiddleLoop(page, user);
   await expect(practiceSpeed(page)).toHaveText('100%');
   await page.screenshot({
-    path: `docs/units/14-shots/practice-header-${testInfo.project.name}.png`,
+    path: testInfo.outputPath('practice-header.png'),
     animations: 'disabled',
   });
   // The score starts right under the band: nothing between them.
@@ -101,7 +101,7 @@ test('draws the loop alone; from the whole song a tap picks bars and Save as loo
   await expect.poll(() => drawnArea(page)).toBeGreaterThan(loopArea * 2);
   await expect(saveSheet(page)).toBeVisible();
   await page.screenshot({
-    path: `docs/units/14-shots/practice-whole-song-${testInfo.project.name}.png`,
+    path: testInfo.outputPath('practice-whole-song.png'),
     animations: 'disabled',
   });
 

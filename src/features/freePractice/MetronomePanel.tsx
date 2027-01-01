@@ -119,6 +119,8 @@ export function MetronomePanel({
     rows,
     ready,
     checkingBacking: support === undefined && sessions.isFetching,
+    readingHistory: sessions.isPending && sessions.fetchStatus === 'fetching',
+    readingPractices: practices.isPending && practices.fetchStatus === 'fetching',
     apply(id, next) {
       taps.current = [];
       setSelection({ id, naming: false });
@@ -242,6 +244,22 @@ export function MetronomePanel({
     <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
   );
   const routinesButton = <RoutinesButton routine={routine} />;
+  // During a step it is drawn under Play, so it comes after Play for Tab too. The key moves
+  // the same lines between the two places, and nothing is said again.
+  const status = (
+    <StatusRows
+      key="status"
+      workspace={editing}
+      inStep={!!run}
+      className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none tall:grid-rows-[auto_auto_auto]! xl:tall:col-start-2 xl:tall:row-start-4' : ''}`}
+      today={today}
+      uncounted={uncounted}
+      withBand={!!groove}
+      idlePaused={idlePaused && !running}
+      tracker={tracker}
+      announcement={announcement}
+    />
+  );
   return (
     <>
       {editing ? (
@@ -279,16 +297,12 @@ export function MetronomePanel({
             )}
             {!run && !editing && (
               <>
-                {practices.data ? (
-                  <PracticePicker
-                    list={list}
-                    active={active}
-                    choose={choose}
-                    routines={routinesButton}
-                  />
-                ) : (
-                  routinesButton
-                )}
+                <PracticePicker
+                  list={practices.data ? list : null}
+                  active={active}
+                  choose={choose}
+                  routines={routinesButton}
+                />
                 <ResumeRoutine routine={routine} />
               </>
             )}
@@ -300,33 +314,23 @@ export function MetronomePanel({
           </div>
           {/* Playback can still fail or end and save while the routine library is open. */}
           {editing && playerError}
-          <StatusRows
-            workspace={editing}
-            className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none tall:grid-rows-[auto_auto_auto]! xl:tall:col-start-2 xl:tall:row-start-4' : ''}`}
-            today={today}
-            uncounted={uncounted}
-            withBand={!!groove}
-            idlePaused={idlePaused && !running}
-            tracker={tracker}
-            announcement={announcement}
-          />
-
-          {editing && (
-            <RoutineLibrary
-              header={<RoutineHeader routine={routine} headingRef={heading} />}
-              routine={routine}
-              current={{
-                practiceId: active?.id ?? null,
-                label: active?.name ?? 'Just practising',
-                meter,
-                grooveKey: groove?.key ?? null,
-                suggestedBpm: groove ? null : bpm,
-                minutes: null,
-                cue: '',
-              }}
-            />
-          )}
         </div>
+        {!run && status}
+        {editing && (
+          <RoutineLibrary
+            header={<RoutineHeader routine={routine} headingRef={heading} />}
+            routine={routine}
+            current={{
+              practiceId: active?.id ?? null,
+              label: active?.name ?? 'Just practising',
+              meter,
+              grooveKey: groove?.key ?? null,
+              suggestedBpm: groove ? null : bpm,
+              minutes: null,
+              cue: '',
+            }}
+          />
+        )}
         {/* Retain the score refs across preparation without exposing a second set of controls. */}
         <div hidden={editing} className={editing ? undefined : 'contents'}>
           {/* What the window has to spare goes above the beat, so it and the controls under it sit
@@ -368,8 +372,11 @@ export function MetronomePanel({
             ref={controls}
             className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-span-2 short:row-start-1 xl:tall:col-start-2 xl:tall:row-start-2`}
           >
-            {!blocked && (
-              <BpmStepper groove={groove} bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
+            {(!blocked || run?.waitingForHistory) && (
+              // Keeps its room, unseen, while the last tempo is being read: Play stays put.
+              <div className={blocked ? 'invisible' : undefined}>
+                <BpmStepper groove={groove} bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
+              </div>
             )}
             {!run && active && <PracticeHistory key={active.id} rows={history} />}
             {!(blocked && run?.step.unavailable) && (
@@ -388,7 +395,9 @@ export function MetronomePanel({
               />
             )}
           </div>
-
+        </div>
+        {run && status}
+        <div hidden={editing} className={editing ? undefined : 'contents'}>
           {!blocked && (
             <VolumeAndSounds
               className="order-4 short:col-span-2 short:row-start-4 short:order-none xl:tall:col-start-2 xl:tall:row-start-3"

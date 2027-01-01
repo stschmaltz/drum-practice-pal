@@ -32,6 +32,10 @@ interface Inputs {
   rows: readonly FreeSession[];
   ready: boolean;
   checkingBacking: boolean;
+  /** The first read of the sessions is on its way: empty rows don't mean no history yet. */
+  readingHistory: boolean;
+  /** The named exercises are still on their way, with none on the device. */
+  readingPractices: boolean;
   apply: (practiceId: string | null, setting: PracticeSetting) => void;
 }
 
@@ -40,6 +44,8 @@ export interface RoutineRun {
   step: RoutineStep;
   prepared: PreparedStep | null;
   waitingForBacking: boolean;
+  /** Not prepared yet: its tempo or backing is in the history still being read. */
+  waitingForHistory: boolean;
   startMs: number;
   restart: number;
 }
@@ -71,6 +77,8 @@ export function useRoutine({
   rows,
   ready,
   checkingBacking,
+  readingHistory,
+  readingPractices,
   apply,
 }: Inputs) {
   const navigation = useRoutineVisit();
@@ -148,13 +156,22 @@ export function useRoutine({
     }
   }, [editing, run]);
 
+  // Timed from the first step that needs the history, then over for every step until it is
+  // read. Offline or after a failed read nothing is waited for: the step goes by what is here.
+  const [askedForHistory, setAskedForHistory] = useState(false);
+  const gaveUp = useGaveUpWaiting(
+    (readingHistory || readingPractices) && askedForHistory ? id : null,
+  );
+  const historyUnresolved = (readingHistory || readingPractices) && !gaveUp;
+
   const canStartRiff = !saving && !run;
   function startRiff() {
     if (!canStartRiff) return;
     const plan = makeRiff(randomUuid);
     setRiff(plan);
-    enter(0, undefined, plan.steps);
+    enter(0, undefined, plan.steps, undefined, true);
   }
+
   function close() {
     restoring.current = true;
     setEditing(false);
@@ -171,38 +188,12 @@ export function useRoutine({
     close();
   }
 
-  function enter(
-    index: number,
-    replacement?: RoutineStep,
-    queue: readonly RoutineStep[] = steps,
-    owner = activePlan,
-  ) {
-    const step = replacement ?? queue[index];
-    // The starter saves an immutable copy, so changing feel cannot change a pending write.
-    if (!step || (saving && !riff)) return;
+  /** Stops the outgoing source and sets up the step, or returns null when it can't be played. */
+  function prepare(step: RoutineStep): PreparedStep | null {
+    // The last setting can be in the tracker, mutation queue or database on two quick presses.
     const pending = pendingFreeSessions(tracker);
-    if (step.song) {
-      player?.stopForStep();
-      navigation?.move({
-        steps: queue,
-        saved: owner,
-        draftSteps: owner ? draft : undefined,
-        draftEdit: editor ? { editor, previousWrite: previousWrite.current } : undefined,
-        index,
-        replacement,
-        pending: pending.concat(visit?.pending ?? []),
-      });
-      return;
-    }
-    const original = queue[index];
-    if (owner && original) rememberPosition(id, owner, original.id);
     const history = practiceRows([...rows], pending);
-    const practice = list.find((p) => p.id === step.practiceId);
-    const prepared =
-      step.practiceId && !practice
-        ? null
-        : resolveStep(step, history, setting, ready, currentPracticeId);
-    const startMs = tracker.startTimer();
+    const prepared = resolveStep(step, history, setting, ready, currentPracticeId);
     if (prepared) {
       player?.stopForStep();
       if (prepared.setting.groove && prepared.setting.groove.key === setting.groove?.key) {
@@ -216,16 +207,69 @@ export function useRoutine({
       }
       apply(step.practiceId, prepared.setting);
     }
+    return prepared;
+  }
+
+  function enter(
+    index: number,
+    replacement?: RoutineStep,
+    queue: readonly RoutineStep[] = steps,
+    owner = activePlan,
+    starter = !!riff,
+  ) {
+    const step = replacement ?? queue[index];
+    // The starter saves an immutable copy, so changing feel cannot change a pending write.
+    if (!step || (saving && !starter)) return;
+    if (step.song) {
+      player?.stopForStep();
+      navigation?.move({
+        steps: queue,
+        saved: owner,
+        draftSteps: owner ? draft : undefined,
+        draftEdit: editor ? { editor, previousWrite: previousWrite.current } : undefined,
+        index,
+        replacement,
+        pending: pendingFreeSessions(tracker).concat(visit?.pending ?? []),
+      });
+      return;
+    }
+    const original = queue[index];
+    if (owner && original) rememberPosition(id, owner, original.id);
+    const practice = list.find((p) => p.id === step.practiceId);
+    // Only a list that has been read can say that a practice is gone.
+    const missing = !!step.practiceId && !practice && !(readingPractices && !gaveUp);
+    // A backing waits too: the same read says whether backings can be used at all.
+    const needsHistory = !step.unavailable && (!!step.practiceId || (!!step.grooveKey && !ready));
+    // The starter has no tempo to recall, and waits for its backing by itself (below).
+    const waitingForHistory = !starter && !missing && needsHistory && historyUnresolved;
+    const startMs = tracker.startTimer();
+    const prepared = missing || waitingForHistory ? null : prepare(step);
+    if (waitingForHistory) setAskedForHistory(true);
     setEditing(false);
     setRun({
       index,
       step: owner || editor || riff ? step : { ...step, label: practice?.name ?? step.label },
       prepared,
       waitingForBacking: !!step.grooveKey && checkingBacking,
+      waitingForHistory,
       startMs,
       restart: 0,
     });
   }
+
+  // The read has answered, failed or had its time. The step object stays the same, so
+  // focus stays wherever the drummer has put it meanwhile.
+  function resolveWaiting() {
+    if (!run?.waitingForHistory || historyUnresolved || saving) return;
+    const missing = !!run.step.practiceId && !list.some((p) => p.id === run.step.practiceId);
+    setRun({
+      ...run,
+      prepared: missing ? null : prepare(run.step),
+      waitingForHistory: false,
+      startMs: tracker.startTimer(),
+    });
+  }
+  useLayoutEffect(() => resolveWaiting());
 
   // Resolve only the pass still waiting. End clears the run, and Click only
   // replaces it with a prepared step that no longer needs the backing.

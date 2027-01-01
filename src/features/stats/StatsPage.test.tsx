@@ -2005,6 +2005,26 @@ describe('StatsPage, copy and locale', () => {
       expect(screen.getByLabelText('Include names and titles')).not.toBeChecked();
     });
 
+    it.each(['the summary', 'Copy summary'])(
+      'leaves focus on %s when midnight changes the period',
+      async (which) => {
+        vi.setSystemTime(new Date(2026, 11, 31, 23, 50));
+        serve({ sessions: [session(daysAgo(0), 300, 0.7)], loops: [activeGroove] });
+        const { user } = await openStats();
+        await user.click(screen.getByRole('button', { name: 'Review' }));
+        const summary = () => screen.getByLabelText<HTMLTextAreaElement>('Summary to copy');
+        const control =
+          which === 'the summary' ? summary() : screen.getByRole('button', { name: which });
+        control.focus();
+
+        vi.setSystemTime(new Date(2027, 0, 1, 0, 1));
+        lookAgain();
+        expect(summary().value).toContain('2026-12-26 to 2027-01-01');
+        expect(control).toBeInTheDocument();
+        expect(control).toHaveFocus();
+      },
+    );
+
     it('moves "today" on when the page is looked at again the next day, and ends a streak the day after', async () => {
       vi.setSystemTime(at(26, 23, 50));
       serve({ sessions: [session(at(26, 20).toISOString(), 600, 0.7)], loops: [activeGroove] });
@@ -2956,8 +2976,8 @@ describe('practice outside the app (Unit 22)', () => {
         return { inserting, queryClient: view.queryClient };
       }
 
-      async function comeBack(queryClient: QueryClient) {
-        const view = renderStats('/stats', queryClient);
+      async function comeBack(queryClient: QueryClient, path = '/stats') {
+        const view = renderStats(path, queryClient);
         await screen.findByTestId('stats-totals');
         return view;
       }
@@ -2979,6 +2999,27 @@ describe('practice outside the app (Unit 22)', () => {
           expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus(),
         );
       });
+
+      it.each(['/stats', '/stats?range=all'])(
+        'says it in Review too at %s, and Dismiss leaves focus on the review button',
+        async (path) => {
+          serveWithOutside([]);
+          const { inserting, queryClient } = await saveThenLeave();
+          const { user } = await comeBack(queryClient, path);
+          // Said on the page itself, so the save is the one this page would know of.
+          expect(screen.getByText('Saving the practice you added…')).toBeVisible();
+          await user.click(screen.getByRole('button', { name: 'Review' }));
+          expect(screen.getByText('Saving the practice you added…')).toBeVisible();
+
+          await inserting.fail();
+          expect(await screen.findByRole('alert')).toHaveTextContent(
+            /^Couldn't add the practice\. /,
+          );
+          await user.click(screen.getByRole('button', { name: /^Dismiss/ }));
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'Close review' })).toHaveFocus();
+        },
+      );
 
       it('says it once it has failed while away, and nothing for one that was saved', async () => {
         serveWithOutside([]);

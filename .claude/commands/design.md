@@ -5,7 +5,7 @@ argument-hint: <the feature or problem, in a sentence>
 
 Design this as a product person who also knows the codebase: $ARGUMENTS
 
-Read `docs/product.md` first, then the parts of AGENTS.md and `docs/plan.md` the feature touches. Don't write code and don't start with tables.
+Read `docs/product.md` first, then AGENTS.md, and the area guides (`docs/agents/`) and sections of `docs/plan.md` the feature touches. Don't write code and don't start with tables.
 
 1. **Jobs.** Say which jobs from `docs/product.md` this serves, and who has them: at what point with a song, on which device, at what moment in a sitting. If the request is a solution ("add a field for X"), work back to the job first. Then say what it does for practice, by the test in `docs/product.md` (What the app is for): practice starts, is deliberate, is seen to work, or is fun.
 2. **Walk it as several users.** Start with the decision Shane faces at the kit. Show how the same feature helps a musician with a different plan. Write an observable acceptance check for each and identify what stays in the player’s material. Preserve a direct path for someone with no plan. At least: someone on day one with a song, someone who lacks a piece the idea assumes (no tab, no link, no loops, no song, no connection), and someone who has used the app for months. Count the taps to sound for each.

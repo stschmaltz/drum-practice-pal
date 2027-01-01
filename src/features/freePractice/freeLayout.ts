@@ -31,8 +31,15 @@ export const stackGapClass = 'gap-1 tall:max-md:gap-2 tall:md:gap-4';
  * share a row (they are never both long, and the silent line is only said
  * while the click runs, when nothing has paused), over the session's.
  */
-export const statusRowsClass =
-  'grid shrink-0 grid-rows-[1.25rem_1.25rem_2.5rem] text-sm short:grid-cols-[2fr_3fr] short:grid-rows-[repeat(2,1.25rem)] short:gap-x-6';
+const statusRowsBase =
+  'grid shrink-0 text-sm short:grid-cols-[2fr_3fr] short:grid-rows-[repeat(2,1.25rem)] short:gap-x-6';
+export const statusRowsClass = `${statusRowsBase} grid-rows-[1.25rem_1.25rem_2.5rem]`;
+
+/**
+ * During a routine the rows sit under Play with the mixer right after them, so there is
+ * no room to overflow into: a refused session's card grows its row instead.
+ */
+export const stepStatusRowsClass = `${statusRowsBase} grid-rows-[1.25rem_1.25rem_minmax(2.5rem,auto)]`;
 
 // Landscape phones need a grid to fit the metronome. The workspace remains a
 // scrolling list. On wide screens a running step sits alongside the controls.

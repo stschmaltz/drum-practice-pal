@@ -98,4 +98,8 @@ Three defects, each shown by a failing test first.
 - **The step covered the notation on a loop's practice screen.** At Play the score is scrolled on screen, then the step joins the sticky band a render later. On a 390 x 664 phone 85 px of the 202 px score was behind the band, and 147 px on an 820 x 664 tablet. `LoopPracticePage` passes `scoreCovered` until the step has moved, and `useJamMode` ends the first scroll before bringing the score on again.
 - **"Open normal tab" from a First listen step ended the routine** without a word. It is the same step's tab, so the link carries the visit.
 
-Open. In a phone on its side a First listen step has Play below the window's foot (495 px down in a 390 px window) until the page is scrolled, and the step's clock is then above it. First listen has no sticky bar to put the step in.
+Copilot's second pass found three more, each fixed with a failing test first.
+
+- **First listen in a phone on its side.** Play was 495 px down a 390 px window and scrolling to it lost the clock. In a short window the transport now sticks at the window's foot (`FirstListenControls`), so nothing scrolls. The notation stays hidden until Reveal.
+- **Focus lost at Space.** The step is drawn above the player or in its sticky bar, so Play and Pause made new buttons and dropped focus from Repeat or Next. `useFocusKeptInStep` (`SongRoutine.tsx`) hands it to the same control in the new place.
+- **"Open normal tab" after some playing started the countdown again.** The new screen has a new tracker, counting from nothing. `useStepClock` sees a total smaller than the last and moves its baseline. Only the countdown carries over. Each screen's tracker still logs its own time once.

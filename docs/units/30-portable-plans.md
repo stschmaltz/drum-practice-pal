@@ -98,4 +98,10 @@ The portable-plan tests cover whole-file refusal, account-safe retry after a los
 - **Invented examples.** The example plan, its tests and the three preview screenshots now use wording made up for them.
 - **A retest lost its baseline.** The guide told a coach to share one key between a baseline and its retest. `resolveStep` opens a matched click at the last tempo of that practice, so the retest opened at the newest one. The guide now gives the pair a key of their own, pinned in `planImport.test.ts`. No code change.
 - **Ordinary cues were refused** (`portablePlan.ts`, `privateText`). "Mute the drums on YouTube. Play it twice." or a `//` repeat mark refused the whole file, and stopped a saved routine from being exported. The patterns now need an address after the dot, colon or slashes.
-- **Open.** An unmatched step can be filled only for one run. The routine editor can't match it, so a chart or loop made after the import means removing the step and typing its instruction again. A file at the limits with 8,000 separate unmatched songs takes about 20 seconds to draw.
+- **Open.** An unmatched step can be filled only for one run. The routine editor can't match it, so a chart or loop made after the import means removing the step and typing its instruction again.
+
+### After Copilot's second review
+
+- **Large files.** The preview draws 50 materials and then 50 more a press. A routine's steps open on request, or at once when the file has only one. The whole file is still checked before the preview and every step is saved.
+- **A copy edited before its retry.** An import that saved without an answer and was then edited on another device conflicted on every retry. A new copy can only conflict with itself, so it now counts as saved, keeps the edit, and the import goes on.
+- **Cancel in a step's Replace picker** hands focus back to Replace, for exercises and for songs.

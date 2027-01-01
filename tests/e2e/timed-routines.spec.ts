@@ -1,7 +1,14 @@
 /// <reference lib="dom" />
 import type { Page } from '@playwright/test';
 import { test, expect } from './auth';
-import { openFreePractice, bpm, SMALL_WINDOW_SIZES, ONE_WINDOW_SIZES } from './freePracticePage';
+import {
+  openFreePractice,
+  bpm,
+  refuseSessions,
+  volumeSlider,
+  SMALL_WINDOW_SIZES,
+  ONE_WINDOW_SIZES,
+} from './freePracticePage';
 import {
   chooseCountIn,
   playButton,
@@ -189,4 +196,39 @@ test('Play clears the bottom tabs when the offline banner arrives during a long 
   } finally {
     await context.setOffline(false);
   }
+});
+
+test('a refused save during a step grows its row and stays clear of the mixer, in Tab order after Play', async ({
+  page,
+  user,
+}, info) => {
+  await shortSessions(page, 2);
+  await openFreePractice(page, user);
+  await refuseSessions(page);
+  await press(page, 'Routines');
+  await press(page, 'Add current');
+  await press(page, 'Start');
+  await press(page, 'Play');
+  await page.waitForTimeout(3000);
+  await press(page, 'Pause');
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  const sizes =
+    info.project.name === 'phone' ? [...SMALL_WINDOW_SIZES, ...ONE_WINDOW_SIZES] : [null];
+  for (const size of sizes) {
+    // A phone on its side keeps its grid: the rows are last there, with nothing under them.
+    if (size && size[0] > size[1]) continue;
+    if (size) await page.setViewportSize({ width: size[0], height: size[1] });
+    const alert = await page.getByRole('alert').boundingBox();
+    const slider = await volumeSlider(page).boundingBox();
+    expect(alert!.y + alert!.height, `at ${size}`).toBeLessThanOrEqual(slider!.y);
+  }
+  // Play, the shortcuts, then the alert: never up the page and down again.
+  await playButton(page).focus();
+  const stops: string[] = [];
+  for (let i = 0; i < 4 && stops.at(-1) !== 'Try again'; i++) {
+    await page.keyboard.press('Tab');
+    stops.push(await page.evaluate(() => document.activeElement?.textContent ?? ''));
+  }
+  expect(stops.at(-1)).toBe('Try again');
 });

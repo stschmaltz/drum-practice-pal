@@ -41,6 +41,8 @@ function Library() {
     rows: [],
     ready: true,
     checkingBacking: false,
+    readingHistory: false,
+    readingPractices: false,
     apply: vi.fn(),
   });
   return routine.run ? (

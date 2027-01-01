@@ -211,7 +211,11 @@ function SongScreen({ song, firstListen }: { song: Song; firstListen: boolean })
   return (
     <div className="flex flex-col gap-4">
       <BackLink to={songPath(song.id)}>{song.title}</BackLink>
-      <PageHeader title={song.title}>{song.artist || null}</PageHeader>
+      {/* The link above names the song too. In a short window First listen needs the height
+          for its transport, with a routine's cue and clock above it. */}
+      <div className={firstListen ? 'short:sr-only' : undefined}>
+        <PageHeader title={song.title}>{song.artist || null}</PageHeader>
+      </div>
       {sources.options.length > 1 && (
         <SegmentedControl
           label="Play along with"

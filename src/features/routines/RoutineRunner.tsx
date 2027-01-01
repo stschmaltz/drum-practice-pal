@@ -5,6 +5,7 @@ import { grooveFor, grooveLabel } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
 import { GROOVES } from '@/features/freePractice/grooves/catalogue';
 import type { RoutineWrite } from './savedRoutine';
+import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import { PracticeChoices } from './PracticeChoices';
 import { SongStepPicker } from './SongStepPicker';
 import { StepCue, StepHeading, StepNavigation, StepTime, stepCardClass } from './StepPanel';
@@ -48,6 +49,20 @@ export function RoutineRunner({
   const repeat = riff ? () => routine.enter(index, step) : routine.repeat;
   const keepFeelFocus = useRef(false);
   const heading = useStepHeading(step, controls, keepFeelFocus, !!prepared);
+  const recovery = useRecoveryFocus(step, !!prepared);
+  const practiceGone = !!step.practiceId && !name;
+  const checkingBacking = !!riff && run.waitingForBacking;
+  // A later read may have restored the target since entry failed.
+  const canRetry =
+    !checkingBacking &&
+    !practiceGone &&
+    (!step.grooveKey || (ready && !!grooveFor(step.grooveKey)));
+  let problem = '';
+  if (run.waitingForHistory) problem = 'Finding your last tempo…';
+  else if (!prepared && step.unavailable) problem = missingCopy(step);
+  else if (!prepared && practiceGone) problem = 'This practice is unavailable.';
+  else if (!prepared && checkingBacking) problem = 'Checking backing…';
+  else if (!prepared && !canRetry) problem = 'This backing is unavailable.';
   return (
     <section aria-label="Current step" className={stepCardClass}>
       <StepHeading heading={heading} index={index} steps={steps} title={title} target={target}>
@@ -66,24 +81,42 @@ export function RoutineRunner({
           />
         )}
       </StepHeading>
-      {prepared ? (
+      {prepared && (
         <p className="text-ink-soft">
           {meterLabel(prepared.setting.meter)} ·{' '}
           {prepared.setting.bpm === bpm ? prepared.source : 'Adjusted'} · {bpm} BPM
         </p>
-      ) : null}
-      <StepCue step={step} />
-      {!prepared && (
-        <div className="flex flex-wrap items-center gap-2 rounded-control bg-canvas p-3 text-ink-soft [&>p]:w-full [&>section]:w-full">
-          <StepRecovery key={step.id} run={run} routine={routine} name={name} ready={ready} />
-        </div>
       )}
+      <StepCue step={step} />
+      <div
+        ref={recovery}
+        className={
+          prepared
+            ? 'contents'
+            : 'flex flex-wrap items-center gap-2 rounded-control bg-canvas p-3 text-ink-soft [&>p]:w-full [&>section]:w-full'
+        }
+      >
+        {/* There, empty, from the step's start: a practice removed mid-step is then heard. */}
+        <p role="status" className={problem ? undefined : 'sr-only'} data-testid="step-recovery">
+          {problem}
+        </p>
+        {!prepared && !run.waitingForHistory && (
+          <StepRecovery
+            key={step.id}
+            run={run}
+            routine={routine}
+            practiceGone={practiceGone}
+            canRetry={canRetry}
+            ready={ready}
+          />
+        )}
+      </div>
       <StepNavigation
         index={index}
         steps={steps}
         move={routine.enter}
         end={routine.end}
-        ready={!!prepared}
+        ready={!!prepared || run.waitingForHistory}
         repeat={prepared && (riff || step.minutes !== null) ? repeat : undefined}
         preview={!riff}
       />
@@ -192,37 +225,69 @@ function useStepHeading(
   return heading;
 }
 
+/** What an unmatched step lacks, and the ways on. */
+function missingCopy({ unavailable, grooveKey }: RoutineRun['step']) {
+  return unavailable === 'click' || unavailable === 'groove'
+    ? `No practice linked. Choose one for this pass or use an unnamed ${grooveKey ? 'backing' : 'click'}.`
+    : 'No song linked. Replace it for this pass.';
+}
+
+/**
+ * A practice removed on another device turns Play off and takes the tempo away under
+ * whoever is on them. The step is the same one, so its heading takes no focus: hand on
+ * only what that change took, to the first way out of it.
+ */
+function useRecoveryFocus(step: RoutineRun['step'], prepared: boolean) {
+  const recovery = useRef<HTMLDivElement>(null);
+  const before = useRef({ step, prepared });
+  useLayoutEffect(() => {
+    const lost = before.current.step === step && before.current.prepared && !prepared;
+    before.current = { step, prepared };
+    const focused = document.activeElement;
+    if (!lost || (focused && focused !== document.body && !focused.matches(':disabled'))) return;
+    recovery.current?.querySelector('button')?.focus();
+  }, [step, prepared]);
+  return recovery;
+}
+
 function StepRecovery({
   run,
   routine,
-  name,
+  practiceGone,
+  canRetry,
   ready,
-}: Pick<Props, 'run' | 'routine' | 'name' | 'ready'>) {
+}: Pick<Props, 'run' | 'routine' | 'ready'> & { practiceGone: boolean; canRetry: boolean }) {
   const { step, index } = run;
   const [replacing, setReplacing] = useState(false);
+  const replace = useRef<HTMLButtonElement>(null);
+  const focusWhenReady = useFocusWhenReady();
+  function cancelReplacing() {
+    setReplacing(false);
+    focusWhenReady(() => replace.current);
+  }
   if (step.unavailable) {
     const practice = step.unavailable === 'click' || step.unavailable === 'groove';
     return (
       <>
-        <p>
-          {practice
-            ? `No practice linked. Choose one for this pass or use an unnamed ${step.grooveKey ? 'backing' : 'click'}.`
-            : 'No song linked. Replace it for this pass.'}
-        </p>
         {!replacing ? (
-          <button type="button" className={buttonClass} onClick={() => setReplacing(true)}>
+          <button
+            ref={replace}
+            type="button"
+            className={buttonClass}
+            onClick={() => setReplacing(true)}
+          >
             Replace
           </button>
         ) : practice ? (
           <PracticeChoices
-            cancel={() => setReplacing(false)}
+            cancel={cancelReplacing}
             choose={({ practiceId }) =>
               routine.enter(index, { ...step, unavailable: undefined, practiceId })
             }
           />
         ) : (
           <SongStepPicker
-            onCancel={() => setReplacing(false)}
+            onCancel={cancelReplacing}
             onPick={(song, label) =>
               routine.enter(index, {
                 ...step,
@@ -254,10 +319,9 @@ function StepRecovery({
       </>
     );
   }
-  if (step.practiceId && !name) {
+  if (practiceGone) {
     return (
       <>
-        <p>This practice is unavailable.</p>
         <p>Use the {step.grooveKey ? 'backing' : 'click'} without a practice name for this pass.</p>
         <button
           type="button"
@@ -270,9 +334,7 @@ function StepRecovery({
     );
   }
 
-  // A later read may have restored the target since entry failed.
-  const checking = routine.riff && run.waitingForBacking;
-  if (!checking && (!step.grooveKey || (ready && grooveFor(step.grooveKey)))) {
+  if (canRetry) {
     return (
       <button type="button" className={buttonClass} onClick={() => routine.enter(index, step)}>
         Retry
@@ -282,7 +344,6 @@ function StepRecovery({
 
   return (
     <>
-      {checking ? <p role="status">Checking backing…</p> : <p>This backing is unavailable.</p>}
       {ready && (
         <select
           aria-label="Choose backing"
