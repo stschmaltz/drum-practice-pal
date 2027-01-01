@@ -210,7 +210,7 @@ Handoff notes written before the Visual design unit was added call the release u
 | 24  | Named practices                             | 23         |
 | 25  | Backing grooves                             | 23         |
 | 33  | Shuffle                                     | 19, 21     |
-| 34  | Recordings for many songs at once           | 33         |
+| 34  | Recordings for many songs at once           | 14         |
 | 35  | Real backing tracks                         | 25, 33     |
 
 ### 00 Scaffold, conventions, CI, preview deploys
@@ -1232,7 +1232,7 @@ So YouTube isn't wrong; it is the one that works for every song today. The queue
   - The connection went: it waits on that song and never runs through the queue refusing each one
   - The page is hidden when a song ends: the next waits until the page is on show (YouTube's rule)
 - **An hour with no press** and the next song doesn't start: "Still playing? Next song". The song sounding is never cut off, and the hour is logged whole (principle 1, and Shane on the idle stop, 2026-12-07)
-- **Recorded as it is today:** each song's time is a `song_sessions` row of its source, by the Unit 21 tracker, with its 30 seconds; a song skipped sooner logs nothing. Each song that starts sets `last_played_at`. No new table, no migration
+- **Recorded as it is today:** each song's time goes to `song_sessions` under its source, by the Unit 21 tracker unchanged, with its 30 seconds (a pause past that ends a session, so one song can be several rows); a song skipped sooner logs nothing. Each song that starts sets `last_played_at`. No new table, no migration
 - The links are read for every song at once (`fetchAllPages`, a key under `songLinkKeys` that a save or a delete of a link also invalidates), through `usableLinks`
 
 **To prove first, before the screen is built:** on a real iPhone and the iPad, a tap on the first video and then `loadVideoById` from its "ended": does the second start with sound? The API's reference says a browser may block it. If it does, the shuffle costs a tap a song, and the plan comes back to Shane before more is built. Also what the player reports while an advert runs, before a song and in the middle of one: no advert may count as practice, and that it doesn't is assumed today, not proved.
@@ -1250,7 +1250,7 @@ So YouTube isn't wrong; it is the one that works for every song today. The queue
 
 - From Songs, sound in two taps, and the songs after it start with no tap where the browser allows it
 - Every song with a YouTube recording of the chosen source plays once before any plays twice
-- Each song played for 30 seconds or more is one session under that song and source; a skip, a refused video, a wait and an advert before the song add no time, and no second of one song is counted under the next
+- Every session is under the song and source that sounded, by the rules the tracker has now: a pause or a change of song ends and logs one that has reached 30 seconds, so a song paused halfway may be two rows, and Stats adds them up. A skip, a refused video, a wait and an advert before the song add no time, and no second of one song is counted under the next
 - A refused video is passed over and named; a dropped connection passes over nothing
 - With no press for an hour the next song doesn't start
 - Nothing is asked of YouTube until `/shuffle` is opened
@@ -1283,11 +1283,11 @@ None yet.
 
 **Goal:** a library with few recordings becomes one worth shuffling in a sitting on the sofa. Today a first link is three taps and a paste on each song's own page.
 
-- **"Add recordings",** from the Shuffle screen's list: every song with no YouTube Original, most recently practised first, each with "Find on YouTube" (a search for its artist and title, in a new tab) and one field. A paste that is a YouTube link saves itself and the row says what was saved, with Undo; anything else is refused in the copy the form has now
+- **"Add recordings",** a screen of its own, reached by a quiet link above the Songs list while a song has no YouTube Original, and from the Shuffle screen's "Not in the shuffle" list once Unit 33 is built: every song with no YouTube Original, most recently practised first, each with "Find on YouTube" (a search for its artist and title, in a new tab) and one field. A paste that is a YouTube link saves itself and the row says what was saved, with Undo; anything else is refused in the copy the form has now
 - Online only. It saves through the song's own link save, and a song that has gained an Original on another device meanwhile is never overwritten
 - **Not in it:** finding the video without the drummer (YouTube's search needs an API key kept on a server, which the app doesn't have, and a wrong live version or cover is worse than none); reading a whole YouTube playlist, whose videos would need matching to songs
 
-Detail it once Unit 33 has been used. If Shane says most of his songs have no link, it goes first.
+It needs only Unit 14's links, so it can come before Unit 33 or after it. Planned after; if Shane says most of his songs have no link, it goes first. Detail it with `/design` then.
 
 **Carried forward**
 
