@@ -40,3 +40,17 @@ Both focus losses failed component tests before the fixes. Chromium also reprodu
 Removing the relevant guards made three additional tests fail. These cover a player error followed by late MIDI and readiness, a complete hidden drag followed by a late playback event, and a stale Play or Replay after the only backing is muted or a loop is selected. A second percussion part stays silent while listening and returns on Reveal.
 
 Full check passed 8,548 tests with two skips. All 18 First listen Playwright cases passed on phone, tablet and desktop. The longer 45-second split remains for QA.
+
+## QA
+
+**Pass.** Chromium at 390×844, 820×1180 and 1440×900. All 18 First listen cases and 12 extra QA runs passed. [Screenshots](26-shots/) show the song overview, concealed player and revealed bar on each device. No open QA issues.
+
+- **First visit and concealment passed.** On a song with no links or loops, Tab, speed, BPM and count-in were visible before Play. Frame checks saw no notation before Reveal, including on a delayed load, through the ending and after cancellation. Bar hints, mixer and loop controls stayed out of the accessibility tree. Keyboard attempts and conflicting recording and loop query parameters could not open another source or the editor. A cached chart also played offline.
+- **Backing and mix passed.** The synth received its drum mute before Play and started with the kit audible on replay. Drum-only and guitar-only files and a fully muted backing blocked First listen. Normal playback needed an explicit choice. Drums only and Mute all each required consent. Reveal restored each setting and kept an individually muted bass muted.
+- **Reveal and timing passed.** Repeat each track of the synthetic Multi Track fixture ten times for 80 bars at 100 BPM. With the normal session threshold, play 45 seconds, Reveal, wait ten seconds, then replay for 45 seconds. Each size revealed bar 19 and stored exactly two whole-tab rows of 45 seconds apiece. Saving a loop added no time. Simulated hidden playback, interrupted count-ins and leaving during loading saved nothing. Reopening First listen started paused and concealed.
+
+### Does it do its job?
+
+Yes. From Songs, choose a song, First listen, Play. Reveal and Replay with drums take one tap each. A drummer can try the change by ear, hear the kit at that same bar and save the passage without finding it again in another player. Without a suitable tab the exercise needs a band. Free practice remains available without a song. The 90 seconds measure playback only. The drummer judges the cue.
+
+**Human check for Shane.** Try an unfamiliar rock chart. Can you hear a missed cue and loop the transition without losing the spot?
