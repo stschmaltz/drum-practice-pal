@@ -56,6 +56,23 @@ describe('drumTrackIndexOf', () => {
     expect(drumTrackIndexOf({ tracks })).toBe(expected);
   });
 
+  it('counts side sticks, which a kit can play in place of the snare', () => {
+    const sideStickKit = track([KICK, ...times(4, 37)]);
+    expect(drumTrackIndexOf({ tracks: [track(times(3, SNARE)), sideStickKit] })).toBe(1);
+  });
+
+  // alphaTab's own ids for snare hits; none of them is the key the hit sounds on.
+  it.each([31, 33, 34, 91])('counts an unlisted snare articulation, id %i', (id) => {
+    const unlisted = (ids: number[]): Track => ({
+      percussionArticulations: [],
+      staves: [staffOf(ids)],
+    });
+    const overdub = track(times(3, SNARE));
+    expect(drumTrackIndexOf({ tracks: [overdub, unlisted([KICK, ...times(4, id)])] })).toBe(1);
+    // Listed, the same number is a key of its own and no snare.
+    expect(drumTrackIndexOf({ tracks: [overdub, track(times(9, id))] })).toBe(0);
+  });
+
   it('reads a note with no articulation listed as its own key, as older files have them', () => {
     const bare = (keys: number[]): Track => ({
       percussionArticulations: [],

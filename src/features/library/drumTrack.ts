@@ -17,8 +17,15 @@ export interface DrumTrackScore {
   }[];
 }
 
-/** General MIDI's kick and snare keys, and 34, alphaTab's own id for a plain snare hit. */
-const KICK_AND_SNARE_KEYS: ReadonlySet<number> = new Set([34, 35, 36, 38, 40]);
+/** General MIDI's kicks (35, 36) and snares (37 the side stick, 38, 40). */
+const KICK_AND_SNARE_KEYS: ReadonlySet<number> = new Set([35, 36, 37, 38, 40]);
+
+/**
+ * The same for a note whose articulation the track doesn't list: it carries
+ * alphaTab's own id (the table on its Note.percussionArticulation), which is
+ * mostly the key but not for these snares: 31 and 33 side stick, 34 hit, 91 rim shot.
+ */
+const KICK_AND_SNARE_IDS: ReadonlySet<number> = new Set([...KICK_AND_SNARE_KEYS, 31, 33, 34, 91]);
 
 type Track = DrumTrackScore['tracks'][number];
 
@@ -30,11 +37,11 @@ function kickAndSnareNotes(track: Track): number {
       for (const voice of bar.voices) {
         for (const beat of voice.beats) {
           for (const { percussionArticulation } of beat.notes) {
-            // A note whose articulation the track doesn't list carries the key itself.
-            const key =
-              track.percussionArticulations[percussionArticulation]?.outputMidiNumber ??
-              percussionArticulation;
-            if (KICK_AND_SNARE_KEYS.has(key)) count += 1;
+            const listed = track.percussionArticulations[percussionArticulation];
+            const counts = listed
+              ? KICK_AND_SNARE_KEYS.has(listed.outputMidiNumber)
+              : KICK_AND_SNARE_IDS.has(percussionArticulation);
+            if (counts) count += 1;
           }
         }
       }
