@@ -1,4 +1,4 @@
-import { useState, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useState, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { buttonClass, cardClass, focusRing, quietButtonClass } from '@/components/styles';
 import { StepTime } from './RoutineRunner';
 import { SongStepPicker } from './SongStepPicker';
@@ -6,15 +6,28 @@ import { SongClockContext, SongStripContext, type SongClock } from './songClock'
 import type { RoutineStep } from './routine';
 import { selectedStep, useRoutineVisit } from './visit';
 
-const noTime = () => 0;
+// Snapshot the tracker at detachment. A failed player no longer ticks, but
+// its time still belongs to this step, including when Retry remounts it.
+function useStepClock(retryMs: number) {
+  const [clock, setClock] = useState<SongClock | null>(null);
+  const active = useRef<SongClock | null>(null);
+  const [heldMs, hold] = useState(0);
+  const [startMs, setStartMs] = useState(-retryMs);
+  const attach = useCallback((next: SongClock | null) => {
+    if (!next && active.current) hold(active.current.eligibleMs());
+    active.current = next;
+    setClock(next);
+  }, []);
+  const frozen = useCallback(() => heldMs, [heldMs]);
+  return { clock, attach, startMs, setStartMs, frozen };
+}
 
 /** Outside the file and ownership gates, so missing targets can still be skipped. */
 export function SongRoutine({ children }: { children: ReactNode }) {
   const navigation = useRoutineVisit();
   const visit = navigation?.visit;
   const step = selectedStep(visit);
-  const [clock, attach] = useState<SongClock | null>(null);
-  const [startMs, setStartMs] = useState(0);
+  const { clock, attach, startMs, setStartMs, frozen } = useStepClock(visit?.retryMs ?? 0);
   const [replacing, setReplacing] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -29,7 +42,8 @@ export function SongRoutine({ children }: { children: ReactNode }) {
   function move(to: number | null, replacement?: RoutineStep) {
     if (!navigation || !visit) return;
     clock?.stop();
-    navigation.move({ ...visit, index: to, replacement });
+    const retryMs = replacement === step ? frozen() - startMs : undefined;
+    navigation.move({ ...visit, index: to, replacement, retryMs });
   }
 
   // While the tab scrolls into view, move this same step into the player's sticky bar.
@@ -62,7 +76,7 @@ export function SongRoutine({ children }: { children: ReactNode }) {
         )}
         <StepTime
           run={{ step, startMs }}
-          eligibleMs={clock?.eligibleMs ?? noTime}
+          eligibleMs={clock?.eligibleMs ?? frozen}
           running={!!clock?.running}
         />
       </div>

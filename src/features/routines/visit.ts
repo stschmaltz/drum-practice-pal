@@ -7,6 +7,8 @@ export interface RoutineVisit {
   /** End returns the draft to the metronome without selecting a step. */
   index: number | null;
   replacement?: RoutineStep;
+  /** Only Retry carries time into the replacement player for this occurrence. */
+  retryMs?: number;
   /** A free session can still be entering the outbox when the song opens. */
   pending: readonly FreeSession[];
 }

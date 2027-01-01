@@ -78,3 +78,14 @@ Seven taps from Songs start a new saved-loop sequence. A whole tab without loops
 **Other checks.** Inspected replacement, pending reads, account changes, repeated targets, clock ownership, shortcut detours, URL state and cleanup. Existing list hooks handle paging. The new test writes use scoped throwaway users and check errors. No overdue Carried forward items.
 
 **Verification.** The full check passed 8,610 tests with two fixture skips. Database tests passed 435 cases, excluding seed replacement on the shared stack. The three-size browser run passed 54 mixed, timed and First listen cases after the reconnect fix. All 27 mixed cases passed after adding the label regression and fix.
+
+## Build (fixes) after Copilot review on #75
+
+- **Countdown on failure (5114357532).** The regression showed 5:00 after a minute of play and a failure. `SongRoutine` snapshots eligible milliseconds at detachment. Retry takes the elapsed time into the fresh player through `RoutineVisit`. The regression expects 4:00 while detached, 3:50 after ten more seconds, then 4:55 five seconds after Repeat.
+- **Tab position (5114357543).** Pause moved the score by 54 px on phone and 82 px on tablet and desktop. `SongPage` includes the routine strip in the layout key when it moves. The test disables browser anchoring and allows one pixel after settling.
+- **Unnamed click (5114357553).** A return to 125 BPM opened at 120 before the outbox arrived. `MetronomePanel` now combines carried rows with queued sessions before first recall. `useRoutine` still passes departing rows forward. An explicit 95 BPM suggestion and chosen meter survive.
+- **Loop startup (5114357573).** A held soundfont left a parsed loop with disabled Play and no Retry. `LoopPracticePage` shares the playback gate. The test retries during the delay and then releases it.
+- **Loop controls (5114357591).** The cue was completely above an 844 by 390 window. The measured sticky loop band now takes the same step panel during play. Its layout key includes the move. The browser test checks the cue, timer, Next, Pause and score.
+- **Recording startup (5114357607).** With the API held after frame creation, Retry was missing at all three sizes. `SongPage` requires ready status. The regression skips during loading, releases the API and checks that the destination stays paused.
+
+All six regressions failed before their fixes. The full check passed 8,613 tests with two fixture skips. All 36 mixed and loop browser cases and 12 timed routine cases passed across phone, tablet and desktop. Recording cases use a controlled player. Added the handoff, partial startup and layout checks to `docs/review-checklist.md`.

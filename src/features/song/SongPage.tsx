@@ -11,7 +11,6 @@ import {
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { SongRoutine } from '@/features/routines/SongRoutine';
 import { SongStripContext, useSongClock } from '@/features/routines/songClock';
-import { useOnline } from '@/lib/network';
 import { PageHeader } from '@/components/PageHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { buttonClass } from '@/components/styles';
@@ -161,7 +160,6 @@ const NO_TAB: TabPractice = {
 
 function SongScreen({ song, firstListen }: { song: Song; firstListen: boolean }) {
   const sources = useSongSources(song.id, firstListen);
-  const online = useOnline();
   const video = sources.choice.state === 'recording' ? sources.choice.video : null;
   const onRecording = sources.choice.state !== 'tab';
   const recording = useRecordingSession(onRecording, video?.link.barOneSeconds ?? null);
@@ -201,9 +199,7 @@ function SongScreen({ song, firstListen }: { song: Song; firstListen: boolean })
     video: recording.player,
     current: practiceTargetOf(tab.value.loop?.id ?? null, wholeSong),
     available: onRecording
-      ? !!video &&
-        videoStatus.status !== 'unavailable' &&
-        (online || videoStatus.status === 'ready')
+      ? !!video && videoStatus.status === 'ready'
       : tab.value.available &&
         !!tab.value.player &&
         tab.value.status !== 'error' &&
@@ -351,6 +347,7 @@ function SongPlayer({
   // The open sheet adds room at the page's end (below), which goes when it closes.
   const sheetRoom = loopPanel.open && showControls;
   const banner = useAppBannerLayout();
+  const strip = useContext(SongStripContext);
   // The controls fold and unfold above the score at Play and Pause: the score stays where it
   // is on screen, so a bar tapped just after a Pause is the bar that was under the finger.
   // What the window can't scroll back is held as room under the controls. Likewise when the
@@ -358,7 +355,7 @@ function SongPlayer({
   // app's banner comes above the song (20.7a): room at the page's end, the window where it was.
   useStaysOnScreen(scrollRef, controlsRef, fold.folded, {
     endRef: pageRef,
-    layout: `${sheetRoom ? 'sheet' : ''}|${banner}`,
+    layout: `${sheetRoom ? 'sheet' : ''}|${banner}|${strip ? 'step' : ''}`,
   });
   const loops = useLoops(songId);
   const followed = useVideoFollow(player, snapshot, recording);

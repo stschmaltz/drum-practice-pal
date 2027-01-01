@@ -3,7 +3,13 @@ import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { expect, signIn, test, type E2eUser } from './auth';
 import { bpm } from './freePracticePage';
-import { openSongOverview, playButton, uploadFixture, viewport } from './playerPage';
+import {
+  openSongOverview,
+  playButton,
+  uploadFixture,
+  viewport,
+  windowScrollSettled,
+} from './playerPage';
 import {
   addLoops,
   freeSessionCount,
@@ -263,7 +269,10 @@ test('a late Drumless player cannot steal the tab or start the following Origina
     await expect.poll(() => asked).toBe(true);
     await expect(current(page)).toContainText('Drumless');
     await expect(timer(page)).toHaveText('5:00');
-    await press(page, 'Next');
+    await expect(current(page).getByRole('button', { name: 'Retry' })).toBeEnabled({
+      timeout: 2000,
+    });
+    await press(page, 'Skip');
     await pausedAt(page, 'Read the part');
   } finally {
     release();
@@ -530,4 +539,27 @@ test('a loop edited after planning shows its current name and bars above the pla
   await expect(page.getByRole('heading', { name: 'Pickup', exact: true })).toBeVisible();
   await expect(current(page)).toContainText('Pickup · Bars 2 to 4');
   await expect(current(page)).not.toContainText('Intro');
+});
+
+test('Pause anchors the score as the step returns above the player', async ({ page, user }) => {
+  await setup(page, user);
+  await openDraft(page);
+  await addSource(page, 'Whole tab');
+  await timeLast(page, 'Hold this beat');
+  await press(page, 'Start');
+  await pausedAt(page, 'Hold this beat');
+  await page.addStyleTag({
+    content:
+      'html, body, main {overflow-anchor: none !important} main::after {content:""; display:block; height:150vh}',
+  });
+  await sound(page);
+  await windowScrollSettled(page);
+  const top = () => viewport(page).evaluate((el) => el.getBoundingClientRect().top);
+  const before = await top();
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  await windowScrollSettled(page);
+  expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  await press(page, 'End');
+  await songSessionCount(user).toBe(1);
 });
