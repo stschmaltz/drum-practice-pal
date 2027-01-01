@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { fixtures } from '../fixtures/sources.ts';
 import { expect, signIn, test, type E2eUser } from './auth';
+import { auditScreen, faults, NO_FAULTS } from './designPage';
 import { chooseSongAction, songRows, userFiles } from './libraryPage';
 
 // Unit 04: upload, dedupe, refuse bad files, edit, delete, search and sort.
@@ -34,7 +35,7 @@ test('uploads a Guitar Pro file with its metadata, and warns on a duplicate', as
   const list = page.getByRole('list');
   await expect(list.getByRole('link', { name: 'Tempo Change' })).toBeVisible();
   // One line under the name on the list (Unit 16); the file's facts are on the song's overview.
-  await expect(list.getByTestId('song-line')).toHaveText('Fixture · No loops yet');
+  await expect(list.getByTestId('song-line')).toHaveText('Fixture');
 
   const [row] = await songRows(user);
   expect(row).toMatchObject({
@@ -176,7 +177,7 @@ test('every fixture uploads with the metadata its source declares', async ({ use
     const item = page.getByRole('listitem').filter({
       has: page.getByRole('link', { name: expected.title, exact: true }),
     });
-    await expect(item.getByTestId('song-line')).toHaveText('Fixture · No loops yet');
+    await expect(item.getByTestId('song-line')).toHaveText('Fixture');
     await expect(item.getByText('No drum track found')).toHaveCount(
       expected.drumTrackIndex === null ? 1 : 0,
     );
@@ -418,4 +419,77 @@ test('a new, empty library loads with the compact Upload, then opens the big dro
   await upload(page, fixture('groove-120'));
   await expect(page.getByRole('list').getByRole('link', { name: 'Groove 120' })).toBeVisible();
   await expect(page.getByText(/or drop one here/)).toHaveCount(0);
+});
+
+// The songs list's sections (after Unit 23): a library too long to read from the top.
+test('a long library: what is started comes first, the rest by artist, and a section an artist', async ({
+  user,
+  page,
+}) => {
+  // Rows alone, by the service role: this page reads no file.
+  const names = [
+    ['Zero', 'Smashing Pumpkins'],
+    ["A Hard Day's Night", 'The Beatles'],
+    ['Day Tripper', 'The Beatles'],
+    ["What's My Age Again?", 'blink\u2010182'],
+    ['You Think I Aint Worth A Dollar But I Feel Like A Millionaire', 'Queens of the Stone Age'],
+    ['Little Sister', 'Queens of the Stone Age'],
+    ...Array.from({ length: 50 }, (_, i) => [`Song ${i + 1}`, `Band ${(i % 25) + 1}`]),
+  ] as const;
+  const rows = names.map(([title, artist], i) => {
+    const id = crypto.randomUUID();
+    return {
+      id,
+      user_id: user.id,
+      title,
+      artist,
+      file_path: `${user.id}/${id}.gp`,
+      file_hash: i.toString(16).padStart(64, '0'),
+      original_tempo: 120,
+      bar_count: 16,
+      drum_track_index: 0,
+    };
+  });
+  const inserted = await admin.from('songs').insert(rows);
+  if (inserted.error) throw inserted.error;
+  await addPractice(user, rows[5]!.id, '2026-11-20T10:00:00Z');
+
+  await signIn(page, user, '/');
+  const titles = page.getByRole('list').getByRole('link');
+  const headings = page.getByRole('main').getByRole('heading', { level: 3 });
+  await expect(headings).toHaveText(['Started', 'Not started yet (55)']);
+  await expect(titles).toHaveCount(56);
+  expect((await titles.allTextContents()).slice(0, 4)).toEqual([
+    'Little Sister',
+    'Song 1',
+    'Song 26',
+    'Song 2',
+  ]);
+
+  await page.getByLabel('Sort by').selectOption('Artist');
+  await expect(headings).toHaveCount(29);
+  const artists = await headings.allTextContents();
+  // Band 2 before Band 10, The Beatles under B, blink-182 after them.
+  expect(artists.slice(0, 2)).toEqual(['Band 1 (2)', 'Band 2 (2)']);
+  expect(artists.slice(25)).toEqual([
+    'The Beatles (2)',
+    'blink\u2010182',
+    'Queens of the Stone Age (2)',
+    'Smashing Pumpkins',
+  ]);
+  expect(faults(await auditScreen(page))).toEqual(NO_FAULTS);
+
+  // A keyboard's hyphen finds the file's typographic one.
+  await page.getByLabel('Search title or artist').fill('blink-182');
+  await expect(titles).toHaveText(["What's My Age Again?"]);
+  await page.getByLabel('Search title or artist').fill('');
+
+  // Moved to another artist, the song is on screen in its new place, with focus.
+  await chooseSongAction(page, 'Zero', 'Edit');
+  await page.getByLabel('Artist', { exact: true }).fill('Band 1');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(headings.first()).toHaveText('Band 1 (3)');
+  const more = page.getByRole('button', { name: 'More actions for Zero' });
+  await expect(more).toBeFocused();
+  await expect(more).toBeInViewport();
 });

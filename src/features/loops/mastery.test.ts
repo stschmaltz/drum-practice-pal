@@ -26,7 +26,7 @@ it('counts each song’s finished loops out of all of them', () => {
 });
 
 it.each([
-  [{ finished: 0, total: 0 }, 'No loops yet', false, 0],
+  [{ finished: 0, total: 0 }, null, false, 0],
   [{ finished: 0, total: 1 }, '0 of 1 loop mastered', false, 0],
   [{ finished: 2, total: 4 }, '2 of 4 loops mastered', false, 0.5],
   [{ finished: 3, total: 3 }, 'Mastered', true, 1],

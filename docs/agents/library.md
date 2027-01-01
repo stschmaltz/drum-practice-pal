@@ -7,4 +7,7 @@
 - File and row: upload the file, insert the row, remove the file if the insert was refused. An insert whose answer was lost may still land, so the file then stays. Deleting goes file first, so a failure leaves a song that can be retried.
 - Destructive actions confirm inline in the item, with no modal, and aren't optimistic.
 - Search and sort live in the URL, checked against a known list. A layout that depends on a list's contents draws the common case while it loads.
+- The Songs list is drawn from `songSections` (`songList.ts`) as one `<ul>` with the headings as items of it, so a row that changes section keeps its element and whatever is open in it. A song with a form open stays where it was until the form closes (`useSongsInEdit`).
+- Names are compared with `foldText`, never `toLowerCase` alone: tab files use typographic hyphens and apostrophes. An article ("The") is ignored for filing, never for saying two artists are one.
+- A tab's own notes leave a title once, at upload (`cleanSongTitle`). A title the user typed is never rewritten.
 - User text can be one unbroken word of the longest length allowed. See `wrap-anywhere` in `visual-design.md`.
