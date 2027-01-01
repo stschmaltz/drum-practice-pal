@@ -54,7 +54,7 @@ import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { loopPractised, useSittingRecorder } from '@/features/practice/useVisitSittings';
 import { SongRoutine } from '@/features/routines/SongRoutine';
 import { SongStripContext, useSongClock } from '@/features/routines/songClock';
-import { useCheckingStepTarget, useRoutineVisit } from '@/features/routines/visit';
+import { useCheckingStepTarget, usePlannedSong, useRoutineVisit } from '@/features/routines/visit';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { clockLabel } from '@/features/stats/statLabels';
 import { useOnline, waitsForNetwork } from '@/lib/network';
@@ -309,6 +309,8 @@ function PracticePlayer({
     speedGate,
   });
   const running = isRunning(snapshot.status);
+  const strip = useContext(SongStripContext);
+  const planned = !!usePlannedSong();
   useJamMode(
     player,
     { scrollRef, stickyBarRef },
@@ -317,6 +319,9 @@ function PracticePlayer({
     {
       seekOnTap: !wholeSong,
       scoreOnScreen: wholeSong ? 'picking-bars' : running ? 'playing' : null,
+      // A routine's step joins the sticky band a render after Play. The scroll that started
+      // with Play measured the band without it, so bring the score clear once more.
+      scoreCovered: planned && !strip,
     },
   );
   useSongClock({
@@ -348,7 +353,6 @@ function PracticePlayer({
     loopIds: askToFinish && practice.activeLoop ? [practice.activeLoop.id] : [],
   });
   const nothingToShow = snapshot.error === 'score' || snapshot.error === 'engine';
-  const strip = useContext(SongStripContext);
   // The routine moves into the sticky band during playback. Account for this in the same
   // render as the move, just as for the other changes above the score (20.7a): the
   // app's banner (offline, a new version), the line about a session that couldn't be sent
