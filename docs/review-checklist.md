@@ -50,6 +50,7 @@ For every async window (a pending mutation, a load, a count-in, a hand-over betw
 
 ## 2. Gates: does the control agree with the action?
 
+- **A failed first read mistaken for an absent item.** Start with a saved reference and an empty cache. Refuse the lookup, retry successfully and verify the original item opens. Handle the read error before hiding a missing item. Only a successful lookup can establish that it is gone. _Copilot #76 found the resume check returned early when the first routine read failed, hiding Try again._
 - **Recovery during partial startup.** Hold the soundfont after score parsing and the player API after the frame loads. Check Retry until the actual playback gate passes, then skip and release the late answer. _Copilot #75 found that a parsed loop and an online recording both hid Retry before playback was ready._
 - **What the engine actually plays.** When gating playback by audibility, verify which file flags the installed engine applies and which overrides can restore a part. Test generated events and gain for every required part, including replay. In #73 alphaTab ignored file mute and solo but encoded zero volume in MIDI. An ordinary mixer unmute cannot restore that gain.
 

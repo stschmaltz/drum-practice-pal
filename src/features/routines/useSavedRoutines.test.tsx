@@ -86,3 +86,34 @@ it('a late delete belongs to its owner and cannot clear the next routine positio
     clearPosition();
   }
 });
+
+it('failed writes belong to one account and a retry clears only its own notice', async () => {
+  const client = testQueryClient();
+  const open = (owner: string) =>
+    renderHook(() => useSavedRoutines(false), { wrapper: wrapperFor(client, signedInAs(owner)) });
+  const plan = { id: 'first', name: 'Morning', revision: 3 };
+  const second = { ...plan, id: 'second', name: 'Evening' };
+  queryResult.mockResolvedValue({ data: null, error: { message: 'Refused', code: '42501' } });
+  const owner = open('one');
+  for (const item of [plan, second]) {
+    act(() => owner.result.current.write.mutate({ kind: 'delete', plan: item }));
+    await waitFor(() =>
+      expect(owner.result.current.failures).toContainEqual(
+        expect.objectContaining({ id: item.id }),
+      ),
+    );
+  }
+  owner.unmount();
+  const other = open('two');
+  await settle();
+  expect(other.result.current.failures).toEqual([]);
+  act(() => other.result.current.dismissFailure(plan.id));
+  other.unmount();
+  const back = open('one');
+  expect(back.result.current.failures.map((f) => f.id)).toEqual(['first', 'second']);
+  queryResult.mockResolvedValueOnce({ data: [{ id: plan.id }], error: null });
+  act(() => back.result.current.write.mutate({ kind: 'delete', plan }));
+  await waitFor(() => expect(back.result.current.write.isSuccess).toBe(true));
+  await settle();
+  expect(back.result.current.failures.map((f) => f.id)).toEqual(['second']);
+});

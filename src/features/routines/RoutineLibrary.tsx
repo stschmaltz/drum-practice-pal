@@ -51,13 +51,14 @@ export function ResumeRoutine({ routine }: Props) {
       forgetPosition();
     }
   }, [online, id, position, query.data, query.isError, checking, saved, forgetPosition]);
-  if (!position || !saved || checking) return null;
+  if (!position || checking) return null;
   if (online && query.isError)
     return (
       <LoadErrorAlert compact onRetry={() => void query.refetch()}>
         Couldn’t check the saved routine.
       </LoadErrorAlert>
     );
+  if (!saved) return null;
   const index = resumeIndex(saved, position);
   if (index === null)
     return <p className="text-sm">This routine changed. Open Routines for the updated list.</p>;
@@ -112,7 +113,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
     edit,
     setEditor,
     previousWrite,
-    library: { query, write, busy },
+    library: { query, write, busy, failures, dismissFailure },
     saving,
   } = routine;
   const [deleting, confirmDelete] = useState<SavedRoutine | null>(null);
@@ -145,6 +146,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
 
   function load(plan: SavedRoutine | null) {
     setError('');
+    if (conflict && editor) dismissFailure(editor.id);
     setConflict(false);
     confirmDelete(null);
     previousWrite.current = null;
@@ -169,7 +171,6 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
         },
         onError: (e) => {
           if (isConflict(e)) setConflict(true);
-          else setError('Couldn’t save the routine. Check the steps and try again.');
         },
       },
     );
@@ -199,14 +200,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
           focusPlan();
           confirmDelete(null);
         },
-        onError: (e) => {
-          setError(
-            isConflict(e)
-              ? 'This routine changed. Check the updated list before deleting.'
-              : 'Couldn’t delete the routine. Try again.',
-          );
-          confirmDelete(null);
-        },
+        onError: () => confirmDelete(null),
       },
     );
   }
@@ -296,6 +290,28 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
         )
       )}
       {error && <ErrorAlert>{error}</ErrorAlert>}
+      {failures.map((failure) => {
+        if (conflict && editor?.id === failure.id && failure.kind === 'save') return null;
+        return (
+          <div key={failure.id} className="flex flex-wrap items-center gap-1 wrap-anywhere">
+            <ErrorAlert>
+              {failure.conflict
+                ? `“${failure.name}” changed. Check the updated list before trying to ${failure.kind} it again.`
+                : `Couldn’t confirm the ${failure.kind === 'save' ? 'save' : 'deletion'} of “${failure.name}”. Check the list before trying again.`}
+            </ErrorAlert>
+            <button
+              type="button"
+              className={quietButtonClass}
+              onClick={() => {
+                dismissFailure(failure.id);
+                focusPlan(failure.id);
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        );
+      })}
     </>
   );
   return (

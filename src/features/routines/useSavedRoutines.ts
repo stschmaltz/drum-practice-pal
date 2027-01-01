@@ -1,4 +1,10 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useIsMutating,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useSignedInUser } from '@/lib/auth';
 import { isOnline } from '@/lib/network';
 import { clearPosition } from './routinePosition';
@@ -8,7 +14,7 @@ import {
   type RoutineWrite,
   type SavedRoutine,
 } from './savedRoutine';
-import { deleteRoutine, fetchRoutines, saveRoutine } from './routinesApi';
+import { deleteRoutine, fetchRoutines, isConflict, saveRoutine } from './routinesApi';
 
 type Edit = { kind: 'delete'; plan: RoutineIdentity } | { kind: 'save'; plan: RoutineWrite };
 
@@ -18,10 +24,26 @@ export function useSavedRoutines(enabled: boolean) {
   const queryKey = routineKeys.list(id);
   const mutationKey = routineKeys.writes(id);
   const busy = useIsMutating({ mutationKey }) > 0;
+  // A route change detaches the form's callbacks. Keep each failed outcome
+  // available to the owner until dismissal or a new attempt on that routine.
+  const failures = useMutationState({
+    filters: { mutationKey, status: 'error' },
+    select: ({ state }) => {
+      const { kind, plan } = state.variables as Edit;
+      return { kind, id: plan.id, name: plan.name, conflict: isConflict(state.error) };
+    },
+  });
+  function dismissFailure(planId: string) {
+    const cache = client.getMutationCache();
+    for (const failed of cache.findAll({ mutationKey, status: 'error' })) {
+      if ((failed.state.variables as Edit).plan.id === planId) cache.remove(failed);
+    }
+  }
   const query = useQuery({ queryKey, queryFn: () => fetchRoutines(id), enabled, staleTime: 0 });
   const write = useMutation({
     mutationKey,
     networkMode: 'always',
+    onMutate: ({ plan }: Edit) => dismissFailure(plan.id),
     mutationFn: async (edit: Edit) => {
       if (!isOnline()) throw new Error('Offline');
       if (edit.kind === 'save') return saveRoutine(id, edit.plan);
@@ -43,5 +65,5 @@ export function useSavedRoutines(enabled: boolean) {
       if (client.isMutating({ mutationKey }) === 1) void client.invalidateQueries({ queryKey });
     },
   });
-  return { query, write, busy: busy || write.isPending };
+  return { query, write, failures, dismissFailure, busy: busy || write.isPending };
 }

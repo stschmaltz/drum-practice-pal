@@ -92,3 +92,11 @@ The shared QA baseline and the post-refactor run each passed `npm run check` wit
 ### Verification
 
 Both regressions failed on phone before the fixes. The saved, mixed and timed routine suites passed all 72 cases across phone, tablet and desktop. `npm run check` passed with 8,636 tests and two skips. Database tests passed 446 cases, excluding the seed test because the local stack is shared. The physical kit check from QA remains open.
+
+## Build (fixes) for Copilot #76
+
+- On an empty cache, the first resume read could fail without offering a retry. `ResumeRoutine` now checks for an online error before checking for a missing plan. It retains the position through a refused read. The new checklist row covers the missing first read.
+- A failed save or delete after navigation lost its form callback. `useSavedRoutines` reads failures from the signed-in account's mutation cache. `RoutineLibrary` names the affected routine and offers Dismiss. A failure may mean the acknowledgement was lost, so the notice asks the drummer to check the list. The existing checklist row on failures only the sender can report applies.
+- During a write the account lock remains in force. Navigation detaches the editor, and the cache carries the outcome until dismissal, retry on that plan, cache expiry or sign-out. The notice adds no persistent storage. A mounted stale draft still offers Reload routine and Save a copy.
+- The phone regressions in `saved-routines.spec.ts` failed on the original build for the first resume read, late save and late delete. Recheck by refusing a read before any plans load, then retry and resume paused. Leave during either write, refuse it and return. Dismiss the notice and return again. The hook test checks another account cannot see or dismiss it and a successful retry leaves other failures visible.
+- All 39 saved-routine browser cases passed on phone, tablet and desktop. `npm run check` passed with 8,637 tests and two skips.

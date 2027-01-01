@@ -505,3 +505,102 @@ test('skipping a missing step closes its replacement picker before the next miss
   await expect(current(page).getByRole('button', { name: 'Replace' })).toBeVisible();
   await expect(current(page).getByRole('region', { name: 'Choose a song' })).toHaveCount(0);
 });
+
+test('a failed first resume check offers Try again without cached plans', async ({
+  page,
+  user,
+}) => {
+  await signIn(page, user);
+  await page.evaluate(
+    (owner) =>
+      localStorage.setItem(
+        'practicepal.routine.position',
+        JSON.stringify({ owner, routineId: 'saved', revision: 1, stepId: 'first' }),
+      ),
+    user.id,
+  );
+  let failed = true;
+  await page.route('**/rest/v1/routines?*', (route) =>
+    failed
+      ? route.fulfill({ status: 403, json: { code: '42501', message: 'Denied' } })
+      : route.fulfill({
+          json: [
+            {
+              id: 'saved',
+              revision: 1,
+              name: 'Daily',
+              routine_steps: [
+                {
+                  id: 'first',
+                  label: 'Doubles',
+                  kind: 'click',
+                  position: 0,
+                  minutes: 5,
+                  cue: 'Even hands',
+                  practice_id: null,
+                  groove_key: null,
+                  beats_per_bar: 4,
+                  beat_unit: 4,
+                  suggested_bpm: null,
+                  captured_bpm: null,
+                },
+              ],
+            },
+          ],
+        }),
+  );
+  await navLink(page, 'Free practice').click();
+  await expect(page.getByRole('alert')).toContainText('check the saved routine', {
+    timeout: 10000,
+  });
+  failed = false;
+  await press(page, 'Try again');
+  await press(page, 'Resume');
+  await pausedAt(page, 'Even hands');
+});
+
+for (const kind of ['save', 'delete'] as const) {
+  test(`a late routine ${kind} failure survives navigation until dismissed`, async ({
+    page,
+    user,
+  }) => {
+    await openFreePractice(page, user);
+    await savePair(page, 'Morning');
+    await savedButton(page, kind === 'save' ? 'Edit' : 'Delete').click();
+    if (kind === 'save') await nameField(page).fill('Afternoon');
+    const method = kind === 'save' ? 'POST' : 'DELETE';
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      kind === 'save' ? '**/rest/v1/rpc/save_routine*' : '**/rest/v1/routines?*',
+      async (route) => {
+        if (route.request().method() !== method) return route.continue();
+        await pending;
+        await route.fulfill({ status: 403, json: { code: '42501', message: 'Denied' } });
+      },
+    );
+    const sent = page.waitForRequest(
+      (req) => req.method() === method && req.url().includes('routine'),
+    );
+    try {
+      await press(page, kind === 'save' ? 'Save routine' : 'Delete routine');
+      await sent;
+      await navLink(page, 'Songs').click();
+      await expect(draft(page)).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await navLink(page, 'Free practice').click();
+    await press(page, 'Routines');
+    await expect(page.getByRole('alert')).toContainText(kind === 'save' ? 'Afternoon' : 'Morning');
+    await press(page, 'Dismiss');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await navLink(page, 'Songs').click();
+    await navLink(page, 'Free practice').click();
+    await press(page, 'Routines');
+    await expect(savedButton(page, 'Morning')).toBeEnabled();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+}
