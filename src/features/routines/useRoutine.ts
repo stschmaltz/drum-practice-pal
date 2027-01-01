@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useIsMutating } from '@tanstack/react-query';
+import { useOnline } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
 import { useSignedInUser } from '@/lib/auth';
 import type { PlayerService } from '@/features/player/PlayerService';
@@ -20,6 +21,7 @@ import { useRoutineVisit } from './visit';
 import { resolveStep, type PreparedStep, type RoutineStep } from './routine';
 
 interface Inputs {
+  initialEditing?: boolean;
   player: PlayerService | null;
   tracker: PracticeTracker;
   currentPracticeId: string | null;
@@ -58,6 +60,7 @@ function withPracticeNames(draft: readonly RoutineStep[], list: readonly FreePra
 
 /** Changing steps stops playback. Repeating a timed step only resets its clock. */
 export function useRoutine({
+  initialEditing = false,
   player,
   tracker,
   currentPracticeId,
@@ -71,18 +74,19 @@ export function useRoutine({
   const navigation = useRoutineVisit();
   const visit = navigation?.visit;
   const [draft, setSteps] = useState<readonly RoutineStep[]>(
-    visit?.saved && visit.index === null ? [] : (visit?.steps ?? []),
+    visit?.saved ? (visit.draftSteps ?? []) : (visit?.steps ?? []),
   );
-  const [saved, setSaved] = useState<RoutineIdentity | undefined>(
-    visit?.index === null ? undefined : visit?.saved,
+  // Trying a saved plan uses its own queue, leaving the unfinished draft intact.
+  const [saved, setSaved] = useState<SavedRoutine | undefined>(
+    visit?.saved && visit.index !== null ? { ...visit.saved, steps: visit.steps } : undefined,
   );
   // Closing the panel keeps the draft, including its retry identity after a lost response.
   const previousWrite = useRef<RoutineWrite | null>(visit?.draftEdit?.previousWrite ?? null);
   const [editor, setEditor] = useState<RoutineIdentity | null>(visit?.draftEdit?.editor ?? null);
   // Opening the starter must leave any unfinished draft and its retry identity intact.
   const [riff, setRiff] = useState<RoutineWrite | null>(null);
-  const steps = riff?.steps ?? (editor || saved ? draft : withPracticeNames(draft, list));
-  const [editing, setEditing] = useState(false);
+  const steps = riff?.steps ?? saved?.steps ?? (editor ? draft : withPracticeNames(draft, list));
+  const [editing, setEditing] = useState(initialEditing);
   const [run, setRun] = useState<RoutineRun | null>(null);
   // Losing the target invalidates preparation until an explicit Retry or replacement,
   // even if a later refetch brings the practice back.
@@ -98,6 +102,7 @@ export function useRoutine({
   const restoring = useRef<'riff' | 'routine' | null>(null);
   const { id } = useSignedInUser();
   const [position, setPosition] = useState(() => positionFor(id));
+  const online = useOnline();
   const library = useSavedRoutines(editing || !!position || !!riff);
   const saving = useIsMutating({ mutationKey: practiceKeys.writes(id) }) > 0 || library.busy;
 
@@ -110,13 +115,13 @@ export function useRoutine({
     setSteps(plan?.steps ?? []);
     setEditor(plan ? { id: plan.id, name: plan.name, revision: plan.revision } : null);
   }
+  function canStartSaved(plan: SavedRoutine, index: number) {
+    return !saving && !(online && library.query.isFetching) && !!plan.steps[index];
+  }
   function startSaved(plan: SavedRoutine, index: number) {
-    if (saving || !plan.steps[index]) return;
-    const identity = { id: plan.id, name: plan.name, revision: plan.revision };
-    setSaved(identity);
-    setEditor(null);
-    setSteps(plan.steps);
-    enter(index, undefined, plan.steps, identity);
+    if (!canStartSaved(plan, index)) return;
+    setSaved(plan);
+    enter(index, undefined, plan.steps, plan);
   }
   useLayoutEffect(() => {
     if (restoring.current && !editing && !run) {
@@ -145,7 +150,6 @@ export function useRoutine({
       clearPosition(id, saved.id);
       setPosition(positionFor(id));
       setSaved(undefined);
-      setSteps([]);
     }
     close();
   }
@@ -165,7 +169,8 @@ export function useRoutine({
       navigation?.move({
         steps: queue,
         saved: owner,
-        draftEdit: !owner && editor ? { editor, previousWrite: previousWrite.current } : undefined,
+        draftSteps: owner ? draft : undefined,
+        draftEdit: editor ? { editor, previousWrite: previousWrite.current } : undefined,
         index,
         replacement,
         pending: pending.concat(visit?.pending ?? []),
@@ -246,6 +251,7 @@ export function useRoutine({
     previousWrite,
     edit,
     startSaved,
+    canStartSaved,
     library,
     position,
     forgetPosition: () => setPosition(null),

@@ -6,6 +6,8 @@ import type { RoutineStep } from './routine';
 export interface RoutineVisit {
   steps: readonly RoutineStep[];
   saved?: RoutineIdentity;
+  /** A saved run crossing players leaves the separate in-memory draft untouched. */
+  draftSteps?: readonly RoutineStep[];
   /** Trying a draft across players keeps its retry identity without recording a saved run. */
   draftEdit?: { editor: RoutineIdentity; previousWrite: RoutineWrite | null };
   /** End returns the draft to the metronome without selecting a step. */

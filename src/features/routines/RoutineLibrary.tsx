@@ -1,11 +1,12 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   buttonClass,
+  cardClass,
   quietButtonClass,
   primaryButtonClass,
   inputClass,
   dangerButtonClass,
-  cardClass,
+  dangerPanelClass,
   focusRing,
 } from '@/components/styles';
 import { ErrorAlert } from '@/components/ErrorAlert';
@@ -16,13 +17,13 @@ import { useOnline, isOnline } from '@/lib/network';
 import { useSignedInUser } from '@/lib/auth';
 import { pointerIsFine } from '@/lib/pointer';
 import type { RoutineStep } from './routine';
+import { Icon } from '@/components/icons';
+import { SavedRoutineList } from './SavedRoutineList';
 import { PlanTransfer } from './PlanTransfer';
 import { RoutineDraft } from './RoutineDraft';
 import {
   resumeIndex,
   validatePlan,
-  planSummary,
-  routineHints,
   MAX_ROUTINE_NAME,
   type SavedRoutine,
   type RoutineWrite,
@@ -34,12 +35,12 @@ import type { useRoutine } from './useRoutine';
 type Routine = ReturnType<typeof useRoutine>;
 type Props = { routine: Routine };
 
-export function ResumeRoutine({ routine }: Props) {
+export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?: boolean }) {
   const { id } = useSignedInUser();
   const {
     position,
     library: { query },
-    saving,
+    canStartSaved,
     startSaved,
     forgetPosition,
   } = routine;
@@ -53,6 +54,7 @@ export function ResumeRoutine({ routine }: Props) {
     }
   }, [online, id, position, query.data, query.isError, checking, saved, forgetPosition]);
   if (!position || checking) return null;
+  if (routine.editing && query.isLoadingError) return null;
   if (online && query.isError)
     return (
       <LoadErrorAlert compact onRetry={() => void query.refetch()}>
@@ -62,16 +64,24 @@ export function ResumeRoutine({ routine }: Props) {
   if (!saved) return null;
   const index = resumeIndex(saved, position);
   if (index === null)
-    return <p className="text-sm">This routine changed. Open Routines for the updated list.</p>;
+    return (
+      <p className="text-sm">
+        This routine changed.{' '}
+        {routine.editing ? 'Choose a routine below.' : 'Open Routines for the updated list.'}
+      </p>
+    );
   return (
-    <div className="flex flex-wrap items-center gap-1 text-sm">
-      <span className="mr-auto min-w-0 truncate">
-        {saved.name} · {index + 1}/{saved.steps.length}
-      </span>
+    <div className={`${cardClass} flex flex-wrap items-center gap-2 p-3 text-sm`}>
+      <div className="mr-auto min-w-0 basis-48 grow wrap-anywhere">
+        <p className="text-base font-semibold">{saved.name}</p>
+        <p className="text-ink-soft">
+          Step {index + 1} of {saved.steps.length} · {saved.steps[index]?.label}
+        </p>
+      </div>
       <button
         type="button"
         className={primaryButtonClass}
-        disabled={saving}
+        disabled={disabled || !canStartSaved(saved, index)}
         onClick={() => startSaved(saved, index)}
       >
         Resume
@@ -79,7 +89,7 @@ export function ResumeRoutine({ routine }: Props) {
       <button
         type="button"
         className={quietButtonClass}
-        disabled={saving}
+        disabled={disabled || !canStartSaved(saved, 0)}
         onClick={() => startSaved(saved, 0)}
       >
         Start over
@@ -107,7 +117,11 @@ function writeFor(draft: SavedRoutine, previous: RoutineWrite | null): RoutineWr
   return { ...draft, writeId: unchanged ? previous.writeId : randomUuid() };
 }
 
-export function RoutineLibrary({ routine, current }: Props & { current: Omit<RoutineStep, 'id'> }) {
+export function RoutineLibrary({
+  routine,
+  current,
+  header,
+}: Props & { current: Omit<RoutineStep, 'id'>; header?: ReactNode }) {
   const {
     steps,
     editor,
@@ -118,19 +132,34 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
     saving,
   } = routine;
   const [deleting, confirmDelete] = useState<SavedRoutine | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [loading, setLoading] = useState(false);
   const online = useOnline();
   const writable = online && !!query.data;
   const locked = busy || loading;
+  const hasDraft = !!editor || steps.length > 0;
+  const plans = query.data ?? [];
+  const showDraft = hasDraft || creating || !plans.length;
+  if (deleting && !plans.some((plan) => plan.id === deleting.id)) confirmDelete(null);
   const saveField = useRef<HTMLInputElement>(null);
   const submit = useRef<HTMLDivElement>(null);
   const focusWhenReady = useFocusWhenReady();
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const discardButton = useRef<HTMLButtonElement>(null);
   const { id } = useSignedInUser();
 
+  // Close can leave the editor and its draft mounted above this library.
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const editorId = editor?.id;
   useLayoutEffect(() => {
     if (editorId) (pointerIsFine() ? saveField.current : submit.current)?.focus();
@@ -150,6 +179,8 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
     if (conflict && editor) dismissFailure(editor.id);
     setConflict(false);
     confirmDelete(null);
+    setCreating(false);
+    setDiscarding(false);
     previousWrite.current = null;
     edit(plan);
   }
@@ -180,6 +211,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
     if (!editor || !writable || locked || !isOnline()) return;
     setLoading(true);
     const fresh = await query.refetch();
+    if (!active.current) return;
     setLoading(false);
     const plan = fresh.data?.find((row) => row.id === editor.id);
     if (fresh.isError || !plan)
@@ -187,7 +219,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
     else load(plan);
   }
   function remove(plan: SavedRoutine) {
-    if (locked || !writable || !isOnline()) return;
+    if (locked || !writable || !isOnline() || hasDraft) return;
     setError('');
     write.mutate(
       { kind: 'delete', plan },
@@ -197,7 +229,6 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
             clearPosition(id, plan.id);
             routine.forgetPosition();
           }
-          if (editor?.id === plan.id) load(null);
           focusPlan();
           confirmDelete(null);
         },
@@ -205,10 +236,51 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
       },
     );
   }
+  function discard() {
+    load(null);
+    focusPlan(editor?.id);
+  }
+
+  const discardControls = discarding ? (
+    <div
+      role="group"
+      aria-label="Confirm discard"
+      className={`${dangerPanelClass} flex w-full flex-wrap items-center gap-2`}
+    >
+      <p className="mr-auto">Discard your unsaved changes?</p>
+      <button type="button" className={dangerButtonClass} onClick={discard}>
+        Discard changes
+      </button>
+      <button
+        type="button"
+        ref={cancel}
+        className={buttonClass}
+        onClick={() => {
+          setDiscarding(false);
+          focusWhenReady(() => discardButton.current);
+        }}
+      >
+        Cancel
+      </button>
+    </div>
+  ) : (
+    <button
+      type="button"
+      className={quietButtonClass}
+      ref={discardButton}
+      onClick={() => {
+        if (!hasDraft) return discard();
+        setDiscarding(true);
+        focusWhenReady(() => cancel.current);
+      }}
+    >
+      {hasDraft ? 'Discard draft' : 'Cancel draft'}
+    </button>
+  );
   const saveControls = (
     <>
-      {!online ? (
-        <p>Connect to save or edit routines. Cached routines can still play.</p>
+      {!online && !plans.length ? (
+        <p>Connect to save or edit routines.</p>
       ) : query.data === null ? (
         <p>Routine saving is unavailable. You can still start this draft.</p>
       ) : query.isLoadingError ? (
@@ -221,7 +293,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
           <div ref={submit} tabIndex={-1} className={`${focusRing} flex flex-wrap gap-1`}>
             <input
               ref={saveField}
-              className={`${inputClass} min-w-0 flex-1`}
+              className={`${inputClass} min-w-0 basis-full sm:flex-1`}
               maxLength={MAX_ROUTINE_NAME}
               aria-label="Routine name"
               value={editor.name}
@@ -238,16 +310,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
             >
               Save routine
             </button>
-            <button
-              type="button"
-              className={quietButtonClass}
-              onClick={() => {
-                load(null);
-                focusPlan(editor.id);
-              }}
-            >
-              Discard draft
-            </button>
+            {discardControls}
           </div>
           {conflict && (
             <div>
@@ -272,68 +335,107 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
           )}
         </div>
       ) : (
-        steps.length > 0 && (
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={!writable}
-            onClick={() =>
-              load({
-                id: randomUuid(),
-                name: steps[0]?.label.slice(0, MAX_ROUTINE_NAME) ?? 'Practice',
-                revision: 0,
-                steps,
-              })
-            }
-          >
-            Save
-          </button>
-        )
-      )}
-      {error && <ErrorAlert>{error}</ErrorAlert>}
-      {failures.map((failure) => {
-        if (conflict && editor?.id === failure.id && failure.kind === 'save') return null;
-        return (
-          <div key={failure.id} className="flex flex-wrap items-center gap-1 wrap-anywhere">
-            <ErrorAlert>
-              {failure.conflict
-                ? `“${failure.name}” changed. Check the updated list before trying to ${failure.kind} it again.`
-                : `Couldn’t confirm the ${failure.kind === 'save' ? 'save' : 'deletion'} of “${failure.name}”. Check the list before trying again.`}
-            </ErrorAlert>
+        <div className="flex flex-wrap gap-2">
+          {steps.length > 0 && (
             <button
               type="button"
-              className={quietButtonClass}
-              onClick={() => {
-                dismissFailure(failure.id);
-                focusPlan(failure.id);
-              }}
+              className={buttonClass}
+              disabled={!writable}
+              onClick={() =>
+                load({
+                  id: randomUuid(),
+                  name: steps[0]?.label.slice(0, MAX_ROUTINE_NAME) ?? 'Practice',
+                  revision: 0,
+                  steps,
+                })
+              }
             >
-              Dismiss
+              Save
             </button>
-          </div>
-        );
-      })}
+          )}
+          {!!plans.length && discardControls}
+        </div>
+      )}
+      {error && <ErrorAlert>{error}</ErrorAlert>}
     </>
   );
+  const notices = failures.map((failure) => {
+    if (conflict && editor?.id === failure.id && failure.kind === 'save') return null;
+    return (
+      <div key={failure.id} className="flex flex-wrap items-center gap-1 wrap-anywhere">
+        <ErrorAlert>
+          {failure.conflict
+            ? `“${failure.name}” changed. Check the updated list before trying to ${failure.kind} it again.`
+            : `Couldn’t confirm the ${failure.kind === 'save' ? 'save' : 'deletion'} of “${failure.name}”. Check the list before trying again.`}
+        </ErrorAlert>
+        <button
+          type="button"
+          className={quietButtonClass}
+          onClick={() => {
+            dismissFailure(failure.id);
+            focusPlan(failure.id);
+          }}
+        >
+          Dismiss
+        </button>
+      </div>
+    );
+  });
+
   return (
-    <PlanTransfer key={id} routine={routine} locked={locked || !!deleting}>
-      <fieldset ref={fieldset} disabled={locked} className="min-w-0 space-y-2">
-        <RoutineDraft
-          steps={steps}
-          current={current}
-          onChange={routine.setSteps}
-          onStart={() => routine.enter(0)}
-          startDisabled={saving || locked}
-          onClose={routine.close}
-          saveControls={saveControls}
-        />
-        {!!query.data?.length && (
+    <PlanTransfer
+      key={id}
+      header={header}
+      routine={routine}
+      locked={locked || !!deleting}
+      create={
+        !showDraft && (
+          <button
+            type="button"
+            disabled={locked || !!deleting}
+            className={buttonClass}
+            onClick={() => {
+              setCreating(true);
+              focusWhenReady(() => fieldset.current?.querySelector<HTMLElement>('section') ?? null);
+            }}
+          >
+            <Icon name="plus" className="size-4" />
+            New routine
+          </button>
+        )
+      }
+    >
+      <fieldset ref={fieldset} disabled={locked} className="min-w-0 space-y-5">
+        {notices}
+        <ResumeRoutine routine={routine} disabled={!!deleting || locked} />
+        {showDraft && (
+          // A late list response must not close the song picker after Add song.
+          <div
+            onClickCapture={() => {
+              if (!plans.length && !hasDraft) setCreating(true);
+            }}
+          >
+            <RoutineDraft
+              steps={steps}
+              current={current}
+              onChange={routine.setSteps}
+              onStart={() => routine.enter(0)}
+              startDisabled={saving || locked}
+              saveControls={saveControls}
+            />
+          </div>
+        )}
+        {online && query.isLoading && <p role="status">Loading routines…</p>}
+        {!!plans.length && (
           <SavedRoutineList
-            plans={query.data}
+            key={editorId}
+            plans={plans}
             writable={writable}
-            startDisabled={saving || (online && query.isFetching)}
-            onStart={(plan) => routine.startSaved(plan, 0)}
-            load={load}
+            hasDraft={hasDraft || creating}
+            canStart={routine.canStartSaved}
+            onStart={routine.startSaved}
+            onEdit={load}
+            onDuplicate={(plan) => load(copyOf(plan))}
             deletion={{
               plan: deleting,
               cancelRef: cancel,
@@ -351,119 +453,5 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
         )}
       </fieldset>
     </PlanTransfer>
-  );
-}
-
-interface SavedRoutineListProps {
-  plans: readonly SavedRoutine[];
-  writable: boolean;
-  startDisabled: boolean;
-  onStart: (plan: SavedRoutine) => void;
-  load: (plan: SavedRoutine) => void;
-  deletion: {
-    // Keep the revision the user chose even if a refetch replaces the displayed row.
-    plan: SavedRoutine | null;
-    cancelRef: RefObject<HTMLButtonElement | null>;
-    request: (plan: SavedRoutine) => void;
-    cancel: (planId: string) => void;
-    remove: (plan: SavedRoutine) => void;
-  };
-}
-
-function SavedRoutineList({
-  plans,
-  writable,
-  startDisabled,
-  onStart,
-  load,
-  deletion,
-}: SavedRoutineListProps) {
-  const hints = routineHints(plans);
-  const deleting = deletion.plan;
-  return (
-    <section aria-label="Saved routines" className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}>
-      <h2 className="font-semibold">Saved routines</h2>
-      {plans.map((plan) => {
-        const hint = hints.get(plan.id);
-        const description = hint ? `routine-detail-${plan.id}` : undefined;
-        return (
-          <div
-            key={plan.id}
-            className="flex flex-wrap items-center gap-1 border-t border-line py-1"
-          >
-            <div data-plan={plan.id} tabIndex={-1} className={`${focusRing} mr-auto min-w-0`}>
-              <button
-                type="button"
-                aria-describedby={description}
-                disabled={startDisabled}
-                className={`${buttonClass} text-left wrap-anywhere`}
-                onClick={() => onStart(plan)}
-              >
-                {plan.name}
-              </button>
-              <p className="text-ink-soft">{planSummary(plan.steps)}</p>
-              {hint && (
-                <p className="wrap-anywhere" id={description}>
-                  {hint}
-                </p>
-              )}
-            </div>
-            {deleting?.id === plan.id ? (
-              <div role="group" aria-label="Confirm deletion" className="min-w-0 wrap-anywhere">
-                <p>Delete {plan.name}? Your music and practice history stay.</p>
-                {hint && <p>{hint}</p>}
-                <button
-                  type="button"
-                  aria-describedby={description}
-                  className={dangerButtonClass}
-                  disabled={!writable}
-                  onClick={() => deletion.remove(deleting)}
-                >
-                  Delete routine
-                </button>
-                <button
-                  type="button"
-                  ref={deletion.cancelRef}
-                  className={buttonClass}
-                  onClick={() => deletion.cancel(plan.id)}
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={!writable}
-                  aria-describedby={description}
-                  className={quietButtonClass}
-                  onClick={() => load(plan)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  disabled={!writable}
-                  aria-describedby={description}
-                  className={quietButtonClass}
-                  onClick={() => load(copyOf(plan))}
-                >
-                  Duplicate
-                </button>
-                <button
-                  type="button"
-                  disabled={!writable}
-                  aria-describedby={description}
-                  className={quietButtonClass}
-                  onClick={() => deletion.request(plan)}
-                >
-                  Delete
-                </button>
-              </>
-            )}
-          </div>
-        );
-      })}
-    </section>
   );
 }

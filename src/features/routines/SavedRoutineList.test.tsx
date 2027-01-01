@@ -1,0 +1,128 @@
+import { createRef } from 'react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+import { SavedRoutineList } from './SavedRoutineList';
+import type { SavedRoutine } from './savedRoutine';
+
+function session(day: number): SavedRoutine {
+  const step = {
+    id: 'hands',
+    label: 'Hands',
+    practiceId: null,
+    grooveKey: null,
+    meter: { beatsPerBar: 4, beatUnit: 4 },
+    suggestedBpm: null,
+    minutes: 5,
+    cue: 'Start softly',
+  };
+  return {
+    id: String(day),
+    revision: 1,
+    name: 'Session ' + day,
+    steps: [
+      step,
+      { ...step, id: 'feet', label: 'Feet', minutes: 10, cue: 'Keep time' },
+      { ...step, id: 'song', label: 'Encore', unavailable: 'tab', minutes: null, cue: '' },
+    ],
+  };
+}
+
+const month = Array.from({ length: 16 }, (_, index) => session(index + 1));
+
+function setup() {
+  const props = {
+    plans: month,
+    hasDraft: false,
+    writable: true,
+    canStart: () => true,
+    onStart: vi.fn(),
+    onEdit: vi.fn(),
+    onDuplicate: vi.fn(),
+    deletion: {
+      plan: null,
+      cancelRef: createRef<HTMLButtonElement>(),
+      request: vi.fn(),
+      cancel: vi.fn(),
+      remove: vi.fn(),
+    },
+  };
+  const view = render(<SavedRoutineList {...props} />);
+  return { props, view, user: userEvent.setup() };
+}
+
+it('finds a session in a month, previews its full order and starts the chosen day only', async () => {
+  const { props, user } = setup();
+  const search = screen.getByRole('searchbox', { name: 'Search routines' });
+  await user.type(search, '  SESSION 16 ');
+  expect(screen.getByRole('listitem')).toHaveTextContent('Session 16');
+  const start = screen.getByRole('button', { name: 'Session 16' });
+  expect(start).toHaveAccessibleDescription('3 steps · 15 min · 1 untimed');
+  expect(screen.queryByText('Keep time')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Steps in Session 16' }));
+  const outline = screen.getByRole('list', { name: 'Steps in Session 16' });
+  const items = within(outline).getAllByRole('listitem');
+  expect(items[0]).toHaveTextContent(/Hands.*5 min.*Start softly/);
+  expect(items[1]).toHaveTextContent(/Feet.*10 min.*Keep time/);
+  expect(items[2]).toHaveTextContent(/Encore.*Unavailable.*Untimed/);
+  expect(props.onStart).not.toHaveBeenCalled();
+  await user.click(start);
+  expect(props.onStart).toHaveBeenCalledExactlyOnceWith(month[15], 0);
+  await user.type(search, 'missing');
+  expect(screen.getByRole('status')).toHaveTextContent('No routines match');
+  await user.clear(search);
+  expect(screen.getAllByRole('button', { name: /^Session / })).toHaveLength(16);
+});
+
+it('offers edits in More, protecting a draft and allowing playback while offline', async () => {
+  const { props, view, user } = setup();
+  const more = screen.getByRole('button', { name: 'More actions for Session 3' });
+  expect(screen.queryByRole('menuitem')).toBeNull();
+  await user.click(more);
+  await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+  expect(props.onEdit).toHaveBeenCalledExactlyOnceWith(month[2]);
+  for (const lock of [{ hasDraft: true }, { writable: false }]) {
+    view.rerender(<SavedRoutineList {...props} {...lock} />);
+    await user.click(more);
+    for (const action of screen.getAllByRole('menuitem')) {
+      expect(action).toHaveAttribute('aria-disabled', 'true');
+      await user.click(action);
+    }
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Session 3' })).toBeEnabled();
+  }
+  expect(props.onDuplicate).not.toHaveBeenCalled();
+  expect(props.deletion.request).not.toHaveBeenCalled();
+  expect(props.onEdit).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the confirmation on the requested revision and prevents searching it away', async () => {
+  const { props, view, user } = setup();
+  const original = session(3);
+  await user.type(screen.getByRole('searchbox'), 'Session 3');
+  view.rerender(
+    <SavedRoutineList
+      {...props}
+      plans={month.map((plan) => ({ ...plan, name: 'Updated ' + plan.id, revision: 2 }))}
+      deletion={{ ...props.deletion, plan: original }}
+    />,
+  );
+  expect(screen.getByRole('searchbox')).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Delete routine' }));
+  expect(props.deletion.remove).toHaveBeenCalledExactlyOnceWith(original);
+});
+
+it('starts at the chosen occurrence and respects the same lock on every entry point', async () => {
+  const { props, view, user } = setup();
+  await user.click(screen.getByRole('button', { name: 'Steps in Session 8' }));
+  const start = screen.getByRole('button', { name: 'Session 8' });
+  const step = screen.getByRole('button', { name: 'Start at step 2' });
+  view.rerender(<SavedRoutineList {...props} canStart={() => false} />);
+  expect(start).toBeDisabled();
+  expect(step).toBeDisabled();
+  await user.click(step);
+  expect(props.onStart).not.toHaveBeenCalled();
+  view.rerender(<SavedRoutineList {...props} />);
+  await user.click(step);
+  expect(props.onStart).toHaveBeenCalledExactlyOnceWith(month[7], 1);
+});

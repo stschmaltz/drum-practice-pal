@@ -24,6 +24,14 @@ const nameField = (page: Page) => page.getByRole('textbox', { name: 'Routine nam
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 const savedButton = (page: Page, name: string) =>
   saved(page).getByRole('button', { name, exact: true });
+async function chooseAction(page: Page, action: 'Edit' | 'Duplicate' | 'Delete') {
+  await saved(page)
+    .getByRole('button', { name: /^More actions for / })
+    .last()
+    .click();
+  await saved(page).getByRole('menuitem', { name: action, exact: true }).click();
+}
+
 const cues = (page: Page) => draft(page).getByLabel('Instruction (optional)');
 
 async function saveAs(page: Page, name: string) {
@@ -59,7 +67,7 @@ test('same-name routines show the differing step in the list and delete confirma
   await openFreePractice(page, user);
   await savePair(page, 'Daily warm-up');
   await expect(saved(page)).not.toContainText('Accent every fourth stroke');
-  await savedButton(page, 'Duplicate').click();
+  await chooseAction(page, 'Duplicate');
   await nameField(page).fill('Daily warm-up');
   await cues(page).last().fill('Keep the left hand quiet');
   await press(page, 'Save routine');
@@ -68,7 +76,7 @@ test('same-name routines show the differing step in the list and delete confirma
   await expect(names.first()).toHaveAccessibleDescription(/Step 2.*Accent every fourth stroke/);
   await expect(names.last()).toHaveAccessibleDescription(/Step 2.*Keep the left hand quiet/);
   await expect(saved(page).getByText(/Keep the left hand quiet/)).toBeVisible();
-  await savedButton(page, 'Delete').last().click();
+  await chooseAction(page, 'Delete');
   await expect(saved(page).getByRole('group', { name: 'Confirm deletion' })).toContainText(
     'Keep the left hand quiet',
   );
@@ -142,7 +150,7 @@ test('the saved order follows the account, but the playing position stays on thi
     await pausedAt(other, 'Accent every fourth stroke');
     await press(other, 'End');
     await press(other, 'Routines');
-    await savedButton(other, 'Edit').click();
+    await chooseAction(other, 'Edit');
     await draft(other).getByRole('button', { name: 'Move up' }).last().click();
     await saveAs(other, 'Accents first');
   } finally {
@@ -176,7 +184,7 @@ test('a stale edit keeps the draft and can be saved as a separate routine', asyn
   test.setTimeout(90_000);
   await openFreePractice(page, user);
   await savePair(page, 'Common starting point');
-  await savedButton(page, 'Edit').click();
+  await chooseAction(page, 'Edit');
   await cues(page).first().fill('Local cue');
 
   const second = await browser.newContext();
@@ -184,7 +192,7 @@ test('a stale edit keeps the draft and can be saved as a separate routine', asyn
     const other = await second.newPage();
     await openFreePractice(other, user);
     await press(other, 'Routines');
-    await savedButton(other, 'Edit').click();
+    await chooseAction(other, 'Edit');
     await cues(other).first().fill('Remote cue');
     await saveAs(other, 'Remote version');
   } finally {
@@ -272,7 +280,7 @@ test('a deleted loop remains an unplayable slot, and deleting the plan keeps mus
   const loops = await loopsOf(user);
   expect(loops.map((row) => row.name)).toEqual(['Bridge']);
   await press(page, 'Routines');
-  await savedButton(page, 'Delete').click();
+  await chooseAction(page, 'Delete');
   await expect(saved(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
   await expect(saved(page)).toContainText('Transitions');
   await press(page, 'Delete routine');
@@ -359,12 +367,13 @@ test.describe('cached routine', () => {
       await press(page, 'End');
       await press(page, 'Routines');
       await expect(savedButton(page, 'Cached warm-up')).toBeEnabled();
-      await expect(savedButton(page, 'Edit')).toBeDisabled();
-      await expect(savedButton(page, 'Delete')).toBeDisabled();
+      await savedButton(page, 'More actions for Cached warm-up').click();
+      await expect(saved(page).getByRole('menuitem', { name: 'Edit' })).toBeDisabled();
+      await expect(saved(page).getByRole('menuitem', { name: 'Delete' })).toBeDisabled();
     } finally {
       await context.setOffline(false);
     }
-    await expect(savedButton(page, 'Edit')).toBeEnabled();
+    await expect(saved(page).getByRole('menuitem', { name: 'Edit' })).toBeEnabled();
     expect(await freeSessionsOf(user)).toEqual([]);
   });
 });
@@ -405,7 +414,7 @@ test('a lost save response reuses the same identities, while Duplicate creates a
   expect(writes[1]).toEqual(writes[0]);
   await expect(savedButton(page, 'Only once')).toHaveCount(1);
 
-  await savedButton(page, 'Duplicate').click();
+  await chooseAction(page, 'Duplicate');
   await expect(cues(page)).toHaveValue('Keep my original');
   await cues(page).fill('A separate copy');
   await saveAs(page, 'A second plan');
@@ -445,7 +454,7 @@ test('trying a mixed draft keeps the edited plan and write identity through End'
   await press(page, 'Whole tab');
   await press(page, 'Save');
   await saveAs(page, 'Whole band');
-  await savedButton(page, 'Edit').click();
+  await chooseAction(page, 'Edit');
   await nameField(page).fill('Edited band');
   await cues(page).fill('Listen for the pickup');
   const writes: unknown[] = [];
@@ -459,6 +468,13 @@ test('trying a mixed draft keeps the edited plan and write identity through End'
   await press(page, 'Save routine');
   await expect(page.getByRole('alert')).toBeVisible();
   await press(page, 'Start');
+  await expect(current(page)).toContainText('Listen for the pickup');
+  await press(page, 'End');
+  await press(page, 'Routines');
+  await expect(cues(page)).toHaveValue('Listen for the pickup');
+  await expect(nameField(page)).toHaveValue('Edited band');
+  // Even a committed write with a lost acknowledgement must not replace the local draft.
+  await savedButton(page, 'Edited band').click();
   await expect(current(page)).toContainText('Listen for the pickup');
   await press(page, 'End');
   await press(page, 'Routines');
@@ -566,7 +582,7 @@ for (const kind of ['save', 'delete'] as const) {
   }) => {
     await openFreePractice(page, user);
     await savePair(page, 'Morning');
-    await savedButton(page, kind === 'save' ? 'Edit' : 'Delete').click();
+    await chooseAction(page, kind === 'save' ? 'Edit' : 'Delete');
     if (kind === 'save') await nameField(page).fill('Afternoon');
     const method = kind === 'save' ? 'POST' : 'DELETE';
     let release!: () => void;
@@ -604,3 +620,36 @@ for (const kind of ['save', 'delete'] as const) {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 }
+
+test('a saved click session leaves the draft intact until explicitly discarded', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await savePair(page, 'Daily practice');
+  await expect(draft(page)).toHaveCount(0);
+  await savedButton(page, 'Steps in Daily practice').click();
+  const outline = saved(page).getByRole('list', { name: 'Steps in Daily practice' });
+  await expect(outline.getByRole('listitem')).toHaveCount(2);
+  await expect(outline).toContainText('Accent every fourth stroke');
+  await press(page, 'New routine');
+  await expect(draft(page)).toBeFocused();
+  await press(page, 'Add current');
+  await cues(page).fill('Keep this idea');
+  await outline.getByRole('button', { name: 'Start at step 2' }).click();
+  await pausedAt(page, 'Accent every fourth stroke');
+  await press(page, 'Previous');
+  await pausedAt(page, 'Play even doubles');
+  await press(page, 'End');
+  await press(page, 'Routines');
+  await expect(cues(page)).toHaveValue('Keep this idea');
+  await press(page, 'Discard draft');
+  await expect(draft(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await press(page, 'Cancel');
+  await expect(cues(page)).toHaveValue('Keep this idea');
+  await press(page, 'Discard draft');
+  await press(page, 'Discard changes');
+  await expect(draft(page)).toHaveCount(0);
+  await expect(savedButton(page, 'Daily practice')).toBeEnabled();
+  expect(await freeSessionsOf(user)).toEqual([]);
+});
