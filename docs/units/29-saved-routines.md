@@ -43,3 +43,19 @@ After the database committed a save but the response was lost, closing and reope
 - A database retry after a loop deletion acknowledged the original save without reviving the loop. A later edit then won over the old request. Changing the retry identity made the test fail. All 11 routine database cases passed on local throwaway users.
 - All 21 saved-routine browser cases passed at phone, tablet and desktop sizes.
 - The full repository check passed with 8,635 tests and two skips.
+
+## QA
+
+**PASS with one minor issue.** Chromium at 390 × 844, 820 × 1180 and 1440 × 900. The 21 saved-routine cases and 15 extra cases passed. Repeated the three hidden-idle cases when capturing [viewport evidence](29-shots/).
+
+1. **Ordering and ownership passed.** Two visits to the same click kept their own cues after reorder and across accounts and devices. A slow save locked the draft. Blank names were refused and 120-character names fit. An interrupted save retried once with the original identity. Editing a routine elsewhere blocked stale saves and deletes. All 11 database checks passed, including foreign targets, permissions and rollback on an invalid final step.
+2. **Missing material passed.** After deleting a loop, Resume kept its cue and label with Play unavailable. Skip opened the following click paused. No source recorded a session before playback. The saved time and surviving loop remained after deleting the plan.
+3. **Resume passed.** Set up on desktop and interrupt step two on phone offline, then reverse the device roles. Resume opened the same step paused at 5:00. A rename and reorder on the connected device invalidated that position on refresh. Deleting the plan remotely cleared the local pointer after refresh. Sign-out, Start over and End respected the account and position.
+
+**Minor issue.** Duplicate a two-step Daily warm-up, change the first cue and save under the same name. Both plans open the intended cues by ID, but the [list](29-shots/phone-same-names.png) shows two identical names and durations. You have to inspect the contents to tell which to start or delete.
+
+### Does it do its job?
+
+Yes. From Songs, the plain click takes two taps, a saved plan takes four and Resume takes three. A first whole tab works with no loops or links. Without music, a click-only plan keeps the cues and order a basic metronome lacks. No time was credited for navigating plans, resuming a whole tab without playing or leaving a silenced click hidden through the shortened idle stop. The position is an invitation to return, never evidence of completion.
+
+**Human check for Shane.** Interrupt the second of two similar steps. Is the right cue enough to pick up where you left off, or does resetting the timer lose useful context?
