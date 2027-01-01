@@ -1309,9 +1309,38 @@ Shane (2027-01-01), of the grooves written for Unit 25: "we should pull famous p
 
 - **"Backing" gains "From YouTube"** beside the written grooves: a short starter list by style (funk, blues, rock, jazz, reggae and so on, with the tempo where the title gives it), then the drummer's own, added by pasting a link. The starters are addresses in code, so a dead one is a one-line change
 - Every starter is checked to play embedded, and Shane picks which stay: agents can't hear
+- **Each track says whether it has a click, in the list, before it is pressed.** A click the drummer didn't want is the commonest complaint under these videos, and the app can't take it out. One whose click isn't known says nothing until someone has listened
+- An advert can come in the middle of a track, and the app can't stop it
 - Choosing one puts the video where the drum part would be, never under 200 by 200 px. The click stops, and its tempo and meter leave the page while the video is the backing, because they would act on nothing
 - Its time counts as free practice, from the video's own playing and under the track's name, with no BPM claimed. `free_sessions` takes a BPM on every row today, so how that is stored is the unit's main design question, and it must stay additive
 - Offline: the YouTube list is off with its note, and the written grooves and the click play
+
+**The starter list** (Shane took the revised 20, 2027-01-01). Each was found by search and played in an embedded player, muted, in Chromium on a laptop. Tempos are from titles and descriptions. Nobody has listened to them for this list, so his ear at the kit still decides which stay. "Not stated" means no click is mentioned in the title, the description or the comments read, not that there is none.
+
+| Style             | Track                                                                     | BPM | Click                | From the comments                                                              |
+| ----------------- | ------------------------------------------------------------------------- | --- | -------------------- | ------------------------------------------------------------------------------ |
+| Funk              | [Funky Soul Disco](https://www.youtube.com/watch?v=lZ6txfHQqfk)           | 110 | Not stated           | Song structure on screen, and a drum solo section. Played daily by several     |
+| Funk              | [Funk 4/4](https://www.youtube.com/watch?v=4yI-rT5JtAc)                   | 100 | Click                | Asked for without the click                                                    |
+| Neo soul          | [Hip-Hop Neo Soul](https://www.youtube.com/watch?v=sFrBTtbHrqA)           | 85  | Not stated           | Much loved; one finds it hard not to rush                                      |
+| Neo soul          | [Neo Soul with Funky](https://www.youtube.com/watch?v=9Cz3RwAOBJQ)        | 100 | Percussion, no click | Two dislike the claps                                                          |
+| Rock              | [Rock + Neo Soul](https://www.youtube.com/watch?v=t0Wq1ehgNHk)            | 92  | Not stated           | Called one of the best by several; one finds the lead guitar too much          |
+| Rock              | [Alt Rock](https://www.youtube.com/watch?v=pKX8w3PMddM)                   | 137 | Click                | Click read from "without click track" being sold apart. Played again and again |
+| Blues             | [Chicago Blues](https://www.youtube.com/watch?v=pOUjjdTR7rY)              | 100 | Not stated           | No comments to go on                                                           |
+| Blues             | [Blues/Rock Shuffle](https://www.youtube.com/watch?v=eVYX-4wd48U)         | 120 | Not stated           | Good, short comments                                                           |
+| Blues             | [Slow Blues in 6/8](https://www.youtube.com/watch?v=YglAxcL5mZ4)          | 74  | Not stated           | Has a guitar solo. No comments to go on                                        |
+| Half-time shuffle | [Half-time Shuffle](https://www.youtube.com/watch?v=PBJGPbACQEs)          | 82  | Not stated           | No comments to go on                                                           |
+| Half-time shuffle | [Half-time Shuffle, A and B](https://www.youtube.com/watch?v=bJquN1-8Uds) | 120 | Click                | Click known only from a comment that calls it awful                            |
+| Jazz              | [Swing in F](https://www.youtube.com/watch?v=LpTYcnG5WYE)                 | 120 | Click                | Liked for brushes; asked for without the click                                 |
+| Jazz              | [Uptempo swing blues](https://www.youtube.com/watch?v=9U9OTvYq9o8)        | 200 | Click                | Has trading. Loved, but at least seven of 44 comments object to the click      |
+| Jazz              | [Take Five](https://www.youtube.com/watch?v=N9Rco_jdTDE)                  | 145 | Click                | 5/4. One comment, good                                                         |
+| Reggae            | [Reggae](https://www.youtube.com/watch?v=03Ao1NUmyiw)                     | 85  | Not stated           | Four comments, good                                                            |
+| Reggae            | [Bob Marley style](https://www.youtube.com/watch?v=LhiCm0p9ge8)           | 120 | Not stated           | Three comments, good                                                           |
+| Bossa nova        | [Latin Jazz / Bossa Nova](https://www.youtube.com/watch?v=is8RPHitgqU)    | 120 | Not stated           | Seven comments, no complaint about the sound                                   |
+| Bossa nova        | [Bossa Nova Jazz](https://www.youtube.com/watch?v=Lva7zMxpIIo)            | 120 | Click                | Two comments, good                                                             |
+| Metal             | [Groove Metal](https://www.youtube.com/watch?v=9kAZLH5KyvQ)               | 92  | Not stated           | Syncopated sixteenths                                                          |
+| Metal             | [Metalcore](https://www.youtube.com/watch?v=S8mdm1l3BdA)                  | 105 | Not stated           | One person's favourite after a dozen plays                                     |
+
+Left out after reading the comments: "Bossa for Breakfast" (a metronome that gets in the way of a bossa, 14 likes on the complaint) and an AC/DC-style track (nothing but thank-yous). Missing styles: gospel (none found), and country, New Orleans and Afro-Cuban (not searched).
 
 **Walk-through:** Free practice (1), Backing (2), "Funk, 95 BPM" (3), Play on the video (4). Opening on the last track used takes it to two.
 
