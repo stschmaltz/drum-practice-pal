@@ -536,6 +536,19 @@ test('offline (a stated limit): at 390 x 844 nothing moves, and in a window with
   expect(kept.bottom - onItsSide.foot, 'by no more than the page scrolls').toBeLessThanOrEqual(
     onItsSide.overflow.down,
   );
+
+  // Wider system fonts can wrap the offline New button onto a second row in landscape.
+  const picker = page.getByRole('group', { name: 'Working on' });
+  await picker.evaluate((element) => {
+    element.style.letterSpacing = '0.5px';
+  });
+  const buttons = picker.getByRole('button');
+  const tops = await buttons.evaluateAll((items) =>
+    items.map((item) => item.getBoundingClientRect().top),
+  );
+  expect(new Set(tops).size).toBe(1);
+  const wider = await readAt(page, [844, 390]);
+  expect(wider.drawn.lines.notice!.top).toBeLessThan(wider.foot);
   await context.setOffline(false);
 });
 

@@ -127,7 +127,7 @@ export function PracticePicker({ list, active, choose, routines }: Props) {
         )}
         <button
           type="button"
-          className={active ? quietButtonClass : quietPressedButtonClass}
+          className={`${active ? quietButtonClass : quietPressedButtonClass} short:px-1!`}
           disabled={busy}
           aria-pressed={!active}
           onClick={() => pick(null)}
@@ -149,7 +149,7 @@ export function PracticePicker({ list, active, choose, routines }: Props) {
           type="button"
           ref={trigger}
           aria-label="New"
-          className={online ? buttonClass : `${quietButtonClass} flex-col gap-0! py-0!`}
+          className={online ? buttonClass : `${quietButtonClass} flex-col gap-0! py-0! short:px-1!`}
           aria-disabled={!writable}
           aria-expanded={panel === 'new'}
           onClick={() => {
