@@ -55,8 +55,14 @@ function beatTex(notes: string, value: NoteValue, effects: readonly string[] = [
 
 const lyric = (hand: string) => `lyrics "${hand}"`;
 
-/** A grace note before the beat: one is a flam, two are a drag. It carries no sticking of its own. */
-const GRACE = 'SnareHit.16 {gr bb beam up}';
+/**
+ * A grace note before the beat: one is a flam, two are a drag. It carries no
+ * sticking of its own, and is played much softer than the note it leads into
+ * (`pp` against `f`, a third as loud), which is what makes it one.
+ */
+const GRACE = 'SnareHit.16 {gr bb dy pp beam up}';
+/** The note a grace note leads into. alphaTex carries a dynamic on to what follows, so it is set back here. */
+const AFTER_GRACE = 'dy f';
 
 /** `>` accent; then `f` flam, `d` drag or `z` buzz; then the hand: R, L or B for both. Or `-`, a rest. */
 const STROKE = /^(>?)([fdz]?)([RLB])$/;
@@ -77,6 +83,7 @@ export function strokes(value: NoteValue, pattern: string): BarPart {
     const main = beatTex(accent ? 'SnareHit {ac}' : 'SnareHit', value, [
       // Three slashes: as many bounces as the stick gives.
       ...(ornament === 'z' ? ['tp 3'] : []),
+      ...(graces > 0 ? [AFTER_GRACE] : []),
       lyric(hand!),
     ]);
     return [...Array.from({ length: graces }, () => GRACE), main].join(' ');

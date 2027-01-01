@@ -120,9 +120,11 @@ export function ScoreBox({
         // Below 768 px the score is one line of music scrolling sideways, so the box is as tall
         // as that line (alphaTab sizes it) rather than a fixed height of blank paper under it.
         // At least as tall as the count-in number drawn over it.
-        className={`jam-score ${readOnly ? 'score-read-only ' : ''}${tappable ? 'score-tappable ' : ''}relative min-h-44 scroll-mb-[calc(7.5rem+env(safe-area-inset-bottom))] overflow-auto rounded-card shadow-card ${scoreHeightClass(fitsScore, scrollsInside)} md:scroll-mb-[calc(4rem+env(safe-area-inset-bottom))]`}
+        className={`jam-score ${readOnly ? 'score-read-only ' : ''}${tappable ? 'score-tappable ' : ''}relative min-h-44 scroll-mb-[calc(7.5rem+env(safe-area-inset-bottom))] overflow-auto rounded-card shadow-card ${scoreHeightClass(fitsScore, scrollsInside)} ${scrollsInside ? 'flex flex-col ' : ''}md:scroll-mb-[calc(4rem+env(safe-area-inset-bottom))]`}
       >
-        <div ref={scoreRef} />
+        {/* An exercise is often one line, lower than the count-in number needs: in the middle of
+            the paper, by margins, which give way (and hide nothing) when it is taller. */}
+        <div ref={scoreRef} className={scrollsInside ? 'my-auto' : undefined} />
       </div>
     </div>
   );

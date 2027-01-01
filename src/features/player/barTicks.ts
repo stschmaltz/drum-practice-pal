@@ -3,6 +3,9 @@
  * order (a repeated bar appears once per playthrough), with 0-based indexes.
  */
 
+/** alphaTab's ticks to a quarter note. */
+export const TICKS_PER_QUARTER = 960;
+
 /** A tempo that takes effect at a tick, in the file's BPM (quarter notes a minute). */
 export interface TempoChange {
   tick: number;

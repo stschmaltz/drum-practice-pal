@@ -50,6 +50,37 @@ describe('PlayerService count-in at the start', () => {
     expect(service.getSnapshot()).toMatchObject({ status: 'playing', countIn: null });
   });
 
+  describe('with grace notes before beat one (an exercise)', () => {
+    /** 120 ticks, an eighth of a beat: 62.5 ms at 120 BPM, 125 ms at half speed. */
+    const opensOnGraces = (options = {}) => {
+      const ctx = setupCountIn({ options });
+      ctx.engine.fire('ticksReady', { bars: [...straightBars(16)], leadInTicks: 120 });
+      ctx.engine.play.mockClear();
+      return ctx;
+    };
+    const downbeat = (speedRatio = 1) => START_DELAY_MS + BAR_MS / speedRatio;
+
+    it.each([1, 0.5])('starts the engine that much sooner, at speed %s', (speedRatio) => {
+      const { engine, service } = opensOnGraces({ speedRatio });
+      engine.fire('position', { tick: -120 });
+      service.play();
+      vi.advanceTimersByTime(downbeat(speedRatio) - LEAD_MS - 62.5 / speedRatio - 5);
+      expect(engine.play).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(6);
+      expect(engine.play).toHaveBeenCalledTimes(1);
+    });
+
+    it('and not from a bar the user went to, which starts on its first beat', () => {
+      const { engine, service } = opensOnGraces();
+      service.seekToBar(1);
+      service.play();
+      vi.advanceTimersByTime(downbeat() - LEAD_MS - 5);
+      expect(engine.play).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(6);
+      expect(engine.play).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('wakes both audio outputs inside the play call, before anything is awaited', () => {
     const { engine, service, clicks } = setupCountIn();
     service.play();

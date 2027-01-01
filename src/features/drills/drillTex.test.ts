@@ -25,7 +25,7 @@ describe('strokes', () => {
   it('writes accents, rests, flams (one grace note), drags (two) and buzzes', () => {
     expect(strokes('8', '>R').tex).toBe('SnareHit {ac}.8 {lyrics "R" beam up}');
     expect(strokes('4', '-').tex).toBe('r.4');
-    const grace = 'SnareHit.16 {gr bb beam up}';
+    const grace = 'SnareHit.16 {gr bb dy pp beam up}';
     expect(strokes('4', 'fL').tex).toBe(`${grace} SnareHit.4 {lyrics "L" beam up}`);
     expect(strokes('4', '>dR').tex).toBe(`${grace} ${grace} SnareHit {ac}.4 {lyrics "R" beam up}`);
     expect(strokes('8', 'zR').tex).toBe('SnareHit.8 {tp 3 lyrics "R" beam up}');

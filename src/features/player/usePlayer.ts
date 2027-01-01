@@ -9,6 +9,7 @@ import {
   type PlayerSnapshot,
 } from './PlayerService';
 import { layoutToDraw } from './layout';
+import { exerciseScale } from './scoreTheme';
 import { useLayout } from './useLayout';
 
 export interface UsePlayerOptions {
@@ -32,9 +33,9 @@ export interface UsePlayerOptions {
   readAlong?: boolean;
   /**
    * The score is an exercise (a drill, Unit 33): a few bars read whole, in
-   * page layout at every width with the cursor followed as ever, and written
-   * out as many rounds of themselves (`EngineMount.exercise`). Read once, on
-   * mount.
+   * page layout at every width with the cursor followed as ever, drawn as
+   * large as the score box has room for (`exerciseScale`), and written out as
+   * many rounds of themselves (`EngineMount.exercise`). Read once, on mount.
    */
   exercise?: boolean;
   /** Tests pass a fake; the default loads alphaTab lazily. */
@@ -101,7 +102,13 @@ export function usePlayer({
     let created: PlayerService | null = null;
 
     const { layout: firstLayout, exercise: isExercise } = inputs;
-    const onto = { element, scrollElement, layout: firstLayout, exercise: isExercise };
+    const onto = {
+      element,
+      scrollElement,
+      layout: firstLayout,
+      exercise: isExercise,
+      ...(isExercise ? { scale: scaleForBox(scrollElement) } : {}),
+    };
     inputs.createEngine(onto, mount.signal).then(
       (engine) => {
         // Unmounted (or StrictMode's first pass) while alphaTab was loading,
@@ -142,6 +149,19 @@ export function usePlayer({
     player?.setLayout(layout);
   }, [player, layout]);
 
+  // An exercise's size follows its box: a turn of the device, a resized window.
+  useEffect(() => {
+    const box = scrollRef.current;
+    // jsdom has no ResizeObserver.
+    if (!player || !exercise || !box || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      // No width while the box is hidden: the size it had is the best guess.
+      if (box.offsetWidth > 0) player.setNotationScale(scaleForBox(box));
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [player, exercise]);
+
   // Sounds that failed for want of a connection load when it comes back.
   useEffect(() => {
     if (!player) return;
@@ -164,6 +184,14 @@ export function usePlayer({
   );
 
   return { scoreRef, scrollRef, player, snapshot, layout };
+}
+
+/** `exerciseScale` for a score box as it is laid out now. */
+function scaleForBox(box: HTMLElement): number {
+  // As CSS has worked it out ("234px"); "none", and jsdom's nothing, are no limit.
+  const maxHeight = Number.parseFloat(getComputedStyle(box).maxHeight);
+  // The outer width, or a scroll bar that comes with larger notation would shrink it again.
+  return exerciseScale(box.offsetWidth, Number.isNaN(maxHeight) ? undefined : maxHeight);
 }
 
 // The fallback only changes on a re-render (engineFailed), so there's nothing to listen to.
