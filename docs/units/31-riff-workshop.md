@@ -56,3 +56,22 @@ No open QA issues. **Human check for Shane.** Leave the app stopped and try a se
 - Extracted the feel picker from `RoutineRunner` and shared the Repeat button. Its action still restarts a riff pass paused or resets just the clock for a timed step.
 - Moved live draft labels into `withPracticeNames` in `useRoutine`. The starter stays independent of the draft, and saved blocks keep their custom labels.
 - Before and after, `npm run check` passed 8,685 tests with two skips. The riff and timed routine Playwright suites passed all 27 cases across the three device sizes on both runs.
+
+## Review
+
+### Inventory
+
+- `MetronomePanel` launches the exercise and receives focus after End. `PracticePicker` changes its layout. `RoutineRunner` shares Repeat and adds the feel selector and Save action, including offline, loading, failure and retry states.
+- `useRoutine` owns the disposable queue, preserves the closed draft, stops the current pass, resets the guide and carries tempo between consecutive unnamed steps with the same backing. `makeRiff` builds the four ordinary steps and their identifiers. The save uses the existing user-scoped routines query and mutation.
+- The browser tests hold a write, lose its response and exercise offline reload. No new engine listeners, timers, scripts or database objects.
+
+### Finding fixed
+
+`src/features/routines/RoutineRunner.tsx:152–167`, Focus when a control replaces itself and Input during a pending write. Enter on Save as routine dropped keyboard focus to the document when the button became disabled. Success then removed the button. The held-write test in `tests/e2e/riff.spec.ts` failed on the pending focus assertion before the fix. Save now keeps the same button, announces success and guards activation with the same conditions as its disabled state. The test checks focus during the write and after retry, then presses Enter on Routine saved and verifies that the lost response and retry account for both writes.
+
+### Other checks
+
+The component tests cover rapid pass changes, a late playing event and splitting named practice from the exercise. The browser tests cover direct selection, paused restarts, click and band muting, End during save, identical retry payloads, one saved copy and paused offline resume. The draft stays unchanged and reading cues earns no practice time. Reviewed the shared Repeat control, step labels, request cleanup and existing write validation. No outstanding code findings or overdue carried items. The live guitarist check remains with Shane.
+
+Riff, timed routines and Free practice layout passed 34 browser cases with 14 device-specific skips. All 446 database cases passed outside the seed suite, excluded to preserve the shared stack.
+`npm run check` passed with 8,685 tests and two skips.

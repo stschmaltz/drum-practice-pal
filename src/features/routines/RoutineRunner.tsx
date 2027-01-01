@@ -149,21 +149,22 @@ function FeelPicker({ routine, index }: { routine: Routine; index: number }) {
 function SaveRiff({ plan, routine }: { plan: RoutineWrite; routine: Routine }) {
   const online = useOnline();
   const { query, write } = routine.library;
-  const canSave = online && !!query.data && !routine.saving;
-  if (write.isSuccess && write.data?.id === plan.id) return <p role="status">Routine saved</p>;
+  const saved = write.isSuccess && write.data?.id === plan.id;
+  const canSave = !saved && online && !!query.data && !routine.saving;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button
         type="button"
         className={`${quietButtonClass} px-2!`}
-        disabled={!canSave}
+        aria-disabled={!canSave}
+        aria-live="polite"
         onClick={() => {
           if (canSave && isOnline()) write.mutate({ kind: 'save', plan });
         }}
       >
-        Save as routine
+        {saved ? 'Routine saved' : 'Save as routine'}
       </button>
-      {!online ? (
+      {saved ? null : !online ? (
         <span>Online only</span>
       ) : query.isLoadingError || query.data === null ? (
         <button type="button" className={buttonClass} onClick={() => void query.refetch()}>

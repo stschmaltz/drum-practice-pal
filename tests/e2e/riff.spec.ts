@@ -122,9 +122,11 @@ test('a lost save allows feel changes, keeps the closed draft and retries as one
     await route.abort('failed');
   });
   try {
-    await save.click();
+    await save.focus();
+    await page.keyboard.press('Enter');
     await expect.poll(() => writes.length).toBe(1);
     await expect(save).toBeDisabled();
+    await expect(save).toBeFocused();
     await button('Next').click();
     await expect(step).toContainText('a of 3');
     await step.getByLabel('Feel').selectOption({ label: 'Return' });
@@ -135,8 +137,12 @@ test('a lost save allows feel changes, keeps the closed draft and retries as one
     release();
   }
   await expect(step.getByRole('alert')).toBeVisible();
-  await save.click();
-  await expect(step.getByText('Routine saved')).toBeVisible();
+  await save.focus();
+  await page.keyboard.press('Enter');
+  const savedNotice = button('Routine saved');
+  await expect(savedNotice).toBeFocused();
+  await expect(savedNotice).toBeDisabled();
+  await page.keyboard.press('Enter');
   expect(writes).toHaveLength(2);
   expect(writes[1]).toEqual(writes[0]);
   await button('End').click();
@@ -146,6 +152,7 @@ test('a lost save allows feel changes, keeps the closed draft and retries as one
     .getByRole('region', { name: 'Saved routines' })
     .getByRole('button', { name: title });
   await expect(saved).toHaveCount(1);
+  expect(writes).toHaveLength(2);
   await saved.click();
   await expect(step).toContainText('Kick on 1 and 3');
   await tempoStep(page, 'Faster by 5 BPM').click();
