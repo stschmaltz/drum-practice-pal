@@ -1089,10 +1089,9 @@ export class PlayerService {
   private applyMutes(): void {
     if (this.overridesTrackMutes() || this.engineHoldsDrumsOnly) this.applyEveryTrackMute();
     else {
-      for (const trackIndex of this.mutedTracks.keys()) this.applyTrackMute(trackIndex);
-      // Again, last: another percussion track on the kit's channel must not undo its mute.
-      if (this.drumTrackIndex !== null && this.mutedTracks.has(this.drumTrackIndex))
-        this.applyTrackMute(this.drumTrackIndex);
+      // Mutes last: percussion tracks share a channel, and one's "on" must not undo another's mute.
+      const unmutesFirst = [...this.mutedTracks].sort(([, a], [, b]) => Number(a) - Number(b));
+      for (const [trackIndex] of unmutesFirst) this.applyTrackMute(trackIndex);
     }
   }
 
