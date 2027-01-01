@@ -1,6 +1,16 @@
 /// <reference lib="dom" />
+import type { Locator } from '@playwright/test';
 import { test, expect, signIn } from './auth';
 import { freeSessionsOf } from './practicePage';
+
+// The browser's viewport includes the fixed tab bar on phones.
+function clearOfTabs(button: Locator) {
+  return button.evaluate((el) => {
+    const tabs = document.querySelector('[data-bottom-tabs]')?.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= (tabs?.height ? tabs.top : innerHeight);
+  });
+}
 
 const click = { kind: 'click', beatsPerBar: 4, beatUnit: 4 };
 const month = Array.from({ length: 16 }, (_, index) => ({
@@ -39,21 +49,28 @@ test('from Songs, choose a later block in a prepared month and resume it after l
   await press('Save selected');
   await press('Done');
   const name = month[14]!.name;
-  await page.getByRole('searchbox', { name: 'Search routines' }).fill('15');
+  const search = page.getByRole('searchbox', { name: 'Search routines' });
+  await search.fill('15');
+  await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  await search.clear();
+  // Reveal a row just above the bottom tabs, where its outline would start off screen.
+  await page.getByRole('button', { name: 'Steps in ' + name }).evaluate((el) => {
+    const tabs = document.querySelector('[data-bottom-tabs]')?.getBoundingClientRect();
+    window.scrollBy(
+      0,
+      el.getBoundingClientRect().bottom - (tabs?.height ? tabs.top : innerHeight) + 4,
+    );
+  });
   await press('Steps in ' + name);
+  const firstStart = page.getByRole('button', { name: 'Start at step 1' });
+  expect(await clearOfTabs(firstStart)).toBe(true);
   await press('Start at step 4');
   await expect(step).toContainText('Land the fill');
   await expect(step).toContainText('Full take');
   await expect(page.getByRole('timer')).toHaveText('20:00');
   await expect(play).toBeEnabled({ timeout: 15000 });
   await expect(play).toBeInViewport({ ratio: 1 });
-  expect(
-    await play.evaluate((el) => {
-      const rect = el.getBoundingClientRect();
-      const tabs = document.querySelector('[data-bottom-tabs]')?.getBoundingClientRect();
-      return rect.bottom <= (tabs?.height ? tabs.top : innerHeight);
-    }),
-  ).toBe(true);
+  expect(await clearOfTabs(play)).toBe(true);
   await page.goto('/');
   await entry.click();
   await expect(page.getByText(/Step 4 of 5/)).toBeVisible();

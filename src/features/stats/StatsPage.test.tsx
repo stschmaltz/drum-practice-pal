@@ -196,7 +196,7 @@ describe('StatsPage', () => {
     link.focus();
     served.sessions.push(yesterday);
     await readAgain();
-    await screen.findByText(/Loop 1 · Song 1 · 15 min/, { selector: 'p' });
+    await within(link).findByText(/Loop 1 · Song 1 · 15 min/);
     expect(link).toHaveFocus();
     expect(link).toHaveAccessibleName(/Groove.*Loop 1 · Song 1 · 15 min · 80% → 70%/);
   });

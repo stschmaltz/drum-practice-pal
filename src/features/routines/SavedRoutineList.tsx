@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Icon } from '@/components/icons';
 import { OverflowMenu } from '@/components/OverflowMenu';
 import {
@@ -209,8 +209,18 @@ function Outline({
   disabledAt: (index: number) => boolean;
   onStart: Props['onStart'];
 }) {
+  const outline = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    const first = outline.current?.firstElementChild;
+    if (!first) return;
+    const tabs = document.querySelector('[data-bottom-tabs]')?.getBoundingClientRect();
+    if (first.getBoundingClientRect().bottom > (tabs?.height ? tabs.top : window.innerHeight)) {
+      outline.current?.parentElement?.scrollIntoView?.({ block: 'start' });
+    }
+  }, []);
   return (
     <ol
+      ref={outline}
       aria-label={`Steps in ${plan.name}`}
       className="mb-2 divide-y divide-line rounded-control bg-canvas px-3 text-sm"
     >
