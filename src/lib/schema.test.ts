@@ -21,6 +21,7 @@ import {
   SONG_LINK_KINDS,
   SONG_SESSION_SOURCES,
   SONG_LINK_URL_MAX_LENGTH,
+  SONG_LIST_NAME_MAX_LENGTH,
   SONG_TEMPO_MAX,
   SONG_TEXT_MAX_LENGTH,
   SPEED_RATIO_MAX,
@@ -254,6 +255,12 @@ describe('matches the migrations', () => {
       `check (minutes >= ${OUTSIDE_MINUTES_MIN} and minutes <= ${OUTSIDE_MINUTES_MAX})`,
     );
     expect(outside).toContain(`check (char_length(note) between 1 and ${OUTSIDE_NOTE_MAX_LENGTH})`);
+  });
+
+  it('a song list’s name', () => {
+    expect(readMigration('20270101210000_song_lists.sql')).toContain(
+      `check (char_length(name) between 1 and ${SONG_LIST_NAME_MAX_LENGTH})`,
+    );
   });
 
   it('song tempo bound', () => {

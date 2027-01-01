@@ -17,6 +17,14 @@ export interface OverflowMenuItem {
 }
 
 /**
+ * Room for a phone's tab bar under an open menu: the scroll margin is where
+ * bringing the menu on screen stops, and the empty box after it makes the page
+ * long enough to scroll that far.
+ */
+const clearOfTabBarClass =
+  "max-md:scroll-mb-[calc(4.5rem+env(safe-area-inset-bottom))] max-md:after:absolute max-md:after:top-full max-md:after:h-[calc(4.5rem+env(safe-area-inset-bottom))] max-md:after:w-px max-md:after:content-['']";
+
+/**
  * "⋯ More": a menu button holding an item's less-used actions (Material's and
  * the HIG's overflow pattern), so the item's main action stands alone and a
  * destructive one is two presses from it (12 UX pass).
@@ -38,6 +46,10 @@ export interface OverflowMenuItem {
  * edge, and the button sits at the end of its row, so the menu lies over the
  * item, inside whatever clips it, at every width.
  *
+ * `aboveTabBar` is for a menu in the page itself rather than the loop sheet:
+ * at the page's end it would otherwise open behind a phone's fixed tab bar,
+ * with nothing left to scroll.
+ *
  * `buttonAttributes` are data attributes for focus hand-overs that land on
  * the button (`itemMenuAttributes`, `editButtonAttributes`).
  */
@@ -45,11 +57,13 @@ export function OverflowMenu({
   name,
   items,
   buttonAttributes,
+  aboveTabBar = false,
 }: {
   /** Read after "More" by screen readers: "More actions for Verse groove". */
   name: string;
   items: readonly OverflowMenuItem[];
   buttonAttributes?: Record<string, string>;
+  aboveTabBar?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // The item to focus once the menu is drawn, at opening only. Moves inside the open menu focus
@@ -134,7 +148,9 @@ export function OverflowMenu({
           id={menuId}
           role="menu"
           aria-label={`Actions for ${name}`}
-          className="absolute top-full right-0 z-20 mt-1 flex min-w-44 flex-col gap-0.5 rounded-control border border-line-strong bg-raised p-1 shadow-dialog motion-safe:animate-fade-in"
+          className={`absolute top-full right-0 z-20 mt-1 flex min-w-44 flex-col gap-0.5 rounded-control border border-line-strong bg-raised p-1 shadow-dialog motion-safe:animate-fade-in ${
+            aboveTabBar ? clearOfTabBarClass : ''
+          }`}
           onKeyDown={onMenuKeyDown}
         >
           {items.map((item, index) => (

@@ -10,4 +10,6 @@
 - The Songs list is drawn from `songSections` (`songList.ts`) as one `<ul>` with the headings as items of it, so a row that changes section keeps its element and whatever is open in it. A song with a form open stays where it was until the form closes (`useSongsInEdit`).
 - Names are compared with `foldText`, never `toLowerCase` alone: tab files use typographic hyphens and apostrophes. An article ("The") is ignored for filing, never for saying two artists are one.
 - A tab's own notes leave a title once, at upload (`cleanSongTitle`). A title the user typed is never rewritten.
+- Song lists (`src/features/lists/`) are a name and some songs, chosen with `?list=`, and every change is online only. Read apart from the songs, so the page works without them. Their two tables are read flat and joined in `joinLists`: songs embedded in a list would stop at the server's row limit in silence.
+- A form of ticks over a saved set holds only the ticks that differ (`Ticks`, `tickChanges`), so what another device changed meanwhile shows and survives the save. Tests use `src/test/listTable.ts`.
 - User text can be one unbroken word of the longest length allowed. See `wrap-anywhere` in `visual-design.md`.
