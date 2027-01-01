@@ -61,7 +61,10 @@ it.each([true, false])(
     const cue = screen.getByText(/^Start quietly/);
     expect(cue.textContent).toBe(doubles.cue);
     cue.scrollTop = 80;
-    fireEvent.keyDown(cue, { key: 'ArrowDown' });
+    for (const key of ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown']) {
+      // Leave native scrolling intact without forwarding the key to the player.
+      expect(fireEvent.keyDown(cue, { key })).toBe(true);
+    }
     expect(onKeyDown).not.toHaveBeenCalled();
     view.rerender(show({ ...doubles }));
     expect(screen.getByText(/^Start quietly/).scrollTop).toBe(80);

@@ -99,7 +99,7 @@ function Instruction({ cue, compact }: { cue: string; compact: boolean }) {
         ref={content}
         tabIndex={0}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation();
+          if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key)) e.stopPropagation();
         }}
         className={`${focusRing} ${size} min-w-0 overflow-auto wrap-anywhere whitespace-pre-wrap [scrollbar-width:thin]`}
       >

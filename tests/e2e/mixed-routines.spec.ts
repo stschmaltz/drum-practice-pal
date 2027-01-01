@@ -584,6 +584,7 @@ test('temporary replacements keep the authored instructions and planned minutes'
   await openDraft(page);
   // Newlines exercise scrolling independently of the device font and width.
   const cue = 'Alternate quiet and loud bars.\n'.repeat(16).trim();
+  const songCue = 'Listen to the bass.\n'.repeat(12).trim();
   const plan = {
     version: 1,
     routines: [
@@ -604,7 +605,7 @@ test('temporary replacements keep the authored instructions and planned minutes'
             label: 'Find a chorus',
             minutes: 10,
             targetKey: 'track',
-            cue: 'Listen to the bass.',
+            cue: songCue,
           },
         ],
       },
@@ -644,7 +645,13 @@ test('temporary replacements keep the authored instructions and planned minutes'
   await press(page, 'Whole tab');
   await expect(heading).toContainText('Find a chorus');
   await expect(heading).toContainText('Multi Track');
-  await expect(panel).toContainText('Listen to the bass.');
+  const songInstruction = panel.getByText(songCue, { exact: true });
+  await songInstruction.focus();
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => songInstruction.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('PageUp');
+  await expect.poll(() => songInstruction.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(heading).toContainText('Find a chorus');
   await expect(timer(page)).toHaveText('10:00');
   await expect(playButton(page)).toHaveText('Play');
   await press(page, 'Previous');
