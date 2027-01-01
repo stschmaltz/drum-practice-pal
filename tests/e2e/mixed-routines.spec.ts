@@ -570,7 +570,8 @@ test('temporary replacements keep the authored instructions and planned minutes'
 }) => {
   await setup(page, user);
   await openDraft(page);
-  const cue = 'Alternate quiet and loud bars. '.repeat(16).trim();
+  // Newlines exercise scrolling independently of the device font and width.
+  const cue = 'Alternate quiet and loud bars.\n'.repeat(16).trim();
   const plan = {
     version: 1,
     routines: [
