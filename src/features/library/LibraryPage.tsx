@@ -3,7 +3,11 @@ import { Link, useSearchParams } from 'react-router';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState, LoadingLine } from '@/components/StatusMessages';
-import { inputClass, labelClass, linkClass, sectionHeadingClass } from '@/components/styles';
+import { inputClass, labelClass, linkClass } from '@/components/styles';
+import { ListBar } from '@/features/lists/ListBar';
+import { ListEditor } from '@/features/lists/ListEditor';
+import { findListButton } from '@/features/lists/listFocus';
+import { useLists } from '@/features/lists/useLists';
 import { songMastery, type Mastery } from '@/features/loops/mastery';
 import { usePracticeLoops } from '@/features/loops/useLoops';
 import { StreakBadge } from '@/features/stats/StreakBadge';
@@ -92,14 +96,14 @@ export function LibraryPage() {
   );
 }
 
-/** Search and sort live in the URL, so coming back from a song keeps them. */
+/** Search, sort and the list on show live in the URL, so coming back from a song keeps them. */
 function useLibraryView() {
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
   const sortParam = params.get('sort');
   const sort: LibrarySort = isLibrarySort(sortParam) ? sortParam : DEFAULT_SORT;
 
-  const set = (key: 'q' | 'sort', value: string) =>
+  const set = (key: 'q' | 'sort' | 'list', value: string) =>
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -113,6 +117,19 @@ function useLibraryView() {
   return {
     query,
     sort,
+    listId: params.get('list'),
+    setList: (listId: string | null) => set('list', listId ?? ''),
+    /** A list just saved: all of it, whatever was being searched for before. */
+    showWholeList: (listId: string) =>
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.set('list', listId);
+          next.delete('q');
+          return next;
+        },
+        { replace: true },
+      ),
     setQuery: (value: string) => set('q', value),
     setSort: (value: LibrarySort) => set('sort', value === DEFAULT_SORT ? '' : value),
   };
@@ -165,12 +182,22 @@ function SongList({
   mastery: Map<string, Mastery> | null;
   focusAfterDelete: FocusWhenReady;
 }) {
-  const { query, sort, setQuery, setSort } = useLibraryView();
+  const { query, sort, listId, setQuery, setSort, setList, showWholeList } = useLibraryView();
+  const lists = useLists();
+  // An id from the URL: one that names no list (deleted, or never was) is the whole library.
+  const chosen = lists.data?.find((list) => list.id === listId) ?? null;
+  const awaitsList = listId !== null && lists.isPending && !waitsForNetwork(lists);
+  // The list being named and ticked, in place of the songs; its id null for a new one.
+  const [editor, setEditor] = useState<{ listId: string | null } | null>(null);
   const searchId = useId();
   const sortId = useId();
   const { held, isHeld, onEditingChange } = useSongsInEdit(songs);
   const current = new Map(songs.map((song) => [song.id, song]));
-  const filed = songs.map((song) => held.get(song.id) ?? song);
+  const inChosen = chosen && new Set(chosen.songIds);
+  const chosenCount = songs.filter((song) => inChosen?.has(song.id)).length;
+  const filed = songs
+    .filter((song) => !inChosen || inChosen.has(song.id) || held.has(song.id))
+    .map((song) => held.get(song.id) ?? song);
   const sections = songSections(
     searchSongs(filed, query, new Set(held.keys())),
     sort,
@@ -214,11 +241,46 @@ function SongList({
     });
   };
 
+  // A list deleted on another device takes its editor with it.
+  const editorOpen =
+    editor !== null &&
+    (editor.listId === null || (lists.data ?? []).some((list) => list.id === editor.listId));
+  if (editorOpen) {
+    return (
+      <ListEditor
+        listId={editor.listId}
+        lists={lists.data ?? []}
+        songs={songs}
+        onSaved={(savedId) => {
+          setEditor(null);
+          showWholeList(savedId);
+          focusWhenReady(() => findListButton(savedId));
+        }}
+        onCancel={() => {
+          setEditor(null);
+          focusWhenReady(() => findListButton(editor.listId ?? 'new'));
+        }}
+      />
+    );
+  }
+
   return (
     <section aria-labelledby="songs-heading" className="flex flex-col gap-4">
-      <h2 id="songs-heading" className={sectionHeadingClass}>
-        Your songs <span className="text-ink-muted">({songs.length})</span>
-      </h2>
+      <ListBar
+        headingId="songs-heading"
+        lists={lists.data ?? []}
+        chosen={chosen}
+        songCount={chosen ? chosenCount : songs.length}
+        onChoose={setList}
+        onNew={() => setEditor({ listId: null })}
+        onEdit={(id) => setEditor({ listId: id })}
+        focusWhenReady={focusWhenReady}
+      />
+      {lists.isLoadingError && (
+        <LoadErrorAlert onRetry={() => void lists.refetch()}>
+          Couldn't load your lists. {failureCopy(lists.error)}
+        </LoadErrorAlert>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="flex flex-1 flex-col gap-1">
           <label htmlFor={searchId} className={labelClass}>
@@ -253,9 +315,17 @@ function SongList({
           </select>
         </div>
       </div>
-      {shown.length === 0 ? (
+      {awaitsList ? (
+        <LoadingLine>Loading the list…</LoadingLine>
+      ) : chosen && chosenCount === 0 && shown.length === 0 ? (
+        <p className="text-ink-muted">
+          No songs in this list yet. Choose More, then Edit list, to add some.
+        </p>
+      ) : shown.length === 0 ? (
         // Not the query itself: it comes from the URL.
-        <p className="text-ink-muted">No songs match your search.</p>
+        <p className="text-ink-muted">
+          {chosen ? 'No songs in this list match your search.' : 'No songs match your search.'}
+        </p>
       ) : (
         // One list, its headings items of it, rather than a list a section: a row that
         // changes section (another order, a search, a song started) then stays the same
@@ -273,6 +343,7 @@ function SongList({
                 song={current.get(song.id) ?? song}
                 mastery={mastery ? (mastery.get(song.id) ?? NO_LOOPS) : null}
                 showArtist={!section.isArtist}
+                lists={lists.data}
                 onEditingChange={onEditingChange}
                 onEditClosed={followEditClosed}
                 onDeletePressed={followDelete}

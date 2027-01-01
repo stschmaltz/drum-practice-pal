@@ -40,6 +40,8 @@ export const SONG_TEXT_MAX_LENGTH = 300;
 /** songs.original_tempo must be above 0 and at most this. */
 export const SONG_TEMPO_MAX = 1000;
 export const LOOP_NAME_MAX_LENGTH = 100;
+/** song_lists.name, sent trimmed. */
+export const SONG_LIST_NAME_MAX_LENGTH = 60;
 /** song_links.url can't be longer. */
 export const SONG_LINK_URL_MAX_LENGTH = 2048;
 /** song_links.bar_one_seconds is between 0 and this: within a 12-hour video. */

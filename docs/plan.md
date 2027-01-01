@@ -47,7 +47,7 @@ A tab-first drum practice tool: upload a Songsterr Guitar Pro export once, then 
 
 ## Data model
 
-Eight tables, all owned by `user_id` with row-level security (`song_sessions` from Unit 21, `outside_practice` from Unit 22, `free_sessions` from Unit 23, `free_practices` from Unit 24; `song_links` from Unit 14 is described in its unit). Files live in Storage at `gp-files/{user_id}/{song_id}.gp`.
+Ten tables, all owned by `user_id` with row-level security (`song_sessions` from Unit 21, `outside_practice` from Unit 22, `free_sessions` from Unit 23, `free_practices` from Unit 24, `song_lists` and `song_list_items` from After 23; `song_links` from Unit 14 is described in its unit). Files live in Storage at `gp-files/{user_id}/{song_id}.gp`.
 
 **songs**
 
@@ -132,6 +132,14 @@ Eight tables, all owned by `user_id` with row-level security (`song_sessions` fr
 | name                   | text                  | "Doubles (Jon Wooten)"; unique per user, case ignored. All a practice is: its tempo, meter and groove are its last session's |
 | last_practiced_at      | timestamptz, nullable | Set by a trigger from its sessions                                                                                           |
 | created_at, updated_at | timestamptz           |                                                                                                                              |
+
+**song_lists** and **song_list_items** (After 23: songs grouped under a name the drummer chooses)
+
+| Field                             | Type | Notes                                                                                 |
+| --------------------------------- | ---- | ------------------------------------------------------------------------------------- |
+| song_lists: id, user_id           | uuid | PK made by the client; FK auth.users                                                  |
+| name                              | text | 1 to 60 characters, trimmed; unique per user, case ignored                            |
+| song_list_items: list_id, song_id | uuid | PK together, each with `user_id`, so neither can be another user's; cascade from both |
 
 **user_settings**
 
@@ -1111,6 +1119,38 @@ Shane, 2027-01-01, with 66 songs in the app: "since we have so many songs now, w
 
 None yet.
 
+### After 23: song lists
+
+Shane, 2027-01-01, of grouping by band or genre: "I don't want to build something too rigid though so let's be clever about what it would look like." Shown the design and its smaller options, he chose "Build the lists". Notes: `docs/units/songs-list.md`. Size Full (two tables).
+
+**Goal:** songs can be grouped under any name the drummer likes ("Band set", "Want to learn", "Funk"), one tap from the songs.
+
+**What it does for a drummer, and what it can't.** Practice is deliberate: "what's for the band this week" is a tap, not a search of sixty songs. The app can't fill a list or know when one is out of date.
+
+**Scope**
+
+- A list is a name and some songs. A song is in any number of lists, or none. No genre field, no folders, nothing asked at upload
+- On Songs, under the heading: All, each list by name, "New list". A tap shows only that list's songs, in the same sections, orders and search (`?list=`). With no lists there is only "New list"
+- "New list", and "Edit list" in the chosen list's More menu, open an editor in place of the songs: the name (three to tap for a new one), a search, and a tick box on every song by artist, with one on the artist for all of theirs on show. Save stays in the window. Only Save saves: Enter in a field leaves it
+- A song's More menu has "Lists" once there is a list, to tick it in and out
+- "Delete list" asks first, and keeps the songs
+- Online only, every change; choosing a list works offline
+- **Data:** `song_lists` and `song_list_items` (Data model), additive. They are read apart from the songs, so the Songs list still shows when that read fails
+
+**Walk-throughs** (from Songs): a first list of three songs: New list (1), "Band set" (2), three ticks, Save (6). A song for tonight's rehearsal: Band set (1), the song (2). Never makes one: one quiet button.
+
+**Acceptance:** a list made on one device is on another; it holds each song once; a save pressed again after a lost or half-done answer makes one list, whole; what another device changed while the editor was open is kept; deleting a list leaves its songs, and deleting a song takes it out of its lists; no user can read, fill or change another's.
+
+**Decided by the agent:** alphabetical, not in an order to drag; a list's name once per user, case ignored; after Save, the list is on show; no songs are needed to save one. Uploading while a list is on show doesn't add the song to it, though the proposal said so: open PR 70 rewrites the upload, and the two would collide.
+
+**Bet** (`docs/product-evidence.md`, bet 12): that someone with sixty songs keeps two or three lists up.
+
+**Human check:** in a month, which lists are there, and has any changed since the day it was made?
+
+**Carried forward**
+
+- From this build: a song uploaded while a list is on show lands in the library only. To reach it: choose a list, upload a file; it isn't in the list. Once PR 70 has merged, its upload run can add each song to the list on show
+
 ### 24 Named practices
 
 Shane (2026-12-06): "We probably need some way to save or keep track of practices we're doing, like so I know to roll up and I'm doing oh doubles with Jon Wooten or oh I'm doing funk style practice."
@@ -1433,7 +1473,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 - More Free practice tools: a lesson link or video on a practice, a timer or intervals, a rudiment chart
 - Practice routines (sequence of loops)
 - ~~Stats: speed over time, weekly practice time, streaks~~ (shipped in Units 16 and 17)
-- Setlists built on jam mode. Lists of songs the drummer names come first, proposed in `docs/units/songs-list.md`; a setlist is one of those with an order
+- Setlists built on jam mode: a song list (After 23) with an order
 - Full track mixer: volumes, and saving per song (per-track mute and Mute all shipped in Unit 16)
 - Remember jam speed per song
 - Notes per loop

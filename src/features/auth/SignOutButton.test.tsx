@@ -15,6 +15,7 @@ import {
 } from '@/test/fakeSupabase';
 import { songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
+import { listKeys } from '@/features/lists/listKeys';
 import { outsideKeys } from '@/features/outside/outsideKeys';
 import { songLinkKeys } from '@/features/recordings/songLinkKeys';
 import { offlineDb, type OutboxEntry } from '@/features/offline/offlineDb';
@@ -1181,27 +1182,25 @@ describe('Sign out with every kind of practice waiting (Units 21, 22 and 23 toge
   const queuedIds = async () => (await offlineDb.outbox.toArray()).map((entry) => entry.id).sort();
 
   it.each([
-    ['being added', outsideKeys.adds('user-1')],
-    ['being added or deleted', outsideKeys.writes('user-1')],
-  ])(
-    'Sign out is off while practice added by hand is still %s, and on once it has landed',
-    async (_case, key) => {
-      const queryClient = testQueryClient();
-      const answer = pendingWrite(queryClient, key);
-      renderRoutes(<Route path="/" element={<SignOutButton />} />, { queryClient });
-      const button = screen.getByRole('button', { name: 'Sign out' });
-      await waitFor(() => expect(button).toBeDisabled());
-      expect(screen.getByTestId('offline-note')).toHaveTextContent('still on their way');
-      fireEvent.click(button);
-      await settle();
-      expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
+    ['practice added by hand is still being added', outsideKeys.adds('user-1')],
+    ['practice added by hand is still being added or deleted', outsideKeys.writes('user-1')],
+    ['a song list is still being saved', listKeys.writes('user-1')],
+  ])('Sign out is off while %s, and on once it has landed', async (_case, key) => {
+    const queryClient = testQueryClient();
+    const answer = pendingWrite(queryClient, key);
+    renderRoutes(<Route path="/" element={<SignOutButton />} />, { queryClient });
+    const button = screen.getByRole('button', { name: 'Sign out' });
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(screen.getByTestId('offline-note')).toHaveTextContent('still on their way');
+    fireEvent.click(button);
+    await settle();
+    expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
 
-      answer();
-      await waitFor(() => expect(button).toBeEnabled());
-      await userEvent.click(button);
-      await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
-    },
-  );
+    answer();
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    await waitFor(() => expect(fakeSupabase.auth.signOut).toHaveBeenCalledTimes(1));
+  });
 
   it('a free session alone holds Sign out up, and is the one thing the question names', async () => {
     await offlineDb.outbox.put(waiting(freeRecord('free-1')));

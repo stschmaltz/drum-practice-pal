@@ -11,24 +11,23 @@ Scope and acceptance: `docs/plan.md`, "After 23: a songs list that holds 66 song
 
 **Known:** while the loops are first being read on a device with nothing cached, a song with loops that were never practised is under "Not started yet" and moves up once they are in.
 
-## Proposal: lists you name (not built, Shane to decide)
+## Song lists (built 2027-01-01)
 
-Shane, 2027-01-01: "How might people want to organize their practice songs… group by band or group by genre or something like that? I don't want to build something too rigid though so let's be clever about what it would look like."
+Scope: `docs/plan.md`, "After 23: song lists". Proposed on 2027-01-01 with two smaller options (one "Learning now" mark a song; live with the sections first); Shane chose the lists.
 
-**What people group songs by** (a guess from the jobs in `docs/product.md`, not seen in use): what it is for (the band's set, a lesson, "want to learn"), how it feels (funk, shuffles, fast ones), where they are with it, whose song it is. The last two the app knows and now shows. The first two only the drummer knows, they overlap, and no fixed field covers both.
+**Why one thing and not a system.** People group songs by what they are for (the band's set, a lesson), how they feel (funk, shuffles), where they are with them, and whose they are. The last two the app knows and shows. The first two only the drummer knows, and they overlap, so no fixed field covers both. That is a guess, and the plan's bet. Left out: genre looked up from a music service (it would send the library outside the app, and "Rock" would hold most of it), lists that fill themselves, an order within a list (that is a setlist, the natural next step).
 
-**So one thing, not a system:** a list is a name and some songs. A song is in any number of lists, or none. "Funk" and "Band set" are both just lists; there is no genre field, no folder a song must live in, and nothing to fill in at upload.
+**How it is built** (`src/features/lists/`)
 
-- **On Songs:** a row of chips over the list, All and then each list. A tap shows only its songs, with the same sections, orders and search. With no lists there is no row, only a quiet "New list"
-- **Filling one:** "New list" asks for a name (with a few to tap: "Learning now", "Want to learn", "Band set") and then puts a tick box on every row. In the Artist order a heading has one too, which takes all of that artist. Twelve songs are twelve taps, not twelve menus
-- **One song:** More, then "Lists", ticks it in or out
-- **Deleting a list** keeps its songs
-- **Uploading while a list is open** adds the song to it
+- `listForm.ts` (pure): a form holds only the ticks that differ from the saved list (`Ticks`, `tickChanges`), never a copy of it, so another device's changes show while it is open and survive the save
+- `listsApi.ts`: two flat paged reads, not the songs embedded in the lists (an embed is cut at the server's row limit in silence). A save is the list's row, then songs out, then songs in; each step can be sent again. A 23505 on insert is either this form's own id (a lost answer: carry on) or a name taken
+- `useLists.ts`: online only, not optimistic; the cache takes the change on the answer, then reads again
+- `LibraryPage` swaps the songs for `ListEditor`; a song's row held open (`useSongsInEdit`) stays in a list it is being ticked out of until the save lands
 
-**Trade-offs:** a list is upkeep, against "seen over asked" (4); "the drummer's plan" (2) wins because nothing asks for one and the page is whole without. A chip filters in one tap, where a page a list would be calmer and slower (3).
+**Tested:** `LibraryLists.test.tsx` over `src/test/listTable.ts` (both tables in memory; `failNext`, `loseNext`, `holdNext`, `setLists`), `tests/db/song-lists.test.ts`, `tests/e2e/song-lists.spec.ts` at three sizes and 320 px.
 
-**Left out:** genre looked up from a music service (it would send the library's artists outside the app, and "Rock" would hold most of it); rules that fill a list by themselves; an order within a list, which makes it a setlist and is the natural next step; lists in Stats. A routine (the open PRs for units 28 to 32) is a timed sitting, not a shelf of songs; "practise this list" could start one later.
+**Found by running it, and fixed:** Edit and Delete as a row of their own pushed a phone's first song two thirds down the window (now in the More menu); a row's Lists form opened with Save behind the tab bar; a list saved while a search was on opened nearly empty.
 
-**Cost:** two tables (`song_lists`, `song_list_items`), additive, owner-only, so size Full and a push to the hosted project.
+**Known:** a save whose screen is left before it fails says nothing; the lists on show are then the truth. A failed first read of the lists is said over the songs, which still work.
 
-**Bet:** that someone with 60 songs keeps two or three lists up. Wrong if, a month on, none has changed since the day it was made.
+**Order of release:** the migration first (`docs/release.md`).
