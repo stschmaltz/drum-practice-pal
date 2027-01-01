@@ -209,6 +209,8 @@ Handoff notes written before the Visual design unit was added call the release u
 | 23  | Free practice                               | 21         |
 | 24  | Named practices                             | 23         |
 | 25  | Backing grooves                             | 23         |
+| 33  | Shuffle                                     | 19, 21     |
+| 34  | Recordings for many songs at once           | 33         |
 
 ### 00 Scaffold, conventions, CI, preview deploys
 
@@ -1192,6 +1194,104 @@ Part of Shane's free practice request (2026-12-06): "with this metronome I'd lov
 - From 23 Build: `free_sessions.bpm` is checked 30 to 240, and so is the page's BPM. A groove written above 120 (swing at 140) and played at up to twice its home tempo is past 240: its session would be refused by the check and dropped, so the drummer sees "Couldn't save…" and that practice is lost. To reach it: a groove with a home tempo over 120, the tempo stepped past 240, Play for a minute, Pause. This unit's migration loosens the check, or the page stops a groove's BPM at 240
 - From 23 Test: with the metronome's volume at 0 the Free practice page counts nothing and says "Volume is at 0, so this time isn't counted." (`FreePractice.silent`). With a groove sounding, a click at 0 is not silence: a drummer playing over the band with the click turned down would read that line and have nothing recorded. To reach it: a groove chosen, the metronome's volume at 0 (or its switch off), Play. `silent` must mean that nothing on the page sounds
 
+### 33 Shuffle
+
+Shane (2027-01-01): "I want a 'shuffle practice' that will let me play the youtube versions of songs. I used to practice from spotify and just shuffle a playlist, so i'm trying to simulate this type of practice. I'm also wondering if youtube links is wrong and if I should be doing some sort of mp3 thing?" Units 24 to 32 are the open January stack, so this is 33.
+
+**Goal:** two taps from Songs, his own songs play one after another in a random order, as the real recordings, and the time counts under each song.
+
+**For whom and when** (jobs 1 and 5): someone with a dozen songs or more, sitting down to play rather than to work on one thing; a warm-up, the end of a sitting, a day with no plan. Any song with a recording is in it, learned or not.
+
+**What it does for a drummer, and what it can't.** Practice starts (nothing to choose) and is fun (the real songs, and not knowing what is next). It also brings round songs that would not have been picked, which is how a repertoire is kept. Over Spotify's shuffle it adds the record, and the song's tab and loops two taps away when one falls apart. It is not deliberate practice: nothing here slows a hard part down, and the app can't tell playing along from listening.
+
+**YouTube, Spotify or audio files** (checked 2027-01-01 on the services' own pages unless marked)
+
+| Source                                | For a shuffle                                                                                                                                                                                             | Against                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **YouTube (chosen)**                  | Nearly every song is there, free, as a pasted link. The links, the player and the time under each song exist already (Units 14, 19, 21). The player API loads and plays the next video in the same player | The video has to stay on show (YouTube's policies forbid playing from a player that isn't displayed), so no locked phone. Adverts. Some owners refuse embedding (codes 101 and 150). Nothing offline. Loudness differs from video to video                                                                                                                              |
+| **Audio files (MP3), a later source** | Works offline, no adverts, any speed, an exact seam for a loop on a recording. The better source at the kit for anyone who owns the files                                                                 | The drummer has to have them: Spotify gives no files, and YouTube's policies forbid storing copies of its videos. It would need an upload, storage (the free plan is 1 GB and 50 MB a file; a song is some 5 to 10 MB, from memory) and a third player. Playing on with an iPhone locked is not a given in an installed web app: reports are mixed, and it is unchecked |
+| **Spotify**                           | Where the playlist already is                                                                                                                                                                             | Playing it inside the app needs Premium, and an app in development mode is held to five users. It can't be slowed. Shuffling in Spotify itself and "Add practice" (Unit 22) is the way to count it today                                                                                                                                                                |
+
+So YouTube isn't wrong; it is the one that works for every song today. The queue knows only `RecordingPlayer`, so an audio file can join it later with no change here.
+
+**Scope**
+
+- **"Shuffle" on the Songs page,** one button above the list, once the library has a song. Not in the nav. Off with its `OfflineNote` when offline
+- **The Shuffle screen (`/shuffle`),** one window at the kit: the video (the largest thing on it, never under 200 by 200 px), the song's title and artist, "Play / Pause", "Next song", and "Up next: …". Songs stays current in the nav
+  - It opens with the first song loaded. The first Play is a tap on the video, as everywhere (YouTube's rule); every song after it starts by itself
+  - **The order is random and plain:** every song with a YouTube Original once, no repeats until all have played, then "That's all 14 songs" with "Shuffle again". Made when the screen opens, and kept in memory for the visit
+  - "Original / Drumless" is a switch on the screen only when some song has a Drumless on YouTube; Drumless plays the songs that have one. In the URL, `?source=drumless`
+  - Space is play / pause; the right arrow and Page Down (a pedal) are the next song. Page Up does nothing: YouTube's own bar goes back in a song
+  - **"Played"** under the controls: the songs so far, latest first, each a link to its overview, so the one that fell apart can be worked on. Coming back finds the same queue at the same song, paused (a new frame needs its tap)
+  - "Not in the shuffle: 41 songs with no YouTube recording" opens the list, each a link to where its recording is added. Unit 34 makes that quick
+- **One frame for the whole visit.** A new frame per song, as the play screen does, would lose the tap the browser wants before sound. `RecordingPlayer` gains `load(videoId, startSeconds)` over `loadVideoById`, says which video its state is about, and says `ended` apart from paused. `allow` gains `autoplay` on this screen's frame only
+- **When the next song can't start:**
+  - The browser refused it (`onAutoplayBlocked`, or not playing a few seconds after the load): "Tap the video to carry on", and nothing else changes
+  - Its owner refuses embedding, or it is gone: on to the next, and the line under the video says "“Title” can't play here" with "Open in YouTube". It counts as no time. When none will play, it stops and says so
+  - The connection went: it waits on that song and never runs through the queue refusing each one
+  - The page is hidden when a song ends: the next waits until the page is on show (YouTube's rule)
+- **An hour with no press** and the next song doesn't start: "Still playing? Next song". The song sounding is never cut off, and the hour is logged whole (principle 1, and Shane on the idle stop, 2026-12-07)
+- **Recorded as it is today:** each song's time is a `song_sessions` row of its source, by the Unit 21 tracker, with its 30 seconds; a song skipped sooner logs nothing. Each song that starts sets `last_played_at`. No new table, no migration
+- The links are read for every song at once (`fetchAllPages`, a key under `songLinkKeys` that a save or a delete of a link also invalidates), through `usableLinks`
+
+**To prove first, before the screen is built:** on a real iPhone and the iPad, a tap on the first video and then `loadVideoById` from its "ended": does the second start with sound? The API's reference says a browser may block it. If it does, the shuffle costs a tap a song, and the plan comes back to Shane before more is built.
+
+**Walk-throughs** (from the app open on Songs)
+
+- _Twenty songs with recordings:_ Shuffle (1), Play on the video (2). Nothing more until "Next song" or the end
+- _A song he can't play yet comes up:_ play through it badly, or "Next song" (1). Afterwards its name under "Played", then its loop
+- _Day one, one song with no link:_ Shuffle (1) says no song has a YouTube recording yet, and lists the song with the way to add one
+- _One song with a link:_ it plays, then the screen says that was the only one. Nothing hides the button for having too few
+- _A link that is Spotify's:_ the song is under "Not in the shuffle", which says it needs a YouTube link
+- _Offline at the jam space:_ Shuffle is off and says why. This is the case audio files would answer
+
+**Acceptance:**
+
+- From Songs, sound in two taps, and the songs after it start with no tap where the browser allows it
+- Every song with a YouTube recording of the chosen source plays once before any plays twice
+- Each song played for 30 seconds or more is one session under that song and source; a skip, a refused video, a wait and an advert before the song add no time, and no second of one song is counted under the next
+- A refused video is passed over and named; a dropped connection passes over nothing
+- With no press for an hour the next song doesn't start
+- Nothing is asked of YouTube until `/shuffle` is opened
+
+**Test focus:** the queue as a pure module (no repeats, one song, none, every one refused, a link deleted mid-visit); the change of song in the tracker (a late "playing" from the video before, buffering, StrictMode); the idle hour. **QA focus:** try to log practice that didn't happen: songs left running, a locked phone, quick presses of "Next song". **Human check:** at the kit, twenty minutes of it on the iPad and the phone. Do the gaps and adverts spoil it? Is the jump in loudness a nuisance? Is a song he can't play a pleasure or a pain?
+
+**Trade-offs.** Random, over the songs left alone longest: the drummer's plan (2) over the unfinished first (7), because the surprise is what he asked for. No tab under the video: calm at the kit (5), and a Spotify playlist never had one; the song's play screen does. A page of its own, against "a zone grows": a frame that outlives each song can't live on a song's screen.
+
+**Not in this unit, and why**
+
+- Picking which songs are in it, or saved playlists: setup before sound. A link on the song is the choice, and "Next song" is the way round one. See the open question
+- Loops, tab synth or clicks in the mix: routines (Units 27 to 29) are the planned sitting, this is the unplanned one
+- Evening out the loudness: YouTube gives the app no audio to measure
+
+**Decided by the agent** (overrule any): the button on Songs rather than in the nav; plain random; all songs with a recording, learned or not; one pass and then a stop; the hour; Page Up doing nothing.
+
+**Open question for Shane**
+
+- _All songs with a recording, or only some?_ The Spotify playlist was picked by hand. Default: all of them. If songs not yet learned get in the way, a switch "Only songs I've started" is the next step, before any playlist to manage
+
+**What it bets on:** bet 17 in `docs/product-evidence.md`.
+
+**Size:** Standard. **When:** the proof on the iPhone can run now; the screen waits for the January stack, which changes the practice tracker, the Songs page and the routes it touches.
+
+**Carried forward**
+
+None yet.
+
+### 34 Recordings for many songs at once
+
+**Goal:** a library with few recordings becomes one worth shuffling in a sitting on the sofa. Today a first link is three taps and a paste on each song's own page.
+
+- **"Add recordings",** from the Shuffle screen's list: every song with no YouTube Original, most recently practised first, each with "Find on YouTube" (a search for its artist and title, in a new tab) and one field. A paste that is a YouTube link saves itself and the row says what was saved, with Undo; anything else is refused in the copy the form has now
+- Online only. It saves through the song's own link save, and a song that has gained an Original on another device meanwhile is never overwritten
+- **Not in it:** finding the video without the drummer (YouTube's search needs an API key kept on a server, which the app doesn't have, and a wrong live version or cover is worse than none); reading a whole YouTube playlist, whose videos would need matching to songs
+
+Detail it once Unit 33 has been used. If Shane says most of his songs have no link, it goes first.
+
+**Carried forward**
+
+None yet.
+
 ## Open human checks
 
 Rewritten in the Unit 20 triage (2026-11-28) for the screens as they are now: the Tab page is `/songs/:id/play`, the practice screen `/songs/:id/loops/:loopId`, the overview `/songs/:id`. `docs/loose-ends.md` says what became of each earlier row; ids in brackets are its items. None of these is recorded as done; delete a row once it is. Everything audible is still unverified.
@@ -1408,6 +1508,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 - Practice routines (sequence of loops)
 - ~~Stats: speed over time, weekly practice time, streaks~~ (shipped in Units 16 and 17)
 - Setlists built on jam mode
+- An audio file (MP3) as a song's recording, beside its YouTube links: offline, no adverts, any speed. For a drummer who owns the files; the comparison is in Unit 33. Worth designing when Shane has files he would use, or when adverts, refused videos or no connection spoil the shuffle
 - Full track mixer: volumes, and saving per song (per-track mute and Mute all shipped in Unit 16)
 - Remember jam speed per song
 - Notes per loop
