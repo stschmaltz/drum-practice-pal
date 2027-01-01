@@ -1026,15 +1026,22 @@ describe('StatsPage, edges', () => {
 
     // Build, "Missing a piece": the loops list is ahead of the sessions (or the other way round).
     it('with a loop gone from the list but its sessions still cached, keeps the time under Other and the record without a name', async () => {
+      const startedAt = daysAgo(2);
+      const day = new Date(startedAt);
+      const dateLabel = day.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+      });
       const served = {
-        sessions: [...sessions, session(daysAgo(2), 1500, 0.5, 3, FILL)],
+        sessions: [...sessions, session(startedAt, 1500, 0.5, 3, FILL)],
         loops: [activeGroove, practiceLoop(FILL, 'Fill', WALTZ)],
       };
       serve(served);
       const { toggleChart, readAgain } = await openStats();
       await toggleChart('Fill');
       expect(songTimes()).toEqual(['Waltz25 min', 'Groove 12015 min']);
-      expect(text('record-session-when')).toMatch(/^Fill, /);
+      expect(text('record-session-when')).toBe(`Fill, ${dateLabel}`);
 
       served.loops = [activeGroove];
       await readAgain();
@@ -1045,7 +1052,7 @@ describe('StatsPage, edges', () => {
       expect(songTimes()).toEqual(['Groove 12015 min', 'Other25 min']);
       expect(text('total-time')).toBe('40 min');
       expect(text('record-session')).toBe('25 min');
-      expect(text('record-session-when')).not.toMatch(/Fill|undefined|,/);
+      expect(text('record-session-when')).toBe(dateLabel);
     });
   });
 
