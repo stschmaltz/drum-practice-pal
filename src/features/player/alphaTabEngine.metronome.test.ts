@@ -233,3 +233,27 @@ describe('renderMetronomeSample (Settings’ "Play sample")', () => {
     expect(peak(audio, offbeat, offbeat + ATTACK)).toBeGreaterThan(0.005);
   });
 });
+
+describe('the notes written into a long MIDI', () => {
+  it('are in the order alphaTab’s own addEvent gives, without its walk back through the song for each', () => {
+    // The Free practice score: every meter and backing, the longest the app plays.
+    const file = songMidi('../../../src/features/freePractice/click.gp');
+    const target = file.tracks[0]!;
+    const addEvent = vi.spyOn(target, 'addEvent');
+    const channel = writeMetronome(file, { ...DEFAULT_METRONOME_VOICE, subdivision: 2 });
+    // One insert at a time took a quarter of a second here, silent while the click played on.
+    expect(addEvent).not.toHaveBeenCalled();
+
+    const isOurs = (event: alphaTab.midi.MidiEvent) =>
+      (event instanceof alphaTab.midi.NoteOnEvent || event instanceof alphaTab.midi.NoteOffEvent) &&
+      event.channel === channel;
+    const ours = target.events.filter(isOurs);
+    expect(ours.length).toBeGreaterThan(5_000);
+    const reference = new alphaTab.midi.MidiTrack();
+    reference.events.push(...target.events.filter((event) => !isOurs(event)));
+    for (const event of ours) reference.addEvent(event);
+    const same = target.events.every((event, index) => event === reference.events[index]);
+    expect(same).toBe(true);
+    expect(target.events).toHaveLength(reference.events.length);
+  });
+});
