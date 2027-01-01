@@ -211,6 +211,7 @@ Handoff notes written before the Visual design unit was added call the release u
 | 25  | Backing grooves                             | 23         |
 | 33  | Shuffle                                     | 19, 21     |
 | 34  | Recordings for many songs at once           | 33         |
+| 35  | Real backing tracks                         | 25, 33     |
 
 ### 00 Scaffold, conventions, CI, preview deploys
 
@@ -1185,9 +1186,9 @@ Part of Shane's free practice request (2026-12-06): "with this metronome I'd lov
 
 **Not in this unit, and why**
 
-- Audio backing tracks (an MP3, a YouTube jam track): Shane asked for the synth, and none found can be bundled. A YouTube jam track as a link on a practice is the lesson-link tool's job (backlog)
-- User-made grooves, chord charts or a change of key: write more grooves first
-- Human-played drum parts from the Groove MIDI Dataset: alphaTab doesn't import MIDI, and written parts read cleaner
+- Real backing tracks: Unit 35 plays them from YouTube (Shane, 2027-01-01). The written grooves stay for what a video can't do: any tempo, a click locked to the band, a part to read, and no connection. No more are written until Shane has heard these eight; the ones that don't earn their place go
+- User-made grooves, chord charts or a change of key
+- Human-played drum parts from the Groove MIDI Dataset: in the backlog with what was found on 2027-01-01. That alphaTab doesn't import MIDI rules out nothing, since a script could convert the files once
 
 **Carried forward**
 
@@ -1287,6 +1288,36 @@ None yet.
 - **Not in it:** finding the video without the drummer (YouTube's search needs an API key kept on a server, which the app doesn't have, and a wrong live version or cover is worse than none); reading a whole YouTube playlist, whose videos would need matching to songs
 
 Detail it once Unit 33 has been used. If Shane says most of his songs have no link, it goes first.
+
+**Carried forward**
+
+None yet.
+
+### 35 Real backing tracks
+
+Shane (2027-01-01), of the grooves written for Unit 25: "we should pull famous practice loops online, why are we inventing them?", and: "youtube has some great drumless backing tracks too". Planned in outline; detail it with `/design`.
+
+**Goal:** on the Free practice page, play over real drumless tracks by real players, a few taps from Songs, and have the time count.
+
+**What was found** (2027-01-01; licences read on the sources' own pages). "Online" splits in two: what the app may link to, and what it may ship.
+
+- **YouTube drumless tracks: link, never copy.** They play in YouTube's player, as a song's recording does. YouTube's policies forbid storing copies, so they need a connection, and the metronome can't lock to them
+- **Famous breaks ("Funky Drummer", the Purdie shuffle): link, and the drummer's own tab.** No openly licensed set was found, and the recordings belong to someone. It works today with nothing built: upload the song's Guitar Pro file, loop the break, add the Original. The app ships no transcription of its own
+- **Wikiloops:** private, non-commercial use under its own licence, and what isn't explicitly allowed isn't allowed. Not bundled
+
+**Scope, in outline**
+
+- **"Backing" gains "From YouTube"** beside the written grooves: a short starter list by style (funk, blues, rock, jazz, reggae and so on, with the tempo where the title gives it), then the drummer's own, added by pasting a link. The starters are addresses in code, so a dead one is a one-line change
+- Every starter is checked to play embedded, and Shane picks which stay: agents can't hear
+- Choosing one puts the video where the drum part would be, never under 200 by 200 px. The click stops, and its tempo and meter leave the page while the video is the backing, because they would act on nothing
+- Its time counts as free practice, from the video's own playing and under the track's name, with no BPM claimed. `free_sessions` takes a BPM on every row today, so how that is stored is the unit's main design question, and it must stay additive
+- Offline: the YouTube list is off with its note, and the written grooves and the click play
+
+**Walk-through:** Free practice (1), Backing (2), "Funk, 95 BPM" (3), Play on the video (4). Opening on the last track used takes it to two.
+
+**Order:** after Unit 33, whose player (`load`, `ended`, one frame kept) it reuses. Needs Unit 25 on `main`.
+
+**Size:** Full (a migration, and a new way for time to count).
 
 **Carried forward**
 
@@ -1509,6 +1540,7 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 - ~~Stats: speed over time, weekly practice time, streaks~~ (shipped in Units 16 and 17)
 - Setlists built on jam mode
 - An audio file (MP3) as a song's recording, beside its YouTube links: offline, no adverts, any speed. For a drummer who owns the files; the comparison is in Unit 33. Worth designing when Shane has files he would use, or when adverts, refused videos or no connection spoil the shuffle
+- Grooves played by real drummers, to read and copy: Google's Groove MIDI Dataset, CC BY 4.0 (credit needed), 503 beats and 647 fills in 18 styles, drums only, none of them famous. A script would convert a chosen few to a readable part. PDMX, some 250,000 MuseScore scores offered as public domain in MusicXML, which alphaTab reads, may hold whole-band ones; whether it has drum kit parts worth playing was not checked, and each score's licence would need checking
 - Full track mixer: volumes, and saving per song (per-track mute and Mute all shipped in Unit 16)
 - Remember jam speed per song
 - Notes per loop
