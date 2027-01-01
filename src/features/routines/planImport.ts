@@ -21,10 +21,10 @@ export function materialKey(step: PortableStep, routineIndex: number, stepIndex:
 
 export function importMaterials(plan: PortablePlan) {
   const materials = new Map<string, Material>();
-  plan.routines.forEach(({ steps }, i) =>
-    steps.forEach((step, j) => {
-      const key = materialKey(step, i, j);
-      if (!key) return;
+  for (const [routineIndex, routine] of plan.routines.entries()) {
+    for (const [stepIndex, step] of routine.steps.entries()) {
+      const key = materialKey(step, routineIndex, stepIndex);
+      if (!key) continue;
       const previous = materials.get(key);
       if (previous) {
         previous.occurrences++;
@@ -37,8 +37,8 @@ export function importMaterials(plan: PortablePlan) {
         const { kind, label, source, startBar, endBar } = step;
         materials.set(key, { key, kind, label, source, startBar, endBar, occurrences: 1 });
       }
-    }),
-  );
+    }
+  }
   return [...materials.values()];
 }
 
@@ -87,17 +87,18 @@ export function prepareImport(
   bindings: ReadonlyMap<string, Binding>,
   selected?: ReadonlySet<number>,
 ): RoutineWrite[] {
-  return routines.flatMap(({ name, steps }, i) =>
-    selected && !selected.has(i)
-      ? []
-      : [
-          {
-            id: randomUuid(),
-            writeId: randomUuid(),
-            revision: 0,
-            name,
-            steps: steps.map((step, j) => mapStep(step, materialKey(step, i, j), bindings)),
-          },
-        ],
-  );
+  const writes: RoutineWrite[] = [];
+  for (const [routineIndex, routine] of routines.entries()) {
+    if (selected && !selected.has(routineIndex)) continue;
+    writes.push({
+      id: randomUuid(),
+      writeId: randomUuid(),
+      revision: 0,
+      name: routine.name,
+      steps: routine.steps.map((step, stepIndex) =>
+        mapStep(step, materialKey(step, routineIndex, stepIndex), bindings),
+      ),
+    });
+  }
+  return writes;
 }

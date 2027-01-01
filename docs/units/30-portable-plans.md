@@ -61,3 +61,9 @@ QA found that a recent cache could hide a chart added on another device. The reg
 The minor chooser issue is resolved. With Songs already cached, a chart added on another device appeared on the first opening of the [phone](30-shots/phone-chart-recheck.png), [tablet](30-shots/tablet-chart-recheck.png) and [desktop](30-shots/desktop-chart-recheck.png) pickers. The 80-block month also matched without waiting for cache expiry and reopened on a separate phone. All nine browser rechecks passed, including the silent click at each size.
 
 **Verdict.** PASS. No open issues.
+
+## Readability
+
+- Moved the export selection and download controls into `ExportPlans.tsx`. In `PlanTransfer`, `recordProgress` persists the confirmed prefix and `ImportStatus` displays it.
+- Named the routine and step indices in both material matching and write preparation. Skipping a routine keeps the original indices for later matches. The preview shares its practice-kind decision between the label and picker.
+- `npm run check` passed before and after with 8,670 and 8,672 tests respectively and two skips each. The new component participates in the per-file checks. All 15 portable-plan browser cases passed at phone, tablet and desktop sizes on both runs.

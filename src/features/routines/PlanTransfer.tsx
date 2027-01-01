@@ -15,10 +15,10 @@ import {
   MAX_PLAN_BYTES,
   parsePortablePlan,
   PortableError,
-  serializePortablePlan,
   type PortablePlan,
 } from './portablePlan';
-import { planSummary, routineHints, type RoutineWrite, type SavedRoutine } from './savedRoutine';
+import type { RoutineWrite } from './savedRoutine';
+import { ExportPlans } from './ExportPlans';
 import type { useRoutine } from './useRoutine';
 import { ImportPreview } from './ImportPreview';
 
@@ -87,7 +87,7 @@ export function PlanTransfer({ routine, children, locked }: Props) {
     }
   }
 
-  function progress(batch: ImportProgress) {
+  function recordProgress(batch: ImportProgress) {
     setRemembered(rememberImport(id, batch));
     show({ mode: 'progress', batch });
   }
@@ -96,14 +96,14 @@ export function PlanTransfer({ routine, children, locked }: Props) {
     if (!canSave || working.current || !isOnline()) return;
     working.current = true;
     setSaving(true);
-    progress(batch);
+    recordProgress(batch);
     try {
       for (let i = batch.completed; i < batch.writes.length; i++) {
         if (!active.current || !isOnline()) break;
         const plan = batch.writes[i]!;
         await write.mutateAsync({ kind: 'save', plan });
         if (!active.current) return;
-        progress({ ...batch, completed: i + 1 });
+        recordProgress({ ...batch, completed: i + 1 });
       }
     } catch {
       // A lost response might already be committed. The next attempt must
@@ -113,6 +113,7 @@ export function PlanTransfer({ routine, children, locked }: Props) {
       if (active.current) setSaving(false);
     }
   }
+
   function close() {
     if (busy || working.current) return;
     if (view?.mode === 'progress') {
@@ -201,7 +202,7 @@ export function PlanTransfer({ routine, children, locked }: Props) {
               onSave={(writes: RoutineWrite[]) => void save({ writes, completed: 0 })}
             />
           ) : (
-            <Progress
+            <ImportStatus
               batch={view.batch}
               busy={busy}
               canSave={canSave}
@@ -216,7 +217,7 @@ export function PlanTransfer({ routine, children, locked }: Props) {
   );
 }
 
-function Progress({
+function ImportStatus({
   batch,
   busy,
   canSave,
@@ -263,77 +264,6 @@ function Progress({
         )}
         <button type="button" className={buttonClass} disabled={busy} onClick={close}>
           {done ? 'Done' : 'Stop importing'}
-        </button>
-      </div>
-    </>
-  );
-}
-
-function ExportPlans({ plans, close }: { plans: readonly SavedRoutine[]; close: () => void }) {
-  const [chosen, choose] = useState(() => new Set(plans.map((p) => p.id)));
-  const [error, setError] = useState('');
-  const selected = plans.filter((p) => chosen.has(p.id));
-  const hints = routineHints(plans);
-  function download() {
-    if (!selected.length) return;
-    try {
-      const text = serializePortablePlan(selected);
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-      try {
-        link.href = url;
-        link.download = 'practice-plan.json';
-        link.click();
-        setError('');
-      } finally {
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
-    } catch (problem) {
-      setError(
-        problem instanceof PortableError
-          ? problem.reason
-          : 'Couldn’t download the selected routines.',
-      );
-    }
-  }
-  return (
-    <>
-      <h2 className="text-base font-semibold">Export routines</h2>
-      <p>
-        The file includes names, labels and instructions. Check these for personal details before
-        sharing. It excludes your music, account and practice history.
-      </p>
-      {plans.map((plan) => (
-        <label className="flex min-h-touch cursor-pointer items-center gap-2" key={plan.id}>
-          <input
-            type="checkbox"
-            aria-label={plan.name}
-            checked={chosen.has(plan.id)}
-            onChange={(e) => {
-              const next = new Set(chosen);
-              if (e.currentTarget.checked) next.add(plan.id);
-              else next.delete(plan.id);
-              choose(next);
-              setError('');
-            }}
-          />
-          <span>
-            {plan.name} · {planSummary(plan.steps)} {hints.get(plan.id)}
-          </span>
-        </label>
-      ))}
-      {error && <ErrorAlert>{error}</ErrorAlert>}
-      <div className="flex flex-wrap gap-1">
-        <button
-          type="button"
-          className={primaryButtonClass}
-          disabled={!selected.length}
-          onClick={download}
-        >
-          Download JSON
-        </button>
-        <button type="button" className={quietButtonClass} onClick={close}>
-          Cancel
         </button>
       </div>
     </>

@@ -132,14 +132,10 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
 }
 
 function stepSound(step: PortableStep) {
-  if (step.kind === 'click')
-    return (
-      step.beatsPerBar +
-      '/' +
-      step.beatUnit +
-      ' click' +
-      (step.suggestedBpm ? ' · Suggested ' + step.suggestedBpm + ' BPM' : '')
-    );
+  if (step.kind === 'click') {
+    const meter = `${step.beatsPerBar}/${step.beatUnit} click`;
+    return step.suggestedBpm ? `${meter} · Suggested ${step.suggestedBpm} BPM` : meter;
+  }
   if (step.kind === 'groove') return grooveFor(step.grooveKey)?.name ?? 'Backing unavailable';
   if (step.source) return step.source === 'original' ? 'Original' : 'Drumless';
   return kinds[step.kind];
@@ -152,7 +148,7 @@ function RoutineDetails({
 }: {
   routine: PortableRoutine;
   index: number;
-  bindings: Map<string, Binding>;
+  bindings: ReadonlyMap<string, Binding>;
 }) {
   const minutes = routine.steps.reduce((sum, step) => sum + (step.minutes ?? 0), 0);
   const untimed = routine.steps.filter((step) => !step.minutes).length;
@@ -233,7 +229,7 @@ function MaterialChoice({
         </button>
       )}
       {expanded &&
-        (kind === 'click' || kind === 'groove' ? (
+        (practice ? (
           <PracticeChoices choose={pick} cancel={hide} />
         ) : (
           <SongStepPicker
