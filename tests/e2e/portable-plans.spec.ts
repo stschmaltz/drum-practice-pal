@@ -304,3 +304,49 @@ test('export the hour and short session offline, preview in a new account and le
     await deleteE2eUser(second);
   }
 });
+
+test('an interrupted import belongs to one tab visit and cannot follow an account change', async ({
+  page,
+  user,
+}) => {
+  const second = await createE2eUser('change-owner');
+  try {
+    await openFreePractice(page, user);
+    await press(page, 'Routines');
+    const sent: string[] = [];
+    await page.route('**/rest/v1/rpc/save_routine*', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      sent.push(route.request().postDataJSON().p_name);
+      if (sent.length === 2) return route.abort('failed');
+      return route.continue();
+    });
+    await choosePlan(page, {
+      version: 1,
+      routines: ['Saved once', 'Private cue', 'Never sent'].map((name) => ({
+        name,
+        steps: [click],
+      })),
+    });
+    await press(page, 'Save selected');
+    await expect(page.getByRole('button', { name: 'Retry remaining' })).toBeEnabled();
+    await expect(page.getByText(/1 of 3 saved/)).toBeVisible();
+    await page.reload();
+    await press(page, 'Routines');
+    await expect(page.getByText(/Private cue.*Unconfirmed/)).toBeVisible();
+
+    // Same tab. Signing the original owner back in must not resurrect their abandoned import.
+    await openFreePractice(page, second);
+    await press(page, 'Routines');
+    await expect(page.getByLabel('Import', { exact: true })).toBeEnabled();
+    await expect(page.getByText(/Private cue|Never sent|Saved once/)).toHaveCount(0);
+    await openFreePractice(page, user);
+    await press(page, 'Routines');
+    await expect(page.getByLabel('Import', { exact: true })).toBeEnabled();
+    await expect(saved(page).getByRole('button', { name: 'Saved once' })).toBeVisible();
+    expect(sent).toEqual(['Saved once', 'Private cue']);
+    expect(await routineNames(user)).toEqual([{ name: 'Saved once', revision: 1 }]);
+    expect(await routineNames(second)).toEqual([]);
+  } finally {
+    await deleteE2eUser(second);
+  }
+});

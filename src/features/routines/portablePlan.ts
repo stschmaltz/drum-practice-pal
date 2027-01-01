@@ -67,7 +67,7 @@ function plain(value: unknown, max: number, allowEmpty = false): value is string
     typeof value === 'string' &&
     value.length <= max &&
     (allowEmpty || !!value.trim()) &&
-    !/[\p{Cs}\p{Cc}]/u.test(value.replace(/[\r\n\t]/g, '')) &&
+    !/[\p{Cs}\p{Cc}]/u.test(value.replace(/[\r\n\t]/g, ' ')) &&
     !privateText.some((pattern) => pattern.test(value))
   );
 }
@@ -217,7 +217,7 @@ export function parsePortablePlan(text: string): PortablePlan {
 // IDs are only used to group equal targets in memory. Missing targets have no
 // surviving identity, so give each one its own slot even if labels happen to match.
 function targetIdentity(step: RoutineStep) {
-  if (step.unavailable) return 'missing:' + step.id;
+  if (step.unavailable) return Symbol();
   const song = step.song;
   if (!song) return step.practiceId ? 'practice:' + step.practiceId : undefined;
   if (song.kind === 'loop') return 'loop:' + song.loopId;
@@ -226,7 +226,7 @@ function targetIdentity(step: RoutineStep) {
   return 'song:' + song.songId;
 }
 
-function portableStep(step: RoutineStep, keys: Map<string, string>): PortableStep {
+function portableStep(step: RoutineStep, keys: Map<string | symbol, string>): PortableStep {
   const kind = step.unavailable ?? step.song?.kind ?? (step.grooveKey ? 'groove' : 'click');
   const result: PortableStep = { kind, label: step.label };
   if (step.cue) result.cue = step.cue;
@@ -249,7 +249,7 @@ function portableStep(step: RoutineStep, keys: Map<string, string>): PortableSte
 
 export function serializePortablePlan(plans: readonly SavedRoutine[]): string {
   if (!whole(plans.length, 1, MAX_ROUTINES)) throw new PortableError('Select 1 to 100 routines.');
-  const keys = new Map<string, string>();
+  const keys = new Map<string | symbol, string>();
   const routines = plans.map(({ name, steps }) => ({
     name,
     steps: steps.map((step) => portableStep(step, keys)),

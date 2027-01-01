@@ -184,6 +184,56 @@ describe('portable coaching plans', () => {
     expect(result[3]?.grooveKey).toBe('rock');
     expect(result[3]).not.toHaveProperty('beatsPerBar');
   });
+  it('groups repeated recordings but separates a replacement on the same link', () => {
+    const recording = (id: string, videoId: string): RoutineStep => ({
+      ...step,
+      id,
+      practiceId: null,
+      song: {
+        kind: 'recording',
+        songId: 'private-song',
+        linkId: 'private-link',
+        videoId,
+        kindName: 'original',
+      },
+    });
+    const steps = [
+      recording('a', 'private-one'),
+      recording('b', 'private-two'),
+      recording('c', 'private-one'),
+    ];
+    const text = serializePortablePlan([{ ...plan, steps }]);
+    expect(text).not.toContain('private-');
+    const [a, b, c] = parsePortablePlan(text).routines[0]!.steps;
+    expect(a?.targetKey).toBeDefined();
+    expect(c?.targetKey).toEqual(a?.targetKey);
+    expect(b?.targetKey).not.toEqual(a?.targetKey);
+  });
+
+  it('keeps missing slots independent even when two plans reuse a step ID', () => {
+    // The step primary key is (routine_id, id). Equal occurrence IDs across routines are valid.
+    const slot = { ...step, practiceId: null, unavailable: 'click' as const };
+    const text = serializePortablePlan([
+      { ...plan, steps: [slot] },
+      { ...plan, id: 'other', steps: [{ ...slot, label: 'Different practice' }] },
+    ]);
+    const keys = parsePortablePlan(text).routines.map((r) => r.steps[0]!.targetKey);
+    expect(keys).toEqual([expect.any(String), expect.any(String)]);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it('rejects a broken Unicode pair even when its halves surround an allowed line break', () => {
+    // JSON accepts isolated surrogate escapes. The database cannot save them as text.
+    const cue = 'Quiet \ud83e\n\udd41 loud';
+    expect(() => read({ ...click, cue })).toThrow(/Routine 2, step 1/);
+    expect(() => serializePortablePlan([{ ...plan, steps: [{ ...step, cue }] }])).toThrow(
+      /Routine 1, step 1/,
+    );
+    expect(read({ ...click, cue: 'Quiet 🥁\n\tloud' }).routines[1]!.steps[0]!.cue).toBe(
+      'Quiet 🥁\n\tloud',
+    );
+  });
+
   it('applies limits to export and import including UTF-8 size and private data in text', () => {
     for (const cue of [
       'https://example.test',

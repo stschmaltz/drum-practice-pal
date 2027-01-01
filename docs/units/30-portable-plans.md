@@ -24,3 +24,14 @@
 
 - First failures were a missing mapping module and no Import control on Unit 29. Pure tests include 16 synthetic five-step sessions and a second account. `portable-plans.spec.ts` exercises both meters, malformed files, lost acknowledgement and reload, loop playback, offline transfer and account isolation. Regression testing caught an old loop label alongside refreshed bars, so the player retains the live source only.
 - Manually try the hour and short example, cancel once, then match a practice and one of two similar loops. Save and open the shorter routine first. Check the cue, pause state, meter, source and bars before Play. Export offline and reopen on another account. Compare matching time with manual entry at the kit (bet 14).
+
+## Test
+
+### Bugs found and fixed
+
+- Two unresolved steps in different routines can legally share an occurrence ID. Export merged their keys, letting a single later match bind two unrelated slots. Each unresolved slot now gets an independent identity. Bound recordings still share a key when the same source recurs, and changing the video on a link gives it a different key.
+- The control-character check joined the halves of a broken Unicode character across a line break. The original cue would fail at the database. Preserve the separator during validation so the parser reports the routine and step before any write. Ordinary emoji and multiline cues still pass.
+
+### Verification
+
+Both regressions failed on the Build branch. The recording test also failed with video identity omitted. With account-change cleanup disabled, returning to the first account resurrected a partially saved batch. The new browser case proves a same-tab reload still offers a retry, switching accounts clears that offer, signing back in leaves the confirmed copy alone and no third write is sent. All 15 portable-plan browser cases passed across the three sizes.
