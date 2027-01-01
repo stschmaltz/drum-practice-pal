@@ -14,6 +14,7 @@ interface StubTrack {
 }
 
 interface StubApi {
+  score: { tracks: StubTrack[] };
   player: { setChannelVolume: ReturnType<typeof vi.fn> };
   /** The synth's mix volume per channel; a channel never set plays at 1. */
   channelVolumes: Map<number, number>;
@@ -205,6 +206,9 @@ async function setup({
   stub.apis.length = 0;
   stub.withPercussion = withPercussion;
   stub.percussionFirst = percussionFirst;
+  // A track's index is its place in the score, which the engine looks it up by.
+  stub.drums.index = percussionFirst ? 3 : 2;
+  stub.percussion.index = percussionFirst ? 2 : 3;
   stub.drawn = drawn;
   const scrollElement = document.createElement('div');
   const element = document.createElement('div');
@@ -309,7 +313,9 @@ describe('the song volume in the engine', () => {
 
   it('keeps the cymbals with the kit when a tambourine comes before it', async () => {
     // setup() finds the cymbals' channel by the kit's boosted level, so it throws at any other.
-    const { engine, cymbalChannel, volumeOf } = await setup({ percussionFirst: true });
+    const { engine, api, cymbalChannel, volumeOf } = await setup({ percussionFirst: true });
+    expect(api.score.tracks.map((track) => track.index)).toEqual([0, 1, 2, 3]);
+    expect(api.score.tracks[3]).toBe(DRUMS);
 
     engine.setTrackMuted(DRUMS.index, true);
     expect(volumeOf(cymbalChannel)).toBe(0);
