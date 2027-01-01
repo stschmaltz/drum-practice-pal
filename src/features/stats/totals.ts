@@ -111,6 +111,11 @@ export function rangeStart(range: StatsRange, now: Date): Date | null {
   return days === null ? null : addDays(now, -(days - 1));
 }
 
+/** Exclusive local midnight after today. All time remains unbounded. */
+export function rangeEnd(range: StatsRange, now: Date): Date | null {
+  return range === 'all' ? null : addDays(now, 1);
+}
+
 /**
  * The period of the same length just before a range: the seven days before
  * this week's seven, the thirty before this month's. Null for all time, which
@@ -179,7 +184,7 @@ export function statsTotals(
   range: StatsRange,
   now: Date,
 ): StatsTotals {
-  return totalsBetween(sessions, loops, rangeStart(range, now), null, now);
+  return totalsBetween(sessions, loops, rangeStart(range, now), rangeEnd(range, now), now);
 }
 
 /** The same totals for the period before (`previousRange`); null for all time. */

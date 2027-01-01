@@ -104,3 +104,52 @@ it('never compares two backings for the same exercise and meter', () => {
   expect(preview).toContain('Exercise 1 · Backing 1 · 4/4 · 16 min · 80 → 84 BPM');
   expect(preview).toContain('Exercise 1 · Backing 2 · 4/4 · 8 min · 95 BPM');
 });
+
+it('keeps an in-period song link when replay adds untitled sessions in either order', () => {
+  const song = {
+    kind: 'song',
+    id: 'one',
+    song_id: 'secret-id',
+    source: 'tab',
+    song: { title: 'Private title' },
+    started_at: now.toISOString(),
+    duration_seconds: 60,
+    speed_ratio: 1,
+  } as const;
+  const replay = { ...song, id: 'two', song: null };
+  const other = { ...replay, id: 'three', source: 'original' as const };
+  for (const sessions of [
+    [song, replay, other],
+    [other, replay, song],
+  ]) {
+    const review = practiceReview({ sessions, loops: [] }, [], 'week', now);
+    expect(review.missingTarget).toBe(false);
+    expect(review.rows).toHaveLength(2);
+    for (const row of review.rows)
+      expect(row).toMatchObject({ name: 'Private title', to: '/songs/secret-id' });
+    expect(new Set(review.rows.map((row) => row.key)).size).toBe(2);
+    expect(summaryText(review, false)).not.toMatch(/secret-id|Private title/);
+    expect(summaryText(review, true)).toContain('Private title · Song tab · 2 min');
+  }
+  const sessions = [replay, { ...song, started_at: new Date(2026, 0, 1).toISOString() }];
+  const missing = practiceReview({ sessions, loops: [] }, [], 'week', now);
+  expect(missing.missingTarget).toBe(true);
+  expect(missing.rows[0]?.to).toBeUndefined();
+  expect(summaryText(missing, true)).not.toContain('Private title');
+});
+
+it('keeps setup keys across a replay that changes time and tempo', () => {
+  const sessions = [free(0, 82), free(1, 95, { beats_per_bar: 3 }), free(2, 100, { groove: 'a' })];
+  const keys = (rows: FreeStatsSession[]) =>
+    practiceReview({ sessions: rows, loops: [] }, names, 'week', now).rows.map((row) => row.key);
+  expect(new Set(keys(sessions)).size).toBe(3);
+  expect(keys([...sessions, free(2, 99)])).toEqual(keys(sessions));
+});
+
+it('qualifies daily tempos and setup time in both preview modes', () => {
+  const review = practiceReview({ sessions: [free(1, 90)], loops: [] }, names, 'week', now);
+  for (const include of [true, false])
+    expect(summaryText(review, include)).toContain(
+      'Setup totals and daily tempos use the full saved session duration, even if settings changed during play.',
+    );
+});

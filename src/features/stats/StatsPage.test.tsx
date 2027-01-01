@@ -137,6 +137,78 @@ const progressRows = () =>
 beforeEach(resetFakeSupabase);
 
 describe('StatsPage', () => {
+  it('preserves the review controls and drops pending copy feedback after a history change', async () => {
+    serve();
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+    const button = screen.getByRole('button', { name: 'Copy summary' });
+    const field = screen.getByLabelText('Summary to copy');
+    let deny!: () => void;
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockReturnValue(
+      new Promise<void>((_, reject) => {
+        deny = () => reject(new Error('denied'));
+      }),
+    );
+    try {
+      await user.click(button);
+      expect(button).toHaveFocus();
+      act(() => onlineManager.setOnline(false));
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute('aria-disabled', 'false');
+      field.focus();
+      act(() => onlineManager.setOnline(true));
+      expect(field).toHaveFocus();
+      await act(async () => deny());
+      await settle();
+      expect(screen.queryByText(/copy it manually/)).not.toBeInTheDocument();
+    } finally {
+      write.mockRestore();
+      act(() => onlineManager.setOnline(true));
+    }
+  });
+  it('announces a late copy denial without pulling focus back from another control', async () => {
+    serve();
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+    let deny!: () => void;
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockReturnValue(
+      new Promise<void>((_, reject) => {
+        deny = () => reject(new Error('denied'));
+      }),
+    );
+    try {
+      await user.click(screen.getByRole('button', { name: 'Copy summary' }));
+      const other = screen.getByLabelText('Include names and titles');
+      other.focus();
+      await act(async () => deny());
+      expect(await screen.findByText(/copy it manually/)).toBeVisible();
+      expect(other).toHaveFocus();
+    } finally {
+      write.mockRestore();
+    }
+  });
+  it('keeps review link focus on replay and announces its setup and updated time', async () => {
+    const served = { sessions: [today], loops };
+    serve(served);
+    const { user, readAgain } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+    const link = screen.getByRole('link', { name: /Groove/ });
+    link.focus();
+    served.sessions.push(yesterday);
+    await readAgain();
+    await screen.findByText(/Loop 1 · Song 1 · 15 min/, { selector: 'p' });
+    expect(link).toHaveFocus();
+    expect(link).toHaveAccessibleName(/Groove.*Loop 1 · Song 1 · 15 min · 80% → 70%/);
+  });
+  it('keeps tomorrow out of review even when it has a new working speed', async () => {
+    serve({ sessions: [today, session(daysAgo(-1), 600, 1)], loops });
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Summary to copy').value).toContain(
+      'Loop 1 · Song 1 · 10 min · 70%',
+    );
+  });
+
   it('copies only the inspected preview and selects it on denial', async () => {
     serve();
     const { user } = await openStats();

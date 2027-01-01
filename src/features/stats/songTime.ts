@@ -7,7 +7,13 @@
  */
 import type { PracticeName } from './practiceDays';
 import { isFreePractice, isOutsidePractice } from './sessionDay';
-import { practiceInRange, rangeStart, type StatsRange, type StatsSession } from './totals';
+import {
+  practiceInRange,
+  rangeEnd,
+  rangeStart,
+  type StatsRange,
+  type StatsSession,
+} from './totals';
 
 /** A loop as this needs it: which song it is in, and the song's name. */
 export interface SongTimeLoop {
@@ -62,6 +68,7 @@ export function timeBySong(
   practices: readonly PracticeName[] = [],
 ): TimeBySong {
   const start = rangeStart(range, now);
+  const end = rangeEnd(range, now);
   const loopsById = new Map(loops.map((loop) => [loop.id, loop]));
   const bySong = new Map<string, SongTime>();
   const names = new Map(practices.map(({ id, name }) => [id, name]));
@@ -71,7 +78,7 @@ export function timeBySong(
   let freeSeconds = 0;
   let totalSeconds = 0;
   for (const session of sessions) {
-    if (!practiceInRange(session, start)) continue;
+    if (!practiceInRange(session, start, end)) continue;
     totalSeconds += session.duration_seconds;
     if (isOutsidePractice(session)) {
       outsideSeconds += session.duration_seconds;

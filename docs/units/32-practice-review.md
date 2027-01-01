@@ -18,7 +18,7 @@
 ### Async windows and inputs
 
 - Session, loop and practice reads may finish after a range, account, day or connectivity change. Stats owns the queries. Derive from current rows on each render. While fetching, syncing, missing targets or offline, warn before and inside the copy. Empty partial history avoids a zero claim. A late replay updates the same list. No queued time is added separately.
-- A pending copy blocks another press for the same preview. Reopening, switching range, changing text or changing account unmounts its feedback and selection. An already requested system write cannot be recalled. Denial with the same text selects it for manual copying. No automatic retry.
+- A pending copy blocks another press for the same preview. Reopening, switching range or changing account resets the preview. A text change clears only copy feedback and keeps the controls mounted. An already requested system write cannot be recalled. Denial with the same text selects it for manual copying only if focus stayed put. No automatic retry.
 - Navigation to a practice gives the player an initial preference only. A missing target cannot assign a session to an unrelated practice. Settings edits, Play or manual selection claim the setup as usual.
 
 ### Manual verification
@@ -61,3 +61,10 @@ No issues found. Shane's human check for Bet 16 is to use the review to choose o
 - **Input during a pending write and keyboard focus.** At `ReviewPanel.tsx:175`, disabling Copy summary moved focus away after Enter. With a delayed clipboard response, the desktop browser test failed on focus after success. The button now uses `aria-disabled` with its existing handler guard. `practice-review.spec.ts:61` presses Enter twice while the first write is held, verifies focus during and after the wait and compares the clipboard to the preview. `StatsPage.test.tsx:197` checks the lock and late rejection after switching accounts.
 - **Other checks.** Stats and review share the same session reads and period calculations. The preview only exports the displayed summary, with labels filtered after opt-in. No new persistence, audio, subscription, migration or server API. The browser fixture checks both insert errors and uses the shared account teardown. No overdue carried items.
 - **Verification.** Typecheck, lint and formatting passed. Vitest passed 8,702 tests with two skipped. All nine practice review and named practice browser cases passed across phone, tablet and desktop.
+
+## Build (fixes)
+
+- PR #79. Week and Month share the next local midnight as their exclusive end across totals, song time and review. A replay with no joined song keeps the title and link from another session in the same period. Setup rows and the copied preview explain the limits of saved session durations.
+- Stable keys keep target links focused across time and tempo updates. Link names include the alias and details to distinguish identical titles, sources and meters. Keys stay out of the summary.
+- **Async windows and inputs.** A sync or edit that changes preview text invalidates pending feedback even if the original text comes back. It keeps the field and button mounted. A late denial still announces failure for the current request, but moving focus cancels automatic selection. The system clipboard write itself can finish after navigation.
+- **Verify.** Focus a link during replay. Check its details in the screen reader links list. Copy by keyboard, toggle offline, then reconnect with the textarea focused. Deny a copy after tabbing away. Check tomorrow's entries are absent until midnight and compare the saved-duration note in the screen and clipboard.

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   buttonClass,
@@ -12,7 +12,13 @@ import { useHasUnsentWrites } from '@/features/offline/unsentWrites';
 import { useOnline } from '@/lib/network';
 import { FREE_PRACTICE_PATH } from '@/lib/routes';
 import type { PracticeName } from './practiceDays';
-import { canShareName, practiceReview, summaryText, type Review } from './practiceReview';
+import {
+  SETUP_TIME_NOTE,
+  canShareName,
+  practiceReview,
+  summaryText,
+  type Review,
+} from './practiceReview';
 import type { StatsData } from './statsData';
 import type { ComparedRange } from './totals';
 
@@ -92,15 +98,16 @@ function PlayedTargets({ review }: { review: Review }) {
       <h3 className={sectionHeadingClass}>What you played</h3>
       <p className="text-sm text-ink-muted">
         {review.hasSpeeds &&
-          'Speeds show the tempo used longest on the first and last practice days for each setup. '}
+          'Speeds show the first and last practice days for each setup. ' + SETUP_TIME_NOTE + ' '}
         Song time can include part of a song.
       </p>
       <ul className="divide-y divide-line">
-        {review.rows.map(({ alias, name, details, to, practiceId }) => (
-          <li key={alias + details} className="py-2 wrap-anywhere">
+        {review.rows.map(({ key, alias, name, details, to, practiceId }) => (
+          <li key={key} className="py-2 wrap-anywhere">
             {to ? (
               <Link
                 className={linkClass}
+                aria-label={[name, alias, details].filter(Boolean).join(' · ')}
                 to={to}
                 state={practiceId ? { reviewPractice: practiceId } : undefined}
               >
@@ -136,7 +143,7 @@ function Preview({ review, notice }: { review: Review; notice?: string }) {
           Include names and titles
         </label>
       )}
-      <CopySummary key={text} text={text} />
+      <CopySummary text={text} />
     </div>
   );
 }
@@ -146,17 +153,47 @@ function Preview({ review, notice }: { review: Review; notice?: string }) {
 function CopySummary({ text }: { text: string }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState<'ready' | 'copying' | 'copied' | 'failed'>('ready');
+  const pending = useRef<AbortController | null>(null);
+  const [previous, setPrevious] = useState(text);
+  if (previous !== text) {
+    setPrevious(text);
+    setStatus('ready');
+  }
+  // Invalidate even if a refetch changes the text and changes it back.
+  useLayoutEffect(
+    () => () => {
+      pending.current?.abort();
+      pending.current = null;
+    },
+    [text],
+  );
   async function copy() {
     if (status === 'copying') return;
+    const request = new AbortController();
+    pending.current = request;
+    const focused = document.activeElement;
+    let moved = false;
+    focused?.addEventListener(
+      'blur',
+      () => {
+        moved = true;
+      },
+      { once: true, signal: request.signal },
+    );
     setStatus('copying');
     try {
       await navigator.clipboard.writeText(text);
-      if (field.current) setStatus('copied');
+      if (!request.signal.aborted) setStatus('copied');
     } catch {
-      if (!field.current) return;
-      field.current.focus();
-      field.current.select();
+      if (request.signal.aborted || !field.current) return;
+      if (!moved && focused === document.activeElement) {
+        field.current.focus();
+        field.current.select();
+      }
       setStatus('failed');
+    } finally {
+      request.abort();
+      if (pending.current === request) pending.current = null;
     }
   }
   return (

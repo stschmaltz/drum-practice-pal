@@ -68,6 +68,18 @@ test('review opens an earlier named practice without starting a session', async 
   await expect(copy).toBeEnabled();
   await expect(copy).toBeFocused();
   expect(await copied()).toBe(await preview.inputValue());
+  // A sync status update changes the text but leaves the keyboard target in place.
+  await page.context().setOffline(true);
+  try {
+    await expect(preview).toHaveValue(/Offline/);
+    await expect(copy).toBeFocused();
+    await expect(page.getByText('Summary copied.')).toHaveCount(0);
+    await preview.focus();
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await expect(preview).not.toHaveValue(/incomplete/);
+  await expect(preview).toBeFocused();
   await names.check();
   await expect(preview).toHaveValue(/Left hand doubles/);
   expect(await copied()).not.toContain(name);
@@ -76,7 +88,7 @@ test('review opens an earlier named practice without starting a session', async 
   await period.getByText('Week', { exact: true }).click();
   await expect(names).not.toBeChecked();
   await expect(preview).not.toHaveValue(/Left hand/);
-  await page.getByRole('link', { name }).click();
+  await page.getByRole('link', { name: /Left hand doubles.*Exercise 1.*4\/4.*88 BPM/ }).click();
   await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',

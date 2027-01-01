@@ -9,6 +9,7 @@ import { daysLabel, minutesLabel } from './statLabels';
 import type { StatsData } from './statsData';
 import {
   practiceInRange,
+  rangeEnd,
   rangeStart,
   statsTotals,
   type ComparedRange,
@@ -16,7 +17,11 @@ import {
   type StatsSession,
 } from './totals';
 
+export const SETUP_TIME_NOTE =
+  'Setup totals and daily tempos use the full saved session duration, even if settings changed during play.';
+
 interface ReviewRow {
+  key: string;
   alias: string;
   name: string;
   details: string;
@@ -59,7 +64,7 @@ function groupBySetup(
     group.push(row);
     groups.set(key, group);
   }
-  return groups.values();
+  return groups;
 }
 
 function exerciseRows(
@@ -69,7 +74,7 @@ function exerciseRows(
   const exercise = aliases('Exercise');
   const backing = aliases('Backing');
   const results: ReviewRow[] = [];
-  for (const group of groupBySetup(sessions, practiceNames)) {
+  for (const [key, group] of groupBySetup(sessions, practiceNames)) {
     const row = group[0];
     const days = practiceDays(group);
     const first = days[0];
@@ -79,6 +84,7 @@ function exerciseRows(
     const tempo = days.length === 1 ? String(last.bpm) : first.bpm + ' → ' + last.bpm;
     const time = minutesLabel(days.reduce((sum, d) => sum + d.seconds, 0));
     results.push({
+      key,
       alias: exercise(row.practice_id) + ' · ' + (row.groove ? backing(row.groove) : 'Click'),
       name: [practiceNames.get(row.practice_id), row.groove && grooveLabel(row.groove)]
         .filter(Boolean)
@@ -89,6 +95,18 @@ function exerciseRows(
     });
   }
   return results;
+}
+
+// A replay may lack its song join. Keep the link if another session in this
+// period identifies the song, regardless of source or replay order.
+function withSongTitles(rows: readonly StatsSession[]): StatsSession[] {
+  const songs = new Map<string, { title: string }>();
+  for (const row of rows) {
+    if (row.kind === 'song' && row.song) songs.set(row.song_id, row.song);
+  }
+  return rows.map((row) =>
+    row.kind === 'song' && !row.song ? { ...row, song: songs.get(row.song_id) ?? null } : row,
+  );
 }
 
 function hasMissingTarget(
@@ -123,6 +141,7 @@ function sourceBreakdown(sessions: readonly StatsSession[], savedLoops: StatsDat
     const key = row.song_id + ':' + row.source;
     const seconds = (songs.get(key)?.seconds ?? 0) + row.duration_seconds;
     songs.set(key, {
+      key,
       seconds,
       alias: songLabel(row.song_id),
       name: row.song?.title ?? '',
@@ -133,6 +152,7 @@ function sourceBreakdown(sessions: readonly StatsSession[], savedLoops: StatsDat
   const loops: ReviewRow[] = loopProgress(sessions, savedLoops).map((progress, i) => {
     const { loop, seconds } = progress;
     return {
+      key: loop.id,
       alias: 'Loop ' + (i + 1) + ' · ' + songLabel(loop.song_id),
       name: [loop.song.title, loop.name].join(' · '),
       details: minutesLabel(seconds) + ' · ' + speedChange(progress).span,
@@ -154,7 +174,8 @@ export function practiceReview(
 ) {
   const start = rangeStart(range, now) ?? now;
   const totals = statsTotals(data.sessions, data.loops, range, now);
-  const sessions = data.sessions.filter((row) => practiceInRange(row, start));
+  const end = rangeEnd(range, now);
+  const sessions = withSongTitles(data.sessions.filter((row) => practiceInRange(row, start, end)));
   const practiceNames = new Map(names.map((practice) => [practice.id, practice.name]));
   const { sources, loops, songs } = sourceBreakdown(sessions, data.loops);
   const practices = exerciseRows(sessions, practiceNames);
@@ -182,7 +203,14 @@ export function summaryText(review: Review, includeNames: boolean, notice?: stri
     const label = includeNames && canShareName(name) ? name.replace(/\s+/g, ' ').trim() : '';
     return [alias, label, details].filter(Boolean).join(' · ');
   });
-  return ['Practice · ' + review.dates, notice, review.total, ...review.sources, ...lines]
+  return [
+    'Practice · ' + review.dates,
+    notice,
+    review.total,
+    ...review.sources,
+    ...lines,
+    review.hasSpeeds && SETUP_TIME_NOTE,
+  ]
     .filter(Boolean)
     .join('\n');
 }
