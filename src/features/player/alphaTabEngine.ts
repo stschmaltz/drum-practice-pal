@@ -821,7 +821,8 @@ const drumKitProgram = (program: number) => (DRUM_KIT_PROGRAMS.has(program) ? pr
  * silence). The first with notes keeps the drum channel, and a song with one
  * drum track is left as it was. Each track's own volume, pan, fades and kit go
  * with its notes. `programOf` is the kit a track starts on: alphaTab writes a
- * program once per channel, so the file lacks the second of two equal ones.
+ * program once per channel, so the file lacks the second of two equal ones (and
+ * of two equal changes later on the same beat: Accepted SV.2 in docs/plan.md).
  */
 export function splitPercussion(
   file: alphaTab.midi.MidiFile,
