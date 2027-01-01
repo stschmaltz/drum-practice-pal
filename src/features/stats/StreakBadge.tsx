@@ -3,11 +3,14 @@ import { Icon } from '@/components/icons';
 import { focusRing } from '@/components/styles';
 import { useAllSessions } from '@/features/practice/useSessions';
 import { useWeekStart } from '@/features/settings/useWeekStart';
-import { practiceHeatmap } from './heatmap';
+import { heatmapWeekCount, practiceHeatmap } from './heatmap';
 import { PracticeHeatmap } from './PracticeHeatmap';
 import { daysLabel, runningStreaksLabel, weeksLabel } from './statLabels';
 import { currentStreak, currentWeekStreak, isWeekStreak } from './streak';
 import { useToday } from './useToday';
+
+/** The preview's most weeks: what its panel has room for. */
+const PREVIEW_MAX_WEEKS = 12;
 
 /**
  * The practice streak in the Songs header (Unit 16): a flame and the number
@@ -33,7 +36,15 @@ export function StreakBadge() {
     <StreakPreview
       label={spoken}
       calendar={() => (
-        <PracticeHeatmap weeks={practiceHeatmap(sessions, now, weekStartsOn, 12)} now={now} />
+        <PracticeHeatmap
+          weeks={practiceHeatmap(
+            sessions,
+            now,
+            weekStartsOn,
+            heatmapWeekCount(sessions, now, weekStartsOn, PREVIEW_MAX_WEEKS),
+          )}
+          now={now}
+        />
       )}
     >
       <Icon name="flame" className="size-6 text-warning" />

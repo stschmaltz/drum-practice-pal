@@ -7,12 +7,12 @@ import {
   heatLevel,
   heatmapLine,
   heatmapMonths,
+  heatmapSpanLabel,
   heatmapSummary,
   heatmapWeekCount as heatmapWeekCountIn,
   heatmapWeekRows,
   practiceHeatmap as practiceHeatmapIn,
   HEATMAP_MAX_WEEKS,
-  HEATMAP_MIN_WEEKS,
 } from './heatmap';
 import type { LoopStatsSession, StatsSession } from './totals';
 
@@ -94,15 +94,29 @@ it.each([
 // 17 QA issue 7: three weeks of practice were a corner of orange in 160 empty squares.
 describe('heatmapWeekCount', () => {
   // `now` is a Thursday; its week began on Monday 23 November.
-  it('is twelve weeks with no session, or with a first session inside them', () => {
-    expect(HEATMAP_MIN_WEEKS).toBe(12);
-    expect(heatmapWeekCount([], now)).toBe(12);
-    expect(heatmapWeekCount([session(at(2026, 11, 26))], now)).toBe(12);
-    // Monday 7 September opens the twelfth week back.
-    expect(heatmapWeekCount([session(at(2026, 9, 7))], now)).toBe(12);
+  it('is this week alone with no session, or with a first session in it', () => {
+    expect(heatmapWeekCount([], now)).toBe(1);
+    expect(heatmapWeekCount([session(at(2026, 11, 26))], now)).toBe(1);
+    expect(heatmapWeekCount([session(at(2026, 11, 23, 0))], now)).toBe(1);
+  });
+
+  // A day ahead of this device's: added in a zone further east, or on a device whose clock is fast.
+  it('is never less than this week, for a first practice day still to come here', () => {
+    const ahead = [outsideStatsSession('2026-11-30', 10)];
+    expect(heatmapWeekCount(ahead, now)).toBe(1);
+    const days = practiceHeatmap(ahead, now).flat();
+    expect(days.find((day) => day.today)).toMatchObject({ key: '2026-11-26', beforeStart: false });
+  });
+
+  it('takes a shorter longest span, for a map with less room', () => {
+    expect(heatmapWeekCountIn([session(at(2021, 1, 1))], now, MONDAY, 12)).toBe(12);
+    expect(heatmapWeekCountIn([session(at(2026, 11, 20))], now, MONDAY, 12)).toBe(2);
   });
 
   it('grows a week at a time from the week of the first session', () => {
+    // Sunday 22 November is the day before this week.
+    expect(heatmapWeekCount([session(at(2026, 11, 22, 23))], now)).toBe(2);
+    expect(heatmapWeekCount([session(at(2026, 9, 7))], now)).toBe(12);
     // Sunday 6 September is in the thirteenth week back.
     expect(heatmapWeekCount([session(at(2026, 9, 6, 23))], now)).toBe(13);
     expect(heatmapWeekCount([session(at(2026, 11, 24)), session(at(2026, 8, 5))], now)).toBe(17);
@@ -121,6 +135,20 @@ describe('heatmapWeekCount', () => {
     expect(weeks[0]?.[0]?.key).toBe('2026-08-03');
     expect(weeks[0]?.[2]).toMatchObject({ key: '2026-08-05', seconds: 60 });
     expect(weeks[16]?.[3]).toMatchObject({ key: '2026-11-26', today: true });
+  });
+
+  it('marks the days of the first week before the first practice day, and no other', () => {
+    // Wednesday 5 August: the Monday and the Tuesday before it were before the drummer began.
+    const days = practiceHeatmap([session(at(2026, 8, 5)), session(at(2026, 11, 2))], now).flat();
+    expect(days.filter((day) => day.beforeStart).map((day) => day.key)).toEqual([
+      '2026-08-03',
+      '2026-08-04',
+    ]);
+  });
+
+  it('marks none when the first practice day is further back than the map goes', () => {
+    const days = practiceHeatmap([session(at(2026, 1, 7))], now).flat();
+    expect(days.some((day) => day.beforeStart)).toBe(false);
   });
 
   describe('across a change of clocks', () => {
@@ -146,11 +174,11 @@ describe('heatmapWeekRows', () => {
         now,
       ),
     );
-    expect(rows).toHaveLength(12);
-    expect(rows[0]).toEqual({ start: new Date(2026, 8, 7), days: 0, seconds: 0 });
-    expect(rows[9]).toEqual({ start: new Date(2026, 10, 9), days: 1, seconds: 20 * 60 });
-    expect(rows[10]).toEqual({ start: new Date(2026, 10, 16), days: 0, seconds: 0 });
-    expect(rows[11]).toEqual({ start: new Date(2026, 10, 23), days: 2, seconds: 30 * 60 });
+    expect(rows).toEqual([
+      { start: new Date(2026, 10, 9), days: 1, seconds: 20 * 60 },
+      { start: new Date(2026, 10, 16), days: 0, seconds: 0 },
+      { start: new Date(2026, 10, 23), days: 2, seconds: 30 * 60 },
+    ]);
   });
 });
 
@@ -160,23 +188,38 @@ describe('heatmapSummary', () => {
     [1, 12, 'Practised on 1 day in the last 12 weeks.'],
     [9, 26, 'Practised on 9 days in the last 26 weeks.'],
     [0, 12, 'Practised on 0 days in the last 12 weeks.'],
+    [3, 2, 'Practised on 3 days in the last 2 weeks.'],
+    [1, 1, 'Practised on 1 day this week.'],
   ])('says %i days of %i weeks in words', (daysPractised, weeksShown, line) => {
     expect(heatmapLine({ daysPractised, weeksShown })).toBe(line);
+  });
+
+  it('says beside the heading which weeks the map covers', () => {
+    expect([1, 2, 26].map(heatmapSpanLabel)).toEqual([
+      'This week',
+      'Last 2 weeks',
+      'Last 26 weeks',
+    ]);
   });
 
   // 17 QA issue 7: "Best week: 5 min over 1 day" on day one restates the day.
   it('has no best week until two days of the map were practised', () => {
     const one = practiceHeatmap([session(at(2026, 11, 24), { duration_seconds: 600 })], now);
-    expect(heatmapSummary(one)).toEqual({ weeksShown: 12, daysPractised: 1, bestWeek: null });
+    expect(heatmapSummary(one)).toEqual({ weeksShown: 1, daysPractised: 1, bestWeek: null });
     const two = practiceHeatmap(
-      [session(at(2026, 11, 24), { duration_seconds: 600 }), session(at(2026, 11, 25))],
+      [session(at(2026, 11, 24), { duration_seconds: 600 }), session(at(2026, 11, 18))],
       now,
     );
     expect(heatmapSummary(two).bestWeek).toEqual({
       start: new Date(2026, 10, 23),
-      seconds: 660,
-      days: 2,
+      seconds: 600,
+      days: 1,
     });
+  });
+
+  it('has no best week while the map is one week, however many of its days were practised', () => {
+    const week = practiceHeatmap([session(at(2026, 11, 24)), session(at(2026, 11, 25))], now);
+    expect(heatmapSummary(week)).toEqual({ weeksShown: 1, daysPractised: 2, bestWeek: null });
   });
 
   it('counts the weeks shown, the days practised, and the best week', () => {
@@ -217,7 +260,7 @@ describe('heatmapSummary', () => {
 
   it('has no best week with nothing practised', () => {
     expect(heatmapSummary(practiceHeatmap([], now))).toEqual({
-      weeksShown: 12,
+      weeksShown: 1,
       daysPractised: 0,
       bestWeek: null,
     });
@@ -225,8 +268,10 @@ describe('heatmapSummary', () => {
 });
 
 describe('heatmapMonths', () => {
+  // Began before every map here, so each of its days is drawn.
+  const longAgo = [session(at(2020, 1, 1))];
   const columns = (today: Date) =>
-    heatmapMonths(practiceHeatmap([], today, 26)).map(({ column, date }) => [
+    heatmapMonths(practiceHeatmap(longAgo, today, 26)).map(({ column, date }) => [
       column,
       date.getMonth(),
     ]);
@@ -257,7 +302,10 @@ describe('heatmapMonths', () => {
   // on the last column, with 13 units to the edge of the drawing: "Nov" was cut off.
   it('ends a name in the last columns at its column’s right edge, so it is never cut off', () => {
     const anchors = (today: Date) =>
-      heatmapMonths(practiceHeatmap([], today, 26)).map(({ column, anchor }) => [column, anchor]);
+      heatmapMonths(practiceHeatmap(longAgo, today, 26)).map(({ column, anchor }) => [
+        column,
+        anchor,
+      ]);
     // Thursday 5 November: November's first week is the last column.
     expect(anchors(at(2026, 11, 5)).at(-1)).toEqual([25, 'end']);
     // A week on it has a column to its right, still too few for a name.
@@ -265,6 +313,37 @@ describe('heatmapMonths', () => {
     // With three columns from its own to the edge it starts at its column, as the others do.
     expect(anchors(at(2026, 11, 19)).at(-1)).toEqual([23, 'start']);
     expect(anchors(now).every(([, anchor]) => anchor === 'start')).toBe(true);
+  });
+
+  // Copilot review on #89: 28 to 31 December have no square, and the one on 1 January read "Dec".
+  it('names the opening week by its first day drawn, not by days from before the start', () => {
+    const named = (today: Date) =>
+      heatmapMonths(practiceHeatmap([session(at(2027, 1, 1))], today)).map(({ column, date }) => [
+        column,
+        date.getMonth(),
+      ]);
+    expect(named(at(2027, 1, 1, 18))).toEqual([[0, 0]]);
+    // Once, though the next week is the first to begin in January.
+    expect(named(at(2027, 1, 28))).toEqual([[0, 0]]);
+    expect(named(at(2027, 2, 25))).toEqual([
+      [0, 0],
+      [5, 1],
+    ]);
+  });
+
+  // A new drummer's map is a column or two: one name, ending where there is room for it.
+  it('names one month on a map too short for two', () => {
+    const shown = (weeks: number, today: Date) =>
+      heatmapMonths(practiceHeatmap(longAgo, today, weeks)).map(({ column, date, anchor }) => [
+        column,
+        date.getMonth(),
+        anchor,
+      ]);
+    expect(shown(1, now)).toEqual([[0, 10, 'end']]);
+    expect(shown(2, now)).toEqual([[0, 10, 'end']]);
+    expect(shown(3, now)).toEqual([[0, 10, 'start']]);
+    // Thursday 5 November, whose week is the first to begin in November.
+    expect(shown(2, at(2026, 11, 5))).toEqual([[1, 10, 'end']]);
   });
 });
 

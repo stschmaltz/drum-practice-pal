@@ -42,7 +42,7 @@ type HeatmapWeeks = readonly (readonly HeatmapDay[])[];
 
 /**
  * Practice days, a column a week, the week's first day at the top, with the months along
- * the top: from the first practice week, 12 to 26 weeks (`practiceHeatmap`).
+ * the top: from the first practice day, up to 26 weeks (`practiceHeatmap`).
  * Under it how many of those days were practised and the best week; behind
  * it, for a screen reader, a row a week.
  */
@@ -107,7 +107,7 @@ export function PracticeHeatmap({ weeks, now }: { weeks: HeatmapWeeks; now: Date
           )}
           {weeks.map((week, column) =>
             week.map((day, row) =>
-              day.future ? null : (
+              day.future || day.beforeStart ? null : (
                 <DayCell key={day.key} day={day} column={column} row={row} now={now} />
               ),
             ),
