@@ -56,6 +56,7 @@ export function RoutineButtons({ routine }: { routine: Routine }) {
         to={DRILLS_PATH}
         className={`${buttonClass} hidden! px-1! tall:inline-flex! tall:flex-1 tall:gap-2`}
       >
+        <Icon name="loop" className="size-5 text-brand" />
         Drills
       </Link>
       <button

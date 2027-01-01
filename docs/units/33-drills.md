@@ -127,5 +127,19 @@ Chromium only. Green: `drills.spec.ts` (30, 4 of them skipped by project), "dril
 ### Open
 
 - In a tall drill the score box scrolls inside itself: 22 of 95 on a phone, 6 on a tablet, 64 on a phone on its side, 14 on a laptop.
-- Unit 24 conflicts with this unit in nine files. If it goes first, this unit's migration is renamed to sort after `20261231212225_free_practices.sql`, and a drill takes its rule for the tempo it reopens at (`reopensAtBpm`).
-- This unit's migration goes to the hosted project by hand before the build is live (docs/release.md).
+- Done since: the merge with units 24 to 32 (below).
+
+## Merged with the practice stack
+
+Units 24 to 32 (`practice-flow` at a213f41) merged in on 2027-01-01. Its last migration is `20270101032212_saved_routines.sql`; this unit's was renamed to sort after it. Where both sides had changed what the app does:
+
+- **What a free session is of.** A practice, a drill or neither: `freeTarget(practiceId, drill)`, where a drill wins. `recordOf` leaves the backing off a drill and keeps its last sounding click, as for a practice. "New" gives its name in place only to practice with no name and no drill.
+- **Where a drill opens.** At the last BPM that sounded in its last session; the BPM most of it was played at for a session without one. `reopensAtBpm` alone decides. "Last time" still says the most-played BPM.
+- **Whose sessions.** `practiceRows` leaves drills out, which covers the metronome's opening, names, backings, history and routine steps. Stats' totals and "Where the time went" count drills under Free practice as before. The private review has one more source, "Free practice on drills", so its sources add up; it names no drill and has no row for one.
+- **The column missing.** The stack's ladder of selects has one more rung, so a project without `drill` still reads names, endings and backings, and still offers backings. Writes off the drills don't name the column. A drill's session stays in the outbox and is tried again until the column is there.
+- **The presses.** The metronome's panel took the stack's page with this unit's `useClickControls`, which now knows a backing's tempo limits, M, and a routine's blocked step. The idle stop moved out to `useIdlePause`, because the tracker needs it before the routine exists.
+- **The way in.** "Drills" is a third button beside Routines and One riff where the window is at least 737 px tall, and lies beside the beat's number in a shorter one, where that row has no room. It adds no height anywhere. In a shorter window it is not on show while a backing's guide is, or during a routine.
+
+Open:
+
+- A drill's screen reads sessions from the server only, not the outbox. Offline, or while the column is missing, a drill opens where its last sent session ended.

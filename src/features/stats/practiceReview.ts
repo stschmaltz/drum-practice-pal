@@ -1,4 +1,5 @@
 import { grooveLabel, practiceSetupKey } from '@/features/freePractice/backing';
+import { drillKeyOf } from '@/features/practice/freeSessions';
 import { songSourceName } from '@/features/practice/songSessions';
 import { isPortableText } from '@/lib/portableText';
 import { FREE_PRACTICE_PATH, loopPracticePath, songPath } from '@/lib/routes';
@@ -34,6 +35,7 @@ function sourceOf(row: StatsSession) {
     case 'outside':
       return 'Outside the app';
     case 'free':
+      if (drillKeyOf(row) !== null) return 'Free practice on drills';
       return row.groove ? 'Free practice with backing' : 'Free practice with click';
     case 'song':
       return row.source === 'tab' ? 'Song tab' : songSourceName(row.source);

@@ -39,6 +39,7 @@ describe('drillMemories', () => {
       startedAt: at(3).toISOString(),
       seconds: 720,
       bpm: 88,
+      endedAtBpm: null,
     });
     expect(memoryOf('flam-tap', sessions).last.bpm).toBe(60);
   });
@@ -160,15 +161,34 @@ describe('what is said of it', () => {
 
 describe('where a drill opens', () => {
   it.each([
-    ['the BPM of its last session', 92, 92],
-    ['the slowest the click goes, for a row under it', 12, 30],
-    ['its own starting BPM when never practised', null, 70],
-  ])('at %s', (_, bpm, opensAt) => {
-    const memory =
-      bpm === null
-        ? null
-        : { last: { startedAt: '2026-12-28T10:00:00Z', seconds: 600, bpm }, startedAtBpm: 60 };
-    expect(reopensAtBpm(memory, 70)).toBe(opensAt);
+    ['the last BPM that sounded in its last session', 92, 130, 130],
+    ['the BPM most of it was played at, for a session from before that was kept', 92, null, 92],
+    ['the slowest the click goes, for a row under it', 12, null, 30],
+  ])('at %s', (_, bpm, endedAtBpm, opensAt) => {
+    const last = { startedAt: '2026-12-28T10:00:00Z', seconds: 600, bpm, endedAtBpm };
+    expect(reopensAtBpm({ last, startedAtBpm: 60 }, 70)).toBe(opensAt);
+  });
+
+  it('at its own starting BPM when never practised', () => {
+    expect(reopensAtBpm(null, 70)).toBe(70);
+  });
+
+  it('where the latest session ended, and every line still says the BPM most of it was played at', () => {
+    const ended = (bpm: number) => ({
+      last_click_bpm: bpm,
+      last_click_beats_per_bar: 4,
+      last_click_beat_unit: 4,
+    });
+    const memory = memoryOf('flam-tap', [
+      { ...on('flam-tap', at(0), 100), ...ended(130) },
+      { ...on('flam-tap', at(3), 90), ...ended(60) },
+    ]);
+    expect(reopensAtBpm(memory, 70)).toBe(130);
+    expect(lastTimeLine(memory, NOW)).toMatch(/^Last time: 100 BPM/);
+    expect(lastLine(memory, NOW)).toMatch(/^Last: 100 BPM/);
+    // Two of the three fields say nothing, as for a named practice.
+    const partial = { ...on('flam-tap', at(0), 100), last_click_bpm: 130 };
+    expect(reopensAtBpm(memoryOf('flam-tap', [partial]), 70)).toBe(100);
   });
 });
 

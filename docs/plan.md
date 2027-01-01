@@ -1508,7 +1508,7 @@ Shane (2026-12-31): "I'd like us to create some sort of practice materials secti
 - **A drill's screen.** The notation with its sticking, as large as the box has room for, the following cursor, the BPM stepper (±5, ±1, tap to type), Tap, and one big Play/Pause; Space, up and down as on the metronome. It loops until paused. The click is always on. The written part is silent on open (you are the drummer) with one "Hear it" switch to have it played. A count-in from the account's setting, at the start only. Previous and next drill in the group
 - **Where it was left.** It opens at the BPM most of its last session was played at, else its starting BPM; "Last time: 92 BPM · 12 min · 3 days ago", and once there are two practice days "Started at 70 BPM". Beside it what today came to, once it is logged ("Today: 6 min"); "No practice logged yet" on a new one
 - **What is recorded.** Free practice's session, rules and guards unchanged (proof of sound, the idle stop, silent time not counted), with the drill's key on it. Changing drill ends one session and opens the next. It counts in everything free practice counts in; "Where the time went" keeps it under "Free practice". The metronome page opens where the metronome was left, so it skips drills' sessions
-- **Data:** `free_sessions.drill text null`, 1 to 64 characters, on the insert grant. Additive. Not an enum and no foreign key: a new drill needs no migration, and a key the app no longer has reads "A drill no longer in the app" wherever it is named. The build that ships it names the column in the read of every session, so the migration goes first (docs/release.md)
+- **Data:** `free_sessions.drill text null`, 1 to 64 characters, on the insert grant. Additive. Not an enum and no foreign key: a new drill needs no migration, and a key the app no longer has reads "A drill no longer in the app" wherever it is named. The build works while the column is missing and keeps drills' sessions on the device until it is there (docs/release.md)
 
 **Walk-throughs** (from the app open on Songs)
 
@@ -1524,7 +1524,7 @@ Shane (2026-12-31): "I'd like us to create some sort of practice materials secti
 - Every drill loads with no alphaTex warning, shows its sticking where it has one, loops without a stray bar, and plays from 30 to 240 BPM
 - All 40 rudiments are there by their usual names, with stickings that are right and bars that add up
 - A drill's screen shows its notation, BPM and Play without scrolling the page to reach Play at 390 x 844, 820 x 1180, 1440 x 900 and a phone on its side; targets 44 px
-- A minute on a drill logs one `free_sessions` row with its key, BPM and duration; it next opens at that BPM; the metronome page's own BPM hasn't moved
+- A minute on a drill logs one `free_sessions` row with its key, BPM and duration; it next opens at the last BPM that sounded; the metronome page's own BPM hasn't moved
 - Offline a drill opens and plays, and its session reaches the server once
 - Stats' totals include it and still add up; older sessions, cached rows and outbox entries with no `drill` read as plain free practice
 - The migration is additive: the build before it runs unchanged on the new schema
@@ -1540,7 +1540,8 @@ Shane (2026-12-31): "I'd like us to create some sort of practice materials secti
 
 **Decided by the agent** (each can be overruled; the others are in `docs/units/33-drills.md`)
 
-- A drill reopens at the BPM most of its last session was played at, the rule free practice has today. Unit 24 is to store the last setting that sounded, so that something named reopens there instead; drills take the same rule once those fields exist. The choice is one function, `reopensAtBpm` in `src/features/drills/drillMemory.ts`
+- A drill reopens as a named practice does (Unit 24): at the last BPM that sounded in its last session, or the BPM most of it was played at where that wasn't kept. Its lines and history say the most-played BPM. The choice is one function, `reopensAtBpm` in `src/features/drills/drillMemory.ts`
+- The private review (Unit 32) gives drills one source row, "Free practice on drills", and no row a drill: a tempo on a drill is on its own screen
 - Pause goes back to bar 1, as on the metronome's page
 - Previous and next go round the group; "Lately" is five drills, on the whole list only
 - The account's "Before every loop repeat" is ignored on a drill: a count-in at the start only

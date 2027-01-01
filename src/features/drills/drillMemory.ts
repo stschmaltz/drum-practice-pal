@@ -4,6 +4,7 @@
  * session. Pure; `now` is passed in. The tempo is the one the click was set
  * to, and every line says it as that: the app can't hear how it was played.
  */
+import { endingClick } from '@/features/freePractice/freePractices';
 import { clampBpm } from '@/features/freePractice/freeTempo';
 import { drillKeyOf, type FreeSession } from '@/features/practice/freeSessions';
 import { practiceDateLabel } from '@/features/practice/sessions';
@@ -13,7 +14,18 @@ import { minutesLabel } from '@/features/stats/statLabels';
 
 /** A session as these sums need it; anything that isn't free practice on a drill is skipped. */
 export type MaybeDrillSession =
-  | Pick<FreeSession, 'kind' | 'started_at' | 'duration_seconds' | 'bpm' | 'drill'>
+  | Pick<
+      FreeSession,
+      | 'kind'
+      | 'started_at'
+      | 'duration_seconds'
+      | 'bpm'
+      | 'drill'
+      | 'practice_id'
+      | 'last_click_bpm'
+      | 'last_click_beats_per_bar'
+      | 'last_click_beat_unit'
+    >
   | { kind?: 'loop' | 'song'; started_at: string }
   | { kind: 'outside' };
 
@@ -22,6 +34,8 @@ export interface DrillSession {
   startedAt: string;
   seconds: number;
   bpm: number;
+  /** The last BPM that sounded in it; null on a session from before those were kept. */
+  endedAtBpm: number | null;
 }
 
 export interface DrillMemory {
@@ -36,12 +50,13 @@ export interface DrillMemory {
 }
 
 /**
- * The BPM a drill opens at: the one most of its last session was played at, or
- * its own starting BPM when it has none. The one place that says so. Once
- * sessions store the last setting that sounded (Unit 24), it is read here.
+ * The BPM a drill opens at, as a named practice does (Unit 24): the last one
+ * that sounded in its last session, or the one most of it was played at where
+ * that wasn't kept, or its own starting BPM when it has no session. The one
+ * place that says so; every line on show says the most-played BPM.
  */
 export function reopensAtBpm(memory: DrillMemory | null, startBpm: number): number {
-  return clampBpm(memory?.last.bpm ?? startBpm);
+  return clampBpm(memory?.last.endedAtBpm ?? memory?.last.bpm ?? startBpm);
 }
 
 /** How many drills "Lately" lists. */
@@ -60,6 +75,7 @@ export function drillMemories(
       startedAt: session.started_at,
       seconds: session.duration_seconds,
       bpm: session.bpm,
+      endedAtBpm: endingClick(session)?.bpm ?? null,
       day: sessionDay(session),
     };
     const known = byDrill.get(key);
@@ -75,7 +91,12 @@ export function drillMemories(
     const last = played.at(-1);
     if (!first || !last) continue;
     memories.set(key, {
-      last: { startedAt: last.startedAt, seconds: last.seconds, bpm: last.bpm },
+      last: {
+        startedAt: last.startedAt,
+        seconds: last.seconds,
+        bpm: last.bpm,
+        endedAtBpm: last.endedAtBpm,
+      },
       startedAtBpm:
         first.day === last.day
           ? null

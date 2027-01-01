@@ -19,7 +19,7 @@ import { admin, anonClient, createTestUser, deleteTestUser, PG, type TestUser } 
 // The app's own select (src/features/practice/freeSessions.ts), written out: that module imports
 // through the `@/` alias, which the database test config doesn't have.
 const FREE_SESSION_SELECT =
-  'id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit, drill';
+  'id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit, practice_id, last_click_bpm, last_click_beats_per_bar, last_click_beat_unit, groove, drill';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -40,7 +40,6 @@ function freeSessionRow(
     bpm: 120,
     beats_per_bar: 4,
     beat_unit: 4,
-    drill: null,
     ...overrides,
   };
 }
@@ -226,9 +225,16 @@ describe('what the app writes', () => {
 
 describe('the drill it was on (Unit 33)', () => {
   it('goes in by the upsert and by keepalive, and is read back as sent', async () => {
-    const upserted = freeSessionRow(a.id, { drill: 'single-paradiddle', bpm: 92 });
+    const onDrill = {
+      drill: 'single-paradiddle',
+      bpm: 92,
+      last_click_bpm: 104,
+      last_click_beats_per_bar: 4,
+      last_click_beat_unit: 4,
+    };
+    const upserted = freeSessionRow(a.id, onDrill);
     expect((await upsertAsApp(a, upserted)).error).toBeNull();
-    const keptAlive = freeSessionRow(a.id, { drill: 'single-paradiddle', bpm: 92 });
+    const keptAlive = freeSessionRow(a.id, onDrill);
     expect((await keepaliveAs(a, keptAlive)).status).toBe(201);
 
     const { data, error } = await a.client
@@ -237,19 +243,16 @@ describe('the drill it was on (Unit 33)', () => {
       .in('id', [upserted.id, keptAlive.id]);
     expect(error).toBeNull();
     expect(data).toHaveLength(2);
-    for (const row of data!) expect(row).toMatchObject({ drill: 'single-paradiddle', bpm: 92 });
+    // Its last click with no practice to go by: where the drill opens next.
+    for (const row of data!)
+      expect(row).toMatchObject({ ...onDrill, practice_id: null, groove: null });
   });
 
-  it('is null for the metronome alone, sent as null or, by the build before drills, not sent at all', async () => {
-    const sentNull = freeSessionRow(a.id);
-    expect((await upsertAsApp(a, sentNull)).error).toBeNull();
-    const older: FreeSessionInsert & { id: string } = freeSessionRow(a.id);
-    delete older.drill;
-    expect((await upsertAsApp(a, older)).error).toBeNull();
-    expect((await keepaliveAs(a, { ...older, id: crypto.randomUUID() })).status).toBe(201);
-
-    expect(await rowAsAdmin(sentNull.id)).toMatchObject({ drill: null });
-    expect(await rowAsAdmin(older.id)).toMatchObject({ drill: null });
+  it('is null off the drills, where the app doesn’t send it', async () => {
+    const row = freeSessionRow(a.id);
+    expect((await upsertAsApp(a, row)).error).toBeNull();
+    expect((await keepaliveAs(a, { ...row, id: crypto.randomUUID() })).status).toBe(201);
+    expect(await rowAsAdmin(row.id)).toMatchObject({ drill: null });
   });
 
   it('can’t be changed once logged', async () => {
