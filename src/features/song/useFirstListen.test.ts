@@ -75,3 +75,42 @@ it('rechecks the mix and current loop before acting on stale play and replay pre
     player.dispose();
   }
 });
+
+// alphaTab mutes a channel, and percussion tracks share one: the last mute sent is heard.
+it.each([
+  { kit: 1, other: 2 },
+  { kit: 2, other: 1 },
+])(
+  'keeps the mute of a percussion track beside a kit with its own off, at Reveal and with a new MIDI ($kit)',
+  ({ kit, other }) => {
+    const engine = new FakePlayerEngine();
+    const player = new PlayerService(engine, {
+      drumTrackIndex: kit,
+      options: DEFAULT_PLAYER_OPTIONS,
+    });
+    player.load(new Uint8Array([1]));
+    engine.finishLoading();
+    engine.fire('trackPlayback', [
+      { percussion: false, playable: true, hasNotes: true },
+      { percussion: true, playable: true, hasNotes: true },
+      { percussion: true, playable: true, hasNotes: true },
+    ]);
+    const drumChannelMuted = () =>
+      engine.setTrackMuted.mock.calls.filter(([index]) => index !== 0).at(-1)?.[1];
+    player.setTrackMuted(other, true);
+    const { result, unmount } = renderHook(() => useFirstListen(true, player));
+    try {
+      act(result.current.toggle);
+      act(result.current.reveal);
+      expect(player.getSnapshot().tracks.map((track) => track.muted)).toEqual(
+        [0, 1, 2].map((index) => index === other),
+      );
+      expect(drumChannelMuted()).toBe(true);
+      engine.finishLoading();
+      expect(drumChannelMuted()).toBe(true);
+    } finally {
+      unmount();
+      player.dispose();
+    }
+  },
+);
