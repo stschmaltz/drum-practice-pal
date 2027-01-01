@@ -7,10 +7,10 @@ import {
 import { isBacking, listenGate, replayLeadIn, replayStart } from './firstListen';
 
 function restoreMix(player: PlayerService, prior: PlayerSnapshot) {
-  // The kit last: every percussion track shares one synth channel, and the last mute sent to it
-  // is the one heard, so another one's "on" would bring back drums the switch says are muted.
+  // Mutes last: every percussion track shares one synth channel, and the last mute sent to it
+  // is the one heard, so another one's "on" would bring back a track its switch says is muted.
   const percussion = prior.tracks.filter((track) => !isBacking(track));
-  for (const track of [...percussion.filter((t) => !t.drums), ...percussion.filter((t) => t.drums)])
+  for (const track of percussion.sort((a, b) => Number(a.muted) - Number(b.muted)))
     player.setTrackMuted(track.index, track.muted);
   player.setDrumsOnly(prior.drumsOnly);
   player.setAllMuted(prior.allMuted);
