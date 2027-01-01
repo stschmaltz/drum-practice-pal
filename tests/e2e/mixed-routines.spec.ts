@@ -563,3 +563,81 @@ test('Pause anchors the score as the step returns above the player', async ({ pa
   await press(page, 'End');
   await songSessionCount(user).toBe(1);
 });
+
+test('temporary replacements keep the authored instructions and planned minutes', async ({
+  page,
+  user,
+}) => {
+  await setup(page, user);
+  await openDraft(page);
+  const cue = 'Alternate quiet and loud bars. '.repeat(16).trim();
+  const plan = {
+    version: 1,
+    routines: [
+      {
+        name: 'Prepare a take',
+        steps: [
+          {
+            kind: 'click',
+            label: 'Warm up',
+            minutes: 5,
+            beatsPerBar: 4,
+            beatUnit: 4,
+            targetKey: 'hands',
+            cue,
+          },
+          {
+            kind: 'tab',
+            label: 'Find a chorus',
+            minutes: 10,
+            targetKey: 'track',
+            cue: 'Listen to the bass.',
+          },
+        ],
+      },
+    ],
+  };
+  await page.getByLabel('Import', { exact: true }).setInputFiles({
+    name: 'plan.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(plan)),
+  });
+  await press(page, 'Save selected');
+  await press(page, 'Done');
+  await press(page, 'Prepare a take');
+
+  const panel = current(page);
+  const heading = panel.getByRole('heading');
+  await expect(heading).toContainText('Warm up');
+  await expect(panel.getByText('5 min', { exact: true })).toBeVisible();
+  await expect(timer(page)).toHaveCount(0);
+  await press(page, 'Use unnamed');
+  await expect(heading).toContainText('Warm up');
+  await expect(timer(page)).toHaveText('5:00');
+  await expect(playButton(page)).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 });
+  const instruction = panel.getByText(cue, { exact: true });
+  await instruction.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => instruction.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(bpm(page)).toHaveText('120');
+
+  await press(page, 'Next');
+  await expect(heading).toContainText('Find a chorus');
+  await expect(panel.getByText('10 min', { exact: true })).toBeVisible();
+  await expect(timer(page)).toHaveCount(0);
+  await press(page, 'Replace');
+  await panel.getByRole('button', { name: /^Multi Track/ }).click();
+  await press(page, 'Whole tab');
+  await expect(heading).toContainText('Find a chorus');
+  await expect(heading).toContainText('Multi Track');
+  await expect(panel).toContainText('Listen to the bass.');
+  await expect(timer(page)).toHaveText('10:00');
+  await expect(playButton(page)).toHaveText('Play');
+  await press(page, 'Previous');
+  await expect(panel.getByRole('button', { name: 'Use unnamed' })).toBeVisible();
+  await expect(timer(page)).toHaveCount(0);
+  await press(page, 'End');
+  await freeSessionCount(user).toBe(0);
+  await songSessionCount(user).toBe(0);
+});

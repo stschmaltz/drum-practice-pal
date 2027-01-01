@@ -1,6 +1,5 @@
 import { useCallback, useState, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { buttonClass, cardClass, focusRing, quietButtonClass } from '@/components/styles';
-import { StepTime } from './RoutineRunner';
+import { StepCue, StepHeading, StepNavigation, StepTime, stepCardClass } from './StepPanel';
 import { SongStepPicker } from './SongStepPicker';
 import { SongClockContext, SongStripContext, type SongClock } from './songClock';
 import type { RoutineStep } from './routine';
@@ -37,7 +36,6 @@ export function SongRoutine({ children }: { children: ReactNode }) {
   }, [step, replacing]);
   if (!navigation || !visit || visit.index === null || !step?.song) return children;
   const { index, steps } = visit;
-  const next = steps[index + 1];
 
   function move(to: number | null, replacement?: RoutineStep) {
     if (!navigation || !visit) return;
@@ -48,100 +46,81 @@ export function SongRoutine({ children }: { children: ReactNode }) {
 
   // While the tab scrolls into view, move this same step into the player's sticky bar.
   const compact = clock?.running && clock.inJamBar && !replacing;
+  const source = clock?.label ?? step.label;
+  const original = steps[index];
+  // Keep an authored block title when choosing another source for this pass.
+  const replacement = visit.replacement && visit.replacement !== original;
+  const title = replacement && original ? original.label : source;
+  const timer = (
+    <StepTime
+      run={{ step, startMs }}
+      eligibleMs={clock?.eligibleMs ?? frozen}
+      running={!!clock?.running}
+      compact={compact}
+    />
+  );
   const panel = (
     <section
       aria-label="Current step"
       className={
         compact
           ? 'flex w-full min-w-0 flex-col text-sm md:flex-row md:items-center md:gap-2'
-          : `${cardClass} mb-3 min-w-0 space-y-1 p-2 text-sm`
+          : `${stepCardClass} mb-3`
       }
     >
-      <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          className={
-            compact
-              ? step.cue
-                ? 'sr-only'
-                : 'truncate'
-              : `${focusRing} min-w-0 font-semibold wrap-anywhere`
-          }
-        >
-          {index + 1}/{steps.length} · {clock?.label ?? step.label}
-        </h2>
-        {compact && step.cue && (
-          <p className="line-clamp-2 min-w-0 font-semibold wrap-anywhere">{step.cue}</p>
-        )}
-        <StepTime
-          run={{ step, startMs }}
-          eligibleMs={clock?.eligibleMs ?? frozen}
-          running={!!clock?.running}
-        />
-      </div>
-      {!compact && step.cue && (
-        <p className="text-base wrap-anywhere whitespace-pre-wrap">{step.cue}</p>
+      {compact ? (
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+          <h2 title={source} className={step.cue ? 'sr-only' : 'truncate'}>
+            {index + 1}/{steps.length} · {source}
+          </h2>
+          <StepCue step={step} compact />
+          {timer}
+        </div>
+      ) : (
+        <>
+          <StepHeading
+            heading={heading}
+            index={index}
+            steps={steps}
+            title={title}
+            target={title === source ? undefined : source}
+          >
+            {timer}
+          </StepHeading>
+          <StepCue step={step} />
+        </>
       )}
       {clock && !clock.onTarget && (
         <p>Step timer paused. Return to the planned part to continue.</p>
       )}
-      {!compact && next && <p className="text-ink-soft wrap-anywhere">Next: {next.label}</p>}
-      <div
-        className={
-          compact
-            ? 'flex flex-wrap items-center justify-between gap-1 [&>button]:min-w-touch [&>button]:px-2!'
-            : 'flex flex-wrap items-center gap-1'
-        }
-      >
-        <button
-          type="button"
-          className={quietButtonClass}
-          disabled={index === 0}
-          onClick={() => move(index - 1)}
-        >
-          Previous
-        </button>
-        {!clock && (
-          <button type="button" className={buttonClass} onClick={() => move(index, step)}>
-            Retry
-          </button>
-        )}
-        {clock && step.minutes !== null && (
-          <button
-            type="button"
-            className={quietButtonClass}
-            onClick={() => setStartMs(clock.eligibleMs())}
-          >
-            Repeat
-          </button>
-        )}
-        {!replacing && (
-          <button
-            type="button"
-            className={quietButtonClass}
-            onClick={() => {
-              clock?.stop();
-              setReplacing(true);
-            }}
-          >
-            Replace
-          </button>
-        )}
-        {next && (
-          <button type="button" className={buttonClass} onClick={() => move(index + 1)}>
-            {clock ? 'Next' : 'Skip'}
-          </button>
-        )}
-        <button type="button" className={quietButtonClass} onClick={() => move(null)}>
-          End
-        </button>
+      <div className={compact ? 'md:w-[21rem]' : undefined}>
+        <StepNavigation
+          index={index}
+          steps={steps}
+          move={move}
+          end={() => move(null)}
+          ready={!!clock}
+          preview={!compact}
+          retry={!clock ? () => move(index, step) : undefined}
+          repeat={clock && step.minutes !== null ? () => setStartMs(clock.eligibleMs()) : undefined}
+          replace={
+            !replacing
+              ? () => {
+                  clock?.stop();
+                  setReplacing(true);
+                }
+              : undefined
+          }
+        />
       </div>
       {replacing && (
-        <SongStepPicker
-          onCancel={() => setReplacing(false)}
-          onPick={(song, label) => move(index, { ...step, song, label })}
-        />
+        <>
+          <p className="text-ink-soft">This replacement is for this pass only.</p>
+          <SongStepPicker
+            onCancel={() => setReplacing(false)}
+            onPick={(song, label) => move(index, { ...step, song, label })}
+          />
+        </>
       )}
     </section>
   );

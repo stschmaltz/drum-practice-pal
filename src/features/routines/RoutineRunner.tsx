@@ -1,11 +1,5 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  buttonClass,
-  cardClass,
-  focusRing,
-  quietButtonClass,
-  inputClass,
-} from '@/components/styles';
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { buttonClass, quietButtonClass, inputClass } from '@/components/styles';
 import { isOnline, useOnline } from '@/lib/network';
 import { grooveFor, grooveLabel } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
@@ -13,7 +7,7 @@ import { GROOVES } from '@/features/freePractice/grooves/catalogue';
 import type { RoutineWrite } from './savedRoutine';
 import { PracticeChoices } from './PracticeChoices';
 import { SongStepPicker } from './SongStepPicker';
-import { timerLabel } from './routine';
+import { StepCue, StepHeading, StepNavigation, StepTime, stepCardClass } from './StepPanel';
 import type { RoutineRun, useRoutine } from './useRoutine';
 
 type Routine = ReturnType<typeof useRoutine>;
@@ -41,24 +35,28 @@ export function RoutineRunner({
 }: Props) {
   const { index, step, prepared } = run;
   const { riff, steps } = routine;
-  const next = steps[index + 1];
-  const practiceLabel = name ?? (prepared ? 'Just practising' : step.label);
+  const practiceLabel = name ?? (prepared ? 'Just practising' : null);
+  // Draft labels follow a rename. A replacement applies only to this pass.
+  const title = steps[index]?.label ?? step.label;
+  const target = [
+    !riff && title !== practiceLabel && practiceLabel,
+    step.grooveKey && grooveLabel(step.grooveKey),
+  ]
+    .filter(Boolean)
+    .join(' · ');
   // Timed steps reset only the timer. The untimed starter restarts the pass paused.
   const repeat = riff ? () => routine.enter(index, step) : routine.repeat;
   const keepFeelFocus = useRef(false);
-  const heading = useStepHeading(step, controls, keepFeelFocus);
+  const heading = useStepHeading(step, controls, keepFeelFocus, !!prepared);
   return (
-    <section aria-label="Current step" className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}>
-      <div className="flex items-start justify-between gap-2">
-        <h2
-          className={`${focusRing} min-w-0 font-semibold wrap-anywhere`}
-          tabIndex={-1}
-          ref={heading}
-        >
-          {index + 1}/{steps.length} · {riff ? step.label : practiceLabel}
-          {step.grooveKey && ' · ' + grooveLabel(step.grooveKey)}
-        </h2>
+    <section aria-label="Current step" className={stepCardClass}>
+      <StepHeading heading={heading} index={index} steps={steps} title={title} target={target}>
         {riff && <FeelPicker routine={routine} index={index} keepFocus={keepFeelFocus} />}
+        {!riff && !prepared && (
+          <span className="shrink-0 text-lg font-semibold text-ink-soft tabular-nums">
+            {step.minutes === null ? 'Untimed' : `${step.minutes} min`}
+          </span>
+        )}
         {!riff && prepared && (
           <StepTime
             key={step.id + ':' + run.restart}
@@ -67,64 +65,28 @@ export function RoutineRunner({
             running={running}
           />
         )}
-      </div>
-      {!riff && prepared && step.label !== practiceLabel && (
-        <p className="wrap-anywhere">Block · {step.label}</p>
-      )}
+      </StepHeading>
       {prepared ? (
         <p className="text-ink-soft">
           {meterLabel(prepared.setting.meter)} ·{' '}
           {prepared.setting.bpm === bpm ? prepared.source : 'Adjusted'} · {bpm} BPM
         </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-1">
+      ) : null}
+      <StepCue step={step} />
+      {!prepared && (
+        <div className="flex flex-wrap items-center gap-2 rounded-control bg-canvas p-3 text-ink-soft [&>p]:w-full [&>section]:w-full">
           <StepRecovery key={step.id} run={run} routine={routine} name={name} ready={ready} />
         </div>
       )}
-      {step.cue && (
-        <p
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation();
-          }}
-          className={`${focusRing} ${riff ? '' : 'max-h-20 overflow-auto'} text-base wrap-anywhere whitespace-pre-wrap`}
-        >
-          {step.cue}
-        </p>
-      )}
-      {next && !riff && (
-        <p className="text-ink-soft wrap-anywhere">
-          Next: {next.label}
-          {next.grooveKey && ' · ' + grooveLabel(next.grooveKey)}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-1">
-        <button
-          type="button"
-          className={`${quietButtonClass} px-2!`}
-          disabled={!index}
-          onClick={() => routine.enter(index - 1)}
-        >
-          Previous
-        </button>
-        {prepared && (riff || step.minutes !== null) && (
-          <button type="button" className={`${quietButtonClass} px-2!`} onClick={repeat}>
-            Repeat
-          </button>
-        )}
-        {next && (
-          <button
-            type="button"
-            className={`${buttonClass} text-sm`}
-            onClick={() => routine.enter(index + 1)}
-          >
-            {prepared ? 'Next' : 'Skip'}
-          </button>
-        )}
-        <button type="button" className={`${quietButtonClass} px-2!`} onClick={routine.end}>
-          End
-        </button>
-      </div>
+      <StepNavigation
+        index={index}
+        steps={steps}
+        move={routine.enter}
+        end={routine.end}
+        ready={!!prepared}
+        repeat={prepared && (riff || step.minutes !== null) ? repeat : undefined}
+        preview={!riff}
+      />
       {riff && <SaveRiff plan={riff} routine={routine} />}
     </section>
   );
@@ -194,6 +156,7 @@ function useStepHeading(
   step: RoutineRun['step'],
   controls: Props['controls'],
   keepFeelFocus: RefObject<boolean>,
+  prepared: boolean,
 ) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -210,7 +173,7 @@ function useStepHeading(
   useLayoutEffect(() => {
     const title = heading.current;
     const main = title?.closest('main');
-    if (!title || !main || typeof ResizeObserver === 'undefined') return;
+    if (!prepared || !title || !main || typeof ResizeObserver === 'undefined') return;
     function clearTabs() {
       const tabs = document.querySelector('[data-bottom-tabs]')?.getBoundingClientRect();
       const buttons = controls.current?.getBoundingClientRect();
@@ -225,7 +188,7 @@ function useStepHeading(
       observer.disconnect();
       window.removeEventListener('resize', clearTabs);
     };
-  }, [controls, step]);
+  }, [controls, step, prepared]);
   return heading;
 }
 
@@ -241,7 +204,11 @@ function StepRecovery({
     const practice = step.unavailable === 'click' || step.unavailable === 'groove';
     return (
       <>
-        <p>This step is unavailable.</p>
+        <p>
+          {practice
+            ? `No practice linked. Choose one for this pass or use an unnamed ${step.grooveKey ? 'backing' : 'click'}.`
+            : 'No song linked. Replace it for this pass.'}
+        </p>
         {!replacing ? (
           <button type="button" className={buttonClass} onClick={() => setReplacing(true)}>
             Replace
@@ -278,7 +245,6 @@ function StepRecovery({
                 ...step,
                 unavailable: undefined,
                 practiceId: null,
-                label: 'Just practising',
               })
             }
           >
@@ -292,12 +258,11 @@ function StepRecovery({
     return (
       <>
         <p>This practice is unavailable.</p>
+        <p>Use the {step.grooveKey ? 'backing' : 'click'} without a practice name for this pass.</p>
         <button
           type="button"
           className={buttonClass}
-          onClick={() =>
-            routine.enter(index, { ...step, practiceId: null, label: 'Just practising' })
-          }
+          onClick={() => routine.enter(index, { ...step, practiceId: null })}
         >
           Use unnamed
         </button>
@@ -345,33 +310,5 @@ function StepRecovery({
         Click only
       </button>
     </>
-  );
-}
-
-/** The interval only redraws the clock. The tracker owns eligibility and the quiet end has no action. */
-export function StepTime({
-  run,
-  eligibleMs,
-  running,
-}: Pick<Props, 'eligibleMs' | 'running'> & { run: Pick<RoutineRun, 'step' | 'startMs'> }) {
-  const { minutes } = run.step;
-  const [label, setLabel] = useState(() => timerLabel(minutes, 0));
-  useEffect(() => {
-    if (minutes === null) return;
-    const read = () => setLabel(timerLabel(minutes, eligibleMs() - run.startMs));
-    read();
-    if (!running) return;
-    const timer = window.setInterval(read, 250);
-    return () => window.clearInterval(timer);
-  }, [eligibleMs, minutes, run.startMs, running]);
-  return (
-    <div className="shrink-0 font-semibold tabular-nums">
-      <span role="timer" className={label === 'Time up' ? 'text-lg text-brand' : 'text-lg'}>
-        {label}
-      </span>
-      <span className="sr-only" role="status">
-        {label === 'Time up' ? 'Time up. Keep playing or move on.' : ''}
-      </span>
-    </div>
   );
 }
