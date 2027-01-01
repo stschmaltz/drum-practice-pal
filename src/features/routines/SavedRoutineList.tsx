@@ -37,7 +37,10 @@ export function SavedRoutineList(props: Props) {
   const query = search.trim().toLowerCase();
   // Keep Cancel reachable if the plan is renamed remotely during confirmation.
   const visible = plans.filter(
-    (plan) => plan.id === deletion.plan?.id || plan.name.toLowerCase().includes(query),
+    (plan) =>
+      plan.id === deletion.plan?.id ||
+      plan.name.toLowerCase().includes(query) ||
+      plan.steps.some((step) => step.label.toLowerCase().includes(query)),
   );
   // Disambiguate against the full collection, even if the user has narrowed the list.
   const hints = routineHints(plans);

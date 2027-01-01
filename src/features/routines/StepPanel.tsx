@@ -1,4 +1,11 @@
-import { type ReactNode, type RefObject, useEffect, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Icon } from '@/components/icons';
 import { buttonClass, cardClass, focusRing, quietButtonClass } from '@/components/styles';
 import { grooveLabel } from '@/features/freePractice/backing';
@@ -61,22 +68,50 @@ export function StepHeading({
 }
 
 export function StepCue({ step, compact = false }: { step: RoutineStep; compact?: boolean }) {
-  if (!step.cue) return null;
-  // A new occurrence must open at the start of its cue, even after reading a long one.
+  return step.cue ? <Instruction key={step.id} cue={step.cue} compact={compact} /> : null;
+}
+
+// A touch screen hides its scrollbar at rest. Show when there is more to read
+// without increasing the height of the transport or moving Play on scroll.
+function Instruction({ cue, compact }: { cue: string; compact: boolean }) {
+  const content = useRef<HTMLParagraphElement>(null);
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const element = content.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    function measure() {
+      if (element) setMore(element.scrollHeight - element.clientHeight - element.scrollTop > 1);
+    }
+    const resize = new ResizeObserver(measure);
+    resize.observe(element);
+    element.addEventListener('scroll', measure);
+    return () => {
+      resize.disconnect();
+      element.removeEventListener('scroll', measure);
+    };
+  }, [cue]);
   const size = compact
     ? 'max-h-[2lh] font-semibold'
     : 'max-h-[4lh] text-base leading-snug tall:max-h-[7lh] tall:text-lg tall:leading-snug short:max-h-[3lh]';
   return (
-    <p
-      key={step.id}
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation();
-      }}
-      className={`${focusRing} ${size} min-w-0 overflow-auto wrap-anywhere whitespace-pre-wrap [scrollbar-width:thin]`}
-    >
-      {step.cue}
-    </p>
+    <div className="relative min-w-0">
+      <p
+        ref={content}
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation();
+        }}
+        className={`${focusRing} ${size} min-w-0 overflow-auto wrap-anywhere whitespace-pre-wrap [scrollbar-width:thin]`}
+      >
+        {cue}
+      </p>
+      {more && (
+        <Icon
+          name="chevronDown"
+          className="pointer-events-none absolute -right-2 -bottom-2 size-4 rounded-full bg-raised text-brand"
+        />
+      )}
+    </div>
   );
 }
 
