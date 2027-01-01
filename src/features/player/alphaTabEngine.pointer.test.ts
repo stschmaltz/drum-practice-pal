@@ -108,7 +108,6 @@ interface Point {
 
 type PointerKind = 'mouse' | 'touch' | 'pen';
 
-/** jsdom has no PointerEvent: a MouseEvent with the pointer fields the engine reads. */
 function pointerEvent(
   type: string,
   at: Point,
@@ -117,11 +116,15 @@ function pointerEvent(
     primary = true,
     button = 0,
   }: { kind?: PointerKind; primary?: boolean; button?: number } = {},
-): Event {
-  const event = new MouseEvent(type, { bubbles: true, clientX: at.x, clientY: at.y, button });
-  Object.defineProperty(event, 'pointerType', { value: kind });
-  Object.defineProperty(event, 'isPrimary', { value: primary });
-  return event;
+): PointerEvent {
+  return new PointerEvent(type, {
+    bubbles: true,
+    clientX: at.x,
+    clientY: at.y,
+    button,
+    pointerType: kind,
+    isPrimary: primary,
+  });
 }
 
 /** Gives the scroll box a place in the window, as layout would: its border box and the client area inside it. */
