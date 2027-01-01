@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -52,7 +53,7 @@ import { practiceTargetOf } from '@/features/practice/trackerFeed';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { loopPractised, useSittingRecorder } from '@/features/practice/useVisitSittings';
 import { SongRoutine } from '@/features/routines/SongRoutine';
-import { useSongClock } from '@/features/routines/songClock';
+import { SongStripContext, useSongClock } from '@/features/routines/songClock';
 import { useCheckingStepTarget, useRoutineVisit } from '@/features/routines/visit';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { clockLabel } from '@/features/stats/statLabels';
@@ -324,7 +325,8 @@ function PracticePlayer({
     tracker,
     player,
     current: practiceTargetOf(practice.activeLoop?.id ?? null, null),
-    available: loopOpen && snapshot.status !== 'error',
+    available: playGate(player, snapshot),
+    inJamBar: true,
     running,
   });
   useEverySecond(running);
@@ -346,13 +348,15 @@ function PracticePlayer({
     loopIds: askToFinish && practice.activeLoop ? [practice.activeLoop.id] : [],
   });
   const nothingToShow = snapshot.error === 'score' || snapshot.error === 'engine';
-  // Nothing folds here. What comes and goes above the score must not move it (20.7a): the
+  const strip = useContext(SongStripContext);
+  // The routine moves into the sticky band during playback. Account for this in the same
+  // render as the move, just as for the other changes above the score (20.7a): the
   // app's banner (offline, a new version), the line about a session that couldn't be sent
   // or is waiting for the connection, and the player's error.
   const notice = sessionNoticeKind(tracker, { online, showLogged: false, loops: loops.data });
   useStaysOnScreen(scrollRef, null, false, {
     endRef: pageRef,
-    layout: `${banner}|${notice ?? ''}|${snapshot.status === 'error' ? 'error' : ''}`,
+    layout: `${!!strip}|${banner}|${notice ?? ''}|${snapshot.status === 'error' ? 'error' : ''}`,
   });
 
   return (
@@ -406,6 +410,7 @@ function PracticePlayer({
           <WholeSongToggle practice={practice} snapshot={snapshot} />
           <ShortcutsButton onOpen={shortcuts.openHelp} compact />
         </div>
+        {strip && <div className="col-span-full min-w-0">{strip}</div>}
       </div>
       {snapshot.status === 'error' && <PlayerStatusLine snapshot={snapshot} />}
       <ScoreBox
