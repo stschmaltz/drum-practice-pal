@@ -19,3 +19,24 @@ Playing over managing. Give a prepared plan a way in from Songs, a distinct list
 ## Independent tests
 
 The first linked loop retest showed the source name alone. That lost the reason for playing it. A saved block now keeps its authored label above its current source, including when a temporary replacement is used. Unsaved song picks follow live library renames.
+
+## Whole-session QA
+
+Chromium on a local build with throwaway accounts. Two independent cases at each of 390 × 844, 820 × 1180 and 1440 × 900. Compared the old draft, library, import, starter and month views with the [three-size screenshots](flow-shots/). Used a synthetic month of 16 distinct sessions and 80 blocks, one real fixture chart, a shared two-bar loop and a deliberately missing First listen.
+
+- **Getting in — pass.** From Songs, Routines → a visible session → Play takes three taps to sound, down from four via Free practice. Resume also takes three, including Play. Plain Free practice → Play stays at two, even with no uploads. Opening the list leaves a running click pausable, and Space in the workspace does not change playback.
+- **Preparing — pass.** Malformed JSON was rejected without blocking the next pick. The first viewport shows 16 hours selected, 19 open steps, two distinct matches and Save. One loop choice covered all 16 occurrences. Jump to materials bypasses the list on phone and tablet. The desktop shows both columns together. No need to scroll through 80 cues. The remaining three open steps kept their minutes and cue, with Replace and Skip.
+- **Finding and playing — pass after fixes.** On the phone five complete session rows fit after import. The tablet fits all 16 and the desktop fits eleven with these names. More keeps destructive controls out of the way. For a specific block, Routines → outline → Start → Play takes four taps if the row is visible. Searching costs a field tap and typing but avoids browsing the month. The instruction, next exercise, timer and Play fit together on the tested click and loop. Next → Play takes two taps. A saved loop visit returned the unsaved draft and cue intact.
+- **Coming back — pass.** With the list read delayed 1.1 s, the return showed session 04 and step 2 after loading. Resume reopened the right step paused. An already loaded click also played offline. The private review showed five seeded practice days and an hour split equally between click and loop. Its row reopened the named exercise. Choose a routine returned to the prepared month. The copy excluded names by default.
+- **Time — pass.** At a two-second test threshold, 2.9 seconds of muted playback with the page marked hidden left the ten-minute clock untouched. Navigating and trying an unplayed loop wrote no rows. With the practice list open, a 4.5-second test substitute for the idle stop paused the sounding click and saved one session of at most five seconds.
+
+### Issues and retest
+
+- **Major, fixed.** Searching for “Left hand control” in session “15 · Control the rebound” returned no sessions, despite the prompt offering exercise search. Verified the matching exercise and its actual Start action at all three sizes.
+- **Minor, fixed.** With an active draft, expanding a low row initially left the first Start behind the [phone tabs](flow-shots/phone-before-scroll.png). The [retested view](flow-shots/phone-outline.png) brings the outline into view. Confirmed the first Start is fully visible and starting step 2 opens it paused at all three sizes.
+
+### Does it do its job?
+
+The month now works as a list of playable instructions. A phone timer alone cannot bring up the chosen loop, carry an unfinished edit or remember the block. The orange clock and Play stand out, with fewer decisions in the way. The plain metronome still has substantial space above the beat on a tall tablet. A long draft still takes scrolling, and each missing source has to be chosen or skipped. Time describes eligible playback. It cannot establish whether the drummer played along or improved.
+
+**At the kit** — try matching a week against entering it by hand, playing a mixed hour with sticks in hand, and resuming after a break. Check if the cue and clock are readable, whether restarting the step clock is acceptable, and whether the review changes what to repeat. Physical reach, audibility, other browsers and playing with another person remain unverified.
