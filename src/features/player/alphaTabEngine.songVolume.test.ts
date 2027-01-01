@@ -14,6 +14,7 @@ interface StubTrack {
 }
 
 interface StubApi {
+  score: { tracks: StubTrack[] };
   player: { setChannelVolume: ReturnType<typeof vi.fn> };
   /** The synth's mix volume per channel; a channel never set plays at 1. */
   channelVolumes: Map<number, number>;
@@ -51,6 +52,7 @@ const stub = vi.hoisted(() => {
     drums,
     percussion,
     withPercussion: false,
+    percussionFirst: false,
     // The track alphaTab draws: the drum track, or the first track of a song with none.
     drawn: drums as typeof guitar,
   };
@@ -92,6 +94,7 @@ vi.mock('@coderline/alphatab', () => {
       tracks: [
         stub.guitar,
         stub.bass,
+        ...(stub.percussionFirst ? [stub.percussion] : []),
         stub.drums,
         ...(stub.withPercussion ? [stub.percussion] : []),
       ],
@@ -192,10 +195,20 @@ function midiFile() {
 async function setup({
   songVolume,
   withPercussion = false,
+  percussionFirst = false,
   drawn = DRUMS,
-}: { songVolume?: number; withPercussion?: boolean; drawn?: typeof GUITAR } = {}) {
+}: {
+  songVolume?: number;
+  withPercussion?: boolean;
+  percussionFirst?: boolean;
+  drawn?: typeof GUITAR;
+} = {}) {
   stub.apis.length = 0;
   stub.withPercussion = withPercussion;
+  stub.percussionFirst = percussionFirst;
+  // A track's index is its place in the score, which the engine looks it up by.
+  stub.drums.index = percussionFirst ? 3 : 2;
+  stub.percussion.index = percussionFirst ? 2 : 3;
   stub.drawn = drawn;
   const scrollElement = document.createElement('div');
   const element = document.createElement('div');
@@ -296,6 +309,22 @@ describe('the song volume in the engine', () => {
     expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN);
     expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
     for (const channel of BAND_CHANNELS) expect(volumeOf(channel)).toBe(1);
+  });
+
+  it('keeps the cymbals with the kit when a tambourine comes before it', async () => {
+    // setup() finds the cymbals' channel by the kit's boosted level, so it throws at any other.
+    const { engine, api, cymbalChannel, volumeOf } = await setup({ percussionFirst: true });
+    expect(api.score.tracks.map((track) => track.index)).toEqual([0, 1, 2, 3]);
+    expect(api.score.tracks[3]).toBe(DRUMS);
+
+    engine.setTrackMuted(DRUMS.index, true);
+    expect(volumeOf(cymbalChannel)).toBe(0);
+    engine.setTrackMuted(DRUMS.index, false);
+    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
+
+    // The tambourine's own mute is not the kit's.
+    engine.setTrackMuted(stub.percussion.index, true);
+    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
   });
 
   it('keeps the level the file gives a drawn track that has no boost', async () => {
