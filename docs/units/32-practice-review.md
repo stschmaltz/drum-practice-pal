@@ -34,3 +34,17 @@ Compare Week and Month across a local month boundary with Stats, including outsi
 ### Bugs found
 
 - A Week review left open across New Year updated the dates, minutes and speeds but kept names enabled. `ReviewPanel.tsx` now keys the preview by the displayed dates so the next rolling period starts private.
+
+## QA
+
+Playwright with throwaway local Supabase accounts passed at 390×844, 820×1180 and 1440×900. Nine review and named practice cases plus twelve exploratory runs covered all three sizes. [Screenshots](32-shots/) show full and sparse offline months.
+
+1. **PASS — time and boundaries.** Month from 3 December 2026 through 1 January 2027 matched Stats at five days and 30 minutes. The sources were six outside, seven loop, twelve click, three song and two backing minutes. The 43 minutes just before the window stayed out. A deleted practice retained its minute without a name or tempo. Week matched at 19 minutes. Reopening, copying, following a loop and leaving a muted click hidden past a shortened idle stop added no sessions. A queued offline click appeared once after reconnect and reload. A cached outside-only month showed twelve minutes without a tempo and warned about incomplete history in both review and preview.
+2. **PASS — comparisons.** Eight minutes at 100 BPM beat ten seconds at 170. The move to 90 BPM carried no judgement. Meter and backing changes stayed separate. Single observations stood alone, loop speeds stayed at 60% to 80%, and a song fragment gained no BPM or completion claim.
+3. **PASS — privacy.** Captured clipboard writes matched the visible anonymous and opted-in text exactly and required a press. Denial selected the full preview. A delayed name read, deleted practice, email-like label, outside note and link yielded no private details in the anonymous preview. Changing ranges and signing into a second account cleared consent. The next account showed only its own practice. The component test covers an open review rolling across midnight.
+
+### Does it do its job?
+
+From Songs, Stats and Review take two taps. An existing loop or exercise opens paused on the intended item and Play makes four taps to sound. An empty account takes the same four through Free practice, even without a tab, recording or loop. An invalid range recovers. All time offers a period choice. The three optional questions keep judgement with the drummer. Compared with a phone timer, the review shows which exercise occupied the time and what speed held, then takes the drummer back to it. That makes practice visible and the next choice deliberate. The figures matched the recorded activity. They cannot establish mastery.
+
+No issues found. Shane's human check for Bet 16 is to use the review to choose one exercise to keep next month. Did it change the choice?
