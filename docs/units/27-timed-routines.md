@@ -99,3 +99,7 @@ Reproduced all four Copilot findings before changing the relevant code.
 **Async windows and inputs.** Settings can arrive after an account switch. Only the current account's query can open its player. While waiting for playback proof, Repeat sets the next interval's earliest start. A practice refetch can invalidate a running target, which stops the source before the drummer can play again. A later refetch restoring the name still requires Retry.
 
 **Verification.** `npm run check` passed 8,587 tests with two skips. The timed routines, backing grooves and Free practice layout suites passed 34 browser tests with 14 device-specific skips.
+
+### Offline browser teardown
+
+One of 24 diagnostic repeats found the session on the server even though the reopened page reported offline from startup and no write was observed there. The test now unloads the app before closing the Chromium target, while offline emulation is attached. It checks the server immediately after closure as well as before closing and after reopening. All 24 reruns passed. This isolates the test from a suspected teardown race. It does not establish which Chromium event triggered it.
