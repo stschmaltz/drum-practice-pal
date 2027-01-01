@@ -42,9 +42,14 @@ export function AddPracticeButton({ onOpen }: { onOpen: () => void }) {
  * An add whose form has gone (the page was left while it saved, 22 Review):
  * a line while it is still on its way, and its failure, with Dismiss, once it
  * has failed. Drawn beside "Add practice" while no form is open; the form says
- * its own. Nothing when there is nothing to say.
+ * its own. Nothing when there is nothing to say. A view without "Add practice"
+ * (Review) gives `focusOnDismiss` somewhere else to go.
  */
-export function AddPracticeOutcome() {
+export function AddPracticeOutcome({
+  focusOnDismiss = () => findAddPractice()?.focus(),
+}: {
+  focusOnDismiss?: () => void;
+}) {
   const adds = useOutsideAdds();
   if (adds.error !== null) {
     return (
@@ -55,7 +60,7 @@ export function AddPracticeOutcome() {
           className={quietButtonClass}
           onClick={() => {
             // Dismiss leaves with the message: "Add practice", beside it, takes focus first.
-            findAddPractice()?.focus();
+            focusOnDismiss();
             adds.forgetFailure();
           }}
         >

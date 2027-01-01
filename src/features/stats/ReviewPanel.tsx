@@ -84,7 +84,7 @@ export function PracticeReview({
               <li>What should stay in next month's plan?</li>
             </ul>
           </div>
-          <Preview key={review.dates} review={review} notice={notice} />
+          <Preview review={review} notice={notice} />
         </>
       )}
     </>
@@ -128,6 +128,13 @@ function PlayedTargets({ review }: { review: Review }) {
 
 function Preview({ review, notice }: { review: Review; notice?: string }) {
   const [includeNames, setIncludeNames] = useState(false);
+  // Names were allowed for these dates only. Reset in place at midnight: a new key would
+  // take the control in use, and keyboard focus with it, off the page.
+  const [dates, setDates] = useState(review.dates);
+  if (dates !== review.dates) {
+    setDates(review.dates);
+    setIncludeNames(false);
+  }
   const text = summaryText(review, includeNames, notice);
   return (
     <div className={cardClass + ' flex flex-col items-start gap-2 p-4'}>
