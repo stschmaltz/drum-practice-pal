@@ -1,6 +1,14 @@
 import { listenGate } from './firstListen';
 
-const kit = { index: 0, name: 'Kit', drums: true, muted: false, percussion: true, hasNotes: true };
+const kit = {
+  index: 0,
+  name: 'Kit',
+  drums: true,
+  muted: false,
+  percussion: true,
+  playable: true,
+  hasNotes: true,
+};
 const bass = {
   index: 1,
   name: 'Bass',
@@ -22,6 +30,10 @@ describe('first listen', () => {
     expect(listenGate({ ...mix, status: 'loading' })).toBe('waiting');
     expect(listenGate({ ...mix, status: 'error' })).toBe('waiting');
     expect(listenGate(mix)).toBe('ready');
+  });
+  it('accepts a muted kit for replay but rejects one with zero gain', () => {
+    expect(listenGate({ ...mix, tracks: [{ ...kit, muted: true }, bass] })).toBe('ready');
+    expect(listenGate({ ...mix, tracks: [{ ...kit, playable: false }, bass] })).toBe('unavailable');
   });
   it('needs a real kit and at least one audible non-percussion track', () => {
     for (const tracks of [

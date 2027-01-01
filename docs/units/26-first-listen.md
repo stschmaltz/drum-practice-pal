@@ -70,3 +70,7 @@ Before and after these changes, `npm run check` passed 8,548 tests with two skip
 **Behaviour and hygiene.** Reviewed the complete parent diff, including conditional controls, late worker replies through count-in, focus replacement, subscriptions, StrictMode cleanup, route hints, 1-based reveal and natural ending, and the existing whole-song clock. No outstanding code findings or aged carried items. The listening check stays open.
 
 **Verification.** Full check passed 8,549 tests with two skips. First listen, Jam, drum mix and shortcut browser suites passed 118 cases across three sizes with 11 skips.
+
+## Build (fixes) · Copilot #73
+
+Both reports reproduced before the fixes. The installed alphaTab 1.9.0 generator writes volume to MIDI controller 7 and ignores the file's mute and solo flags. First listen now uses generated notes and positive file volume for both the backing and the replay kit. User-muted backing stays excluded. A muted kit with gain remains eligible because Replay explicitly unmutes it. A kit with zero file volume cannot be replayed and gets the normal tab choice. Added a checklist row covering the engine's actual gain and mute behavior.

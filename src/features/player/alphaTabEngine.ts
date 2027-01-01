@@ -660,17 +660,14 @@ export function trackPlaybackFor(
         sounding.add(event.track);
     }
   }
-  const hasSolo = score.tracks.some((track) => track.playbackInfo.isSolo);
+  // alphaTab 1.9 writes file volume to MIDI controller 7 but ignores file mute and solo.
+  // The player's own track switches are applied separately by listenGate.
   return score.tracks.map(({ index, playbackInfo, staves }) => ({
     percussion:
       playbackInfo.primaryChannel === PERCUSSION_CHANNEL ||
       staves.some((staff) => staff.isPercussion),
     hasNotes: sounding.has(index),
-    playable:
-      sounding.has(index) &&
-      playbackInfo.volume > 0 &&
-      !playbackInfo.isMute &&
-      (!hasSolo || playbackInfo.isSolo),
+    playable: sounding.has(index) && playbackInfo.volume > 0,
   }));
 }
 

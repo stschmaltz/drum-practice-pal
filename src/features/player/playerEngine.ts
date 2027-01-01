@@ -13,8 +13,8 @@ import type { MetronomeVoice } from './metronomeSounds';
 /** Whether this file can contribute a part, before the player's own mix. */
 export interface TrackPlayback {
   percussion: boolean;
-  /** A file mute can be lifted for Replay with drums. An empty kit can never sound. */
   hasNotes: boolean;
+  /** Generated notes at a nonzero file volume, before mixer mutes. */
   playable: boolean;
 }
 
