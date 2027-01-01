@@ -28,3 +28,18 @@
 - Before merging, verify that the migration sorts after every migration on `origin/main`. The person releasing should confirm that the hosted migration job succeeds and verify Save after refreshing.
 - The full check passed 8,632 Vitest cases with two existing skips. Repeated all 21 saved-routine browser cases after adding keyboard handoffs to the saved plan summary and the safe Cancel choice during confirmation. All passed.
 - At the kit, save two copies of one target with different cues. Interrupt the second, reload and resume from Free practice. Check that it opens paused and that no practice appears until playing. Try Start over, a rename on another device and a disconnected restart. Bet 13 still needs a drummer to judge whether resetting the timer loses useful context.
+
+## Test
+
+Build covered ordered copies, transaction rollback, owner checks, stale edits, deleted targets, offline resume, sign-out and preserved practice time. Additional checks exercise work that finishes late.
+
+### Bugs found and fixed
+
+After the database committed a save but the response was lost, closing and reopening the draft lost the write ID. A retry with the original content failed as a competing edit. The Playwright regression failed on the original code. The visit now owns the retry identity alongside the draft. All three sizes sent identical payloads across Close and reopened the single saved plan. Duplicate still produced a separate plan.
+
+### Verification
+
+- A delayed library read resolved after an account switch. Each account retained its own cache. A pending delete counted as an unsent write for its owner and left a newer position intact after unmount. The cases failed with a shared key or unconditional position clearing.
+- A database retry after a loop deletion acknowledged the original save without reviving the loop. A later edit then won over the old request. Changing the retry identity made the test fail. All 11 routine database cases passed on local throwaway users.
+- All 21 saved-routine browser cases passed at phone, tablet and desktop sizes.
+- The full repository check passed with 8,635 tests and two skips.

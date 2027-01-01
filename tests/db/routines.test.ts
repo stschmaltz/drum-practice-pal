@@ -114,6 +114,25 @@ describe('atomic routine changes', () => {
     expect((await save(request)).error?.code).toBe(PG.STALE_WRITE);
   });
 
+  it('replaying a lost response after target deletion preserves the slot and later edits win', async () => {
+    const { loop } = await targets(a);
+    const request = plan([loop]);
+    expect(await save(request)).toMatchObject({ data: 1, error: null });
+    const removed = await a.client.from('loops').delete().eq('id', loop.loop_id);
+    expect(removed.error).toBeNull();
+
+    // The stale payload still names a loop that no longer exists.
+    expect(await save(request)).toMatchObject({ data: 1, error: null });
+    const slot = { ...loop, loop_id: null };
+    expect((await read(request.p_id)).routine_steps).toMatchObject([slot]);
+
+    const updated = { ...slot, cue: 'Choose a new transition' };
+    const edit = { ...request, p_steps: [updated], p_revision: 1, p_write_id: uuid() };
+    expect(await save(edit)).toMatchObject({ data: 2, error: null });
+    expect((await save(request)).error?.code).toBe(PG.STALE_WRITE);
+    expect(await read(request.p_id)).toMatchObject({ revision: 2, routine_steps: [updated] });
+  });
+
   it('serializes concurrent create retries and takes the owner and positions only from the transaction', async () => {
     const steps = Array.from({ length: 100 }, (_, index) => ({
       ...click(),

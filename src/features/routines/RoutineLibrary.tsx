@@ -100,6 +100,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
     editor,
     edit,
     setEditor,
+    previousWrite,
     library: { query, write, busy },
     saving,
   } = routine;
@@ -115,7 +116,6 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
   const focusWhenReady = useFocusWhenReady();
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-  const previous = useRef<RoutineWrite | null>(null);
   const { id } = useSignedInUser();
 
   const editorId = editor?.id;
@@ -136,7 +136,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
     setError('');
     setConflict(false);
     confirmDelete(null);
-    previous.current = null;
+    previousWrite.current = null;
     edit(plan);
   }
   function save() {
@@ -148,7 +148,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
     }
     setError('');
     // Retry an unknown outcome with the same write ID, but never reuse it for a different payload.
-    const last = previous.current;
+    const last = previousWrite.current;
     const plan: RoutineWrite = {
       ...editor,
       steps,
@@ -160,7 +160,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
           ? last.writeId
           : randomUuid(),
     };
-    previous.current = plan;
+    previousWrite.current = plan;
     write.mutate(
       { kind: 'save', plan },
       {

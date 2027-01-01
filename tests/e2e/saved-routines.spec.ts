@@ -367,6 +367,10 @@ test('a lost save response reuses the same identities, while Duplicate creates a
   await press(page, 'Save routine');
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(cues(page)).toHaveValue('Keep my original');
+  // Close leaves this draft alive. A retry after reopening still belongs to the same write.
+  await press(page, 'Close');
+  await press(page, 'Routines');
+  await expect(nameField(page)).toHaveValue('Only once');
   await press(page, 'Save routine');
   await expect(nameField(page)).toHaveCount(0);
   expect(writes).toHaveLength(2);

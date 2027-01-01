@@ -12,7 +12,7 @@ import {
 } from '@/features/freePractice/freePractices';
 import type { PracticeSetting } from '@/features/freePractice/backing';
 import { clearPosition, positionFor, rememberPosition } from './routinePosition';
-import type { RoutineIdentity, SavedRoutine } from './savedRoutine';
+import type { RoutineIdentity, RoutineWrite, SavedRoutine } from './savedRoutine';
 import { useSavedRoutines } from './useSavedRoutines';
 import { useRoutineVisit } from './visit';
 import { resolveStep, type PreparedStep, type RoutineStep } from './routine';
@@ -63,6 +63,8 @@ export function useRoutine({
   const [saved, setSaved] = useState<RoutineIdentity | undefined>(
     visit?.index === null ? undefined : visit?.saved,
   );
+  // Closing the panel keeps the draft, including its retry identity after a lost response.
+  const previousWrite = useRef<RoutineWrite | null>(null);
   const [editor, setEditor] = useState<RoutineIdentity | null>(null);
   // A second device may rename a target while the draft or next cue is visible.
   const steps = draft.map((step) => {
@@ -198,6 +200,7 @@ export function useRoutine({
     repeat,
     editor,
     setEditor,
+    previousWrite,
     edit,
     startSaved,
     library,
