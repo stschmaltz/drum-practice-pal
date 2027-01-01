@@ -155,9 +155,12 @@ export function createAlphaTabEngine({
     // The cymbals' channel belongs to no track, so alphaTab's track mute and
     // volume never reach it: it follows the drum track's from here.
     if (cymbalChannel === null) return;
-    const drums = api.score?.tracks.find(
+    // The kit is the percussion track the service gave a level (the drum boost):
+    // claps or a tambourine can come before it in the file.
+    const percussion = tracks.filter(
       (track) => track.playbackInfo.primaryChannel === PERCUSSION_CHANNEL,
     );
+    const drums = percussion.find((track) => trackVolumes.has(track.index)) ?? percussion[0];
     if (!drums) return;
     const drumVolume = trackVolumes.get(drums.index) ?? drums.playbackInfo.volume / 16;
     api.player.setChannelVolume(
