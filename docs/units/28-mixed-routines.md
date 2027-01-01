@@ -38,3 +38,11 @@ The drummer's plan decides when to advance. Zero is a cue and playback continues
 - A recording edited in place on a second device did not load the replacement video or play the tab. Retry found the original when restored. Removing the media ID comparison failed this trial.
 - Skip during an outstanding loop check led to the requested paused tab. The late answer did not take over. Repeat reset its countdown without interrupting playback or splitting the session. This trial exposed a garbled loading message. Fixed the ellipsis for both song and loop checks.
 - The full check passed 8,610 tests with two fixture skips. All 21 mixed browser cases passed across the three device sizes. Videos use the controlled player.
+
+## Build (fixes)
+
+QA found the tab's automatic scroll left the cue, clock and Next above the window while the drummer was reading. With a three-word cue, the browser regression first measured a visible fraction of zero on phone, tablet and desktop.
+
+- `SongRoutine.tsx`, `songClock.ts` and `SongPage.tsx` put the same step panel in the existing measured sticky bar while the tab plays. The compact row shows up to two lines of cue. Pause returns to the full instructions. Concealed First listen and recording detours keep the ordinary panel because neither has that bar.
+- `mixed-routines.spec.ts` checks the cue, timer, Next and Pause before the browser can scroll to click anything. It checks the centre of each for overlap. This journey and Repeat during playback passed at all three sizes (6/6).
+- The player still owns scrolling and the tracker still owns elapsed time. Switching the presentation doesn't enqueue an action. Repeat updates the baseline, and Next still stops playback and opens the next step paused.

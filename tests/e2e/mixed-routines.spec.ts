@@ -114,7 +114,7 @@ test('a warm-up, a saved loop twice, a tab and First listen keep distinct cues, 
   await draft(page).getByRole('button', { name: 'Duplicate' }).last().click();
   await draft(page).getByLabel('Instruction (optional)').last().fill('Hands and feet');
   await addSource(page, 'Whole tab');
-  await timeLast(page, 'Play through');
+  await timeLast(page, 'Play through changes');
   await addSource(page, 'First listen');
   await timeLast(page, 'Wait for a cue');
   await press(page, 'Add current');
@@ -144,9 +144,26 @@ test('a warm-up, a saved loop twice, a tab and First listen keep distinct cues, 
 
   // Advancing without playing the second copy must neither log nor finish it.
   await press(page, 'Next');
-  await pausedAt(page, 'Play through');
+  await pausedAt(page, 'Play through changes');
   await expect(page.getByTestId('jam-speed')).toHaveText('100%');
   await sound(page);
+  // Check before Playwright can scroll the Next button into view for us.
+  for (const item of [
+    current(page).getByText('Play through changes', { exact: true }),
+    timer(page),
+    current(page).getByRole('button', { name: 'Next' }),
+    playButton(page),
+  ]) {
+    await expect(item).toBeInViewport({ ratio: 1, timeout: 2000 });
+    expect(
+      await item.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+        );
+      }),
+    ).toBe(true);
+  }
   await press(page, 'Next');
   await pausedAt(page, 'Wait for a cue');
   await expect(viewport(page)).toBeHidden();

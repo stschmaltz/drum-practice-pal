@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -9,7 +10,7 @@ import {
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { SongRoutine } from '@/features/routines/SongRoutine';
-import { useSongClock } from '@/features/routines/songClock';
+import { SongStripContext, useSongClock } from '@/features/routines/songClock';
 import { useOnline } from '@/lib/network';
 import { PageHeader } from '@/components/PageHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
@@ -141,6 +142,7 @@ export function SongPage() {
  */
 interface TabPractice {
   available: boolean;
+  inJamBar: boolean;
   player: PlayerService | null;
   status: PlayerStatus;
   speedRatio: number;
@@ -150,6 +152,7 @@ interface TabPractice {
 /** No tab's player on the page: its file or settings still on their way, or failed. */
 const NO_TAB: TabPractice = {
   available: false,
+  inJamBar: false,
   player: null,
   status: 'loading',
   speedRatio: 1,
@@ -204,6 +207,7 @@ function SongScreen({ song, firstListen }: { song: Song; firstListen: boolean })
         !!tab.value.player &&
         tab.value.status !== 'error' &&
         tab.value.status !== 'loading',
+    inJamBar: !onRecording && tab.value.inJamBar,
     running: onRecording ? videoStatus.playing : isRunning(tab.value.status),
   });
   if (sources.missing) return <p>This recording is unavailable. Retry, replace it or move on.</p>;
@@ -372,6 +376,7 @@ function SongPlayer({
     snapshot,
     practice.activeLoop,
     !listen.hidden || listenGate(snapshot) !== 'unavailable',
+    showControls,
   );
   // Every change of the playing loop's speed is saved as it is made (no "Save speed").
   useSaveLoopSpeed(songId, practice.activeLoop, snapshot.speedRatio);
@@ -565,18 +570,20 @@ function useReportTabPractice(
   { status, speedRatio }: PlayerSnapshot,
   loop: { id: string; name: string } | null,
   available: boolean,
+  inJamBar: boolean,
 ) {
   const loopId = loop?.id ?? null;
   const loopName = loop?.name ?? '';
   useLayoutEffect(() => {
     report({
       available,
+      inJamBar,
       player,
       status,
       speedRatio,
       loop: loopId === null ? null : { id: loopId, name: loopName },
     });
-  }, [report, player, status, speedRatio, loopId, loopName, available]);
+  }, [report, player, status, speedRatio, loopId, loopName, available, inJamBar]);
   useLayoutEffect(() => () => report(null), [report]);
 }
 
@@ -617,6 +624,7 @@ function JamBar({
     >
       <JamReadout speedRatio={snapshot.speedRatio} tempo={tempo} />
       <PlayPauseButton player={player} snapshot={snapshot} />
+      {useContext(SongStripContext)}
     </div>
   );
 }
