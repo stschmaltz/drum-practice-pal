@@ -2,6 +2,7 @@
 // Unit 33: drills and rudiments. From Free practice to a drill, played to the
 // click and logged as a free session with the drill's key; it comes back at
 // the tempo it was left at, and the metronome page is as it was.
+import type { Page } from '@playwright/test';
 import { expect, signIn, test } from './auth';
 import {
   clicksHeard,
@@ -18,7 +19,8 @@ import {
   lately,
   openDrill,
   PARADIDDLE,
-  startedLine,
+  drillTodayLine,
+  drillSearch,
 } from './drillsPage';
 import {
   bpm,
@@ -69,7 +71,7 @@ test('a drill from Free practice: played, logged with its key, back at the tempo
   await expect(drillTitle(page, PARADIDDLE.name)).toBeVisible();
   await drillReady(page);
   await expect(drillBpm(page)).toHaveText('70');
-  await expect(lastTimeLine(page)).toHaveText('');
+  await expect(lastTimeLine(page)).toHaveText('No practice logged yet');
 
   await page.getByRole('button', { name: 'Faster by 5 BPM' }).click();
   await page.getByRole('button', { name: 'Faster by 1 BPM' }).click();
@@ -94,6 +96,7 @@ test('a drill from Free practice: played, logged with its key, back at the tempo
   });
   expect(session!.duration_seconds).toBeGreaterThanOrEqual(4);
   expect(session!.duration_seconds).toBeLessThanOrEqual(12);
+  await expect(lastTimeLine(page)).toHaveText('Today: <1 min on this drill');
 
   // Back on the list it is on top; opened again it is where it was left.
   await page.getByRole('link', { name: 'Drills', exact: true }).click();
@@ -102,7 +105,7 @@ test('a drill from Free practice: played, logged with its key, back at the tempo
   await lately(page).getByRole('link').click();
   await expect(drillBpm(page)).toHaveText('76');
   await expect(lastTimeLine(page)).toHaveText(/^Last time: 76 BPM · (<1|1) min · Today$/);
-  await expect(startedLine(page)).toHaveText('');
+  await expect(drillTodayLine(page)).toHaveText(/^Today: (<1|1) min$/);
 
   // The metronome kept its own tempo, on a fresh read too.
   await page.goto('/practice');
@@ -235,7 +238,7 @@ test('a drill’s notation, BPM and Play are in the window with nothing scrolled
   const before = await parts();
   release();
   await expect(lastTimeLine(page)).toHaveText('Last time: 92 BPM · 12 min · 3 days ago');
-  await expect(startedLine(page)).toHaveText('Started at 70 BPM');
+  await expect(drillTodayLine(page)).toHaveText('Started at 70 BPM');
   await expect(drillBpm(page)).toHaveText('92');
   expect(await parts()).toEqual(before);
 
@@ -263,6 +266,131 @@ test('a drill’s notation, BPM and Play are in the window with nothing scrolled
       }).toPass({ timeout: 5_000 });
     }
   }
+});
+
+/** Where a tap on each letter of the sticking on show lands, and the bar alphaTab has marked. */
+async function expectTapsToLand(page: Page, when: string) {
+  // In a phone on its side the box starts low in the window: all of it has to be there to tap.
+  await page
+    .getByTestId('score-viewport')
+    .evaluate((box) => box.scrollIntoView({ block: 'end', behavior: 'instant' }));
+  await expect(async () => {
+    const box = await scoreBox(page);
+    const letters = (
+      await page
+        .getByTestId('score-viewport')
+        .locator('svg text')
+        .evaluateAll((texts) =>
+          texts
+            .filter((text) => /^[RL]$/.test(text.textContent?.trim() ?? ''))
+            .map((text) => text.getBoundingClientRect())
+            .map(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 })),
+        )
+    ).filter(({ y }) => y > box.y + 20 && y < box.y + box.height - 10);
+    expect(letters.length, when).toBeGreaterThan(8);
+    // The last letter on show, the first and one between: two bars at least, on two lines.
+    for (const at of [letters.at(-1)!, letters[0]!, letters[Math.floor(letters.length * 0.6)]!]) {
+      await page.mouse.click(at.x, at.y);
+      await expect(async () => {
+        const bar = await barCursorBox(page);
+        expect(at.x, when).toBeGreaterThanOrEqual(bar.x - 1);
+        expect(at.x, when).toBeLessThanOrEqual(bar.x + bar.width + 1);
+        expect(at.y, when).toBeGreaterThanOrEqual(bar.y - 1);
+        expect(at.y, when).toBeLessThanOrEqual(bar.y + bar.height + 1);
+      }).toPass({ timeout: 1_500 });
+    }
+  }).toPass({ timeout: 15_000 });
+}
+
+test('the notation is as large as the box has room for, and a tap lands on its bar at each size, turned over too', async ({
+  page,
+  user,
+}, testInfo) => {
+  await openDrill(page, user, 'four-on-a-hand');
+  const letterPx = () =>
+    page
+      .getByTestId('score-viewport')
+      .locator('svg text')
+      .filter({ hasText: /^[RL]$/ })
+      .first()
+      .evaluate((text) => Number.parseFloat(getComputedStyle(text).fontSize));
+  const size = { phone: 15, tablet: 22.5, desktop: 30 }[testInfo.project.name]!;
+  await expect.poll(letterPx).toBe(size);
+  await expectTapsToLand(page, 'as opened');
+
+  const { width, height } = page.viewportSize()!;
+  if (testInfo.project.name !== 'desktop') {
+    await page.setViewportSize({ width: height, height: width });
+    await expect.poll(letterPx).toBe(testInfo.project.name === 'phone' ? 18.75 : 30);
+    await expectTapsToLand(page, 'on its side');
+    await page.setViewportSize({ width, height });
+    await expect.poll(letterPx).toBe(size);
+  }
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect(async () => {
+    const [cursor, box] = [await barCursorBox(page), await scoreBox(page)];
+    expect(cursor.y).toBeGreaterThanOrEqual(box.y + 10);
+    expect(cursor.y + cursor.height).toBeLessThanOrEqual(box.y + box.height + 1);
+  }).toPass();
+});
+
+test('a drill opens with its first line whole, and keeps paper over the line being played', async ({
+  page,
+  user,
+}) => {
+  // Of the 22 that opened with their top margin scrolled away on a phone (33 QA issue 3).
+  await openDrill(page, user, 'two-accents-moved');
+  const inBox = async () => {
+    const [cursor, box] = [await barCursorBox(page), await scoreBox(page)];
+    return { above: cursor.y - box.y, below: box.y + box.height - (cursor.y + cursor.height) };
+  };
+  await expect.poll(async () => (await inBox()).above).toBeGreaterThanOrEqual(18);
+  expect(await page.getByTestId('score-viewport').evaluate((box) => box.scrollTop)).toBe(0);
+
+  await page.getByRole('button', { name: /^Type a tempo/ }).click();
+  await page.getByRole('textbox', { name: 'BPM' }).fill('240');
+  await page.keyboard.press('Enter');
+  await playButton(page).click();
+  // Every line of it, the ones the box had to be scrolled to among them.
+  for (const bar of [2, 4, 5]) {
+    await expect.poll(() => barNumber(page), { timeout: 20_000 }).toBe(bar);
+    await expect
+      .poll(async () => {
+        const { above, below } = await inBox();
+        return Math.min(above - 18, below);
+      })
+      .toBeGreaterThanOrEqual(0);
+  }
+});
+
+test('the way back from a drill is to the same place in the list, the search kept', async ({
+  page,
+  user,
+}) => {
+  await signIn(page, user, DRILLS_PATH);
+  const row = drillRows(page, 'Flam tap');
+  await row.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(1_000);
+  await row.click();
+  await expect(drillTitle(page, 'Flam tap')).toBeVisible();
+  await page.getByRole('link', { name: /^Next drill/ }).click();
+  await expect(drillTitle(page, 'Flam tap')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Drills', exact: true }).click();
+  await expect(row).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+
+  await drillSearch(page).fill('paradiddle');
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(12);
+  await expect(page).toHaveURL(/\?q=paradiddle$/);
+  await drillRows(page, 'Flam paradiddle').click();
+  await expect(drillTitle(page, 'Flam paradiddle')).toBeVisible();
+  await page.getByRole('link', { name: 'Drills', exact: true }).click();
+  await expect(page).toHaveURL(/\/practice\/drills\?q=paradiddle$/);
+  await expect(drillSearch(page)).toHaveValue('paradiddle');
+  await drillSearch(page).fill('polka');
+  await expect(page.getByText('No drills match your search.')).toBeVisible();
 });
 
 test('the list’s filter is in the address and is there again on the way back from a drill', async ({

@@ -68,7 +68,7 @@ export function createAlphaTabEngine({
   // alphaTab's own click handling is off (below), so taps are hit-tested in watchScorePointer.
   const taps = createEmitter<TapEvents>();
   /** Paper left on show over the playing line: an exercise's own margin, or its line sits on the box's edge. */
-  const paperAbove = () => (exercise ? EXERCISE_PADDING[1] * scale : 0);
+  const paperAbove = exercise ? EXERCISE_PADDING[1] : 0;
   const api = new alphaTab.AlphaTabApi(element, {
     // Without this, production builds look for fonts next to the lazy chunk
     // (/assets/font/) and nothing renders. The Vite plugin copies them to public/font.
@@ -95,7 +95,7 @@ export function createAlphaTabEngine({
       // Keeps the playing bar in view: page layout brings its line to the top
       // of the scroll box, horizontal layout brings the bar to the left edge.
       scrollMode: alphaTab.ScrollMode.Continuous,
-      scrollOffsetY: -paperAbove(),
+      scrollOffsetY: -paperAbove,
       // alphaTab's click handling seeks and selects ranges on mousedown, behind
       // PlayerService's back and on the first touch of a scroll. Taps come
       // through watchScorePointer instead, as the barTapped event.
@@ -233,10 +233,8 @@ export function createAlphaTabEngine({
     },
 
     setScale(next) {
-      if (scale === next) return;
-      scale = next;
-      api.settings.display.scale = scale;
-      api.settings.player.scrollOffsetY = -paperAbove();
+      if (api.settings.display.scale === next) return;
+      api.settings.display.scale = next;
       redraw();
     },
 
@@ -337,7 +335,7 @@ export function createAlphaTabEngine({
         staffSystems(),
         barIndex,
         nextBarIndex,
-        paperAbove(),
+        paperAbove,
       );
     },
     barRectInWindow(barIndex) {

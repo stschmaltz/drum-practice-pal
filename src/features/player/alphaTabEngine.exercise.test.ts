@@ -139,11 +139,10 @@ describe('how an exercise is drawn', () => {
     expect(display.justifyLastSystem).toBe(true);
     const font = [...display.resources.elementFonts!.values()][0]!;
     expect(font.toCssString()).toBe('bold 15px Arial, sans-serif');
-    // The paper over a line grows with the notation: its padding is scaled too.
-    expect(player.scrollOffsetY).toBe(-30);
+    expect(player.scrollOffsetY).toBe(-20);
   });
 
-  it('is drawn again at another size, once, and keeps its paper', () => {
+  it('is drawn again at another size, once', () => {
     const { engine, api } = setup({ exercise: true, scale: 1 });
     engine.loadScore(drillBytes('flam'), [0]);
     engine.setScale(1);
@@ -151,7 +150,6 @@ describe('how an exercise is drawn', () => {
     engine.setScale(2);
     engine.setScale(2);
     expect(api.settings.display.scale).toBe(2);
-    expect(api.settings.player.scrollOffsetY).toBe(-40);
     expect(api.render).toHaveBeenCalledTimes(1);
     expect(api.loadMidiForScore).not.toHaveBeenCalled();
   });
@@ -193,7 +191,8 @@ describe('an exercise’s flams as the tempo moves', () => {
     engine.stop();
     expect(api.loadMidiForScore).toHaveBeenCalledTimes(1);
     expect(gapMs(144)).toBeCloseTo(30, 0);
-    // Left at the new MIDI's own start: tick 0 would be past the grace note before beat one.
+    // No tick is set after it: a new MIDI stands at its very start, and tick 0 is already past
+    // the grace note before beat one.
     expect(api.tickPosition).toBe(4000);
     midiIsIn();
     engine.stop();

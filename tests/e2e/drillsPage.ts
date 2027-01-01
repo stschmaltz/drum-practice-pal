@@ -17,10 +17,11 @@ export const drillRows = (page: Page, name: string) =>
   page.getByRole('main').getByRole('link', { name: new RegExp(`^${name} `) });
 export const lately = (page: Page) => page.getByRole('region', { name: 'Lately' });
 export const groupSelect = (page: Page) => page.getByRole('combobox', { name: 'Show' });
+export const drillSearch = (page: Page) => page.getByRole('searchbox', { name: 'Search by name' });
 export const drillBpm = (page: Page) => page.getByTestId('free-bpm');
 export const hearIt = (page: Page) => page.getByRole('button', { name: 'Hear it' });
 export const lastTimeLine = (page: Page) => page.getByTestId('drill-last-time');
-export const startedLine = (page: Page) => page.getByTestId('drill-started');
+export const drillTodayLine = (page: Page) => page.getByTestId('drill-today');
 export const drillBar = (page: Page) => page.getByTestId('drill-bar');
 
 /** Signs in on a drill and waits for its sounds: Play is on once it can start. */
