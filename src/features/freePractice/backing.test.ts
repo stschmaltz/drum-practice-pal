@@ -29,7 +29,7 @@ const row = (groove: string | null, bpm: number): FreeSession => ({
 describe('backing tempo and recall', () => {
   it('keeps every tempo in range for the player and database', () => {
     expect([limitTempo(-1, swing), limitTempo(500, swing)]).toEqual([35, 240]);
-    expect([limitTempo(-1, blues), limitTempo(500, blues)]).toEqual([30, 120]);
+    expect([limitTempo(-1, blues), limitTempo(500, blues)]).toEqual([45, 240]);
     for (const groove of GROOVES) {
       for (const entered of [0, 33.9, groove.bpm, 244, Infinity, NaN]) {
         const bpm = limitTempo(entered, groove);
@@ -55,14 +55,14 @@ describe('backing tempo and recall', () => {
     expect(resumeSetting(history, true)).toMatchObject({ bpm: 200, groove: swing });
     expect(clickSetting(history)).toEqual({ bpm: 94, meter: { beatsPerBar: 3, beatUnit: 4 } });
     expect(backingSetting(blues, history)).toEqual({ bpm: 112, meter: blues.meter, groove: blues });
-    expect(backingSetting(blues, []).bpm).toBe(60);
+    expect(backingSetting(blues, []).bpm).toBe(180);
     expect(resumeSetting(history, false)).toEqual(clickSetting(history));
   });
   it('uses a safe click for a retired key, never its band tempo', () => {
     expect(grooveLabel('missing')).toBe('A groove no longer in the app');
     expect(resumeSetting([row('missing', 240), row(null, 92)], true).bpm).toBe(92);
     expect(resumeSetting([row('missing', 240)], true).bpm).toBe(120);
-    expect(backingSetting(blues, [row('blues', 180)]).bpm).toBe(120);
+    expect(backingSetting(blues, [row('blues', 300)]).bpm).toBe(240);
   });
   it('counts an audible band alone and refuses every silent mix', () => {
     const snapshot = {

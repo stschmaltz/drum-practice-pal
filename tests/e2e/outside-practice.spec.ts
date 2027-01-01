@@ -226,7 +226,7 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
     await restoredPage.goto(appUrl('/stats'));
     await expectOnItsDay(restoredPage);
     // What is drawn is the cache: the page did ask, and every read was refused.
-    expect(refused).toBeGreaterThan(0);
+    await expect.poll(() => refused).toBeGreaterThan(0);
   } finally {
     await restored?.close();
     await east.close();

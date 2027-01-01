@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
 import { PAGE_SIZE } from '@/lib/fetchAllPages';
-import { fetchRoutines, deleteRoutine } from './routinesApi';
+import { fetchRoutines, deleteRoutine, isConflict } from './routinesApi';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
 
@@ -57,9 +57,17 @@ it('reports a stale deletion instead of removing an updated plan', async () => {
   queryResult.mockResolvedValueOnce({ data: [], error: null });
   await expect(
     deleteRoutine('owner', { id: 'r', revision: 2, name: 'Morning' }),
-  ).rejects.toMatchObject({ code: '40001' });
+  ).rejects.toMatchObject({ code: 'PT409' });
   expect(queryResult.mock.calls[0]?.[0].ops).toContainEqual({
     method: 'eq',
     args: ['revision', 2],
   });
+});
+
+it.each([
+  ['PT409', true],
+  ['40001', true],
+  ['23503', false],
+])('reads %s from the save as a competing edit: %s', (code, conflict) => {
+  expect(isConflict({ code })).toBe(conflict);
 });

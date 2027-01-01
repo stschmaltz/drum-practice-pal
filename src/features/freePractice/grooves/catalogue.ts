@@ -211,7 +211,8 @@ const arrangements: Arrangement[] = [
     key: 'blues',
     name: 'Slow 12/8 blues',
     style: 'Blues',
-    bpm: 60,
+    // Eighth-note clicks: a dotted-quarter pulse of 60, and room to play it from 15 to 80.
+    bpm: 180,
     meter: { beatsPerBar: 12, beatUnit: 8 },
     music: [
       [blues, 'E1.4{d} B1.4{d} E2.4{d} F#2.4{d}', '(G3 B3 D4).2{d} (G3 B3 E4).2{d}'],

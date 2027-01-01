@@ -20,7 +20,7 @@ const press = (page: Page, name: string) => page.getByRole('button', { name, exa
 const saved = (page: Page) => page.getByRole('region', { name: 'Saved routines' });
 const step = (page: Page) => page.getByRole('region', { name: 'Current step' });
 const click = { kind: 'click', label: 'Even hands', minutes: 5, beatsPerBar: 4, beatUnit: 4 };
-const firstCue = 'Solo, use track 11. If both are solid, run both from memory.';
+const firstCue = 'No band today? Use the spare chart. Skip this if you are tired.';
 const meters = {
   version: 1,
   routines: [
@@ -213,7 +213,7 @@ test('a bad step refuses the whole file before any save and leaves a fresh pick 
   await expect(page.getByRole('alert')).toContainText(/JSON/);
   await choosePlan(page, ' '.repeat(512 * 1024) + '{}');
   await expect(page.getByRole('alert')).toContainText(/512/);
-  const literal = '<strong>Solo</strong>, use track 11.';
+  const literal = '<strong>Solo</strong>, use the spare chart.';
   await choosePlan(page, {
     version: 1,
     routines: [{ name: 'Recovered', steps: [{ ...click, cue: literal }] }],
@@ -240,7 +240,7 @@ test('export the hour and short session offline, preview in a new account and le
   );
   await press(page, 'Routines');
   await choosePlan(page, await readFile('tests/fixtures/plans/coaching-plan.json', 'utf8'));
-  await press(page, 'Match doubles');
+  await press(page, 'Match paradiddles');
   await page
     .getByRole('region', { name: 'Match practice' })
     .getByRole('button', { name: 'Double strokes' })
@@ -255,7 +255,7 @@ test('export the hour and short session offline, preview in a new account and le
   try {
     await expect(page.getByTestId('app-banner')).toContainText("You're offline");
     await press(page, 'Export');
-    await page.getByRole('checkbox', { name: /Find the groove/ }).check();
+    await page.getByRole('checkbox', { name: /Sample hour/ }).check();
     await page.getByRole('checkbox', { name: /Short session/ }).check();
     const download = page.waitForEvent('download');
     await press(page, 'Download JSON');
@@ -267,14 +267,14 @@ test('export the hour and short session offline, preview in a new account and le
     const exported = JSON.parse(json);
     expect(exported).toMatchObject({
       version: 1,
-      routines: [{ name: 'Find the groove' }, { name: 'Short session' }],
+      routines: [{ name: 'Sample hour' }, { name: 'Short session' }],
     });
     const sharedPractice = exported.routines[0].steps[0].targetKey;
     expect(sharedPractice).toEqual(expect.any(String));
     expect(exported.routines[1].steps[0].targetKey).toBe(sharedPractice);
     await press(page, 'Cancel');
     await choosePlan(page, json);
-    await expect(page.getByRole('checkbox', { name: /Find the groove/ })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: /Sample hour/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save selected' })).toBeDisabled();
     await press(page, 'Cancel');
   } finally {
@@ -291,7 +291,7 @@ test('export the hour and short session offline, preview in a new account and le
       await press(other, 'Save selected');
       await press(other, 'Done');
       await saved(other).getByRole('button', { name: 'Short session' }).click();
-      await expect(step(other)).toContainText('Even doubles');
+      await expect(step(other)).toContainText('Paradiddles');
       await expect(step(other).getByRole('button', { name: 'Skip' })).toBeEnabled();
       await expect(
         other.getByRole('button', { name: 'Play', disabled: false, exact: true }),

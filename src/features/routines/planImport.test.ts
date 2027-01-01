@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { FreeSession } from '@/features/practice/freeSessions';
 import { resolveStep } from './routine';
 import { DEFAULT_FREE_SETTING } from '@/features/freePractice/freeSetting';
 import { importMaterials, prepareImport, materialKey, type Binding } from './planImport';
@@ -11,7 +12,7 @@ import {
 import { stepFromRow, stepToRow, validatePlan } from './savedRoutine';
 
 const click: PortableStep = { kind: 'click', label: 'Warm up', beatsPerBar: 4, beatUnit: 4 };
-const riffs = ['A', 'B', 'C', 'S'];
+const loops = ['one', 'two', 'three', 'four'];
 function month(): PortablePlan {
   return {
     version: 1,
@@ -25,14 +26,14 @@ function month(): PortablePlan {
           label: i === 12 ? 'Solo only' : 'Cold',
           minutes: 10,
           targetKey: 'track' + ((i % 13) + 1),
-          cue: 'Solo, use track 11',
+          cue: 'No band? Use the spare chart',
         },
-        { kind: 'loop', label: 'Repair', minutes: 20, targetKey: 'riff' + riffs[i % 4] },
+        { kind: 'loop', label: 'Repair', minutes: 20, targetKey: 'loop-' + loops[i % 4] },
         {
           kind: 'loop',
           label: 'Repeat',
           minutes: 15,
-          targetKey: 'riff' + riffs[i % 4],
+          targetKey: 'loop-' + loops[i % 4],
           cue: 'Try the chorus',
         },
       ],
@@ -66,7 +67,7 @@ describe('a coaching plan contains intent only', () => {
     expect(rows.every((row) => validatePlan(row.name, row.steps) === null)).toBe(true);
     expect(all.every((step) => step.suggestedBpm === null)).toBe(true);
     expect(rows[0]?.steps[2]).toMatchObject({
-      cue: 'Solo, use track 11',
+      cue: 'No band? Use the spare chart',
       song: { songId: 'private-track1' },
     });
     expect(rows[12]?.steps[2]).toMatchObject({ unavailable: 'first' });
@@ -81,6 +82,38 @@ describe('a coaching plan contains intent only', () => {
     const second = prepareImport(parsePortablePlan(exported).routines, new Map());
     expect(second[15]?.steps[0]).toMatchObject({ unavailable: 'click', practiceId: null });
     expect(second[15]?.steps[3]?.song).toBeUndefined();
+  });
+
+  // docs/portable-plan.md tells a coach to do this. Under one key the retest opens at the latest tempo.
+  it('returns to a baseline tempo only when the baseline and its retest share a key of their own', () => {
+    const steps = ['hands-baseline', 'hands', 'hands-baseline'].map((targetKey) => ({
+      ...click,
+      targetKey,
+    }));
+    const [saved] = prepareImport(
+      [{ name: 'Plan', steps }],
+      new Map([
+        ['hands', { label: 'Hands', practiceId: 'hands' }],
+        ['hands-baseline', { label: 'Hands baseline', practiceId: 'baseline' }],
+      ]),
+    );
+    const played = (practice_id: string, bpm: number): FreeSession => ({
+      kind: 'free',
+      id: practice_id,
+      started_at: '2027-02-01',
+      duration_seconds: 60,
+      practice_id,
+      bpm,
+      beats_per_bar: 4,
+      beat_unit: 4,
+      last_click_bpm: bpm,
+      last_click_beats_per_bar: 4,
+      last_click_beat_unit: 4,
+    });
+    const rows = [played('hands', 96), played('baseline', 80)];
+    expect(
+      saved!.steps.map((s) => resolveStep(s, rows, DEFAULT_FREE_SETTING, true)?.setting.bpm),
+    ).toEqual([80, 96, 80]);
   });
 
   it('keeps unkeyed songs independent, unkeyed clicks playable and retired grooves silent', () => {
