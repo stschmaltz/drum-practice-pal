@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
@@ -167,9 +168,22 @@ test('one match binds repeated loops and a lost second response retries only the
   await expect(page.getByText(/already|same name|conflict/i).first()).toBeVisible();
   await press(page, 'Cancel');
   expect(writes).toHaveLength(3);
+  await press(page, 'New routine');
+  await press(page, 'Add current');
+  const draftCue = page.getByLabel('Instruction (optional)');
+  await draftCue.fill('Keep these four bars for later.');
   await saved(page).getByRole('button', { name: 'Retest', exact: true }).click();
   await expect(step(page)).toContainText('Listen for the downbeat.');
   await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  // The drummer needs both the coach's exercise and the current source once the loop loads.
+  const heading = step(page).getByRole('heading');
+  await expect(heading).toContainText('Bridge');
+  await expect(heading).toContainText('Same change');
+  const source = heading.getByText(/Bridge.*Bars 5 to 6/);
+  await expect(source).toBeVisible();
+  // A truncated source can hide the bar range from a drummer using a touch screen.
+  const overflow = await source.evaluate((line) => line.scrollWidth - line.clientWidth);
+  expect(overflow, 'hidden source text in pixels').toBeLessThanOrEqual(1);
   await expect(playButton(page)).toHaveText('Play');
   expect(await sessionsOf(user)).toEqual([]);
   expect(await songSessionsOf(user)).toEqual([]);
@@ -179,6 +193,8 @@ test('one match binds repeated loops and a lost second response retries only the
   await press(page, 'End');
   await sessionCount(user).toBe(1);
   expect((await sessionsOf(user))[0]?.loop_id).toBe(bridge.id);
+  await press(page, 'Routines');
+  await expect(draftCue).toHaveValue('Keep these four bars for later.');
 });
 
 test('a bad step refuses the whole file before any save and leaves a fresh pick available', async ({

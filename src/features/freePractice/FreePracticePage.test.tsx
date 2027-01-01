@@ -3076,6 +3076,34 @@ describe('Timed routines', () => {
     },
   );
 
+  it('keeps Pause available while browsing and returns the keys to the player only on Close', async () => {
+    const { engine, user, play, seconds, answer } = await openPage();
+    await play();
+    seconds(31);
+    await user.click(step('Routines'));
+    const heading = screen.getByRole('heading', { name: 'Routines', level: 1 });
+    expect(heading).toHaveFocus();
+    expect(bpm()).not.toBeVisible();
+    await user.keyboard('{ArrowUp} ?');
+    expect(engine.stop).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(step('Pause'));
+    expect(engine.stop).toHaveBeenCalledOnce();
+    answer(false);
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 31, bpm: 120 });
+    expect(screen.queryByRole('button', { name: /^(Play|Pause)$/ })).toBeNull();
+    await user.keyboard(' {ArrowDown}{ArrowDown}');
+    await settle();
+    expect(engine.play).toHaveBeenCalledOnce();
+    await user.click(step('Close'));
+    expect(step('Routines')).toHaveFocus();
+    expect(bpm()).toHaveTextContent('120');
+    await user.keyboard('{ArrowUp}');
+    expect(bpm()).toHaveTextContent('125');
+    expect(logged()).toHaveLength(1);
+  });
+
   it('waits for the next account settings before opening a new player', async () => {
     const Wrapper = wrapperFor(testQueryClient());
     const page = (id: string) => (
