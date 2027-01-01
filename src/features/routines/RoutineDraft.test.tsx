@@ -17,7 +17,6 @@ const click: Omit<RoutineStep, 'id'> = {
 
 function setup() {
   const onStart = vi.fn();
-  const onClose = vi.fn();
   const changed = vi.fn<(steps: RoutineStep[]) => void>();
   function Draft({ current = click, locked = false }) {
     const [steps, setSteps] = useState<RoutineStep[]>([]);
@@ -30,7 +29,6 @@ function setup() {
           setSteps(next);
         }}
         onStart={onStart}
-        onClose={onClose}
         startDisabled={locked}
       />
     );
@@ -40,7 +38,6 @@ function setup() {
     user: userEvent.setup(),
     steps: () => changed.mock.calls.at(-1)?.[0] ?? [],
     onStart,
-    onClose,
     update: (current: typeof click, locked = false) =>
       rerender(<Draft current={current} locked={locked} />),
   };
@@ -50,8 +47,8 @@ const button = (name: string) => screen.getByRole('button', { name });
 const row = (index: number) => within(screen.getAllByRole('listitem')[index]!);
 
 it('keeps the visit temporary, accepts an unnamed setup and gates Start until ready', async () => {
-  const { user, onStart, onClose, steps, update } = setup();
-  expect(screen.getByRole('region', { name: 'Routine draft' })).toHaveFocus();
+  const { user, onStart, steps, update } = setup();
+  expect(screen.getByRole('region', { name: 'Routine draft' })).toBeVisible();
   expect(screen.getByText(/this visit/i)).toBeVisible();
   await user.click(button('Start'));
   expect(onStart).not.toHaveBeenCalled();
@@ -64,8 +61,6 @@ it('keeps the visit temporary, accepts an unnamed setup and gates Start until re
   update(unnamed);
   await user.click(button('Start'));
   expect(onStart).toHaveBeenCalledOnce();
-  await user.click(button('Close'));
-  expect(onClose).toHaveBeenCalledOnce();
 });
 
 it('preserves occurrence IDs, cues and duration through repeat, reorder and removal', async () => {

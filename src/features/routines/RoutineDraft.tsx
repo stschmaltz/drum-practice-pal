@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/icons';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import {
@@ -25,7 +25,6 @@ interface Props {
   onChange: (steps: RoutineStep[]) => void;
   onStart: () => void;
   startDisabled?: boolean;
-  onClose: () => void;
   saveControls?: ReactNode;
 }
 
@@ -47,7 +46,6 @@ export function RoutineDraft({
   onChange,
   onStart,
   startDisabled,
-  onClose,
   saveControls,
 }: Props) {
   const draft = useRef<HTMLElement>(null);
@@ -55,7 +53,6 @@ export function RoutineDraft({
   const [choosing, setChoosing] = useState(false);
   const songs = useRef<HTMLButtonElement>(null);
   const focusWhenReady = useFocusWhenReady();
-  useLayoutEffect(() => draft.current?.focus(), []);
   const canStart = steps.length > 0 && !startDisabled;
 
   // Announce the new position without opening the phone keyboard or landing on Remove.
@@ -90,14 +87,17 @@ export function RoutineDraft({
       ref={draft}
       aria-label="Routine draft"
       tabIndex={-1}
-      className={`${cardClass} ${focusRing} min-w-0 space-y-2 p-2 text-sm`}
+      className={`${cardClass} ${focusRing} min-w-0 space-y-3 p-3 sm:p-5`}
     >
-      <p className="text-ink-soft">Unsaved changes last for this visit only.</p>
-      <p className="wrap-anywhere">
+      <h2 className="text-lg font-bold">Build a routine</h2>
+      <p className="text-sm text-ink-soft">
+        Close to change the click or backing. Unsaved changes last for this visit only.
+      </p>
+      <p className="text-sm wrap-anywhere">
         Current · {setupLabel(current)}
         {current.suggestedBpm !== null && ` · ${current.suggestedBpm} BPM`}
       </p>
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-2 text-sm [&>button]:grow [&>button]:px-2">
         <button
           type="button"
           ref={add}
@@ -125,9 +125,6 @@ export function RoutineDraft({
         >
           Start
         </button>
-        <button type="button" className={`${quietButtonClass} ml-auto`} onClick={onClose}>
-          Close
-        </button>
       </div>
       {saveControls}
       {choosing && (
@@ -154,9 +151,9 @@ export function RoutineDraft({
           }}
         />
       )}
-      <ol className="divide-y divide-line">
+      <ol className="space-y-1">
         {steps.map((step, index) => (
-          <li key={step.id} className="space-y-1 py-2 last:pb-0">
+          <li key={step.id} className="space-y-2 border-t border-line py-3 last:pb-0">
             <div className="flex items-center gap-1">
               <h3 tabIndex={-1} className={`${focusRing} mr-auto font-semibold wrap-anywhere`}>
                 {index + 1}. {setupLabel(step)}
@@ -228,7 +225,7 @@ function StepFields({
             : durations
         }
         value={step.minutes ?? 0}
-        className="flex-wrap"
+        className="flex-wrap text-sm"
         optionClassName="min-w-touch px-0! last:min-w-16"
         onChange={(minutes) => update({ minutes: minutes || null })}
       />

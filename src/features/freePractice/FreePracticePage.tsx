@@ -36,6 +36,8 @@ export function FreePracticePage() {
 function AccountPractice() {
   const settings = useSettings();
   const { state } = useLocation() as { state: unknown };
+  const openRoutines =
+    !!state && typeof state === 'object' && 'openRoutines' in state && state.openRoutines === true;
   const [reviewPractice] = useState(() =>
     state &&
     typeof state === 'object' &&
@@ -53,14 +55,15 @@ function AccountPractice() {
 
   return (
     <div
-      className={`flex w-full flex-1 flex-col md:mx-auto md:max-w-xl short:max-w-none ${stackGapClass}`}
+      className={`flex w-full flex-1 flex-col md:mx-auto md:max-w-xl md:has-[[data-routine-workspace]]:max-w-5xl xl:has-[[data-routine-run]]:max-w-5xl short:max-w-none ${stackGapClass}`}
     >
-      {/* Without height to spare the heading is left to screen readers: the nav says where this is. */}
-      <h1 className="sr-only text-2xl font-bold tracking-tight tall:not-sr-only md:text-3xl">
-        Free practice
-      </h1>
       {waiting ? (
-        <LoadingLine>Loading the metronome…</LoadingLine>
+        <>
+          <h1 className="sr-only text-2xl font-bold tracking-tight tall:not-sr-only md:text-3xl">
+            {openRoutines ? 'Routines' : 'Free practice'}
+          </h1>
+          <LoadingLine>{openRoutines ? 'Loading routines…' : 'Loading the metronome…'}</LoadingLine>
+        </>
       ) : (
         <>
           {settings.isLoadingError && (
@@ -70,6 +73,7 @@ function AccountPractice() {
             </p>
           )}
           <MetronomePanel
+            openRoutines={openRoutines}
             reviewPractice={reviewPractice}
             initialOptions={
               settings.data ? playerOptionsFromSettings(settings.data) : DEFAULT_PLAYER_OPTIONS

@@ -31,7 +31,7 @@ A version 1 plan is one UTF-8 JSON file. A coach can prepare it without signing 
 
 ## Match the music before playing
 
-Open **Free practice → Routines → Import**, pick the file, then check the order, timings and cues. Select the routines you want. Match the materials to your own library. Check the source and bars when two titles are alike. Save makes new copies. You can leave a slot unmatched and replace or skip it later. A preview can be cancelled without saving.
+Open **Songs → Routines → Import** or **Free practice → Routines → Import**, pick the file, then check the order, timings and cues. Select the routines you want. Match the materials to your own library. With a long plan, expand individual sessions to see their steps and jump to materials to match repeated items once. Check the source and bars when two titles are alike. Save makes new copies. You can leave a slot unmatched and replace or skip it later. A preview can be cancelled without saving.
 
 Reuse a `targetKey` such as `one-pedal` across a baseline and a retest. They may have different labels, cues and durations. Match that key once for the whole file. Each repeated step still has its own place in the routine. A cue like “Solo, use track 11” stays text. To match an item in the preview, give it a step.
 

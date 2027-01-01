@@ -57,7 +57,7 @@ it('finds a session in a month, previews its full order and starts the chosen da
   await user.type(search, '  SESSION 16 ');
   expect(screen.getByRole('listitem')).toHaveTextContent('Session 16');
   const start = screen.getByRole('button', { name: 'Session 16' });
-  expect(start).toHaveAccessibleDescription('3 steps · 15 min · 1 untimed');
+  expect(start).toHaveAccessibleDescription('3 steps · 15 min · 1 untimed · 1 unavailable');
   expect(screen.queryByText('Keep time')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Steps in Session 16' }));
   const outline = screen.getByRole('list', { name: 'Steps in Session 16' });
@@ -125,4 +125,20 @@ it('starts at the chosen occurrence and respects the same lock on every entry po
   view.rerender(<SavedRoutineList {...props} />);
   await user.click(step);
   expect(props.onStart).toHaveBeenCalledExactlyOnceWith(month[7], 1);
+});
+
+it('finds an exercise by its step name even if the routine name is unrelated', async () => {
+  const { props, view, user } = setup();
+  const extra = session(17);
+  view.rerender(
+    <SavedRoutineList
+      {...props}
+      plans={[...month, { ...extra, steps: [{ ...extra.steps[0]!, label: 'Slow shuffle' }] }]}
+    />,
+  );
+  await user.type(screen.getByRole('searchbox'), 'shuffle');
+  expect(screen.getByRole('button', { name: 'Session 17' })).toHaveAccessibleDescription(
+    '1 step · 5 min',
+  );
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
 });

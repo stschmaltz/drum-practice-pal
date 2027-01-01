@@ -4,6 +4,10 @@ Read this before designing a feature, writing a unit into `docs/plan.md`, or bui
 
 Where each claim here comes from (Shane's words, something seen in use, published research, or an agent's guess), what the app sits beside, and the bets not yet tested are in `docs/product-evidence.md`. A claim with no evidence there is a guess, and is marked as one.
 
+## The whole sitting
+
+Judge the path from opening the app to choosing a prepared session, playing, pausing, returning and deciding what to repeat. With a month of work loaded, can the drummer see what to press and what to play from the kit? Compare the view before and after, including what the screen makes the drummer read, decide, type or scroll past. Passing each feature in isolation left that question open for Shane on 2027-01-01.
+
 ## What the app is for
 
 **In one line:** the music stand that remembers. It holds the chart, gets the drummer playing in a few taps, keeps their place and their tempo, and shows that the practice is working.

@@ -135,7 +135,6 @@ function openDraft() {
         }}
         onChange={setSteps}
         onStart={() => save(steps)}
-        onClose={() => {}}
       />
     );
   }

@@ -1,9 +1,16 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { Icon } from '@/components/icons';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState, LoadingLine } from '@/components/StatusMessages';
-import { inputClass, labelClass, linkClass, sectionHeadingClass } from '@/components/styles';
+import {
+  buttonClass,
+  inputClass,
+  labelClass,
+  linkClass,
+  sectionHeadingClass,
+} from '@/components/styles';
 import { songMastery, type Mastery } from '@/features/loops/mastery';
 import { usePracticeLoops } from '@/features/loops/useLoops';
 import { StreakBadge } from '@/features/stats/StreakBadge';
@@ -52,6 +59,20 @@ export function LibraryPage() {
         <PageHeader title="Songs" />
         <StreakBadge />
       </div>
+      <Link
+        to={FREE_PRACTICE_PATH}
+        state={{ openRoutines: true }}
+        className={`${buttonClass} justify-start! gap-3! py-3! text-left`}
+      >
+        <Icon name="calendar" className="size-6 text-brand" />
+        <span className="flex-1">
+          <span className="block font-bold">Routines</span>
+          <span className="block text-sm font-normal text-ink-soft">
+            Start a session or import a plan
+          </span>
+        </span>
+        <Icon name="chevronDown" className="size-5 -rotate-90" />
+      </Link>
       <UploadPanel compact={!knownEmpty}>
         {waitsForNetwork(songs) ? (
           <EmptyState icon="offline">

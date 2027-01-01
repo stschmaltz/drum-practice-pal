@@ -48,9 +48,11 @@ export function SongRoutine({ children }: { children: ReactNode }) {
   const compact = clock?.running && clock.inJamBar && !replacing;
   const source = clock?.label ?? step.label;
   const original = steps[index];
-  // Keep an authored block title when choosing another source for this pass.
+  // A saved cue can name a task independently of its chart. Drafts follow live renames.
   const replacement = visit.replacement && visit.replacement !== original;
-  const title = replacement && original ? original.label : source;
+  const title =
+    (visit.saved || visit.draftEdit || replacement) && original ? original.label : source;
+  const compactTitle = title === source ? title : title + ' · ' + source;
   const timer = (
     <StepTime
       run={{ step, startMs }}
@@ -70,8 +72,8 @@ export function SongRoutine({ children }: { children: ReactNode }) {
     >
       {compact ? (
         <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-          <h2 title={source} className={step.cue ? 'sr-only' : 'truncate'}>
-            {index + 1}/{steps.length} · {source}
+          <h2 title={compactTitle} className={step.cue ? 'sr-only' : 'truncate'}>
+            {index + 1}/{steps.length} · {compactTitle}
           </h2>
           <StepCue step={step} compact />
           {timer}

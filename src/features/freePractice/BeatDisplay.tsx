@@ -1,3 +1,5 @@
+import { Icon } from '@/components/icons';
+
 /**
  * Where the click is in its bar (Unit 23): the beat's number, large enough to
  * read from the throne, over a mark per beat of the bar with the current one
@@ -27,11 +29,17 @@ export function BeatDisplay({
       data-beat={beat ?? ''}
     >
       <p
-        className={`text-beat font-extrabold tabular-nums ${beat === 1 ? 'text-brand' : 'text-ink'}`}
+        className={`relative text-beat font-extrabold tabular-nums ${beat === 1 ? 'text-brand' : 'text-ink'}`}
         data-testid="beat-number"
       >
         {/* A no-break space keeps the line's height while nothing sounds. */}
         {beat ?? ' '}
+        {beat === null && (
+          <Icon
+            name="metronome"
+            className="absolute top-1/2 left-1/2 size-[1em] max-h-20 max-w-20 -translate-1/2 text-field-line"
+          />
+        )}
       </p>
       <ol className="flex items-center justify-center gap-3">
         {Array.from({ length: beatsPerBar }, (_, index) => {

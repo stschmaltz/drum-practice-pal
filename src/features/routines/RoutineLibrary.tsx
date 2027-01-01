@@ -72,7 +72,7 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
     );
   return (
     <div className={`${cardClass} flex flex-wrap items-center gap-2 p-3 text-sm`}>
-      <div className="mr-auto min-w-0 basis-48 grow wrap-anywhere">
+      <div className="mr-auto min-w-0 basis-full grow wrap-anywhere sm:basis-48">
         <p className="text-base font-semibold">{saved.name}</p>
         <p className="text-ink-soft">
           Step {index + 1} of {saved.steps.length} · {saved.steps[index]?.label}

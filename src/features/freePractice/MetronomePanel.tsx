@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { buttonClass } from '@/components/styles';
+import { Icon } from '@/components/icons';
+import { buttonClass, focusRing } from '@/components/styles';
 import { RoutineLibrary, ResumeRoutine } from '@/features/routines/RoutineLibrary';
 import { RIFF_TITLE } from '@/features/routines/riff';
 import { RoutineRunner } from '@/features/routines/RoutineRunner';
@@ -13,6 +14,7 @@ import { isRunning } from '@/features/player/PlayerService';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useAllSessions, useGroovesReady } from '@/features/practice/useSessions';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
+import { useOnline } from '@/lib/network';
 import { useToday } from '@/features/stats/useToday';
 import { NOTHING_SAID, saying } from '@/lib/announcement';
 import { practiceRows, recentPractices } from './freePractices';
@@ -59,10 +61,13 @@ import { useIdleStop } from './useIdleStop';
 export function MetronomePanel({
   initialOptions,
   reviewPractice,
+  openRoutines,
 }: {
   initialOptions: PlayerOptions;
   reviewPractice?: string;
+  openRoutines?: boolean;
 }) {
+  const online = useOnline();
   const sessions = useAllSessions();
   const practices = useFreePractices();
   const queued = useQueuedPractices();
@@ -105,6 +110,7 @@ export function MetronomePanel({
   });
 
   const routine = useRoutine({
+    initialEditing: openRoutines,
     player,
     tracker,
     currentPracticeId: active?.id ?? null,
@@ -120,7 +126,11 @@ export function MetronomePanel({
       setIdlePaused(false);
     },
   });
-  const { run } = routine;
+  const { run, editing } = routine;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (editing) heading.current?.focus();
+  }, [editing]);
   const controls = useRef<HTMLDivElement>(null);
   const blocked = !!run && !run.prepared;
   const running = isRunning(snapshot.status);
@@ -186,6 +196,7 @@ export function MetronomePanel({
     setAnnouncement((last) => saying(last, on ? 'Metronome on' : 'Metronome off'));
   }
   const shortcuts = useFreePracticeShortcuts({
+    disabled: editing,
     togglePlay,
     stepTempo,
     toggleMetronome: groove ? toggleMetronome : undefined,
@@ -230,11 +241,12 @@ export function MetronomePanel({
   const trigger = !routine.editing && (
     <>
       <button
-        className={`${buttonClass} px-1! text-sm`}
+        className={`${buttonClass} px-1! text-sm tall:flex-1 tall:gap-2 tall:text-base`}
         type="button"
         ref={routine.trigger}
         onClick={() => routine.setEditing(true)}
       >
+        <Icon name="calendar" className="hidden size-5 text-brand tall:block" />
         Routines
       </button>
       <button
@@ -242,140 +254,184 @@ export function MetronomePanel({
         ref={routine.riffTrigger}
         aria-disabled={!routine.canStartRiff}
         onClick={routine.startRiff}
-        className={`${buttonClass} mr-auto px-1! py-0! text-sm leading-tight max-sm:max-w-22 short:max-w-20 short:px-0!`}
+        className={`${buttonClass} mr-auto px-1! py-0! text-sm leading-tight max-sm:not-tall:max-w-22 tall:flex-[1.4] tall:text-base short:max-w-20 short:px-0!`}
       >
+        <Icon name="music" className="hidden size-5 text-brand tall:block" />
         {RIFF_TITLE}
       </button>
     </>
   );
   return (
-    <section
-      aria-label="Metronome"
-      className={`flex flex-1 flex-col ${stackGapClass} short:grid short:flex-none short:grid-cols-2 short:items-center short:gap-x-6 short:gap-y-0.5`}
-    >
-      <div className="short:col-start-1 short:row-start-1">
-        {run ? (
-          <RoutineRunner
-            routine={routine}
-            controls={controls}
-            run={run}
-            eligibleMs={tracker.eligibleMs}
-            ready={ready}
-            bpm={bpm}
-            name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
-            running={running}
+    <>
+      {editing ? (
+        running && (
+          <button type="button" className={buttonClass} onClick={togglePlay}>
+            Pause
+          </button>
+        )
+      ) : (
+        <h1
+          className={`sr-only text-2xl font-bold tracking-tight md:text-3xl ${run || !online ? '' : 'tall:not-sr-only'}`}
+        >
+          Free practice
+        </h1>
+      )}
+      <section
+        data-routine-run={!!run || undefined}
+        data-routine-workspace={editing || undefined}
+        aria-label={editing ? 'Routine workspace' : 'Metronome'}
+        className={`flex flex-1 flex-col ${stackGapClass} ${editing ? '' : 'short:grid'} short:flex-none short:grid-cols-2 ${editing ? '' : 'short:items-center'} short:gap-x-6 short:gap-y-0.5 ${run ? 'xl:tall:grid xl:tall:flex-none xl:tall:grid-cols-2 xl:tall:gap-x-8 xl:tall:gap-y-4' : ''}`}
+      >
+        <div className="short:col-start-1 short:row-start-1 xl:tall:row-span-4">
+          {run ? (
+            <RoutineRunner
+              routine={routine}
+              controls={controls}
+              run={run}
+              eligibleMs={tracker.eligibleMs}
+              ready={ready}
+              bpm={bpm}
+              name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
+              running={running}
+            />
+          ) : editing ? null : practices.data ? (
+            <PracticePicker list={list} active={active} choose={choose} routines={trigger} />
+          ) : (
+            trigger
+          )}
+          {!run && !routine.editing && <ResumeRoutine routine={routine} />}
+          {routine.editing && (
+            <RoutineLibrary
+              header={
+                <div className="flex items-center gap-3 pb-3">
+                  <h1
+                    ref={heading}
+                    tabIndex={-1}
+                    className={`${focusRing} mr-auto text-2xl font-bold tracking-tight md:text-3xl`}
+                  >
+                    Routines
+                  </h1>
+                  <button
+                    type="button"
+                    className={buttonClass}
+                    disabled={routine.library.busy}
+                    onClick={routine.close}
+                  >
+                    <Icon name="close" />
+                    Close
+                  </button>
+                </div>
+              }
+              routine={routine}
+              current={{
+                practiceId: active?.id ?? null,
+                label: active?.name ?? 'Just practising',
+                meter,
+                grooveKey: groove?.key ?? null,
+                suggestedBpm: groove ? null : bpm,
+                minutes: null,
+                cue: '',
+              }}
+            />
+          )}
+          {practices.isLoadingError && (
+            <LoadErrorAlert compact onRetry={() => void practices.refetch()}>
+              Couldn't load practices.
+            </LoadErrorAlert>
+          )}
+        </div>
+        {/* Retain the score refs across preparation without exposing a second set of controls. */}
+        <div hidden={editing} className={editing ? undefined : 'contents'}>
+          {/* At the top: the controls below stay in reach (freeLayout.ts). */}
+          <StatusRows
+            className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none tall:grid-rows-[auto_auto_auto]! xl:tall:col-start-2 xl:tall:row-start-4' : ''}`}
+            today={today}
+            uncounted={uncounted}
+            withBand={!!groove}
+            idlePaused={idlePaused && !running}
+            tracker={tracker}
+            announcement={announcement}
           />
-        ) : practices.data ? (
-          <PracticePicker list={list} active={active} choose={choose} routines={trigger} />
-        ) : (
-          trigger
-        )}
-        {!run && !routine.editing && <ResumeRoutine routine={routine} />}
-        {routine.editing && (
-          <RoutineLibrary
-            routine={routine}
-            current={{
-              practiceId: active?.id ?? null,
-              label: active?.name ?? 'Just practising',
-              meter,
-              grooveKey: groove?.key ?? null,
-              suggestedBpm: groove ? null : bpm,
-              minutes: null,
-              cue: '',
-            }}
-          />
-        )}
-        {practices.isLoadingError && (
-          <LoadErrorAlert compact onRetry={() => void practices.refetch()}>
-            Couldn't load practices.
-          </LoadErrorAlert>
-        )}
-      </div>
-      {/* At the top: the controls below stay in reach (freeLayout.ts). */}
-      <StatusRows
-        className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none' : ''}`}
-        today={today}
-        uncounted={uncounted}
-        withBand={!!groove}
-        idlePaused={idlePaused && !running}
-        tracker={tracker}
-        announcement={announcement}
-      />
 
-      {/* What the window has to spare goes above the beat, so it and the controls under it sit
+          {/* What the window has to spare goes above the beat, so it and the controls under it sit
           at the window's foot: the app's banner, when it comes, takes its room from here. */}
-      <div
-        className={`flex min-w-0 flex-1 flex-col items-center justify-end gap-2 short:col-start-1 short:row-start-2 ${run ? 'order-2 short:order-none' : ''}`}
-      >
-        {snapshot.status === 'error' && snapshot.error && (
-          <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
-        )}
-        <PracticeScore
-          scrollRef={scrollRef}
-          scoreRef={scoreRef}
-          snapshot={snapshot}
-          visible={!!groove && !blocked}
-        />
-        {blocked ? null : groove ? (
-          <p className="text-center text-sm text-ink-soft">
-            {groove.name} · {groove.bars} bars · {beatUnit === 8 ? 'Eighth' : 'Quarter'} note click
-          </p>
-        ) : (
-          <BeatDisplay beatsPerBar={beatsPerBar} beat={beat} />
-        )}
-      </div>
+          <div
+            className={`flex min-w-0 flex-1 flex-col items-center justify-end gap-2 short:col-start-1 short:row-start-2 ${run ? 'order-2 short:order-none tall:justify-center xl:tall:col-start-2 xl:tall:row-start-1' : ''}`}
+          >
+            {snapshot.status === 'error' && snapshot.error && (
+              <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
+            )}
+            <PracticeScore
+              scrollRef={scrollRef}
+              scoreRef={scoreRef}
+              snapshot={snapshot}
+              visible={!!groove && !blocked}
+            />
+            {blocked ? null : groove ? (
+              <p className="text-center text-sm text-ink-soft">
+                {groove.name} · {groove.bars} bars · {beatUnit === 8 ? 'Eighth' : 'Quarter'} note
+                click
+              </p>
+            ) : (
+              <BeatDisplay beatsPerBar={beatsPerBar} beat={beat} />
+            )}
+          </div>
 
-      {!run && (
-        <MeterChoice
-          className="short:col-span-2 short:row-start-3"
-          meter={meter}
-          disabled={optionsOff || !!groove}
-          fixed={!!groove}
-          onChange={(next) =>
-            changeSetting((current) => (current.groove ? current : { ...current, meter: next }))
-          }
-        />
-      )}
+          {!run && (
+            <MeterChoice
+              className="short:col-span-2 short:row-start-3"
+              meter={meter}
+              disabled={optionsOff || !!groove}
+              fixed={!!groove}
+              onChange={(next) =>
+                changeSetting((current) => (current.groove ? current : { ...current, meter: next }))
+              }
+            />
+          )}
 
-      <div
-        ref={controls}
-        className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-span-2 short:row-start-1`}
-      >
-        {!blocked && (
-          <BpmStepper groove={groove} bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
-        )}
-        {!run && active && <PracticeHistory key={active.id} rows={history} />}
-        <TapAndPlay
-          player={player}
-          snapshot={snapshot}
-          tapDisabled={optionsOff}
-          fixed={!!run}
-          blocked={blocked}
-          groove={groove}
-          ready={ready}
-          onBacking={chooseBacking}
-          onTap={tap}
-          onTogglePlay={togglePlay}
-          onOpenShortcuts={shortcuts.openHelp}
-        />
-      </div>
+          <div
+            ref={controls}
+            className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-span-2 short:row-start-1 xl:tall:col-start-2 xl:tall:row-start-2`}
+          >
+            {!blocked && (
+              <BpmStepper groove={groove} bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
+            )}
+            {!run && active && <PracticeHistory key={active.id} rows={history} />}
+            {!(blocked && run?.step.unavailable) && (
+              <TapAndPlay
+                player={player}
+                snapshot={snapshot}
+                tapDisabled={optionsOff}
+                fixed={!!run}
+                blocked={blocked}
+                groove={groove}
+                ready={ready}
+                onBacking={chooseBacking}
+                onTap={tap}
+                onTogglePlay={togglePlay}
+                onOpenShortcuts={shortcuts.openHelp}
+              />
+            )}
+          </div>
 
-      {!blocked && (
-        <VolumeAndSounds
-          className="order-4 short:col-span-2 short:row-start-4 short:order-none"
-          player={player}
-          snapshot={snapshot}
-          disabled={optionsOff}
-          groove={groove}
-        />
-      )}
+          {!blocked && (
+            <VolumeAndSounds
+              className="order-4 short:col-span-2 short:row-start-4 short:order-none xl:tall:col-start-2 xl:tall:row-start-3"
+              player={player}
+              snapshot={snapshot}
+              disabled={optionsOff}
+              groove={groove}
+            />
+          )}
 
-      <ShortcutOverlay
-        open={shortcuts.helpOpen}
-        onClose={shortcuts.closeHelp}
-        entries={groove && !blocked ? BACKING_SHORTCUTS : FREE_PRACTICE_SHORTCUTS}
-        note={FREE_PRACTICE_SHORTCUTS_NOTE}
-      />
-    </section>
+          <ShortcutOverlay
+            open={shortcuts.helpOpen}
+            onClose={shortcuts.closeHelp}
+            entries={groove && !blocked ? BACKING_SHORTCUTS : FREE_PRACTICE_SHORTCUTS}
+            note={FREE_PRACTICE_SHORTCUTS_NOTE}
+          />
+        </div>
+      </section>
+    </>
   );
 }

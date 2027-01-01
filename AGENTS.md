@@ -585,6 +585,10 @@ Every change to this repo ships the way `/unit` (`.claude/commands/unit.md`) shi
 
 Never push a commit you didn't make without saying so first.
 
+## Whole-session QA
+
+For a change to a practice flow, review the connected screens at kit distance, including the way in and the return. Inspect the actual screenshots at each size. Use realistic volumes (a synthetic 16-session, 80-step month for plans), count taps, scrolling and repeated decisions, and compare with the previous screens. Treat unclear hierarchy and unnecessary work as QA findings even if the interaction tests pass. Never publish a personal plan or its screenshots.
+
 ## Stage workflow
 
 A change runs only the stages its size needs (Shane, 2026-12-07, after Unit 23 took nine agent sessions: "You can't be spending this many hours on every feature"). The orchestrator picks the size before it starts and says which and why in one line; `.claude/commands/unit.md` has the steps.

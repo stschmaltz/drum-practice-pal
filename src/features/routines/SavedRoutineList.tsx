@@ -52,7 +52,7 @@ export function SavedRoutineList(props: Props) {
           <input
             type="search"
             aria-label="Search routines"
-            placeholder="Search routines"
+            placeholder="Search routines or exercises"
             autoComplete="off"
             className={`${inputClass} w-full sm:w-64`}
             disabled={!!deletion.plan}
@@ -98,6 +98,7 @@ function SavedRoutineRow({
 }: Props & { plan: SavedRoutine; hint?: string }) {
   const [expanded, setExpanded] = useState(false);
   const description = hint ? `routine-detail-${plan.id}` : undefined;
+  const unavailable = plan.steps.filter((step) => step.unavailable).length;
   const summary = `routine-summary-${plan.id}`;
   const disabledAt = (index: number) => !!deletion.plan || !canStart(plan, index);
   const disabled = !writable || hasDraft || !!deletion.plan;
@@ -129,7 +130,10 @@ function SavedRoutineRow({
           aria-describedby={description}
           onClick={() => setExpanded(!expanded)}
         >
-          <span id={summary}>{planSummary(plan.steps)}</span>
+          <span id={summary} className="text-left">
+            {planSummary(plan.steps)}
+            {unavailable > 0 && <span className="text-ink-soft"> · {unavailable} unavailable</span>}
+          </span>
           <Icon name={expanded ? 'chevronUp' : 'chevronDown'} className="size-4" />
         </button>
         <OverflowMenu

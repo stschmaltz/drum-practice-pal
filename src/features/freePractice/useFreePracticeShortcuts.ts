@@ -19,6 +19,7 @@ export const BACKING_SHORTCUTS: readonly ShortcutHelpEntry[] = [
 export const FREE_PRACTICE_SHORTCUTS_NOTE = 'Keys do nothing while you type in a field.';
 
 interface FreePracticeShortcutInputs {
+  disabled?: boolean;
   /** Space: the page's own Play/Pause, which asks its gate itself. */
   togglePlay: () => void;
   toggleMetronome?: () => void;
@@ -35,6 +36,7 @@ interface FreePracticeShortcutInputs {
  * inside the key press, so Space can start audio on iOS.
  */
 export function useFreePracticeShortcuts({
+  disabled,
   togglePlay,
   stepTempo,
   toggleMetronome,
@@ -50,6 +52,7 @@ export function useFreePracticeShortcuts({
   });
 
   useEffect(() => {
+    if (disabled) return;
     // Space's keyup on a button presses it in some browsers even when its keydown was taken.
     const spaceKeyup = createSpaceKeyupGuard();
 
@@ -90,7 +93,7 @@ export function useFreePracticeShortcuts({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', spaceKeyup.keyup);
     };
-  }, []);
+  }, [disabled]);
 
   return { helpOpen, openHelp, closeHelp };
 }
