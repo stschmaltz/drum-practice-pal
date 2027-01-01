@@ -169,6 +169,8 @@ export type PlayerEvents = {
   finished: undefined;
   /** The user tapped a bar in the score. Jam mode seeks there; nothing happens by itself. */
   barTapped: { barNumber: number };
+  /** `seekToBar` moved playback, for whatever reason: a tap, a key, a loop opened. */
+  barSought: { barNumber: number };
   /**
    * The score has been drawn, or drawn again (a new width, a change of
    * layout): every bar may be somewhere else, and `barRectInWindow` answers
@@ -459,6 +461,7 @@ export class PlayerService {
     this.pendingSeek = bar ? { bar, until: Date.now() + SEEK_SETTLE_MS } : null;
     // Shown at once: while paused, alphaTab's position echo arrives a moment later from its worker.
     this.moveToBar(barNumber);
+    this.events.emit('barSought', { barNumber });
     if (recount && !this.beginCountIn(barNumber)) this.startEngine();
     return true;
   }

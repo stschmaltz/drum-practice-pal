@@ -1270,7 +1270,7 @@ Part of Shane's free practice request (2026-12-06): "with this metronome I'd lov
 
 - Offer First listen from the song overview without showing the score first. Start paused at bar one. Before Play, show the source, tempo, count-in and Reveal. Until Reveal, keep notation, cursor, sections and bar hints out of view and the accessibility tree. Gate seek, edit, mixer and shortcut paths that could expose the part.
 - Verify a loaded tab with a drum track and a playable backing track. Mute the kit before the first sample. Respect individually muted tracks. If nothing would sound, explain and offer normal playback by choice. No silent substitution for a waiting, failed or unavailable source.
-- Reveal pauses, shows the current bar and offers a replay with drums. Let the drummer reveal immediately or after the ending. Restore the prior mix and settings on exit, including Drums only and Mute all. An incompatible starting mix offers an explicit temporary backing mix or cancel. Do not silently unmute tracks. Never write the temporary override to preferences.
+- Reveal pauses, shows the current bar and offers a replay with drums. The replay starts two bars before the bar revealed, or the last one chosen on the score or with a key, so the cue that announces a change is heard (never before bar 1). It says where it starts, and it stays for another go at the same bar. Let the drummer reveal immediately or after the ending. Restore the prior mix and settings on exit, including Drums only and Mute all. An incompatible starting mix offers an explicit temporary backing mix or cancel. Do not silently unmute tracks. Never write the temporary override to preferences.
 - Ordinary whole-tab time counts once under Unit 21. Opening, counting in, revealing and returning add no time by themselves.
 
 **Walk-throughs from Songs**
@@ -1279,7 +1279,7 @@ Part of Shane's free practice request (2026-12-06): "with this metronome I'd lov
 - Drum-only file. Song (1), normal Play screen (2), Play (3). Explain why First listen needs a band.
 - Offline with a cached multitrack tab. Same three taps. A missing file offers another song. Free practice (1), Play (2) still works without a library.
 
-**Decided by the agent.** Explicit reveal over an automatic reveal at the end (principle 2). Defer video challenges because a recording can expose the part and the player cannot remove its drums. No automatic scores.
+**Decided by the agent.** Explicit reveal over an automatic reveal at the end (principle 2). Playing on past a change doesn't move the replay (the drummer's plan, principle 2). Defer video challenges because a recording can expose the part and the player cannot remove its drums. No automatic scores.
 
 **Open questions for Shane.** None blocking.
 

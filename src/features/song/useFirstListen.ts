@@ -4,7 +4,7 @@ import {
   type PlayerService,
   type PlayerSnapshot,
 } from '@/features/player/PlayerService';
-import { isBacking, listenGate } from './firstListen';
+import { isBacking, listenGate, replayLeadIn, replayStart } from './firstListen';
 
 function restoreMix(player: PlayerService, prior: PlayerSnapshot) {
   // The kit last: every percussion track shares one synth channel, and the last mute sent to it
@@ -20,6 +20,8 @@ function restoreMix(player: PlayerService, prior: PlayerSnapshot) {
 /** One visit, one engine. The pause, mix and replay changes all run inside the gesture. */
 export function useFirstListen(requested: boolean, player: PlayerService | null) {
   const [hidden, setHidden] = useState(requested);
+  const [revealedBar, setRevealedBar] = useState<number | null>(null);
+  /** The bar a replay leads in to: where Reveal stopped, then the last bar chosen since. */
   const [replayBar, setReplayBar] = useState<number | null>(null);
   const prior = useRef<PlayerSnapshot | null>(null);
   const ended = useRef(false);
@@ -41,12 +43,21 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
   }, [player, hidden]);
 
   useLayoutEffect(() => {
-    if (replayBar === null || !player) return;
+    if (revealedBar === null || !player) return;
     replayButton.current?.focus({ preventScroll: true });
     // The expanded mixer above the revealed bar may fill a phone's entire screen.
     replayButton.current?.scrollIntoView?.({ block: 'center' });
-    return player.showBar(replayBar);
-  }, [player, replayBar]);
+    return player.showBar(revealedBar);
+  }, [player, revealedBar]);
+
+  // A bar tapped on the score or stepped to with a key is the next one to replay. Playing on
+  // isn't a choice, and neither is a loop's own seek, made with its range set.
+  useLayoutEffect(() => {
+    if (revealedBar === null || !player) return;
+    return player.on('barSought', ({ barNumber }) => {
+      if (!player.getSnapshot().range) setReplayBar(barNumber);
+    });
+  }, [player, revealedBar]);
 
   function prepareMix(expectedGate: 'confirm' | 'ready') {
     if (!player || !hidden) return false;
@@ -83,6 +94,7 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
     if (ended.current) player.seekToBar(bar);
     if (prior.current) restoreMix(player, prior.current);
     prior.current = null;
+    setRevealedBar(bar);
     setReplayBar(bar);
     setHidden(false);
   }
@@ -90,22 +102,23 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
   function replay() {
     if (!player || replayBar === null) return false;
     const current = player.getSnapshot();
-    // From the cursor: where Reveal stopped, or the bar chosen on the score since.
-    const bar = current.barNumber ?? replayBar;
-    if (current.status !== 'ready' || current.range || !player.seekToBar(bar)) return false;
+    if (current.status !== 'ready' || current.range) return false;
+    if (!player.seekToBar(replayStart(replayBar))) return false;
+    // The lead-in was sought, not chosen: the next replay is of the same bar.
+    setReplayBar(replayBar);
     // Explicitly requested. Leave every other track's own mute in place.
     player.setDrumsOnly(false);
     player.setDrumsMuted(false);
     player.setAllMuted(false);
     if (!current.songVolume) player.setSongVolume(1);
-    setReplayBar(null);
     player.play();
     return true;
   }
 
   return {
     hidden,
-    replayBar,
+    /** Where a replay would start, in words; null until Reveal. */
+    leadIn: replayBar === null ? null : replayLeadIn(replayBar),
     replayButton,
     replay,
     toggle,
