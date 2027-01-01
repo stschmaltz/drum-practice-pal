@@ -35,6 +35,14 @@ import type { useRoutine } from './useRoutine';
 type Routine = ReturnType<typeof useRoutine>;
 type Props = { routine: Routine };
 
+function CachedPlansNotice() {
+  return (
+    <p role="status" className="text-sm text-ink-soft">
+      Using routines saved on this device while checking for changes.
+    </p>
+  );
+}
+
 export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?: boolean }) {
   const { id } = useSignedInUser();
   const {
@@ -53,9 +61,9 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
       forgetPosition();
     }
   }, [online, id, position, query.data, query.isError, checking, saved, forgetPosition]);
-  if (!position || checking) return null;
+  if (!position || routine.waitingForPlans) return null;
   if (routine.editing && query.isLoadingError) return null;
-  if (online && query.isError)
+  if (online && query.isError && !routine.usingCachedPlans)
     return (
       <LoadErrorAlert compact onRetry={() => void query.refetch()}>
         Couldn’t check the saved routine.
@@ -73,6 +81,7 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
   return (
     <div className={`${cardClass} flex flex-wrap items-center gap-2 p-3 text-sm`}>
       <div className="mr-auto min-w-0 basis-full grow wrap-anywhere sm:basis-48">
+        {!routine.editing && routine.usingCachedPlans && <CachedPlansNotice />}
         <p className="text-base font-semibold">{saved.name}</p>
         <p className="text-ink-soft">
           Step {index + 1} of {saved.steps.length} · {saved.steps[index]?.label}
@@ -407,6 +416,7 @@ export function RoutineLibrary({
     >
       <fieldset ref={fieldset} disabled={locked} className="min-w-0 space-y-5">
         {notices}
+        {routine.usingCachedPlans && <CachedPlansNotice />}
         <ResumeRoutine routine={routine} disabled={!!deleting || locked} />
         {showDraft && (
           // A late list response must not close the song picker after Add song.

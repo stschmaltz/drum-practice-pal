@@ -5,6 +5,7 @@ import { useOnline } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
 import { useSignedInUser } from '@/lib/auth';
 import type { PlayerService } from '@/features/player/PlayerService';
+import { useGaveUpWaiting } from '@/features/song/useGaveUpWaiting';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
 import { freeSessionFromRecord, type FreeSession } from '@/features/practice/freeSessions';
 import { isFreeSessionRecord } from '@/features/practice/sessionTracker';
@@ -108,6 +109,11 @@ export function useRoutine({
   const [position, setPosition] = useState(() => positionFor(id));
   const online = useOnline();
   const library = useSavedRoutines(editing || !!position || !!riff);
+  // Prefer recent edits from another device. After the wait, the drummer
+  // can start the local copy while the read continues in the background.
+  const refreshing = online && library.query.isFetching;
+  const usingCachedPlans = useGaveUpWaiting(refreshing && library.query.data?.length ? id : null);
+  const waitingForPlans = refreshing && !usingCachedPlans;
   // Opening the library unmounts the picker that attaches a new name to the sounding session.
   const savingPractice = useIsMutating({ mutationKey: practiceKeys.writes(id) }) > 0;
   const saving = savingPractice || library.busy;
@@ -129,7 +135,7 @@ export function useRoutine({
     setEditor(plan ? { id: plan.id, name: plan.name, revision: plan.revision } : null);
   }
   function canStartSaved(plan: SavedRoutine, index: number) {
-    return !saving && !(online && library.query.isFetching) && !!plan.steps[index];
+    return !saving && !waitingForPlans && !!plan.steps[index];
   }
   function startSaved(plan: SavedRoutine, index: number) {
     if (!canStartSaved(plan, index)) return;
@@ -268,6 +274,8 @@ export function useRoutine({
     edit,
     startSaved,
     canStartSaved,
+    waitingForPlans,
+    usingCachedPlans,
     library,
     position,
     forgetPosition: () => setPosition(null),
