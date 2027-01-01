@@ -63,11 +63,12 @@ A new worktree needs `npm ci` first.
 - Never show text from a URL or an error's own `message`: map known codes to fixed copy (`failureCopy`).
 - Load alphaTab only from lazy routes, always with `core.fontDirectory: '/font/'`, or production builds draw nothing. In alphaTex, put metadata arguments in parentheses (`\ts (3 4)`).
 - Comments say why, not what.
+- To check that a test fails without its code, break the code and put it back by reversing the edit, never with `git checkout` of a folder, which takes other uncommitted work with it.
 - A test that says nothing happened first proves the thing it waited for did.
 
 ## Area guides
 
-Before changing an area, read its guide. Most changes need one or two.
+Before changing an area, read its guide. Most changes need one or two. An older mention of an AGENTS.md section that isn't here ("AGENTS.md, Supabase") means the guide for that area.
 
 - [`docs/agents/supabase.md`](docs/agents/supabase.md): migrations, RLS and grants, keys, scripts that touch data
 - [`docs/agents/app-and-auth.md`](docs/agents/app-and-auth.md): routes, the data hook pattern, how failures are worded, sign-in and sign-out

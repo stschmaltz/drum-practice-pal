@@ -17,9 +17,14 @@ describe('the agent docs', () => {
     expect(Buffer.byteLength(read('AGENTS.md'))).toBeLessThanOrEqual(ALWAYS_LOADED_MAX_BYTES);
   });
 
-  it('imports nothing but AGENTS.md into CLAUDE.md', () => {
-    const imports = read('CLAUDE.md').match(/(?<=^|\s)@\S+/g);
-    expect(imports).toEqual(['@AGENTS.md']);
+  it('imports nothing but AGENTS.md into CLAUDE.md, and nothing into AGENTS.md', () => {
+    // An import is an @path outside code: `@/` in backticks is the alias.
+    const imports = (path: string) =>
+      read(path)
+        .replace(/`[^`]*`/g, '')
+        .match(/(?<=^|\s)@\S+/g);
+    expect(imports('CLAUDE.md')).toEqual(['@AGENTS.md']);
+    expect(imports('AGENTS.md')).toBeNull();
   });
 
   it('lists every area guide in AGENTS.md, and none that is missing', () => {

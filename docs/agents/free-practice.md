@@ -23,7 +23,7 @@ The proof rests on alphaTab posting positions from its audio worklet, never from
 
 ## Layout
 
-- The page is one window with nothing to scroll (`fillsWindow`): spare height above the beat, the controls at the window's foot, Play and the BPM in reach.
+- The page is one window with nothing to scroll (`fillsWindow`): spare height above the beat, the controls at the window's foot, Play and the BPM in reach. Accepted exceptions: it may scroll in windows smaller than `freeLayout.ts` lists, where Play and the BPM come first, and offline where the banner finds no spare height.
 - Every line it can say has its row from the first render. What opens (the metronome's sounds) is last in the column and grows downward.
 - A phone's browser with its bars showing is about 390 x 664; measure there as well as at 390 x 844.
 
