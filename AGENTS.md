@@ -75,6 +75,7 @@ docs/
 
 ## Conventions
 
+- When names can repeat, include the distinguishing detail in each control's accessible name. A checkbox inside a label already gets the full label text. See the import and export checks in `portable-plans.spec.ts`.
 - Named exports only, except where a tool requires a default export.
 - Import from `src` with the `@/` alias across features; relative imports inside a feature.
 - Colocate tests as `*.test.ts(x)` next to the code they cover.

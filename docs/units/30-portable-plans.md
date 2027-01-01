@@ -67,3 +67,22 @@ The minor chooser issue is resolved. With Songs already cached, a chart added on
 - Moved the export selection and download controls into `ExportPlans.tsx`. In `PlanTransfer`, `recordProgress` persists the confirmed prefix and `ImportStatus` displays it.
 - Named the routine and step indices in both material matching and write preparation. Skipping a routine keeps the original indices for later matches. The preview shares its practice-kind decision between the label and picker.
 - `npm run check` passed before and after with 8,670 and 8,672 tests respectively and two skips each. The new component participates in the per-file checks. All 15 portable-plan browser cases passed at phone, tablet and desktop sizes on both runs.
+
+## Review
+
+### Inventory
+
+- `RoutineLibrary` mounts the account's transfer controls. `PlanTransfer` reads the file, switches views, saves through `useSavedRoutines` in order and records the confirmed prefix. `ImportStatus` offers retry or dismissal. `importProgress`, `importOwner` and `AuthProvider` manage recovery across reloads and account changes.
+- `ImportPreview`, `MaterialChoice` and `PracticeChoices` own selection and matches. `SongStepPicker` and its source panel use the song, loop and recording queries. `ExportPlans` owns selection and releases its temporary download URL.
+- `RoutineDraft` edits instructions and duration. `useRoutine` and `RoutineRunner` keep the block label separate from the live practice. The parser and serializer are pure. Write preparation assigns new IDs. No new database objects, scripts, playback listeners or practice writes.
+
+### Findings
+
+- **Interleavings, cached reads** (`SongStepPicker.tsx:92-93`, `ImportPreview.tsx:251`, `useFreePractices.ts:12`). A fresh chart list could still lead to an old list of loops or recordings. Named practice matching had the same problem. Component tests with a recent empty cache missed all three new choices before the fix. Each matcher now refreshes its own list on opening, retaining cached options and the existing write guards.
+- **What is drawn** (`ImportPreview.tsx:74`, `ExportPlans.tsx:53`). The checkbox name omitted the details distinguishing copies. The import test failed at all three sizes before the fix. Both screens now use their native label text. The browser test selects between copies by cue and checks the downloaded file contains only the chosen copy. Added the repeated-name check to the review checklist and the convention to AGENTS.md.
+
+The portable-plan tests cover whole-file refusal, account-safe retry after a lost response, explicit matching, offline export, distinct meters on reopen and zero practice from advancing unplayed steps. No unresolved findings or aged carried-forward items.
+
+### Verification
+
+`npm run check` passed with 8,676 tests and two skips. All 18 portable-plan browser cases passed across phone, tablet and desktop. The 446 database tests passed with `tests/db/seed.test.ts` excluded to preserve the shared stack's users.

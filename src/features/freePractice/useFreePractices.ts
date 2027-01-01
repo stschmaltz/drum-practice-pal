@@ -9,9 +9,14 @@ import { isOnline } from '@/lib/network';
 import { practiceKeys, type FreePractice } from './freePractices';
 import { createPractice, deletePractice, fetchPractices, renamePractice } from './freePracticesApi';
 
-export function useFreePractices(enabled = true) {
+export function useFreePractices(enabled = true, { verify = false } = {}) {
   const { id } = useSignedInUser();
-  return useQuery({ queryKey: practiceKeys.list(id), queryFn: () => fetchPractices(id), enabled });
+  return useQuery({
+    queryKey: practiceKeys.list(id),
+    queryFn: () => fetchPractices(id),
+    enabled,
+    ...(verify && { staleTime: 0 }),
+  });
 }
 
 export function useQueuedPractices() {

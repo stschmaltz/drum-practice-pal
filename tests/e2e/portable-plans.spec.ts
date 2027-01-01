@@ -350,3 +350,32 @@ test('an interrupted import belongs to one tab visit and cannot follow an accoun
     await deleteE2eUser(second);
   }
 });
+
+test('same-name routines have distinct accessible choices on import and export', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await press(page, 'Routines');
+  await choosePlan(page, {
+    version: 1,
+    routines: ['Left hand', 'Right hand'].map((cue) => ({
+      name: 'Same',
+      steps: [{ ...click, cue }],
+    })),
+  });
+  const choices = page.getByRole('checkbox', { name: /Same/ });
+  await expect(choices.first()).toHaveAccessibleName('1. Same');
+  await expect(choices.last()).toHaveAccessibleName('2. Same');
+  await press(page, 'Save selected');
+  await press(page, 'Done');
+  await press(page, 'Export');
+  await page.getByRole('checkbox', { name: /Same.*Left hand/ }).uncheck();
+  await expect(page.getByRole('checkbox', { name: /Same.*Right hand/ })).toBeChecked();
+  const download = page.waitForEvent('download');
+  await press(page, 'Download JSON');
+  const json = await readFile(await (await download).path(), 'utf8');
+  expect(JSON.parse(json).routines).toMatchObject([
+    { name: 'Same', steps: [{ cue: 'Right hand' }] },
+  ]);
+});

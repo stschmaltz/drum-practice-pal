@@ -89,8 +89,8 @@ export function SongStepPicker({ onPick, onCancel, required }: Props) {
 }
 
 function Sources({ song, onPick, required }: Pick<Props, 'onPick' | 'required'> & { song: Song }) {
-  const loops = useLoops(song.id);
-  const links = useSongLinks(song.id);
+  const loops = useLoops(song.id, { verify: required?.kind === 'loop' });
+  const links = useSongLinks(song.id, { verify: required?.kind === 'recording' });
   const videos = videoSources(useUsableLinks(links) ?? []);
   const songId = song.id;
   function accepts(target: SongTarget) {

@@ -52,6 +52,25 @@ it('includes a chart added on another device just before matching a plan', async
   expect(await screen.findByRole('button', { name: 'Night · Band Bravo' })).toBeVisible();
 });
 
+it.each([
+  ['loop', loopRow('fill', { song_id: song.id, name: 'Fill' }), /Fill/],
+  ['recording', videoLink('original', { song_id: song.id }), /Original/],
+] as const)('refreshes the %s choices on a cached chart when matching', async (kind, row, name) => {
+  const client = testQueryClient();
+  client.setQueryDefaults([], { staleTime: Infinity });
+  client.setQueryData(songs, [song]);
+  client.setQueryData(sourceKey, []);
+  client.setQueryData(linksKey, []);
+  queryResult
+    .mockResolvedValueOnce({ data: [{ ...song, loops: [] }], error: null })
+    .mockResolvedValue({ data: [row], error: null });
+  render(<SongStepPicker required={{ kind }} onPick={vi.fn()} onCancel={vi.fn()} />, {
+    wrapper: wrapperFor(client),
+  });
+  await userEvent.setup().click(await screen.findByRole('button', { name: /Night/ }));
+  expect(await screen.findByRole('button', { name })).toBeVisible();
+});
+
 it('keeps cached charts available when matching offline', async () => {
   onlineManager.setOnline(false);
   openMatch();

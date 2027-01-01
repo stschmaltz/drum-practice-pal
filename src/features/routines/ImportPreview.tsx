@@ -72,7 +72,6 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
               <label className="flex min-h-touch cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
-                  aria-label={routine.name}
                   checked={selected.has(i)}
                   onChange={(event) => {
                     const next = new Set(selected);
@@ -249,7 +248,7 @@ function PracticeChoices({
   choose: (target: Binding) => void;
   cancel: () => void;
 }) {
-  const query = useFreePractices();
+  const query = useFreePractices(true, { verify: true });
   const panel = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     panel.current?.focus();

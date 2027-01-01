@@ -51,7 +51,6 @@ export function ExportPlans({
         <label className="flex min-h-touch cursor-pointer items-center gap-2" key={plan.id}>
           <input
             type="checkbox"
-            aria-label={plan.name}
             checked={chosen.has(plan.id)}
             onChange={(e) => {
               const next = new Set(chosen);
