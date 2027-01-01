@@ -22,12 +22,13 @@ The PR steps here (8 on) are how every change on this project ships, unit or not
    - **When Copilot's comments arrive:**
      - Have `builder` verify and fix them (write the failing test first), then commit, push, reply on each thread and resolve it.
      - Treat every comment as a miss by the stages: for each one, ask which checklist row should have caught it. If no row covers its class, add one to `docs/review-checklist.md` (the general class, with this miss as its example) in the same commit.
-9. Report:
-   - **Questions for me first:** every choice a stage made that I may not want (a default, a rename, a product call), each with the options and what was built. These are asked here, never parked as Carried forward lines (AGENTS.md, Stage workflow).
-   - **Does it do its job:** QA's answer to the unit's "What it does for a drummer, and what it can't", and any way found to record practice that didn't happen.
-   - What shipped, the size it ran at, test counts and the QA verdict.
-   - Review findings, Human check items for me, and anything left open.
-   - How many comments Copilot left, and which checklist rows were added because of them.
+9. Once merged, cut the unit's section from `docs/plan.md`: its note in `docs/units/` is the record. Keep only a choice Shane can still overrule (a line under Shipped), its Accepted items and its human checks, each in a line or two.
+10. Report:
+    - **Questions for me first:** every choice a stage made that I may not want (a default, a rename, a product call), each with the options and what was built. These are asked here, never parked as Carried forward lines (AGENTS.md, Stage workflow).
+    - **Does it do its job:** QA's answer to the unit's "What it does for a drummer, and what it can't", and any way found to record practice that didn't happen.
+    - What shipped, the size it ran at, test counts and the QA verdict.
+    - Review findings, Human check items for me, and anything left open.
+    - How many comments Copilot left, and which checklist rows were added because of them.
 
 If a stage finds the unit is bigger than the size picked (it records something new, or reaches into shared machinery), pick the size again from the table and say so. Before carrying on, run every stage the new size needs that was skipped, even when its place in the order has passed: a unit found to be Full during QA goes back for Test. Stop and ask me before anything outside this unit's scope, and before any step the plan marks as a Human check.
 
