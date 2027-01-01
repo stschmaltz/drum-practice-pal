@@ -1,7 +1,6 @@
 import { SONG_TEXT_MAX_LENGTH } from '@/lib/schema';
 import {
   cleanSongText,
-  drumTrackIndexOf,
   extractSongMetadata,
   tempoAtFirstBar,
   type ScoreLike,
@@ -10,8 +9,8 @@ import {
 const bar = (tempo?: number, ratioPosition = 0) => ({
   tempoAutomations: tempo === undefined ? [] : [{ value: tempo, ratioPosition }],
 });
-const drums = { staves: [{ isPercussion: true }] };
-const guitar = { staves: [{ isPercussion: false }] };
+const drums = { percussionArticulations: [], staves: [{ isPercussion: true, bars: [] }] };
+const guitar = { percussionArticulations: [], staves: [{ isPercussion: false, bars: [] }] };
 
 const score = (overrides: Partial<ScoreLike> = {}): ScoreLike => ({
   title: 'Song',
@@ -97,13 +96,6 @@ describe('tempoAtFirstBar', () => {
 
   it('keeps the score tempo when bar 1 only changes tempo part-way through', () => {
     expect(tempoAtFirstBar(score({ masterBars: [bar(90, 0.5), bar()] }))).toBe(120);
-  });
-});
-
-describe('drumTrackIndexOf', () => {
-  it('finds the first track with any percussion staff', () => {
-    const twoStaves = { staves: [{ isPercussion: false }, { isPercussion: true }] };
-    expect(drumTrackIndexOf(score({ tracks: [guitar, twoStaves, drums] }))).toBe(1);
   });
 });
 
