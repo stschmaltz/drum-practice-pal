@@ -1235,7 +1235,7 @@ So YouTube isn't wrong; it is the one that works for every song today. The queue
 - **Recorded as it is today:** each song's time is a `song_sessions` row of its source, by the Unit 21 tracker, with its 30 seconds; a song skipped sooner logs nothing. Each song that starts sets `last_played_at`. No new table, no migration
 - The links are read for every song at once (`fetchAllPages`, a key under `songLinkKeys` that a save or a delete of a link also invalidates), through `usableLinks`
 
-**To prove first, before the screen is built:** on a real iPhone and the iPad, a tap on the first video and then `loadVideoById` from its "ended": does the second start with sound? The API's reference says a browser may block it. If it does, the shuffle costs a tap a song, and the plan comes back to Shane before more is built.
+**To prove first, before the screen is built:** on a real iPhone and the iPad, a tap on the first video and then `loadVideoById` from its "ended": does the second start with sound? The API's reference says a browser may block it. If it does, the shuffle costs a tap a song, and the plan comes back to Shane before more is built. Also what the player reports while an advert runs, before a song and in the middle of one: no advert may count as practice, and that it doesn't is assumed today, not proved.
 
 **Walk-throughs** (from the app open on Songs)
 
@@ -1271,7 +1271,7 @@ So YouTube isn't wrong; it is the one that works for every song today. The queue
 
 - _All songs with a recording, or only some?_ The Spotify playlist was picked by hand. Default: all of them. If songs not yet learned get in the way, a switch "Only songs I've started" is the next step, before any playlist to manage
 
-**What it bets on:** bet 17 in `docs/product-evidence.md`.
+**What it bets on:** bet 17 in `docs/product-evidence.md` (12 to 16 are the open January stack's).
 
 **Size:** Standard. **When:** the proof on the iPhone can run now; the screen waits for the January stack, which changes the practice tracker, the Songs page and the routes it touches.
 
@@ -1342,7 +1342,7 @@ Shane (2027-01-01), of the grooves written for Unit 25: "we should pull famous p
 
 Left out after reading the comments: "Bossa for Breakfast" (a metronome that gets in the way of a bossa, 14 likes on the complaint) and an AC/DC-style track (nothing but thank-yous). Missing styles: gospel (none found), and country, New Orleans and Afro-Cuban (not searched).
 
-**Walk-through:** Free practice (1), Backing (2), "Funk, 95 BPM" (3), Play on the video (4). Opening on the last track used takes it to two.
+**Walk-through:** Free practice (1), Backing (2), "Funk 4/4, 100 BPM, click" (3), Play on the video (4). Opening on the last track used takes it to two.
 
 **Order:** after Unit 33, whose player (`load`, `ended`, one frame kept) it reuses. Needs Unit 25 on `main`.
 
