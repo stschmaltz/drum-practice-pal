@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import {
@@ -10,9 +10,10 @@ import {
   quietButtonClass,
 } from '@/components/styles';
 import { grooveLabel } from '@/features/freePractice/backing';
-import { meterLabel } from '@/features/freePractice/clickScore';
+import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
 import { randomUuid } from '@/lib/randomUuid';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
+import { SongStepPicker } from './SongStepPicker';
 import type { RoutineStep } from './routine';
 
 type Setup = Omit<RoutineStep, 'id'>;
@@ -32,6 +33,7 @@ const durations = [
 ];
 
 function setupLabel(step: Setup) {
+  if (step.song) return step.label;
   const sound = step.grooveKey ? grooveLabel(step.grooveKey) : 'Click';
   return step.label + ' · ' + sound + ' · ' + meterLabel(step.meter);
 }
@@ -39,6 +41,8 @@ function setupLabel(step: Setup) {
 export function RoutineDraft({ steps, current, onChange, onStart, startDisabled, onClose }: Props) {
   const draft = useRef<HTMLElement>(null);
   const add = useRef<HTMLButtonElement>(null);
+  const [choosing, setChoosing] = useState(false);
+  const songs = useRef<HTMLButtonElement>(null);
   const focusWhenReady = useFocusWhenReady();
   useLayoutEffect(() => draft.current?.focus(), []);
   const canStart = steps.length > 0 && !startDisabled;
@@ -77,7 +81,9 @@ export function RoutineDraft({ steps, current, onChange, onStart, startDisabled,
       tabIndex={-1}
       className={`${cardClass} ${focusRing} min-w-0 space-y-2 p-2 text-sm`}
     >
-      <p className="text-ink-soft">This visit only. Leaving Free practice clears these steps.</p>
+      <p className="text-ink-soft">
+        This visit only. Reloading or leaving the routine to practise elsewhere clears the draft.
+      </p>
       <p className="wrap-anywhere">
         Current · {setupLabel(current)}
         {current.suggestedBpm !== null && ` · ${current.suggestedBpm} BPM`}
@@ -93,6 +99,15 @@ export function RoutineDraft({ steps, current, onChange, onStart, startDisabled,
         </button>
         <button
           type="button"
+          ref={songs}
+          className={buttonClass}
+          aria-expanded={choosing}
+          onClick={() => setChoosing(!choosing)}
+        >
+          Add song
+        </button>
+        <button
+          type="button"
           className={primaryButtonClass}
           disabled={!canStart}
           onClick={() => {
@@ -105,6 +120,30 @@ export function RoutineDraft({ steps, current, onChange, onStart, startDisabled,
           Close
         </button>
       </div>
+      {choosing && (
+        <SongStepPicker
+          onCancel={() => {
+            setChoosing(false);
+            focusWhenReady(() => songs.current);
+          }}
+          onPick={(song, label) => {
+            setChoosing(false);
+            insert(
+              {
+                song,
+                label,
+                practiceId: null,
+                grooveKey: null,
+                meter: DEFAULT_FREE_METER,
+                suggestedBpm: null,
+                minutes: null,
+                cue: '',
+              },
+              steps.length,
+            );
+          }}
+        />
+      )}
       <ol className="divide-y divide-line">
         {steps.map((step, index) => (
           <li key={step.id} className="space-y-1 py-2 last:pb-0">
@@ -179,7 +218,7 @@ function StepFields({
         optionClassName="min-w-touch px-0! last:min-w-16"
         onChange={(minutes) => update({ minutes: minutes || null })}
       />
-      {!step.grooveKey && bpm !== null && (
+      {!step.song && !step.grooveKey && bpm !== null && (
         <label className="flex min-h-touch cursor-pointer items-center gap-2 text-ink-soft">
           <input
             type="checkbox"
