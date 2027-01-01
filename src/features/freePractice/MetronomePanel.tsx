@@ -104,6 +104,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
     list,
     rows,
     ready,
+    readingHistory: sessions.isPending && sessions.fetchStatus === 'fetching',
     apply(id, next) {
       taps.current = [];
       setSelection({ id, naming: false });
@@ -228,6 +229,21 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
       Routines
     </button>
   );
+  // During a step it is drawn under Play, so it comes after Play for Tab too. The key moves
+  // the same lines between the two places, and nothing is said again.
+  const status = (
+    <StatusRows
+      key="status"
+      inStep={!!run}
+      className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none' : ''}`}
+      today={today}
+      uncounted={uncounted}
+      withBand={!!groove}
+      idlePaused={idlePaused && !running}
+      tracker={tracker}
+      announcement={announcement}
+    />
+  );
   return (
     <section
       aria-label="Metronome"
@@ -245,10 +261,13 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
             name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
             running={running}
           />
-        ) : practices.data ? (
-          <PracticePicker list={list} active={active} choose={choose} routines={trigger} />
         ) : (
-          trigger
+          <PracticePicker
+            list={practices.data ? list : null}
+            active={active}
+            choose={choose}
+            routines={trigger}
+          />
         )}
         {routine.editing && (
           <RoutineDraft
@@ -275,15 +294,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         )}
       </div>
       {/* At the top: the controls below stay in reach (freeLayout.ts). */}
-      <StatusRows
-        className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none' : ''}`}
-        today={today}
-        uncounted={uncounted}
-        withBand={!!groove}
-        idlePaused={idlePaused && !running}
-        tracker={tracker}
-        announcement={announcement}
-      />
+      {!run && status}
 
       {/* What the window has to spare goes above the beat, so it and the controls under it sit
           at the window's foot: the app's banner, when it comes, takes its room from here. */}
@@ -324,8 +335,11 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         ref={controls}
         className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-span-2 short:row-start-1`}
       >
-        {!blocked && (
-          <BpmStepper groove={groove} bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
+        {(!blocked || run?.waitingForHistory) && (
+          // Keeps its room, unseen, for the moment the last tempo is being read: Play stays put.
+          <div className={blocked ? 'invisible' : undefined}>
+            <BpmStepper groove={groove} bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
+          </div>
         )}
         {!run && active && <PracticeHistory key={active.id} rows={history} />}
         <TapAndPlay
@@ -342,6 +356,8 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
           onOpenShortcuts={shortcuts.openHelp}
         />
       </div>
+
+      {run && status}
 
       {!blocked && (
         <VolumeAndSounds

@@ -170,7 +170,7 @@ A unit runs through the stages its size needs, each agent starting cold and pick
 3. **QA** (Standard and Full): runs the app at phone, tablet and desktop sizes and tries to break it.
 4. **Review** (Standard and Full; by hand at Small): reviews the full branch diff at PR-reviewer level (ignored errors, pagination, partial failures, test teardown), fixes what it confirms and tidies as it goes. Only the January stack has a separate Readability stage between QA and Review.
 
-If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA checks those issues again before Review. For Units 24–32 leave the reviewed PR open with checks green. The usual merge step applies elsewhere.
+If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA checks those issues again before Review. For Units 24–32 and any follow-up stacked on them, leave the reviewed PR open with checks green until Shane says to merge the stack. The usual merge step applies elsewhere.
 
 **Repo conventions**
 
