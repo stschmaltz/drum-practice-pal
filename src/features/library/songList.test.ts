@@ -194,6 +194,18 @@ describe('songSections', () => {
     expect(sections('artist', from).map(([heading]) => heading)).toEqual(['A', 'The The']);
   });
 
+  it('by artist: names that differ only in an article are two artists (Copilot on #87)', () => {
+    const from = [
+      named('1', 'B', 'Cult'),
+      named('2', 'A', 'The Cult'),
+      named('3', 'C', 'The Cult'),
+    ];
+    expect(sections('artist', from)).toEqual([
+      ['Cult', ['1']],
+      ['The Cult', ['2', '3']],
+    ]);
+  });
+
   it('by title and by date: one list with no heading', () => {
     expect(sections('title')).toEqual([
       [null, ['3am', '11', '99', 'back', 'sweet', 'day', 'hard', 'none', 'zero']],

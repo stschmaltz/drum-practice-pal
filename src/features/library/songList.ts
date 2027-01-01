@@ -47,6 +47,9 @@ const filedUnder = (name: string) =>
     .trim()
     .replace(/^(?:the|an?)\s+(?=\S)/, '');
 
+/** One artist, however a tab file spells the name. */
+const artistKey = (song: Pick<LibrarySong, 'artist'>) => foldText(song.artist).trim();
+
 type Named = Pick<LibrarySong, 'id' | 'title' | 'artist'>;
 type Timed = Pick<LibrarySong, 'id' | 'created_at' | 'last_practiced_at' | 'last_played_at'>;
 
@@ -61,7 +64,12 @@ function byArtist(a: Named, b: Named): number {
   if (artistA === '' || artistB === '') {
     if (artistA !== artistB) return artistA === '' ? 1 : -1;
   }
-  return byName.compare(artistA, artistB) || byTitle(a, b);
+  return (
+    byName.compare(artistA, artistB) ||
+    // "Cult" and "The Cult" are filed side by side, and are two artists.
+    byName.compare(artistKey(a), artistKey(b)) ||
+    byTitle(a, b)
+  );
 }
 
 const byAdded = (a: Timed, b: Timed) => time(b.created_at) - time(a.created_at) || byId(a, b);
@@ -124,12 +132,12 @@ export function songSections<T extends Named & Timed>(
 function artistSections<T extends Named>(sorted: readonly T[]): SongSection<T>[] {
   const sections = new Map<string, SongSection<T>>();
   for (const song of sorted) {
-    const filed = filedUnder(song.artist);
-    const section = sections.get(filed);
+    const artist = artistKey(song);
+    const section = sections.get(artist);
     if (section) section.songs.push(song);
     else {
-      sections.set(filed, {
-        key: `artist:${filed}`,
+      sections.set(artist, {
+        key: `artist:${artist}`,
         heading: song.artist.trim() || 'No artist',
         isArtist: true,
         songs: [song],
