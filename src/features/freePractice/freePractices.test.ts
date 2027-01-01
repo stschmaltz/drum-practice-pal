@@ -71,6 +71,9 @@ describe('where a day ended, beside its most-played BPM', () => {
     };
     expect(ending(at(9), at(18, none))).toEqual([]);
   });
+  it('says nothing when the last session was mostly to a backing: its click is an earlier stretch', () => {
+    expect(ending(at(9), at(18, { groove: 'funk', last_click_bpm: 95 }))).toEqual([]);
+  });
   it('names the meter when most of the day was in another, even at the same BPM', () => {
     const sixEight = { last_click_beats_per_bar: 6, last_click_beat_unit: 8 };
     expect(ending(at(9, { last_click_bpm: 100, ...sixEight }))).toEqual(['100 BPM in 6/8']);

@@ -62,7 +62,8 @@ export function dayEndings(rows: readonly FreeSession[]): Map<DayKey, string> {
       [],
     );
     const last = sessions[0];
-    if (last?.last_click_bpm == null) continue;
+    // Mostly to a backing: its last click is one played before the band, not the ending.
+    if (last?.last_click_bpm == null || last.groove) continue;
     const meter = `${last.last_click_beats_per_bar}/${last.last_click_beat_unit}`;
     let inMeter = 0;
     let inOthers = 0;
