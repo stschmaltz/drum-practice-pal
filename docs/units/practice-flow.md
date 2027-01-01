@@ -102,3 +102,11 @@ The wider checks passed all 48 cases across three sizes. The independent QA pass
 Readability moved the history state check into one helper and shared the drumless-chart explanation. Final review found that automatically revealing a matching exercise could scroll the search box out of view while typing. The regression failed before the fix. A deliberate press on an outline still scrolls its first Start into view.
 
 The screen tests use Chromium. They cannot establish the feel of playing along, the sound through a particular kit or whether the player would choose to repeat an exercise after reading Review. Those questions remain in the PR checklist.
+
+### Second Copilot review
+
+The second review found three more interruptions. A player failure now stays visible while browsing, including when Pause disappears. In a focused cue, Page Up and Page Down scroll the instruction without reaching the song controls. A saved routine can start or resume from the device after a two-second wait for a stalled refresh. The screen identifies the cached copy. A later revision updates the library and leaves the playing queue alone. Each issue was reproduced before its fix.
+
+The local 70-tap simulation sometimes exceeded the Windows test timeout while synthesizing a full pointer sequence for every click. The test now sends all 70 clicks on its existing simulated clock. It retains the original tempo and time-credit assertions and timeout.
+
+The last 18 browser cases passed at all three sizes, including a held server request through Resume, the eventual reply and Page Down and Page Up on a long instruction over a song. The tablet can now fit the expanded sound settings without scrolling. The previous check required overflow even when every field was visible. The revised test checks full visibility in that case, still requires scrolling when a field is below the visible area and checks that Play and BPM stay put. All three sizes passed.

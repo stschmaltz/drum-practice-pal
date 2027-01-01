@@ -658,3 +658,39 @@ test('a saved click session leaves the draft intact until explicitly discarded',
   await expect(savedButton(page, 'Daily practice')).toBeEnabled();
   expect(await freeSessionsOf(user)).toEqual([]);
 });
+
+test('a stalled online refresh still lets the drummer resume a cached step', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  const name = 'Cached accents';
+  await savePair(page, name);
+  await savedButton(page, name).click();
+  await press(page, 'Next');
+  await pausedAt(page, 'Accent every fourth stroke');
+  await navLink(page, 'Songs').click();
+
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/rest/v1/routines?*', async (route) => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    await page.getByRole('link', { name: /Start a session/ }).click();
+    await expect(page.getByText(/Using routines saved on this device/).first()).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(savedButton(page, name)).toBeEnabled();
+    await press(page, 'Resume');
+    await pausedAt(page, 'Accent every fourth stroke');
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+  await pausedAt(page, 'Accent every fourth stroke');
+  expect(await freeSessionsOf(user)).toEqual([]);
+});
