@@ -106,7 +106,10 @@ export function createAlphaTabEngine({
   // Before the metronome writes, so it sees these channels as taken.
   let percussionChannels: ReadonlyMap<number, PercussionChannels> = new Map();
   api.midiLoad.on((file) => {
-    percussionChannels = splitPercussion(file);
+    percussionChannels = splitPercussion(
+      file,
+      (trackIndex) => api.score?.tracks[trackIndex]?.playbackInfo.program ?? 0,
+    );
   });
   const metronome = createMetronomeTrack(api);
   api.midiLoad.on(metronome.write);
@@ -803,55 +806,70 @@ export interface PercussionChannels {
 }
 
 /**
+ * The programs that are drum kits in the player's soundfonts (Standard, Room,
+ * Jazz, Brush). On the drum channel the synth plays the standard kit for any
+ * other; on another channel it would play nothing.
+ */
+export const DRUM_KIT_PROGRAMS: ReadonlySet<number> = new Set([0, 8, 32, 40]);
+
+const drumKitProgram = (program: number) => (DRUM_KIT_PROGRAMS.has(program) ? program : 0);
+
+/**
  * Gives each percussion track a channel of its own, by track index. alphaTab
  * puts them all on the drum channel, where a mute or a level for one is a mute
  * or a level for every one (Drums only with a tambourine after the kit was
- * silence). The first keeps the drum channel, so a song with one drum track is
- * left as it was. Each track's own volume, pan and fades go with its notes.
+ * silence). The first with notes keeps the drum channel, and a song with one
+ * drum track is left as it was. Each track's own volume, pan, fades and kit go
+ * with its notes. `programOf` is the kit a track starts on: alphaTab writes a
+ * program once per channel, so the file lacks the second of two equal ones.
  */
 export function splitPercussion(
   file: alphaTab.midi.MidiFile,
+  programOf: (trackIndex: number) => number = () => 0,
 ): ReadonlyMap<number, PercussionChannels> {
   const { midi } = alphaTab;
   const used = new Set<number>();
+  const percussionTracks = new Set<number>();
   const keysByTrack = new Map<number, Set<number>>();
   for (const event of file.tracks.flatMap((track) => track.events)) {
     if (!('channel' in event) || typeof event.channel !== 'number') continue;
     used.add(event.channel);
-    if (!(event instanceof midi.NoteOnEvent) || event.channel !== PERCUSSION_CHANNEL) continue;
+    if (event.channel !== PERCUSSION_CHANNEL) continue;
+    percussionTracks.add(event.track);
+    if (!(event instanceof midi.NoteOnEvent)) continue;
     const keys = keysByTrack.get(event.track) ?? new Set();
     keysByTrack.set(event.track, keys.add(event.noteKey));
   }
-  const [first, ...others] = [...keysByTrack.keys()].sort((a, b) => a - b);
-  if (first === undefined) return new Map();
-  const channelByTrack = new Map([[first, PERCUSSION_CHANNEL]]);
-  for (const track of others) {
-    const channel = freeChannel(used);
+  const channelByTrack = new Map<number, number>();
+  for (const track of [...keysByTrack.keys()].sort((a, b) => a - b)) {
+    const channel = channelByTrack.size === 0 ? PERCUSSION_CHANNEL : freeChannel(used);
     used.add(channel);
     channelByTrack.set(track, channel);
   }
-  if (others.length > 0) {
+  const split = percussionTracks.size > 1;
+  if (split) {
     for (const track of file.tracks) {
       const kept = track.events.filter((event) => {
         if (!('channel' in event) || event.channel !== PERCUSSION_CHANNEL) return true;
-        const channel = channelByTrack.get(event.track) ?? PERCUSSION_CHANNEL;
-        if (channel === PERCUSSION_CHANNEL) return true;
-        // Which kit plays is set by playKitOn: a program chosen for the drum channel
-        // could be a melodic instrument on any other.
-        if (event instanceof midi.ProgramChangeEvent || isBankSelect(event)) return false;
+        const channel = channelByTrack.get(event.track);
+        // A track with no notes has nothing to play, and its volume would land on another's.
+        if (channel === undefined) return false;
+        // playKitOn chooses the bank.
+        if (isBankSelect(event)) return false;
+        if (event instanceof midi.ProgramChangeEvent) event.program = drumKitProgram(event.program);
         event.channel = channel;
         return true;
       });
       track.events.splice(0, track.events.length, ...kept);
     }
-    for (const track of others) {
-      playKitOn(file, channelByTrack.get(track)!, keysByTrack.get(track)!);
+    for (const [track, channel] of channelByTrack) {
+      playKitOn(file, channel, keysByTrack.get(track)!, drumKitProgram(programOf(track)));
     }
   }
   return new Map(
     [...channelByTrack].map(([track, channel]) => [
       track,
-      { channel, cymbals: liftCymbals(file, channel) },
+      { channel, cymbals: liftCymbals(file, channel, { withPanAndFades: split }) },
     ]),
   );
 }
@@ -866,19 +884,24 @@ function isBankSelect(event: alphaTab.midi.MidiEvent): boolean {
 }
 
 /**
- * Makes `channel` play the drum kit from the start of `file`. Two things lean on
+ * Makes `channel` play a drum kit from the start of `file`. Two things lean on
  * alphaTab 1.9's synth: it loads a percussion preset's samples only for keys
  * played on the drum channel, so each key is also sent there once, silently,
- * before anything else; and a bank select of 128 (MSB 1, LSB 0) then program 0
- * makes a channel other than the drum channel play the kit.
+ * before anything else; and a bank select of 128 (MSB 1, LSB 0) then a kit's
+ * program makes a channel other than the drum channel play that kit.
  */
-function playKitOn(file: alphaTab.midi.MidiFile, channel: number, keys: Iterable<number>): void {
+function playKitOn(
+  file: alphaTab.midi.MidiFile,
+  channel: number,
+  keys: Iterable<number>,
+  program = 0,
+): void {
   const { midi } = alphaTab;
   file.tracks[0]?.events.unshift(
     ...[...keys].map((key) => new midi.NoteOnEvent(0, 0, PERCUSSION_CHANNEL, key, 0)),
     new midi.ControlChangeEvent(0, 0, channel, midi.ControllerType.BankSelectCoarse, 1),
     new midi.ControlChangeEvent(0, 0, channel, midi.ControllerType.BankSelectFine, 0),
-    new midi.ProgramChangeEvent(0, 0, channel, 0),
+    new midi.ProgramChangeEvent(0, 0, channel, program),
   );
 }
 
@@ -887,19 +910,32 @@ function playKitOn(file: alphaTab.midi.MidiFile, channel: number, keys: Iterable
  * that plays the same kit, so they can be turned up apart from the rest of it (a
  * channel volume is the only gain alphaTab's synth has; velocity tops out at
  * 127). Returns that channel, or null when there are no cymbal notes.
+ * `withPanAndFades` copies those over; the channel's volume never is, since
+ * CYMBAL_GAIN is tuned by ear over a channel at full volume.
  */
 export function liftCymbals(
   file: alphaTab.midi.MidiFile,
   from: number = PERCUSSION_CHANNEL,
+  { withPanAndFades = false }: { withPanAndFades?: boolean } = {},
 ): number | null {
   const { midi } = alphaTab;
   const used = new Set<number>();
   const cymbalNotes: alphaTab.midi.NoteEvent[] = [];
+  const panAndFades: alphaTab.midi.ControlChangeEvent[] = [];
   const keys = new Set<number>();
   for (const track of file.tracks) {
     for (const event of track.events) {
       if (!('channel' in event) || typeof event.channel !== 'number') continue;
       used.add(event.channel);
+      if (
+        withPanAndFades &&
+        event instanceof midi.ControlChangeEvent &&
+        event.channel === from &&
+        (event.controller === midi.ControllerType.PanCoarse ||
+          event.controller === midi.ControllerType.ExpressionControllerCoarse)
+      ) {
+        panAndFades.push(event);
+      }
       const isNote = event instanceof midi.NoteOnEvent || event instanceof midi.NoteOffEvent;
       if (!isNote || event.channel !== from || !CYMBAL_KEYS.has(event.noteKey)) continue;
       // playKitOn's silent notes stay on the drum channel: they are how samples load.
@@ -908,9 +944,13 @@ export function liftCymbals(
       keys.add(event.noteKey);
     }
   }
-  if (file.tracks.length === 0 || keys.size === 0) return null;
+  const target = file.tracks[0];
+  if (!target || keys.size === 0) return null;
   const channel = freeChannel(used);
   for (const note of cymbalNotes) note.channel = channel;
+  for (const { track, tick, controller, value } of panAndFades) {
+    target.addEvent(new midi.ControlChangeEvent(track, tick, channel, controller, value));
+  }
   playKitOn(file, channel, keys);
   return channel;
 }

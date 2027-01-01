@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as alphaTab from '@coderline/alphatab';
-import { offlineSynth, splitPercussion } from './alphaTabEngine';
+import { DRUM_KIT_PROGRAMS, offlineSynth, splitPercussion } from './alphaTabEngine';
 import { PERCUSSION_CHANNEL } from './metronomeSounds';
 import { loadScoreFile } from '../../../tests/unit/score-helpers';
 
@@ -21,6 +21,9 @@ const SOUND_FONTS = [
 ];
 const { midi } = alphaTab;
 const CRASH = 57;
+/** Sonivox's other kits, by program. */
+const ROOM = 8;
+const JAZZ = 32;
 /** percussion-first.gp: sixteenths on a tambourine, then the kit's rock beat. */
 const TAMBOURINE = 0;
 const KIT = 1;
@@ -40,6 +43,48 @@ const soundingNotes = (file: alphaTab.midi.MidiFile) =>
     (event): event is alphaTab.midi.NoteOnEvent =>
       event instanceof midi.NoteOnEvent && event.noteVelocity > 0,
   );
+
+/** Chooses a track's kit as Guitar Pro does: on the track, and again on its first beat. */
+function chooseKit(track: alphaTab.model.Track, program: number) {
+  track.playbackInfo.program = program;
+  for (const automation of track.staves[0]!.bars[0]!.voices[0]!.beats[0]!.automations) {
+    if (automation.type === alphaTab.model.AutomationType.Instrument) automation.value = program;
+  }
+}
+
+/** What a channel is sent for one controller, in order. */
+const controls = (
+  file: alphaTab.midi.MidiFile,
+  channel: number | null,
+  controller: alphaTab.midi.ControllerType,
+) =>
+  eventsOf(file).flatMap((event) =>
+    event instanceof midi.ControlChangeEvent &&
+    event.channel === channel &&
+    event.controller === controller
+      ? [{ tick: event.tick, value: event.value }]
+      : [],
+  );
+
+/** The program a channel has once the start of the song has been read. */
+const lastProgram = (file: alphaTab.midi.MidiFile, channel: number) =>
+  eventsOf(file)
+    .flatMap((event) =>
+      event instanceof midi.ProgramChangeEvent && event.channel === channel ? [event.program] : [],
+    )
+    .at(-1);
+
+/** The programs of a soundfont's percussion presets (bank 128), from its preset headers. */
+function percussionPrograms(font: Uint8Array): number[] {
+  const bytes = Buffer.from(font);
+  const chunk = bytes.indexOf('phdr');
+  const HEADER = 38;
+  // The last header only ends the list.
+  const count = bytes.readUInt32LE(chunk + 4) / HEADER - 1;
+  return Array.from({ length: count }, (_, index) => chunk + 8 + index * HEADER)
+    .filter((at) => bytes.readUInt16LE(at + 22) === 128)
+    .map((at) => bytes.readUInt16LE(at + 20));
+}
 
 /** Loudness of the first two seconds with these channel volumes; any other channel is at 1. */
 function loudness(file: alphaTab.midi.MidiFile, volumes: [number, number][]): number {
@@ -102,6 +147,52 @@ describe('splitPercussion', () => {
     expect(tambourine![0]!).toBeLessThan(kit![0]!);
   });
 
+  it('lets nothing of a percussion track with no notes reach the kit', () => {
+    const silentFirst = songMidi('percussion-first.gp', (score) => {
+      for (const bar of score.tracks[TAMBOURINE]!.staves[0]!.bars) {
+        for (const voice of bar.voices) for (const beat of voice.beats) beat.notes.splice(0);
+      }
+      score.tracks[TAMBOURINE]!.playbackInfo.volume = 0;
+      score.tracks[KIT]!.playbackInfo.volume = 15;
+    });
+    const channels = splitPercussion(silentFirst);
+    expect([...channels]).toEqual([[KIT, { channel: PERCUSSION_CHANNEL, cymbals: null }]]);
+    const volumes = controls(silentFirst, PERCUSSION_CHANNEL, midi.ControllerType.VolumeCoarse);
+    expect(volumes).toHaveLength(1);
+    expect(volumes[0]!.value).toBeGreaterThan(0);
+  });
+
+  // alphaTab writes a program once per channel, so the second of two equal ones is never in the file.
+  it.each([
+    [JAZZ, JAZZ],
+    [0, JAZZ],
+    [JAZZ, 0],
+    [ROOM, JAZZ],
+  ])('keeps the kits the file chose: %i and %i', (tambourine, kit) => {
+    const programs = [tambourine, kit];
+    const file = songMidi('percussion-first.gp', (score) => {
+      for (const track of score.tracks) chooseKit(track, programs[track.index]!);
+    });
+    const channels = splitPercussion(file, (track) => programs[track]!);
+    for (const [track, { channel }] of channels) {
+      expect(lastProgram(file, channel)).toBe(programs[track]);
+    }
+  });
+
+  it('plays the standard kit for a program the soundfonts have no kit for', () => {
+    // On the drum channel the synth falls back by itself; on any other it would be silent.
+    const file = songMidi('percussion-first.gp', (score) => {
+      for (const track of score.tracks) chooseKit(track, 25);
+    });
+    const channels = splitPercussion(file, () => 25);
+    for (const { channel } of channels.values()) expect(lastProgram(file, channel)).toBe(0);
+  });
+
+  it('knows every kit in the app’s soundfonts', () => {
+    const kits = SOUND_FONTS.flatMap(percussionPrograms);
+    expect([...DRUM_KIT_PROGRAMS].sort()).toEqual([...new Set(kits)].sort());
+  });
+
   it('leaves a song with one drum track on the drum channel, event for event', () => {
     const file = songMidi('groove-120.gp');
     const before = [...eventsOf(file)];
@@ -113,6 +204,28 @@ describe('splitPercussion', () => {
 
   it('is empty for a song with no percussion', () => {
     expect(splitPercussion(songMidi('no-drums.gp')).size).toBe(0);
+  });
+
+  it('pans and fades a track’s cymbals with it, at the level they were tuned at', () => {
+    const file = songMidi('percussion-first.gp', (score) => {
+      score.tracks[KIT]!.playbackInfo.balance = 2;
+      score.tracks[KIT]!.playbackInfo.volume = 4;
+    });
+    const track = file.tracks[0]!;
+    const note = soundingNotes(file).find((each) => each.track === KIT)!;
+    note.noteKey = CRASH;
+    const { ExpressionControllerCoarse, PanCoarse, VolumeCoarse } = midi.ControllerType;
+    track.addEvent(
+      new midi.ControlChangeEvent(KIT, 960, PERCUSSION_CHANNEL, ExpressionControllerCoarse, 20),
+    );
+    const { channel, cymbals } = splitPercussion(file).get(KIT)!;
+    for (const controller of [PanCoarse, ExpressionControllerCoarse]) {
+      const own = controls(file, channel, controller);
+      expect(own.length).toBeGreaterThan(0);
+      expect(controls(file, cymbals, controller)).toEqual(own);
+    }
+    // CYMBAL_GAIN is tuned over a channel at full volume, in every song alike.
+    expect(controls(file, cymbals, VolumeCoarse)).toEqual([]);
   });
 
   it('lifts each track’s cymbals to a channel of their own', () => {
