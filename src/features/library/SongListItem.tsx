@@ -116,6 +116,7 @@ export function SongListItem({
             <div className="relative z-10 shrink-0">
               <OverflowMenu
                 name={song.title}
+                aboveTabBar
                 buttonAttributes={itemMenuAttributes(song.id)}
                 items={[
                   { id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => setMode('edit') },

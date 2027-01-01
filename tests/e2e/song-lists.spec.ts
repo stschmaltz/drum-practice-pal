@@ -161,3 +161,30 @@ test('the songs still show when the lists can’t be read, as on a server withou
   await expect(titles(page)).toHaveCount(5);
   await expect(page.getByText(/Couldn't load your lists/)).toBeVisible();
 });
+
+test('with Lists in it, the last song’s whole menu is clear of a phone’s tab bar', async ({
+  user,
+  page,
+}) => {
+  await addSongs(user, SONGS);
+  const made = await admin.from('song_lists').insert({ name: 'Funk', user_id: user.id });
+  if (made.error) throw made.error;
+  await signIn(page, user, '/');
+  await expect(listButton(page, 'Funk')).toBeVisible();
+  const last = page.getByRole('main').getByRole('listitem').last();
+  await last.getByRole('button', { name: /^More/ }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Edit', 'Lists', 'Delete']);
+  // What a finger would land on, over each item's whole height.
+  await expect
+    .poll(() =>
+      page.getByRole('menuitem').evaluateAll((items) =>
+        items.map((item) => {
+          const { left, top, width, height } = item.getBoundingClientRect();
+          return [2, height / 2, height - 2].every((y) =>
+            item.contains(document.elementFromPoint(left + width / 2, top + y)),
+          );
+        }),
+      ),
+    )
+    .toEqual([true, true, true]);
+});
