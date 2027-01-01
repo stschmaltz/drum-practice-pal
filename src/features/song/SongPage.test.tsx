@@ -5856,6 +5856,126 @@ describe('First listen', () => {
     expect(playButton()).toHaveFocus();
   });
 
+  it('replays with a lead-in of two bars, again and again, into the bar revealed or last chosen', async () => {
+    serve();
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    const replay = () => screen.getByRole('button', { name: 'Replay with drums' });
+    const replayFrom = async (barNumber: number, leadIn: string) => {
+      expect(replay()).toHaveAccessibleDescription(leadIn);
+      engine.seek.mockClear();
+      await user.click(replay());
+      expect(engine.seek.mock.calls).toEqual([[(barNumber - 1) * TICKS_PER_BAR]]);
+      expect(engine.soundingTracks()).toEqual([0, 1, 2]);
+      act(() => {
+        engine.fire('stateChanged', { playing: true });
+        // The bar sought is heard first, as alphaTab does: until then other positions are stale.
+        engine.fire('position', { tick: (barNumber - 1) * TICKS_PER_BAR });
+      });
+      expect(replay()).toBeDisabled();
+    };
+    /** Plays on well past the change, then pauses there. */
+    const playOnAndPause = async () => {
+      act(() => engine.fire('position', { tick: (barNumberAt - 1) * TICKS_PER_BAR }));
+      await user.click(playButton());
+      act(() => engine.fire('stateChanged', { playing: false }));
+      expect(status()).toHaveTextContent(`Bar ${barNumberAt} of 16`);
+    };
+    let barNumberAt = 9;
+    await user.click(playButton());
+    act(() => {
+      engine.fire('stateChanged', { playing: true });
+      engine.fire('position', { tick: 8 * TICKS_PER_BAR });
+    });
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(status()).toHaveTextContent('Bar 9 of 16');
+
+    await replayFrom(7, 'Starts at bar 7, two bars before bar 9');
+    barNumberAt = 12;
+    await playOnAndPause();
+    await replayFrom(7, 'Starts at bar 7, two bars before bar 9');
+    barNumberAt = 7;
+    await playOnAndPause();
+    act(() => engine.fire('barTapped', { barIndex: 3 }));
+    await replayFrom(2, 'Starts at bar 2, two bars before bar 4');
+    // Chosen while it plays, and with a key or a pedal.
+    act(() => engine.fire('barTapped', { barIndex: 2 }));
+    barNumberAt = 3;
+    await playOnAndPause();
+    expect(replay()).toHaveAccessibleDescription('Starts at bar 1, two bars before bar 3');
+    await user.keyboard('{ArrowLeft}');
+    await replayFrom(1, 'Starts at bar 1, one bar before bar 2');
+    await playOnAndPause();
+    act(() => engine.fire('barTapped', { barIndex: 0 }));
+    await replayFrom(1, 'Starts at bar 1');
+  });
+
+  it('keeps the bar to replay through a loop, whose own seeks are not a choice of bar', async () => {
+    serve({ loops: [loopOfSongA('verse')] });
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    act(() => engine.fire('barTapped', { barIndex: 9 }));
+    const player = window.__drumPalPlayer!;
+    act(() => {
+      player.setRange({ startBar: 5, endBar: 8 });
+      player.seekToBar(5);
+      player.setRange(null);
+    });
+    expect(screen.getByRole('button', { name: 'Replay with drums' })).toHaveAccessibleDescription(
+      'Starts at bar 8, two bars before bar 10',
+    );
+  });
+
+  it('leaves the drums muted at Reveal for a default of muted, with a second percussion track', async () => {
+    serve({ settings: ok({ ...settingsRow, drums_muted_default: true }) });
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    act(() =>
+      engine.fire('trackPlayback', [
+        { percussion: false, playable: true, hasNotes: true },
+        { percussion: true, playable: true, hasNotes: true },
+        { percussion: true, playable: true, hasNotes: true },
+      ]),
+    );
+    // alphaTab mutes a channel, and percussion tracks share one: the last mute sent is heard.
+    const drumChannelMuted = () =>
+      engine.setTrackMuted.mock.calls.filter(([index]) => index !== 0).at(-1)?.[1];
+    await user.click(playButton());
+    expect(drumChannelMuted()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(window.__drumPalPlayer!.getSnapshot().drumsMuted).toBe(true);
+    expect(drumChannelMuted()).toBe(true);
+    // Every mute is sent again with a new MIDI (a changed metronome sound).
+    act(() => engine.finishLoading());
+    expect(drumChannelMuted()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Replay with drums' }));
+    expect(drumChannelMuted()).toBe(false);
+  });
+
+  it('logs one session for a pass left without Reveal, and nothing before the sound began', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      serve();
+      const user = renderSong(SONG_A + '?listen=1');
+      const engine = await loadPlayer();
+      await user.click(playButton());
+      vi.setSystemTime(Date.now() + 60_000);
+      act(() => engine.fire('stateChanged', { playing: true }));
+      vi.setSystemTime(Date.now() + 45_000);
+      await user.click(screen.getByRole('link', { name: 'Cancel' }));
+      const sent = () =>
+        queryResult.mock.calls
+          .filter(([call]) => call.table === 'song_sessions' && opArgs(call, 'upsert'))
+          .map(([call]) => opArgs(call, 'upsert')?.[0]);
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      await settle();
+      expect(sent()).toEqual([expect.objectContaining({ source: 'tab', duration_seconds: 45 })]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps a failed First listen closed through late MIDI and sound-ready events', async () => {
     serve();
     const user = renderSong(SONG_A + '?listen=1');
@@ -5981,7 +6101,7 @@ describe('First listen', () => {
     expect(engine.soundingTracks()).toEqual([1, 2]);
     await user.click(screen.getByRole('button', { name: 'Replay with drums' }));
     expect(engine.play).toHaveBeenCalledTimes(2);
-    expect(engine.seek).toHaveBeenLastCalledWith(4 * TICKS_PER_BAR);
+    expect(engine.seek).toHaveBeenLastCalledWith(2 * TICKS_PER_BAR);
     expect(engine.soundingTracks()).toEqual([1, 2]);
     expect(
       queryResult.mock.calls.filter(([c]) => c.table === 'user_settings' && opArgs(c, 'update')),
