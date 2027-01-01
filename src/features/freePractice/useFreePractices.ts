@@ -45,7 +45,7 @@ export function useEditPractice() {
   // to know the save is pending, and to show a refusal after it settles.
   const writes = useMutationState({
     filters: { mutationKey },
-    select: (mutation) => mutation.state.status,
+    select: ({ state }) => ({ status: state.status, error: state.error }),
   });
   const write = useMutation({
     mutationKey,
@@ -86,8 +86,9 @@ export function useEditPractice() {
   });
   return {
     mutate: write.mutate,
-    isPending: write.isPending || writes.includes('pending'),
-    isError: writes.at(-1) === 'error',
+    isPending: write.isPending || writes.some((write) => write.status === 'pending'),
+    /** What the latest write failed with, or null. */
+    failure: writes.at(-1)?.error ?? null,
     reset() {
       write.reset();
       const cache = client.getMutationCache();

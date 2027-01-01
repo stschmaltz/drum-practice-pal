@@ -2,10 +2,12 @@
 
 A tab-first drum practice app. Upload a Guitar Pro export once, save the bars you're working on as loops, and jump straight back in at your saved speed on a phone, a tablet or a laptop.
 
-- **Jam mode**: the whole song with a follow cursor. Tap a bar to go there.
-- **Loops**: a named bar range with its current speed and a target speed. Speed shows as a percent and as BPM (at the tempo of the loop's first bar), and you can type either.
-- **Practice log**: each stretch of loop practice over 30 seconds is logged with its time, speed and passes. Reaching the target asks whether the loop is finished. Finished loops can be reopened, and their history is kept.
-- **Playback**: alphaTab's synth plays the file's tracks, with a metronome, Mute drums, Drums only, and a count-in (off, 1 or 2 bars, at the start or before every repeat). There's no original audio.
+- **Whole song**: the full score with a follow cursor. Tap a bar to go there.
+- **Loops**: a named bar range with its own speed, saved as you play it and aimed at full speed. Speed shows as a percent and as BPM (at the tempo of the loop's first bar), and you can type either.
+- **Recordings**: a YouTube link on a song plays in the app with the tab following along. Spotify and other links open outside it.
+- **Free practice**: a metronome with no song, whose time counts like any other practice.
+- **Practice log**: loops, whole songs and free practice are logged once they pass 30 seconds, and practice done elsewhere can be added by hand. Stats shows time, streaks and how each loop's speed has moved. Reaching full speed asks whether the loop is finished. Finished loops can be reopened, and their history is kept.
+- **Playback**: alphaTab's synth plays the file's tracks, with a metronome, Mute drums, Drums only, and a count-in (off, 1 or 2 bars, at the start or before every repeat). The app holds no original audio.
 - **Keyboard and pedals**: Space plays and pauses, the arrows and Page Up / Page Down switch loops, and `?` lists the rest. Single-letter keys can be turned off per device in Settings.
 - **Installable and offline**: songs you've opened play without a connection. Practice and speed changes are saved on the device and sent once you're back online.
 
@@ -54,7 +56,7 @@ Upload any Guitar Pro file (`.gp`, `.gpx`, `.gp5`, `.gp4`, `.gp3`, up to 20 MB).
 ## How it's built
 
 - Vite, React 19, TypeScript (strict), React Router 7, Tailwind CSS 4, TanStack Query 5.
-- [alphaTab](https://alphatab.net) parses, renders and plays the Guitar Pro files. It is loaded only on the song page, so it stays out of the main bundle.
+- [alphaTab](https://alphatab.net) parses, renders and plays the Guitar Pro files. It is loaded only on the screens that play, so it stays out of the main bundle.
 - Supabase for Postgres, auth and Storage. Every table is owner-only under row-level security. The files are in a private bucket under the user's id.
 - vite-plugin-pwa (Workbox) caches the app, alphaTab's worker, the music font and the soundfont. Dexie (IndexedDB) keeps opened songs and the outbox of unsent writes.
 - Vitest and Testing Library for units and components, and Playwright for e2e at 390 x 844, 820 x 1180 and 1440 x 900.

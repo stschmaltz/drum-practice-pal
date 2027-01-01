@@ -49,6 +49,9 @@ export async function createPractice(userId: string, id: string, raw: string) {
     const list = await fetchPractices(userId);
     const found = matchingPractice(list ?? [], name);
     if (found) return found;
+    // The id is taken, not the name: an earlier press of this form landed with its answer
+    // lost, and the name was changed since. The row takes the name asked for now.
+    return renamePractice(userId, id, name);
   }
   return unwrap(result, 'new practice');
 }
