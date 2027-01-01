@@ -1045,7 +1045,8 @@ describe('StatsPage, edges', () => {
       expect(songTimes()).toEqual(['Groove 12015 min', 'Other25 min']);
       expect(text('total-time')).toBe('40 min');
       expect(text('record-session')).toBe('25 min');
-      expect(text('record-session-when')).not.toMatch(/Fill|undefined|,/);
+      // The date alone, which carries its year when two days ago was last year.
+      expect(text('record-session-when')).toMatch(/^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/);
     });
   });
 
