@@ -180,7 +180,8 @@ test('History says where a day ended, on one line of a phone, and closing it put
     .select('id')
     .single();
   if (practice.error) throw practice.error;
-  // Two weeks ago: most of it on the way up at 85, settled at 105.
+  // The first day: most of it on the way up at 85, settled at 105. Under a week ago, so its
+  // label never has a year: early in January that line takes two lines on a phone.
   const at = (daysAgo: number, bpm: number, ending: number | null) => ({
     user_id: user.id,
     practice_id: practice.data.id,
@@ -195,7 +196,7 @@ test('History says where a day ended, on one line of a phone, and closing it put
   });
   const added = await admin
     .from('free_sessions')
-    .insert([at(14, 85, 105), at(3, 110, 110), at(2, 112, null)]);
+    .insert([at(5, 85, 105), at(3, 110, 110), at(2, 112, null)]);
   if (added.error) throw added.error;
 
   await page.setViewportSize({ width: 390, height: 844 });

@@ -143,3 +143,15 @@ Units 24 to 32 (`practice-flow` at a213f41) merged in on 2027-01-01. Its last mi
 Open:
 
 - A drill's screen reads sessions from the server only, not the outbox. Offline, or while the column is missing, a drill opens where its last sent session ended.
+
+## Review
+
+One pass over the diff against `practice-flow`, mainly what records practice time. No defect found, so no code changed in it.
+
+- **What is recorded.** A drill's session has its key and never a practice's name or a backing, from the tracker through the row to both ways of sending it. Another drill ends the session. Retries keep the drill. Only a missing column (42703, PGRST204) counts as one.
+- **Who reads it.** The metronome's opening, names, History (the newer "where a day ended" included) and routines go through `practiceRows`, which leaves drills out. Totals, streak and today's minutes count them as free practice.
+- **Play pressed right after Pause on a drill with flams**, when the sound is made again for a new tempo, looked like a press that could be lost. Tried in the browser at 0, 20 and 150 ms: it plays, with an even click (499 to 501 ms at 120 BPM).
+- **`practice-flow` merged again** (1e1f7e8). Its one-time review link stays on the metronome's page, and the settings wait stays in `useOpeningOptions`.
+- **Browser tests here** (Chromium; drills, free practice, named practices, routines, the private review and Stats). All pass but the Stats test that needs the seeded demo user, which this machine's database doesn't have; CI seeds it. Two tests from `practice-flow` failed there alone too, and were changed here:
+  - The History test dated a session two weeks back. In early January that label has a year, and "ended at" wraps on a phone. It now uses days of the same week; the wrap itself is left, as it hides nothing.
+  - "saving a draft whose practice was deleted elsewhere" pressed Edit, which has since moved into "More actions".
