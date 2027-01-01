@@ -752,7 +752,7 @@ test('a save whose answer was lost is retried unchanged after its practice is re
   await page.reload();
   await page.getByRole('button', { name: 'Doubles', exact: true }).click();
   await savePair(page, 'Hands');
-  await savedButton(page, 'Edit').click();
+  await chooseAction(page, 'Edit');
   await cues(page).first().fill('Softer');
   const writes: unknown[] = [];
   await page.route('**/rest/v1/rpc/save_routine*', async (route) => {
