@@ -7,6 +7,7 @@ import { barStartTempos } from '@/features/player/tempo';
 import { SONG_TEMPO_MAX, SONG_TEXT_MAX_LENGTH } from '@/lib/schema';
 import { drumTrackIndexOf, type DrumTrackScore } from './drumTrack';
 import { titleFromFileName } from './songFile';
+import { cleanSongTitle } from './songTitle';
 
 export interface ScoreLike extends DrumTrackScore {
   title: string;
@@ -61,11 +62,13 @@ export function extractSongMetadata(score: ScoreLike, fileName: string): Metadat
     return { ok: false, reason: 'bad-tempo' };
   }
 
+  const artist = cleanSongText(score.artist);
+  const named = score.title.trim() || titleFromFileName(fileName);
   return {
     ok: true,
     metadata: {
-      title: cleanSongText(score.title) || cleanSongText(titleFromFileName(fileName)) || 'Untitled',
-      artist: cleanSongText(score.artist),
+      title: cleanSongText(cleanSongTitle(named, artist)) || 'Untitled',
+      artist,
       originalTempo,
       barCount: score.masterBars.length,
       drumTrackIndex: drumTrackIndexOf(score),
