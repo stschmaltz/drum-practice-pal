@@ -59,6 +59,9 @@ export function RoutineRunner({
           />
         )}
       </div>
+      {prepared && step.label !== (name ?? 'Just practising') && (
+        <p className="wrap-anywhere">Block · {step.label}</p>
+      )}
       {prepared ? (
         <p className="text-ink-soft">
           {meterLabel(prepared.setting.meter)} ·{' '}

@@ -361,7 +361,9 @@ From 23 QA fix round 1. Any other screen that must be one window copies this: `f
 - A client waiting for schema keeps the old unnamed path. Check specifically for missing schema, never treat denied access as absence. Keep legacy writes valid and test both orders locally.
 - The picker comes before the metronome status rows. The tighter gaps and beat number in `freeLayout.ts` and `src/index.css` keep the unnamed click in one window. Expanded choices and history may scroll.
 
-### Timed routines (Units 27 to 29)
+### Timed routines (Units 27 to 30)
+
+- For coaching files use the [portable plan format](docs/portable-plan.md). Check file size before reading. `portablePlan.ts` validates the entire document on both paths and exports only allowed fields. `planImport.ts` groups file-local keys, never guesses a match and allocates fresh IDs for the selected copies. `PlanTransfer` saves one routine at a time through `useSavedRoutines`. Keep interrupted batches in account-scoped tab storage (`importProgress.ts`, cleared on owner change via `importOwner.ts`). Only an explicit retry can resend outstanding writes. Keep a block's label distinct from its live practice name.
 
 - `useSavedRoutines` caches plans per account. Save through `save_routine` with a revision and a write ID. Retry an uncertain save with the same payload and ID. The RPC replaces the ordered children atomically. Keep a deleted reference as a labelled slot in `savedRoutine.ts`. `routinePosition.ts` holds only the account, plan, revision and occurrence IDs on this device. Resume requires a matching revision and restarts the timer paused. Never read a position as practice or put a plan edit in the session outbox.
 

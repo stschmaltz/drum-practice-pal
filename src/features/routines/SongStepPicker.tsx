@@ -12,13 +12,14 @@ import { waitsForNetwork } from '@/lib/network';
 import { currentSongLabel, loopLabel, songLabel, type SongTarget } from './songStep';
 
 interface Props {
+  required?: { kind: SongTarget['kind']; source?: 'original' | 'drumless' };
   onPick: (target: SongTarget, label: string) => void;
   onCancel: () => void;
 }
 
 const choiceClass = `${buttonClass} min-w-0 text-left wrap-anywhere`;
 
-export function SongStepPicker({ onPick, onCancel }: Props) {
+export function SongStepPicker({ onPick, onCancel, required }: Props) {
   const songs = useSongs();
   const [query, setQuery] = useState('');
   const [songId, select] = useState<string | null>(null);
@@ -46,7 +47,7 @@ export function SongStepPicker({ onPick, onCancel }: Props) {
           <button type="button" className={quietButtonClass} onClick={() => select(null)}>
             Change song
           </button>
-          <Sources key={song.id} song={song} onPick={onPick} />
+          <Sources key={song.id} song={song} onPick={onPick} required={required} />
         </>
       ) : songs.isLoadingError ? (
         <LoadErrorAlert compact onRetry={() => void songs.refetch()}>
@@ -87,12 +88,20 @@ export function SongStepPicker({ onPick, onCancel }: Props) {
   );
 }
 
-function Sources({ song, onPick }: { song: Song; onPick: Props['onPick'] }) {
+function Sources({ song, onPick, required }: Pick<Props, 'onPick' | 'required'> & { song: Song }) {
   const loops = useLoops(song.id);
   const links = useSongLinks(song.id);
   const videos = videoSources(useUsableLinks(links) ?? []);
   const songId = song.id;
+  function accepts(target: SongTarget) {
+    return (
+      !required ||
+      (required.kind === target.kind &&
+        (target.kind !== 'recording' || !required.source || required.source === target.kindName))
+    );
+  }
   function pick(target: SongTarget) {
+    if (!accepts(target)) return;
     const label = currentSongLabel(song, target, loops.data);
     if (label) onPick(target, label);
   }
@@ -102,10 +111,16 @@ function Sources({ song, onPick }: { song: Song; onPick: Props['onPick'] }) {
         {songLabel(song)} · {songFactsLabel(song)}
       </p>
       <div className="flex flex-wrap gap-1">
-        <button type="button" className={choiceClass} onClick={() => pick({ kind: 'tab', songId })}>
-          Whole tab
-        </button>
-        {song.drum_track_index !== null && (
+        {accepts({ kind: 'tab', songId }) && (
+          <button
+            type="button"
+            className={choiceClass}
+            onClick={() => pick({ kind: 'tab', songId })}
+          >
+            Whole tab
+          </button>
+        )}
+        {accepts({ kind: 'first', songId }) && song.drum_track_index !== null && (
           <button
             type="button"
             className={choiceClass}
@@ -116,7 +131,11 @@ function Sources({ song, onPick }: { song: Song; onPick: Props['onPick'] }) {
         )}
         {videos.map(({ source, link }) => {
           const videoId = link.mediaId;
-          if (!videoId) return null;
+          if (
+            !videoId ||
+            !accepts({ kind: 'recording', songId, kindName: source, linkId: link.id, videoId })
+          )
+            return null;
           const name = SONG_LINK_KIND_LABELS[source];
           return (
             <button
@@ -131,17 +150,29 @@ function Sources({ song, onPick }: { song: Song; onPick: Props['onPick'] }) {
             </button>
           );
         })}
-        {loops.data?.map((loop) => (
-          <button
-            key={loop.id}
-            type="button"
-            className={choiceClass}
-            onClick={() => pick({ kind: 'loop', songId, loopId: loop.id })}
-          >
-            {loopLabel(loop)} · {ratioToPercent(loop.speed_ratio)}%
-          </button>
-        ))}
+        {(!required || required.kind === 'loop') &&
+          loops.data?.map((loop) => (
+            <button
+              key={loop.id}
+              type="button"
+              className={choiceClass}
+              onClick={() => pick({ kind: 'loop', songId, loopId: loop.id })}
+            >
+              {loopLabel(loop)} · {ratioToPercent(loop.speed_ratio)}%
+            </button>
+          ))}
       </div>
+      {required?.kind === 'first' && song.drum_track_index === null && (
+        <p>First listen needs a drum track.</p>
+      )}
+      {required?.kind === 'loop' && loops.data?.length === 0 && (
+        <p>This song has no saved loops.</p>
+      )}
+      {required?.kind === 'recording' &&
+        links.data &&
+        !videos.some(({ source }) => !required.source || source === required.source) && (
+          <p>No matching in-app recording.</p>
+        )}
       {loops.isLoadingError && (
         <LoadErrorAlert compact onRetry={() => void loops.refetch()}>
           Couldn't load loops.

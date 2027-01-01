@@ -16,6 +16,7 @@ import { useOnline, isOnline } from '@/lib/network';
 import { useSignedInUser } from '@/lib/auth';
 import { pointerIsFine } from '@/lib/pointer';
 import type { RoutineStep } from './routine';
+import { PlanTransfer } from './PlanTransfer';
 import { RoutineDraft } from './RoutineDraft';
 import {
   resumeIndex,
@@ -315,39 +316,41 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
     </>
   );
   return (
-    <fieldset ref={fieldset} disabled={locked} className="min-w-0 space-y-2">
-      <RoutineDraft
-        steps={steps}
-        current={current}
-        onChange={routine.setSteps}
-        onStart={() => routine.enter(0)}
-        startDisabled={saving || locked}
-        onClose={routine.close}
-        saveControls={saveControls}
-      />
-      {!!query.data?.length && (
-        <SavedRoutineList
-          plans={query.data}
-          writable={writable}
-          startDisabled={saving || (online && query.isFetching)}
-          onStart={(plan) => routine.startSaved(plan, 0)}
-          load={load}
-          deletion={{
-            plan: deleting,
-            cancelRef: cancel,
-            request(plan) {
-              confirmDelete(plan);
-              focusWhenReady(() => cancel.current);
-            },
-            cancel(planId) {
-              confirmDelete(null);
-              focusPlan(planId);
-            },
-            remove,
-          }}
+    <PlanTransfer key={id} routine={routine} locked={locked || !!deleting}>
+      <fieldset ref={fieldset} disabled={locked} className="min-w-0 space-y-2">
+        <RoutineDraft
+          steps={steps}
+          current={current}
+          onChange={routine.setSteps}
+          onStart={() => routine.enter(0)}
+          startDisabled={saving || locked}
+          onClose={routine.close}
+          saveControls={saveControls}
         />
-      )}
-    </fieldset>
+        {!!query.data?.length && (
+          <SavedRoutineList
+            plans={query.data}
+            writable={writable}
+            startDisabled={saving || (online && query.isFetching)}
+            onStart={(plan) => routine.startSaved(plan, 0)}
+            load={load}
+            deletion={{
+              plan: deleting,
+              cancelRef: cancel,
+              request(plan) {
+                confirmDelete(plan);
+                focusWhenReady(() => cancel.current);
+              },
+              cancel(planId) {
+                confirmDelete(null);
+                focusPlan(planId);
+              },
+              remove,
+            }}
+          />
+        )}
+      </fieldset>
+    </PlanTransfer>
   );
 }
 

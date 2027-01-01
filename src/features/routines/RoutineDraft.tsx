@@ -222,7 +222,11 @@ function StepFields({
     <>
       <SegmentedControl
         label="Duration"
-        options={durations}
+        options={
+          step.minutes && !durations.some(({ value }) => value === step.minutes)
+            ? [{ value: step.minutes, label: step.minutes + ' min' }, ...durations]
+            : durations
+        }
         value={step.minutes ?? 0}
         className="flex-wrap"
         optionClassName="min-w-touch px-0! last:min-w-16"
@@ -244,7 +248,8 @@ function StepFields({
           Suggest {bpm} BPM if new
         </label>
       )}
-      <input
+      <textarea
+        rows={2}
         className={`${inputClass} block w-full`}
         aria-label="Instruction (optional)"
         maxLength={MAX_CUE}

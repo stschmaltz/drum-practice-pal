@@ -66,11 +66,15 @@ export function useRoutine({
   // Closing the panel keeps the draft, including its retry identity after a lost response.
   const previousWrite = useRef<RoutineWrite | null>(visit?.draftEdit?.previousWrite ?? null);
   const [editor, setEditor] = useState<RoutineIdentity | null>(visit?.draftEdit?.editor ?? null);
-  // A second device may rename a target while the draft or next cue is visible.
-  const steps = draft.map((step) => {
-    const practice = list.find((p) => p.id === step.practiceId);
-    return practice ? { ...step, label: practice.name } : step;
-  });
+  // A saved block can have its own name even when two blocks share a practice.
+  // Keep its text through edits. The runner shows the live practice separately.
+  const steps =
+    editor || saved
+      ? draft
+      : draft.map((step) => {
+          const practice = list.find((p) => p.id === step.practiceId);
+          return practice ? { ...step, label: practice.name } : step;
+        });
   const [editing, setEditing] = useState(false);
   const [run, setRun] = useState<RoutineRun | null>(null);
   // Losing the target invalidates preparation until an explicit Retry or replacement,
@@ -166,7 +170,7 @@ export function useRoutine({
     setEditing(false);
     setRun({
       index,
-      step: { ...step, label: practice?.name ?? step.label },
+      step: owner || editor ? step : { ...step, label: practice?.name ?? step.label },
       prepared,
       startMs,
       restart: 0,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { clearOtherImport } from '@/features/routines/importOwner';
 import { checkPositionOwner } from '@/features/routines/routinePosition';
 import { AuthContext, LOADING_AUTH, authStateFromSession, type AuthState } from './auth';
 import { isOnline } from './network';
@@ -52,6 +53,7 @@ export function AuthProvider({
       const kept = event === 'INITIAL_SESSION' && !session ? readStoredSession() : null;
       const current = session ?? kept;
       checkPositionOwner(current?.user.id ?? null);
+      clearOtherImport(current?.user.id ?? null);
       setAuth(authStateFromSession(current));
     });
     return () => data.subscription.unsubscribe();
