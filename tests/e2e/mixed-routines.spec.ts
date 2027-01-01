@@ -358,3 +358,86 @@ test('remote deletion leaves a recoverable slot, never a playable fallback', asy
   expect(await sessionsOf(user)).toEqual([]);
   expect(await songSessionsOf(user)).toEqual([]);
 });
+
+test('an edited recording slot never opens the replacement video, and Retry checks again', async ({
+  page,
+  context,
+  user,
+}) => {
+  const services = await stubServices(context);
+  const { song_id } = await setup(page, user);
+  await openSongOverview(page, 'Multi Track');
+  await saveRecordings(page, 'Multi Track', { Original: WATCH_URL });
+  await openDraft(page);
+  await addSource(page, 'Original');
+  await timeLast(page, 'Catch the ending');
+  async function changeVideo(url: string) {
+    const { error } = await admin
+      .from('song_links')
+      .update({ url })
+      .eq('user_id', user.id)
+      .eq('song_id', song_id)
+      .eq('kind', 'original')
+      .select('id')
+      .single();
+    if (error) throw error;
+  }
+  await changeVideo('https://www.youtube.com/watch?v=aBcDeFgHiJk');
+  await press(page, 'Start');
+  await expect(page.getByText(/^This recording is unavailable/)).toBeVisible();
+  await expect(current(page)).toContainText('Catch the ending');
+  await expect(playButton(page)).toHaveCount(0);
+  await expect(recordingFrame(page)).toHaveCount(0);
+  await changeVideo(WATCH_URL);
+  await current(page).getByRole('button', { name: 'Retry' }).click();
+  await expect(recordingFrame(page)).toHaveAttribute('src', EMBED_URL);
+  await expect(timer(page)).toHaveText('5:00');
+  await press(page, 'End');
+  await expect(bpm(page)).toBeVisible();
+  expect(services.requests.some((url) => url.includes('aBcDeFgHiJk'))).toBe(false);
+  expect(await songSessionsOf(user)).toEqual([]);
+});
+
+test('skipping a pending loop check discards its late answer, and Repeat never splits the tab session', async ({
+  page,
+  user,
+}) => {
+  await setup(page, user);
+  await openDraft(page);
+  await addSource(page, /^Intro /);
+  await addSource(page, 'Whole tab');
+  await timeLast(page, 'Hear the change');
+
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held = false;
+  await page.route('**/rest/v1/loops?*', async (route) => {
+    if (!held) {
+      held = true;
+      await wait;
+    }
+    await route.continue();
+  });
+  try {
+    await press(page, 'Start');
+    await expect.poll(() => held).toBe(true);
+    await expect(page.getByText('Checking loop\u2026')).toBeVisible();
+    await current(page).getByRole('button', { name: 'Skip' }).click();
+    await pausedAt(page, 'Hear the change');
+  } finally {
+    release();
+  }
+  await sound(page);
+  await current(page).getByRole('button', { name: 'Repeat' }).click();
+  await expect(timer(page)).toHaveText('5:00');
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect(timer(page)).toHaveText(/4:5[0-7]/);
+  await press(page, 'End');
+  await expect(bpm(page)).toBeVisible();
+  await songSessionCount(user).toBe(1);
+  const [saved] = await songSessionsOf(user);
+  expect(saved?.duration_seconds).toBeGreaterThanOrEqual(5);
+  expect(await sessionsOf(user)).toEqual([]);
+});

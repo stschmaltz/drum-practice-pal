@@ -1595,6 +1595,42 @@ describe('the whole song (Unit 21)', () => {
     recording: { source: 'original', playing, buffering: false, rate },
   });
 
+  it('a mixed step waits through buffering, follows its own hidden video, and excludes every second on the tab', async () => {
+    const view = renderPlayScreen({ loopId: null, wholeSong: original(true) }, { strict: true });
+    const video = { kind: 'song', songId: TAB.songId, source: 'original' } as const;
+    const tab = { ...video, source: 'tab' } as const;
+    const elapsed = view.hook.result.current.eligibleMs;
+    view.seconds(4);
+    view.hook.rerender({
+      loopId: null,
+      wholeSong: {
+        songId: TAB.songId,
+        recording: { source: 'original', playing: false, buffering: true, rate: 1 },
+      },
+    });
+    view.seconds(45);
+    expect(elapsed(video)).toBe(4000);
+    setVisibility('hidden');
+    view.hook.rerender({ loopId: null, wholeSong: original(true) });
+    view.seconds(7);
+    setVisibility('visible');
+    expect(elapsed(video)).toBe(11000);
+    view.hook.rerender({ loopId: null, wholeSong: TAB });
+    view.play();
+    view.seconds(34);
+    expect(elapsed(video)).toBe(11000);
+    expect(elapsed(tab)).toBe(34000);
+    setVisibility('hidden');
+    view.seconds(90);
+    expect(elapsed(tab)).toBe(34000);
+    setVisibility('visible');
+    view.pause();
+    await settle();
+    expect(keptAlive()).toEqual([expect.objectContaining({ source: 'tab', duration_seconds: 34 })]);
+    expect(songLogged()).toEqual([]);
+    expect(logged()).toEqual([]);
+  });
+
   it('a minute of the tab with no loop set logs one tab session of the song', async () => {
     const view = renderPlayScreen({ loopId: null, wholeSong: TAB });
     view.play();

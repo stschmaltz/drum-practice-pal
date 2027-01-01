@@ -30,3 +30,11 @@ The drummer's plan decides when to advance. Zero is a cue and playback continues
 - Regression tests cover picker identity, routing, recording replacement and a loop detour. The tracker regression first counted 17 seconds instead of 7. Browser tests in `mixed-routines.spec.ts` first failed at the absent Add song button and later caught a deleted loop inside the cache freshness window.
 - Manually try a named click, the same saved loop twice at different cues, Whole tab, First listen, an in-app recording and the click again. Change speed, use both loop pedals, leave one step playing past zero, and check that every destination waits for Play. Delete a target elsewhere before entry and try recovery. With the offline app controlling the page, skip an unavailable video, play cached bars and reconnect.
 - Browser automation uses a controlled recording player. Real equipment, real provider availability and the value of an hour-long mixed practice remain human checks. Saved routines and resume belong to Unit 29.
+
+## Test
+
+- A video step accrued 11 seconds, excluding 45 seconds of buffering and another 34 seconds of tab practice. Hidden video kept counting. Hidden tab playback did not. Only the tab reached the threshold for a save. Removing the target check gave the video 45 seconds instead of 11.
+- Changing accounts in place cleared the active visit, even when switching back to the first account. Its instructions and target identifiers stayed out of browser history state. Removing the account key exposed the old cue.
+- A recording edited in place on a second device did not load the replacement video or play the tab. Retry found the original when restored. Removing the media ID comparison failed this trial.
+- Skip during an outstanding loop check led to the requested paused tab. The late answer did not take over. Repeat reset its countdown without interrupting playback or splitting the session. This trial exposed a garbled loading message. Fixed the ellipsis for both song and loop checks.
+- The full check passed 8,610 tests with two fixture skips. All 21 mixed browser cases passed across the three device sizes. Videos use the controlled player.

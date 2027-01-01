@@ -110,7 +110,7 @@ function PracticeScreen({ song, loopId }: { song: Song; loopId: string }) {
   const verify = !!useRoutineVisit()?.visit;
   const loops = useLoops(song.id, { verify });
   if (verify && loops.isFetching && !loops.isFetchedAfterMount)
-    return <LoadingLine>Checking loopâ€¦</LoadingLine>;
+    return <LoadingLine>Checking loop…</LoadingLine>;
   const lookup = lookUpPracticeLoop(loops, loopId);
 
   const back = <BackLink to={songPath(song.id)}>{song.title}</BackLink>;

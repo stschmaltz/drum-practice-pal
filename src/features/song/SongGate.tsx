@@ -28,7 +28,7 @@ export function SongGate({
   const verify = !!useRoutineVisit()?.visit;
   const song = useSong(songId, { enabled: validId, verify });
   if (verify && song.isFetching && !song.isFetchedAfterMount)
-    return <LoadingLine>Checking songâ€¦</LoadingLine>;
+    return <LoadingLine>Checking song…</LoadingLine>;
 
   if (!validId || song.data === null) return <SongNotFound />;
   if (waitsForNetwork(song)) {
