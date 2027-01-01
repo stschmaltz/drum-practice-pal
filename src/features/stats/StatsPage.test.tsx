@@ -194,7 +194,7 @@ describe('StatsPage', () => {
       await user.click(optIn());
       expect(summary().value).toContain('Groove 120');
       await user.click(button());
-      expect(button()).toBeDisabled();
+      expect(button()).toHaveAttribute('aria-disabled', 'true');
       await user.click(button());
       expect(write).toHaveBeenCalledOnce();
 
@@ -209,7 +209,7 @@ describe('StatsPage', () => {
       expect(summary().value).toBe(write.mock.calls[0]?.[0]);
       await act(async () => refuse(new Error('denied')));
       await settle();
-      expect(button()).toBeEnabled();
+      expect(button()).toHaveAttribute('aria-disabled', 'false');
       expect(screen.queryByText(/copy it manually/)).not.toBeInTheDocument();
       expect(summary()).not.toHaveFocus();
       expect(write).toHaveBeenCalledOnce();

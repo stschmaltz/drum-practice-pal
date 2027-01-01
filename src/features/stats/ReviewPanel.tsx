@@ -172,7 +172,7 @@ function CopySummary({ text }: { text: string }) {
       <button
         type="button"
         className={buttonClass}
-        disabled={status === 'copying'}
+        aria-disabled={status === 'copying'}
         onClick={() => void copy()}
       >
         Copy summary

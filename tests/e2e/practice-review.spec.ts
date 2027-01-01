@@ -37,9 +37,16 @@ test('review opens an earlier named practice without starting a session', async 
   await expect(preview).not.toHaveValue(/Left hand/);
   // Capture exactly what would leave the browser without touching the system clipboard.
   await page.evaluate(() => {
+    let first = true;
     Object.defineProperty(navigator, 'clipboard', {
       value: {
         writeText: async (text: string) => {
+          if (first) {
+            first = false;
+            await new Promise<void>((resolve) =>
+              document.addEventListener('finish-copy', () => resolve(), { once: true }),
+            );
+          }
           document.documentElement.dataset.copied = text;
         },
       },
@@ -51,7 +58,15 @@ test('review opens an earlier named practice without starting a session', async 
   const names = page.getByLabel('Include names and titles');
   await expect(preview).not.toHaveValue(/incomplete/);
   expect(await copied()).toBeUndefined();
-  await copy.click();
+  await copy.focus();
+  await page.keyboard.press('Enter');
+  await expect(copy).toBeDisabled();
+  await expect(copy).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await copied()).toBeUndefined();
+  await page.evaluate(() => document.dispatchEvent(new Event('finish-copy')));
+  await expect(copy).toBeEnabled();
+  await expect(copy).toBeFocused();
   expect(await copied()).toBe(await preview.inputValue());
   await names.check();
   await expect(preview).toHaveValue(/Left hand doubles/);
