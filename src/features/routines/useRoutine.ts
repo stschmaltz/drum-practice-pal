@@ -33,7 +33,12 @@ export interface RoutineRun {
 
 /** Every transition except Repeat stops the outgoing source before changing the controls. */
 export function useRoutine({ player, tracker, setting, list, rows, ready, apply }: Inputs) {
-  const [steps, setSteps] = useState<readonly RoutineStep[]>([]);
+  const [draft, setSteps] = useState<readonly RoutineStep[]>([]);
+  // A second device may rename a target while the draft or next cue is visible.
+  const steps = draft.map((step) => {
+    const practice = list.find((p) => p.id === step.practiceId);
+    return practice ? { ...step, label: practice.name } : step;
+  });
   const [editing, setEditing] = useState(false);
   const [run, setRun] = useState<RoutineRun | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);

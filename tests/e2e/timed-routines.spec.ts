@@ -2,7 +2,13 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './auth';
 import { openFreePractice, bpm, SMALL_WINDOW_SIZES, ONE_WINDOW_SIZES } from './freePracticePage';
-import { playButton, viewport } from './playerPage';
+import {
+  chooseCountIn,
+  playButton,
+  recordStatuses,
+  recordedStatuses,
+  viewport,
+} from './playerPage';
 import { freeSessionCount, shortSessions } from './practicePage';
 
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
@@ -92,4 +98,41 @@ test('unnamed click offline keeps the cue, Play and clock within reach and allow
   } finally {
     await context.setOffline(false);
   }
+});
+
+test('Next and End cancel an in-flight count-in even for two copies of the same backing', async ({
+  page,
+  user,
+}) => {
+  await shortSessions(page, 2);
+  await openFreePractice(page, user);
+  await page.getByRole('combobox', { name: 'Backing' }).selectOption('rock');
+  await chooseCountIn(page, 2);
+  await press(page, 'Routines');
+  await press(page, 'Add current');
+  await page.getByText('5 min', { exact: true }).click();
+  await press(page, 'Duplicate');
+  await press(page, 'Start');
+  await recordStatuses(page);
+  await press(page, 'Play');
+  await expect(page.getByTestId('count-in')).toBeVisible();
+  await press(page, 'Next');
+  await expect(page.getByRole('heading', { name: /^2\/2/ })).toBeFocused();
+  await expect(playButton(page)).toHaveText('Play');
+  await expect(timer(page)).toHaveText('5:00');
+  await press(page, 'Play');
+  await expect(page.getByTestId('count-in')).toBeVisible();
+  await press(page, 'End');
+  await expect(page.getByRole('button', { name: 'Routines' })).toBeFocused();
+  // Let both original downbeats pass. Neither request should hand off to the synth.
+  await page.waitForTimeout(5500);
+  expect(await recordedStatuses(page)).toEqual([
+    'ready',
+    'countingIn',
+    'ready',
+    'countingIn',
+    'ready',
+  ]);
+  await expect(timer(page)).toHaveCount(0);
+  await freeSessionCount(user).toBe(0);
 });

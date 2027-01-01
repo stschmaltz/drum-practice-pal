@@ -28,3 +28,16 @@ The clock and cue put the drummer's plan beside the beat. A phrase can finish af
 
 - `npm run check` passed with 8,577 tests and two fixture-dependent skips. `FreePracticePage.test.tsx`, tracker and routine tests exercise 4:59, overrun, Repeat, short play, mute, rapid navigation, recall before saving, missing sources and independent cues. Browser coverage in `tests/e2e/timed-routines.spec.ts` uses real playback, offline mode and a reload. The Free practice layout and backing suites also passed alongside it across phone, tablet and desktop (28 passed, 14 device-specific skips).
 - At a kit, add Doubles for five minutes and a groove for ten. Pause just before zero, resume past it, repeat, then advance and check that the groove waits for Play. Return to check the actual click BPM, end, and compare Stats to manual play with the same pauses and mute. The open human check is whether the quiet visual cue suffices with sticks in hand.
+
+## Test
+
+- Matched manual and routine playback on Doubles. Each run included a ten-second opening, a pause, a muted minute and time beyond five minutes. Both rows sent to Stats belonged to the same practice with 310 seconds at a working 120 BPM and a final sounding 125 BPM. Together they showed ten minutes.
+- Duplicated one backing, then pressed Next during its first count-in and End during its second. All three sizes kept Play paused through both downbeats, returned focus and saved zero sessions. Temporarily bypassing the count-in stop broke this test. Dropping the practice ID on entry broke the comparison above.
+- The existing tests cover idle, hidden and unproved intervals, paused time, short playback, Repeat, rapid navigation, unavailable steps, duplicate targets and cue edits.
+
+### Bugs found and fixed
+
+- A rename on another device refreshed the current heading but left Next and the draft pointing at the old name. Resolve each label from its practice ID while preserving the occurrence and its cue.
+- If an unavailable practice came back while the drummer was deciding what to do, a click step claimed it needed a backing. Retry now prepares the original step when its target becomes available again. It waits for the drummer to press Play.
+
+Both cases failed before the fixes. All nine timed-routine browser checks passed. The physical check of the visual end cue remains open.

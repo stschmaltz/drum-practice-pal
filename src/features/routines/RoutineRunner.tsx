@@ -6,7 +6,7 @@ import {
   quietButtonClass,
   inputClass,
 } from '@/components/styles';
-import { grooveLabel } from '@/features/freePractice/backing';
+import { grooveFor, grooveLabel } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
 import { GROOVES } from '@/features/freePractice/grooves/catalogue';
 import { timerLabel } from './routine';
@@ -73,6 +73,14 @@ export function RoutineRunner({ routine, run, eligibleMs, running, ready, bpm, n
                 Use unnamed
               </button>
             </>
+          ) : !step.grooveKey || (ready && grooveFor(step.grooveKey)) ? (
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => routine.enter(index, step)}
+            >
+              Retry
+            </button>
           ) : (
             <>
               <p>This backing is unavailable.</p>

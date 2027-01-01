@@ -3149,4 +3149,92 @@ describe('Timed routines', () => {
       expect.objectContaining({ practice_id: 'a', duration_seconds: 31, last_click_bpm: 125 }),
     ]);
   });
+
+  it('matches manual practice in Stats through a short pause, a muted minute and an overrun', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    const { play, pause, seconds } = await openPage();
+    show('Doubles');
+
+    async function exercise() {
+      await play();
+      seconds(10);
+      await pause();
+      asleep(60);
+      await play();
+      setVolume(0);
+      seconds(60);
+      setVolume(80);
+      seconds(295);
+      show('Faster by 5 BPM');
+      seconds(5);
+    }
+
+    await exercise();
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    const expected = {
+      practice_id: 'a',
+      duration_seconds: 310,
+      bpm: 120,
+      last_click_bpm: 125,
+    };
+    expect(logged()[0]).toMatchObject(expected);
+    addFive();
+    show('Start');
+    expect(bpm()).toHaveTextContent('125');
+    show('Slower by 5 BPM');
+    await exercise();
+    await waitFor(() => expect(screen.getByRole('timer')).toHaveTextContent('Time up'));
+    expect(logged()).toHaveLength(1);
+    show('End');
+    await waitFor(() => expect(logged()).toHaveLength(2));
+    expect(logged()[1]).toMatchObject(expected);
+    await waitFor(() => expect(today()).toHaveTextContent('10 min'));
+  });
+
+  it('refreshes a renamed practice in the draft and the next cue while preserving its ID', async () => {
+    const practices = [{ id: 'a', name: 'Doubles' }];
+    serve({ practices });
+    const { queryClient, play, seconds } = await openPage();
+    show('Doubles');
+    addFive();
+    show('Duplicate');
+    show('Start');
+    practices[0] = { id: 'a', name: 'Pairs' };
+    queryClient.setQueryData(practiceKeys.list(USER), [...practices]);
+    await screen.findByRole('heading', { name: /1\/2 .*Pairs/ });
+    expect(screen.getByText('Next: Pairs')).toBeVisible();
+    show('Next');
+    await play();
+    seconds(31);
+    show('End');
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ practice_id: 'a', duration_seconds: 31 });
+    show('Routines');
+    expect(screen.getByRole('heading', { name: /1\. Pairs/ })).toBeVisible();
+    expect(screen.getByRole('heading', { name: /2\. Pairs/ })).toBeVisible();
+  });
+
+  it('restores a missing name without asking to replace a click with a backing', async () => {
+    const practices = [{ id: 'a', name: 'Doubles' }];
+    serve({ practices });
+    const { queryClient } = await openPage();
+    show('Doubles');
+    addFive();
+    show('Close');
+    queryClient.setQueryData(practiceKeys.list(USER), []);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Doubles' })).toBeNull());
+    show('Routines');
+    show('Start');
+    expect(screen.getByText('This practice is unavailable.')).toBeVisible();
+    queryClient.setQueryData(practiceKeys.list(USER), practices);
+    await screen.findByRole('button', { name: 'Retry' });
+    await settle();
+    expect(screen.queryByText('This backing is unavailable.')).not.toBeInTheDocument();
+    show('Retry');
+    expect(screen.getByRole('timer')).toHaveTextContent('5:00');
+    expect(playButton()).toBeEnabled();
+    await settle();
+    expect(logged()).toHaveLength(0);
+  });
 });
