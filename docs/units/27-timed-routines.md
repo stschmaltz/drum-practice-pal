@@ -50,7 +50,7 @@ Ran Chromium on 390x844, 820x1180 and 1440x900 with separate throwaway local acc
 2. **Draft and recall.** Pass. Without a song, link, loop or name, a blank draft allowed ordinary practice. Offline, two copies of the click kept distinct instructions when moved and removed. A long string of markup stayed literal and wrapped. The name's played 125 BPM took precedence on return while the draft still suggested 120. Reload cleared the draft.
 3. **Accounting.** Pass. Each device saved 37 seconds for manual play and 37 for the matching routine with a short pause and a full muted minute. A hidden silent click left five minutes on the timer and no row. A hidden sounding click stopped at a shortened 4.5-second idle limit and saved four or five seconds. The longer overrun comparison is in Test above.
 
-**Major issue.** At 320x568 or 375x553, start a five-minute click with a long practice name and three or more lines of instructions. Duplicate it before starting so Next wraps. Go offline. The banner pushes the center of Play under the fixed navigation. A viewport-only test misses the overlap. Starting offline already scrolled the heading into place. Ordinary portrait and 844x390 landscape were clear.
+**Major issue, fixed and verified.** At 320x568 or 375x553, start a five-minute click with a long practice name and three or more lines of instructions. Duplicate it before starting so Next wraps. Go offline. The banner pushes the center of Play under the fixed navigation. A viewport-only test misses the overlap. Starting offline already scrolled the heading into place. Ordinary portrait and 844x390 landscape were clear.
 
 ### Does it do its job?
 
@@ -64,3 +64,7 @@ From Free practice a fresh timed click takes five taps through Routines, Add cur
 - `MetronomePanel` gives `RoutineRunner` the control row. On layout or window size changes the runner measures the fixed tabs and scrolls just enough to uncover the row. The decorative beat number also intercepted the lowest edge of the button on desktop and phone. `BeatDisplay` now lets taps through. This leaves the full cue available, with no change to playback or timekeeping.
 - **Async windows and inputs.** A banner arriving or the phone rotating can move the row. Each resize reads the current controls and tab boundary. Next, Previous and End disconnect the old observer and remove its window listener. The observer never changes player state or writes sessions.
 - `npm run check` passed with 8,580 tests and two skips. All 12 timed routine tests and seven phone layout tests passed across the three browser projects. The phone layout suite skips the other 14 combinations.
+
+## QA recheck
+
+**PASS.** On the fixed build, repeated the same long name and instruction online and offline at all three project sizes plus 320x568, 375x553 and 844x390. The timer stayed visible and Play cleared the bottom tabs. An extra probe exposed the beat number intercepting taps near the bottom of Play. After the fix the button received the centre tap and taps two pixels inside its top and bottom edges at every size. See the [short phone after the fix](27-shots/phone-short-recheck.png). The shared full check passed 8,580 tests with two skips. The kit check remains open.
