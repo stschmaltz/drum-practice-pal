@@ -4,7 +4,7 @@
 
 ### Walk-through before coding
 
-- Day one with a song, open Routines and match a chart using the existing picker. No named practice, history or loop required. A later retest can use the same key.
+- Day one with a song, open Routines and match a chart using the existing picker. No named practice, history or loop required. A later session can use the same key.
 - Without a piece, leave a labelled slot. Skip it or replace it during the run. Start a standalone click directly, in any session, without resolving the other sessions.
 - Offline, preview a file or export cached routines. Save explains the connection requirement. A cancelled preview leaves the draft and library alone.
 
@@ -40,7 +40,7 @@ Both regressions failed on the Build branch. The recording test also failed with
 
 At 390×844, 820×1180 and 1440×900, the 15 portable-plan cases passed. [Screenshots](30-shots/) cover preview, matching, save progress and export.
 
-- **1. Pass.** Exported the hour and short practice offline and opened the file with another account. Fresh 90 BPM suggestions kept their own 6/8 and 4/4 meters. At each size, prepared a synthetic 16-session month with 80 blocks. Used the same multitrack fixture under 12 different chart IDs, four saved riffs, one unmatched solo slot and 32 occurrences of one named practice. Verified the ordered labels in the export, no internal IDs or technique tempos, literal solo advice and successful reimport preview. A separate phone context skipped ahead to Session 16, played the named retest and reached its chart and riff without looking anything up.
+- **1. Pass.** Exported the hour and short practice offline and opened the file with another account. Fresh 90 BPM suggestions kept their own 6/8 and 4/4 meters. At each size, prepared a synthetic 16-session month with 80 blocks. Used the same multitrack fixture under 12 different chart IDs, four saved loops, one unmatched slot and 32 occurrences of one named practice. Verified the ordered labels in the export, no internal IDs or technique tempos, literal advice for playing alone and successful reimport preview. A separate phone context skipped ahead to Session 16, played the named retest and reached its chart and riff without looking anything up.
 - **2. Pass.** Invalid JSON, unsupported version or kind, conflicting keys, 181 minutes and over 512 KiB left the database untouched. The bad step was identified. A fresh file displayed markup literally.
 - **3. Pass.** Cancellation wrote nothing. A lost acknowledgement followed by reload retried only the outstanding copy. Running its matched loop yielded one session under the right loop ID. Switching accounts abandoned an interrupted batch.
 
@@ -92,3 +92,10 @@ The portable-plan tests cover whole-file refusal, account-safe retry after a los
 - Each Clear match button includes its material key in its accessible name. The focused preview test failed with only the generic name.
 - Deleting a loop after matching reproduced the misleading retry after the first save. A foreign key rejection (23503) now retains the confirmed count and the failure kind across reload. Stop importing, reopen the file, select unsaved routines and rematch or leave the slot open. An uncertain network response still uses the same IDs for retry.
 - Replace originally opened only the song picker for an unmatched exercise. Click and groove steps now share the preview's named practice picker. Selecting a practice prepares just this occurrence with its planned meter, suggestion or backing. Cancel, Skip or leaving during a practice read cannot bind a late result. No edit to the saved routine or practice record occurs on selection.
+
+## Review before merge (2027-01-01)
+
+- **Invented examples.** The example plan, its tests and the three preview screenshots now use wording made up for them.
+- **A retest lost its baseline.** The guide told a coach to share one key between a baseline and its retest. `resolveStep` opens a matched click at the last tempo of that practice, so the retest opened at the newest one. The guide now gives the pair a key of their own, pinned in `planImport.test.ts`. No code change.
+- **Ordinary cues were refused** (`portablePlan.ts`, `privateText`). "Mute the drums on YouTube. Play it twice." or a `//` repeat mark refused the whole file, and stopped a saved routine from being exported. The patterns now need an address after the dot, colon or slashes.
+- **Open.** An unmatched step can be filled only for one run. The routine editor can't match it, so a chart or loop made after the import means removing the step and typing its instruction again. A file at the limits with 8,000 separate unmatched songs takes about 20 seconds to draw.

@@ -53,7 +53,7 @@ describe('portable coaching plans', () => {
       {
         ...click,
         targetKey: 'shared',
-        cue: '<strong>Solo</strong>, use track 11.\nIf ready, raise 3.',
+        cue: '<strong>Solo</strong>, use the spare chart.\nIf ready, go up a little.',
       },
       { kind: 'groove', label: 'Old groove', grooveKey: 'retired', targetKey: 'shared' },
       { kind: 'tab', label: 'New song', targetKey: 'track' },
@@ -234,11 +234,29 @@ describe('portable coaching plans', () => {
     );
   });
 
+  it('keeps ordinary instructions that mention a service, a colon or a repeat mark', () => {
+    for (const cue of [
+      'Mute the drums on YouTube. Play it twice.',
+      'Find it on Spotify.',
+      'Spotify: slow version first',
+      'Data: write down the tempo.',
+      'RLRR // LRLL',
+      'RLRR//LRLL',
+    ]) {
+      expect(read({ ...click, cue }).routines[1]!.steps[0]!.cue).toBe(cue);
+      expect(serializePortablePlan([{ ...plan, steps: [{ ...step, cue }] }])).toContain(cue);
+    }
+  });
+
   it('applies limits to export and import including UTF-8 size and private data in text', () => {
     for (const cue of [
       'https://example.test',
       'youtu.be/ABCDEFGHIJK',
       'https:example.test',
+      '//example.test/take',
+      'app://open/take',
+      'www.example.test',
+      'spotify:track:abc',
       '#access_token=some-secret',
       'token=private-value',
       'coach@example.test',
