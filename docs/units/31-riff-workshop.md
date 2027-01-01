@@ -36,3 +36,17 @@
 Ending while the copy was still saving returned focus to the document body because the starter was disabled. `MetronomePanel` keeps the starter focusable with `aria-disabled` while its existing action guard refuses activation. The keyboard regression failed before the fix. Enter did nothing during the write, then opened a fresh exercise after it completed.
 
 Full check passed 8,685 tests with two skips. All 15 exercise browser cases passed at the three project sizes.
+
+## QA
+
+**PASS.** Walked the app with new, empty accounts at 390 × 844, 820 × 1180 and 1440 × 900. All 15 riff browser cases and seven additional scenarios passed. [Screenshots](31-shots/) show entry, the out-of-order return and the short phone.
+
+1. **Same band, manual changes. Pass.** From Rock, choose Return before playing. Repeat, then choose Disco, Rock, Funk and Return. Each showed Funk in E with the guide muted, stayed paused and retained 101 BPM. Cancelling an invalid 999 BPM edit kept 101. Changing the pass while playing stopped it until the next Play.
+2. **Sound and time. Pass.** The click alone and the band alone counted as audible. With a two-second test threshold, changing cues saved nothing and 3.3 seconds on Return saved one three-second unnamed funk row at 101 BPM at every size. With the page hidden and a shortened 4.3-second idle guard, silence saved nothing and the sounding band stopped at the guard with one short row. After End and reload the ordinary click opened at 120, independent of the backing. A fresh exercise opened at 96. A saved copy resumed its selected pass paused. Offline, the cached exercise opened and the saved copy played. Holding and losing a save response left one copy after retry.
+3. **Readability and choice. Pass.** Cue and Play were in view together, including at 320 × 568, 375 × 553 and 844 × 390. The player can choose any pass without typing, a rating or a completion gate.
+
+### Does it do its job?
+
+From Songs it takes three taps to sound the exercise, Free practice, One riff, three feels and Play. No chart, link, loop, previous practice or saved routine is needed. The ordinary click still takes two taps. The fixed phrase gives the drummer a way to hear what their part changes under the same band. The exercise makes that comparison deliberate and offers variety. Its time measures playback. Only a drummer can judge the feel and whether it is fun.
+
+No open QA issues. **Human check for Shane.** Leave the app stopped and try a second feel over a friend's riff. Can you signal the return and lift the chorus without watching the screen?
