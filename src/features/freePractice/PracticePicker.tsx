@@ -121,7 +121,7 @@ export function PracticePicker({ list, active, choose, routines }: Props) {
   if ((panel === 'rename' || panel === 'delete') && editingId !== active?.id) setPanel(null);
   return (
     <div ref={region} role="group" aria-label="Working on" className="min-w-0 text-sm">
-      <div className="flex flex-wrap items-center gap-1 short:gap-0.5">
+      <div className="flex flex-wrap items-center gap-1 short:gap-0.5 short:[&>button]:min-w-touch short:[&>button]:text-xs">
         {routines || (
           <span className={`${smallHeadingClass} mr-auto max-[24rem]:sr-only`}>Working on</span>
         )}
@@ -152,7 +152,7 @@ export function PracticePicker({ list, active, choose, routines }: Props) {
           className={
             online
               ? `${buttonClass} max-sm:px-2! short:px-2!`
-              : `${quietButtonClass} flex-col gap-0! px-1! py-0!`
+              : `${quietButtonClass} flex-col gap-0! px-1! py-0! short:px-0!`
           }
           aria-disabled={!writable}
           aria-expanded={panel === 'new'}

@@ -75,3 +75,7 @@ The component tests cover rapid pass changes, a late playing event and splitting
 
 Riff, timed routines and Free practice layout passed 34 browser cases with 14 device-specific skips. All 446 database cases passed outside the seed suite, excluded to preserve the shared stack.
 `npm run check` passed with 8,685 tests and two skips.
+
+### QA follow-up on the offline picker
+
+Reproduced the CI layout failure at 844 by 390 with Verdana and 0.5 px of letter spacing. The starter grew to three lines and pushed New onto another row. Short windows now use smaller labels with at least 44 px per button and less padding around Offline. The original one-row and session notice checks passed, as did the added 1 px spacing check for alignment, touch width and unclipped labels.
