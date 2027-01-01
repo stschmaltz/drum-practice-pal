@@ -25,6 +25,8 @@ import { ImportPreview } from './ImportPreview';
 type Props = {
   routine: ReturnType<typeof useRoutine>;
   children: ReactNode;
+  create?: ReactNode;
+  header?: ReactNode;
   locked: boolean;
 };
 
@@ -33,7 +35,7 @@ type View =
   | { mode: 'preview'; plan: PortablePlan }
   | { mode: 'progress'; batch: ImportProgress };
 
-export function PlanTransfer({ routine, children, locked }: Props) {
+export function PlanTransfer({ routine, children, locked, create, header }: Props) {
   const { id } = useSignedInUser();
   const online = useOnline();
   const { query, write, dismissFailure } = routine.library;
@@ -46,6 +48,8 @@ export function PlanTransfer({ routine, children, locked }: Props) {
   const [error, setError] = useState('');
   const [remembered, setRemembered] = useState(true);
   const panel = useRef<HTMLElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const restoring = useRef(false);
   const active = useRef(false);
   const working = useRef(false);
   const busy = locked || routine.saving || saving || reading;
@@ -57,7 +61,14 @@ export function PlanTransfer({ routine, children, locked }: Props) {
     };
   }, []);
   useLayoutEffect(() => {
-    panel.current?.focus();
+    if (restoring.current) {
+      restoring.current = false;
+      top.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+      top.current?.scrollIntoView?.({ block: 'start' });
+    } else {
+      panel.current?.focus({ preventScroll: true });
+      panel.current?.scrollIntoView?.({ block: 'start' });
+    }
   }, [view?.mode]);
 
   async function read(file: File) {
@@ -132,13 +143,20 @@ export function PlanTransfer({ routine, children, locked }: Props) {
       if (outstanding) dismissFailure(outstanding.id);
       rememberImport(id, null);
     }
+    restoring.current = true;
     show(null);
   }
 
   if (!view)
     return (
       <>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        {header && (
+          <div ref={top} inert={reading}>
+            {header}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2 pb-4 text-sm">
+          {create && <div inert={reading}>{create}</div>}
           <label
             className={
               buttonClass + ' cursor-pointer focus-within:outline-2 focus-within:outline-focus'
@@ -160,17 +178,19 @@ export function PlanTransfer({ routine, children, locked }: Props) {
               }}
             />
           </label>
-          <button
-            type="button"
-            disabled={busy || !query.data?.length}
-            className={quietButtonClass}
-            onClick={() => {
-              setError('');
-              show({ mode: 'export' });
-            }}
-          >
-            Export
-          </button>
+          {!!query.data?.length && (
+            <button
+              type="button"
+              disabled={busy}
+              className={quietButtonClass}
+              onClick={() => {
+                setError('');
+                show({ mode: 'export' });
+              }}
+            >
+              Export
+            </button>
+          )}
           {reading && <span role="status">Reading plan…</span>}
         </div>
         {error && <ErrorAlert>{error}</ErrorAlert>}
@@ -186,13 +206,13 @@ export function PlanTransfer({ routine, children, locked }: Props) {
       aria-label={view.mode === 'export' ? 'Export routines' : 'Import routines'}
       ref={panel}
       tabIndex={-1}
-      className={cardClass + ' ' + focusRing + ' space-y-3 p-3 text-sm wrap-anywhere'}
+      className={cardClass + ' ' + focusRing + ' space-y-4 p-4 text-sm wrap-anywhere sm:p-5'}
     >
       {view.mode === 'export' ? (
         <ExportPlans plans={query.data ?? []} close={close} />
       ) : (
         <>
-          <h2 className="text-base font-semibold">Import routines</h2>
+          <h1 className="text-xl font-bold tracking-tight">Import routines</h1>
           {!online ? (
             <p>Connect to save routines. You can preview the plan offline.</p>
           ) : query.isError ? (
@@ -247,17 +267,9 @@ function ImportStatus({
   const done = completed === writes.length;
   return (
     <>
-      <p role="status">
+      <p role="status" className="text-lg font-semibold tabular-nums">
         {completed} of {writes.length} saved
       </p>
-      <ol className="space-y-1">
-        {writes.map((plan, i) => (
-          <li key={plan.id}>
-            {i + 1}. {plan.name} ·{' '}
-            {i < completed ? 'Saved' : i === completed && busy ? 'Saving…' : 'Unconfirmed'}
-          </li>
-        ))}
-      </ol>
       {!done && !busy && (
         <ErrorAlert>
           {batch.failure === 'missing-target'
@@ -274,10 +286,23 @@ function ImportStatus({
             Retry remaining
           </button>
         )}
-        <button type="button" className={buttonClass} disabled={busy} onClick={close}>
+        <button
+          type="button"
+          className={done ? primaryButtonClass : buttonClass}
+          disabled={busy}
+          onClick={close}
+        >
           {done ? 'Done' : 'Stop importing'}
         </button>
       </div>
+      <ol className="divide-y divide-line">
+        {writes.map((plan, i) => (
+          <li key={plan.id} className="py-2 text-ink-soft">
+            {i + 1}. {plan.name} ·{' '}
+            {i < completed ? 'Saved' : i === completed && busy ? 'Saving…' : 'Unconfirmed'}
+          </li>
+        ))}
+      </ol>
     </>
   );
 }

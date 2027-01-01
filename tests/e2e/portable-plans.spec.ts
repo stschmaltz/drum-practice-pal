@@ -1,8 +1,8 @@
-﻿import { readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { createE2eUser, deleteE2eUser, expect, signIn, test, type E2eUser } from './auth';
-import { bpm, openFreePractice } from './freePracticePage';
+import { bpm, openFreePractice, pageOverflow, textSize } from './freePracticePage';
 import { playButton, uploadFixture } from './playerPage';
 import {
   addLoops,
@@ -69,7 +69,7 @@ test('a preview can be cancelled and both fresh clicks retain their own meter wh
   await press(page, 'Done');
   await page.reload();
   await press(page, 'Routines');
-  await saved(page).getByRole('button', { name: 'Two meters' }).click();
+  await saved(page).getByRole('button', { name: 'Two meters', exact: true }).click();
   await expect(step(page)).toContainText('6/8');
   await expect(step(page)).toContainText(firstCue);
   await expect(bpm(page)).toHaveText('90');
@@ -167,7 +167,7 @@ test('one match binds repeated loops and a lost second response retries only the
   await expect(page.getByText(/already|same name|conflict/i).first()).toBeVisible();
   await press(page, 'Cancel');
   expect(writes).toHaveLength(3);
-  await saved(page).getByRole('button', { name: 'Retest' }).click();
+  await saved(page).getByRole('button', { name: 'Retest', exact: true }).click();
   await expect(step(page)).toContainText('Listen for the downbeat.');
   await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
   await expect(playButton(page)).toHaveText('Play');
@@ -290,7 +290,7 @@ test('export the hour and short session offline, preview in a new account and le
       await choosePlan(other, json);
       await press(other, 'Save selected');
       await press(other, 'Done');
-      await saved(other).getByRole('button', { name: 'Short session' }).click();
+      await saved(other).getByRole('button', { name: 'Short session', exact: true }).click();
       await expect(step(other)).toContainText('Even doubles');
       await expect(step(other).getByRole('button', { name: 'Skip' })).toBeEnabled();
       await expect(
@@ -342,7 +342,9 @@ test('an interrupted import belongs to one tab visit and cannot follow an accoun
     await openFreePractice(page, user);
     await press(page, 'Routines');
     await expect(page.getByLabel('Import', { exact: true })).toBeEnabled();
-    await expect(saved(page).getByRole('button', { name: 'Saved once' })).toBeVisible();
+    await expect(
+      saved(page).getByRole('button', { name: 'Saved once', exact: true }),
+    ).toBeVisible();
     expect(sent).toEqual(['Saved once', 'Private cue']);
     expect(await routineNames(user)).toEqual([{ name: 'Saved once', revision: 1 }]);
     expect(await routineNames(second)).toEqual([]);
@@ -446,7 +448,7 @@ test('recover unmatched clicks and grooves with a named practice for this run', 
   });
   await press(page, 'Save selected');
   await press(page, 'Done');
-  await saved(page).getByRole('button', { name: 'Recover' }).click();
+  await saved(page).getByRole('button', { name: 'Recover', exact: true }).click();
   for (const sound of ['6/8', 'Straight-eighths rock']) {
     await press(page, 'Replace');
     const choices = step(page).getByRole('region', { name: 'Match practice' });
@@ -462,4 +464,71 @@ test('recover unmatched clicks and grooves with a named practice for this run', 
   await press(page, 'End');
   expect(await freeSessionsOf(user)).toEqual([]);
   expect(await routineNames(user)).toEqual([{ name: 'Recover', revision: 1 }]);
+});
+
+test('review a month, then choose one session without matching the others', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await press(page, 'Routines');
+  const cue = 'Keep the downbeat steady through the fill.';
+  await choosePlan(page, {
+    version: 1,
+    routines: Array.from({ length: 16 }, (_, i) => ({
+      name: 'Session ' + (i + 1) + ' · ' + (i % 2 ? 'Build the chorus' : 'Find the pocket'),
+      steps: [
+        { ...click, cue },
+        { ...click, label: 'Single pedal', minutes: 10, targetKey: 'foot' },
+        { kind: 'first', label: 'Listen by ear', minutes: 10, targetKey: 'track-' + (i + 1) },
+        {
+          kind: 'loop',
+          label: 'Bridge transition',
+          startBar: 15,
+          endBar: 21,
+          minutes: 20,
+          targetKey: 'bridge',
+        },
+        { kind: 'loop', label: 'Jam over a riff', minutes: 15, targetKey: 'riff-' + (1 + (i % 4)) },
+      ],
+    })),
+  });
+  const preview = page.getByRole('region', { name: 'Import routines' });
+  const save = preview.getByRole('button', { name: 'Save selected' });
+  await expect(preview).toContainText('80 steps · 16 hr');
+  await expect(preview).toContainText('0 of 22 items matched');
+  await expect(save).toBeEnabled();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(preview.getByText(cue)).toHaveCount(0);
+  await press(page, 'Steps for 1. Session 1 · Find the pocket');
+  await expect(preview.getByText(cue)).toBeVisible();
+  if (page.viewportSize()?.width === 390) {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await textSize(page, 125);
+  }
+  expect((await pageOverflow(page)).across).toBe(0);
+  await press(page, 'Clear selection');
+  await expect(save).toBeDisabled();
+  await preview.getByRole('checkbox', { name: /Session 16/ }).check();
+  await expect(preview).toContainText('0 of 4 items matched');
+  await press(page, 'Jump to materials (4)');
+  const materials = page.getByRole('region', { name: 'Materials' });
+  await expect(materials).toBeFocused();
+  await expect(materials.getByRole('button', { name: 'Match track-1', exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    materials.getByRole('button', { name: 'Match track-16', exact: true }),
+  ).toBeVisible();
+  await press(page, 'Back to selection');
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await press(page, 'Save selected');
+  await press(page, 'Done');
+  const heading = page.getByRole('heading', { name: 'Routines', exact: true });
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect(heading).toBeFocused();
+  expect(await routineNames(user)).toEqual([
+    { name: 'Session 16 · Build the chorus', revision: 1 },
+  ]);
+  expect(await sessionsOf(user)).toEqual([]);
 });
