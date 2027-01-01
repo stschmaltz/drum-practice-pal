@@ -7,9 +7,11 @@ import {
 import { isBacking, listenGate } from './firstListen';
 
 function restoreMix(player: PlayerService, prior: PlayerSnapshot) {
-  for (const track of prior.tracks) {
-    if (!isBacking(track)) player.setTrackMuted(track.index, track.muted);
-  }
+  // The kit last: every percussion track shares one synth channel, and the last mute sent to it
+  // is the one heard, so another one's "on" would bring back drums the switch says are muted.
+  const percussion = prior.tracks.filter((track) => !isBacking(track));
+  for (const track of [...percussion.filter((t) => !t.drums), ...percussion.filter((t) => t.drums)])
+    player.setTrackMuted(track.index, track.muted);
   player.setDrumsOnly(prior.drumsOnly);
   player.setAllMuted(prior.allMuted);
   player.setSongVolume(prior.songVolume);
@@ -88,7 +90,9 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
   function replay() {
     if (!player || replayBar === null) return false;
     const current = player.getSnapshot();
-    if (current.status !== 'ready' || current.range || !player.seekToBar(replayBar)) return false;
+    // From the cursor: where Reveal stopped, or the bar chosen on the score since.
+    const bar = current.barNumber ?? replayBar;
+    if (current.status !== 'ready' || current.range || !player.seekToBar(bar)) return false;
     // Explicitly requested. Leave every other track's own mute in place.
     player.setDrumsOnly(false);
     player.setDrumsMuted(false);

@@ -1085,7 +1085,12 @@ export class PlayerService {
    */
   private applyMutes(): void {
     if (this.overridesTrackMutes() || this.engineHoldsDrumsOnly) this.applyEveryTrackMute();
-    else for (const trackIndex of this.mutedTracks.keys()) this.applyTrackMute(trackIndex);
+    else {
+      for (const trackIndex of this.mutedTracks.keys()) this.applyTrackMute(trackIndex);
+      // Again, last: another percussion track on the kit's channel must not undo its mute.
+      if (this.drumTrackIndex !== null && this.mutedTracks.has(this.drumTrackIndex))
+        this.applyTrackMute(this.drumTrackIndex);
+    }
   }
 
   /** For Drums only going on or off, which changes tracks that have no mute on record. */

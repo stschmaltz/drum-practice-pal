@@ -5856,6 +5856,72 @@ describe('First listen', () => {
     expect(playButton()).toHaveFocus();
   });
 
+  it('replays from the bar the drummer moved to, not the one Reveal stopped at', async () => {
+    serve();
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    await user.click(playButton());
+    act(() => {
+      engine.fire('stateChanged', { playing: true });
+      engine.fire('position', { tick: 8 * TICKS_PER_BAR });
+    });
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    act(() => engine.fire('barTapped', { barIndex: 3 }));
+    expect(status()).toHaveTextContent('Bar 4 of 16');
+    await user.click(screen.getByRole('button', { name: 'Replay with drums' }));
+    expect(engine.seek).toHaveBeenLastCalledWith(3 * TICKS_PER_BAR);
+    expect(engine.soundingTracks()).toEqual([0, 1, 2]);
+  });
+
+  it('leaves the drums muted at Reveal for a default of muted, with a second percussion track', async () => {
+    serve({ settings: ok({ ...settingsRow, drums_muted_default: true }) });
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    act(() =>
+      engine.fire('trackPlayback', [
+        { percussion: false, playable: true, hasNotes: true },
+        { percussion: true, playable: true, hasNotes: true },
+        { percussion: true, playable: true, hasNotes: true },
+      ]),
+    );
+    // alphaTab mutes a channel, and percussion tracks share one: the last mute sent is heard.
+    const drumChannelMuted = () =>
+      engine.setTrackMuted.mock.calls.filter(([index]) => index !== 0).at(-1)?.[1];
+    await user.click(playButton());
+    expect(drumChannelMuted()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(window.__drumPalPlayer!.getSnapshot().drumsMuted).toBe(true);
+    expect(drumChannelMuted()).toBe(true);
+    // Every mute is sent again with a new MIDI (a changed metronome sound).
+    act(() => engine.finishLoading());
+    expect(drumChannelMuted()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Replay with drums' }));
+    expect(drumChannelMuted()).toBe(false);
+  });
+
+  it('logs one session for a pass left without Reveal, and nothing before the sound began', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      serve();
+      const user = renderSong(SONG_A + '?listen=1');
+      const engine = await loadPlayer();
+      await user.click(playButton());
+      vi.setSystemTime(Date.now() + 60_000);
+      act(() => engine.fire('stateChanged', { playing: true }));
+      vi.setSystemTime(Date.now() + 45_000);
+      await user.click(screen.getByRole('link', { name: 'Cancel' }));
+      const sent = () =>
+        queryResult.mock.calls
+          .filter(([call]) => call.table === 'song_sessions' && opArgs(call, 'upsert'))
+          .map(([call]) => opArgs(call, 'upsert')?.[0]);
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      await settle();
+      expect(sent()).toEqual([expect.objectContaining({ source: 'tab', duration_seconds: 45 })]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps a failed First listen closed through late MIDI and sound-ready events', async () => {
     serve();
     const user = renderSong(SONG_A + '?listen=1');

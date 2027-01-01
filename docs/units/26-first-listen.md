@@ -74,3 +74,12 @@ Before and after these changes, `npm run check` passed 8,548 tests with two skip
 ## Build (fixes) · Copilot #73
 
 Both reports reproduced before the fixes. The installed alphaTab 1.9.0 generator writes volume to MIDI controller 7 and ignores the file's mute and solo flags. First listen now uses generated notes and positive file volume for both the backing and the replay kit. User-muted backing stays excluded. A muted kit with gain remains eligible because Replay explicitly unmutes it. A kit with zero file volume cannot be replayed and gets the normal tab choice. Added a checklist row covering the engine's actual gain and mute behavior.
+
+## Review (2027-01-01)
+
+Two defects, each reproduced by a failing test in `SongPage.test.tsx` and fixed.
+
+- **Replay ignored the bar chosen after Reveal** (`useFirstListen.ts`, `replay`). Reveal at bar 9, tap bar 4, and the cursor and status line said bar 4 while "Replay with drums" played bar 9. After a whole pass the revealed bar is the song's last, so this was the usual way to replay an earlier change. Replay now starts at the cursor, which is where Reveal stopped until the drummer moves it.
+- **Drums came back with the drums muted by default** (`restoreMix`; `PlayerService.applyMutes`). On a tab with a second percussion track after the kit, Reveal restored the kit's mute and then that track's "on". Percussion shares one synth channel and the last mute sent wins (Accepted SV.1), so Play sounded the kit with "Mute drums" showing on. The kit's mute is now sent last, and again when every mute is sent for a new MIDI. Muting the second track on its own, and Drums only, still behave as SV.1 says.
+
+A third new test pins what was already right: a pass left by Cancel logs one session of its sounding time, and none of the wait before the sound began. In Chromium at all three sizes, a tab with two percussion tracks and a named section showed no notation, section or bar before Reveal through two turns of the screen and a reload, and the drum channel was muted at the first start.
