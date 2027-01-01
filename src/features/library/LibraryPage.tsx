@@ -13,6 +13,7 @@ import {
 } from '@/components/styles';
 import { songMastery, type Mastery } from '@/features/loops/mastery';
 import { usePracticeLoops } from '@/features/loops/useLoops';
+import { useHasSavedRoutines } from '@/features/routines/useHasSavedRoutines';
 import { StreakBadge } from '@/features/stats/StreakBadge';
 import { failureCopy } from '@/lib/errorCopy';
 import { findItemControl, isItemListed, neighbourAfterLeaving } from '@/lib/itemFocus';
@@ -49,6 +50,7 @@ export function LibraryPage() {
   // a library with songs in it draws the same before and after the read, and nothing moves
   // under a pointer on its way to the upload.
   const knownEmpty = songs.data?.length === 0;
+  const hasRoutines = useHasSavedRoutines();
   // Here, not in the list: deleting the last song takes the list away, and its
   // focus hand-over with it. The page re-renders when a song leaves the cache.
   const focusAfterDelete = useFocusWhenReady();
@@ -59,20 +61,24 @@ export function LibraryPage() {
         <PageHeader title="Songs" />
         <StreakBadge />
       </div>
-      <Link
-        to={FREE_PRACTICE_PATH}
-        state={{ openRoutines: true }}
-        className={`${buttonClass} justify-start! gap-3! py-3! text-left`}
-      >
-        <Icon name="calendar" className="size-6 text-brand" />
-        <span className="flex-1">
-          <span className="block font-bold">Routines</span>
-          <span className="block text-sm font-normal text-ink-soft">
-            Start a session or import a plan
+      {/* Only with something to start: to a new user it is a door to an empty room, above the
+          upload they came for. Free practice has the way to a first routine. */}
+      {hasRoutines && (
+        <Link
+          to={FREE_PRACTICE_PATH}
+          state={{ openRoutines: true }}
+          className={`${buttonClass} justify-start! gap-3! py-3! text-left`}
+        >
+          <Icon name="calendar" className="size-6 text-brand" />
+          <span className="flex-1">
+            <span className="block font-bold">Routines</span>
+            <span className="block text-sm font-normal text-ink-soft">
+              Start a session or resume one
+            </span>
           </span>
-        </span>
-        <Icon name="chevronDown" className="size-5 -rotate-90" />
-      </Link>
+          <Icon name="chevronDown" className="size-5 -rotate-90" />
+        </Link>
+      )}
       <UploadPanel compact={!knownEmpty}>
         {waitsForNetwork(songs) ? (
           <EmptyState icon="offline">

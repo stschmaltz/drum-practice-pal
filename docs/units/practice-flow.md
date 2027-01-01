@@ -120,3 +120,14 @@ Imported a full month on a laptop-sized window and played a weekday and a weeken
 - **Docs, fixed.** `docs/release.md` listed none of the three migrations. The product evidence table is in date order and its audit no longer cites a removed backlog line.
 
 **Questions for Shane.** A saved step with no material can only be replaced for one pass. Linking it for good means adding a new step and retyping its label, minutes and instruction. Recommended next: “Match” on an unavailable step in the editor, and the same choice offered when Replace is used. A block away from the player (listening back, talking to the band) has no kind of its own. As a click, its clock moves only while the click sounds. The choices are a cue-only step with no clock, a cue-only step with a wall clock that never counts as practice, or leaving it as an untimed click. Recommended: the wall clock that records nothing.
+
+## Judged as one product · 2027-01-01
+
+Each feature had passed alone, and a month had been walked end to end, but nobody had opened the finished stack as a new user. Signed in with nothing saved, Songs led with “Routines: Start a session or import a plan” above the upload, Free practice put two buttons for planned work above the metronome, and Routines opened on “Import” and “Add current” with nothing to try.
+
+- `useHasSavedRoutines` decides the Songs entry. It reads the library's own list, so a phone that has opened Songs also holds the plans for the jam space.
+- `RoutineLibrary` draws the ready-made exercise before the builder for a new user and after the list for anyone with routines. Ending it returns focus to Routines, as for any other plan.
+- `PlanTransfer` keeps one file input as the list arrives (keyed, moved and not made again), so a picker already open still hands over its file.
+- Tests: `LibraryPage.test.tsx` (the way into a session), the last two cases of `RoutineLibrary.test.tsx`, `practice-flow.spec.ts` (a first plan from Free practice, then the entry on Songs) and `riff.spec.ts`.
+
+Starting a saved session from Songs is still three taps. The riff exercise is one tap further than before.

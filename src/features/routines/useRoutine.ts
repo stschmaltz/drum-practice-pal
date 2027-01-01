@@ -103,8 +103,7 @@ export function useRoutine({
   }, [player, run]);
 
   const trigger = useRef<HTMLButtonElement>(null);
-  const riffTrigger = useRef<HTMLButtonElement>(null);
-  const restoring = useRef<'riff' | 'routine' | null>(null);
+  const restoring = useRef(false);
   const { id } = useSignedInUser();
   const [position, setPosition] = useState(() => positionFor(id));
   const online = useOnline();
@@ -144,13 +143,12 @@ export function useRoutine({
   }
   useLayoutEffect(() => {
     if (restoring.current && !editing && !run) {
-      const button = restoring.current === 'riff' ? riffTrigger : trigger;
-      restoring.current = null;
-      button.current?.focus();
+      restoring.current = false;
+      trigger.current?.focus();
     }
   }, [editing, run]);
 
-  const canStartRiff = !saving && !run && !editing;
+  const canStartRiff = !saving && !run;
   function startRiff() {
     if (!canStartRiff) return;
     const plan = makeRiff(randomUuid);
@@ -158,7 +156,7 @@ export function useRoutine({
     enter(0, undefined, plan.steps);
   }
   function close() {
-    restoring.current = riff ? 'riff' : 'routine';
+    restoring.current = true;
     setEditing(false);
   }
   function end() {
@@ -258,7 +256,6 @@ export function useRoutine({
       if (!savingPractice) setEditing(true);
     },
     trigger,
-    riffTrigger,
     riff,
     canStartRiff,
     startRiff,

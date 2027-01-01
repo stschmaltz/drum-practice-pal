@@ -3174,6 +3174,10 @@ describe('switching backing without replacing the player', () => {
 
 describe('Timed routines', () => {
   const show = (name: string) => fireEvent.click(step(name));
+  function startRiff() {
+    show('Routines');
+    show('Try it: One riff, three feels');
+  }
   function addFive() {
     show('Routines');
     show('Add current');
@@ -3413,11 +3417,18 @@ describe('Timed routines', () => {
     expect(meterRadio('6/8')).toBeChecked();
   });
 
+  it('keeps the exercise with the routines, off the metronome', async () => {
+    await openPage();
+    expect(screen.queryByRole('button', { name: /One riff/ })).not.toBeInTheDocument();
+    startRiff();
+    expect(screen.getByText(/Kick on 1 and 3/)).toBeVisible();
+  });
+
   it('keeps a closed draft and records nothing for moving between feels', async () => {
     const { engine } = await openPage();
     addFive();
     show('Close');
-    show('One riff, three feels');
+    startRiff();
     fireEvent.change(screen.getByLabelText('Feel'), { target: { value: '3' } });
     expect(screen.getByText(/Lift the chorus/)).toBeVisible();
     asleep(60);
@@ -3435,7 +3446,7 @@ describe('Timed routines', () => {
 
   it('repeats a riff paused with the guide out and ignores the previous pass starting late', async () => {
     const { answer, seconds } = await openPage();
-    show('One riff, three feels');
+    startRiff();
     show('Faster by 5 BPM');
     show('Drums only');
     expect(step('Mute drums')).toHaveAttribute('aria-pressed', 'false');
@@ -3466,7 +3477,7 @@ describe('Timed routines', () => {
     await waitFor(() => expect(bpm()).toHaveTextContent('81'));
     await play();
     seconds(34);
-    show('One riff, three feels');
+    startRiff();
     answer(false);
     expect(bpm()).toHaveTextContent('96');
     expect(playButton()).toHaveTextContent('Play');
@@ -3489,14 +3500,14 @@ describe('Timed routines', () => {
 
   it('says whose drums the chart shows, since no feel has that part', async () => {
     await openPage();
-    show('One riff, three feels');
+    startRiff();
     expect(screen.getByText(/Kick on 1 and 3/)).toBeVisible();
     expect(screen.getByText('Chart: Funk in E’s own drums · 8 bars')).toBeVisible();
   });
 
   it('keeps keyboard focus on Feel after a selection', async () => {
     await openPage();
-    show('One riff, three feels');
+    startRiff();
     const picker = screen.getByLabelText('Feel');
     picker.focus();
     fireEvent.change(picker, { target: { value: '1' } });
@@ -3515,7 +3526,7 @@ describe('Timed routines', () => {
         call.table === 'free_sessions' ? pending : respond(call),
       );
       const { engine, queryClient } = await openPage();
-      show('One riff, three feels');
+      startRiff();
       expect(screen.getByText('Checking backing…')).toBeVisible();
       expect(playButton()).toBeDisabled();
       fireEvent.change(screen.getByLabelText('Feel'), { target: { value: '3' } });
@@ -3525,7 +3536,7 @@ describe('Timed routines', () => {
       await waitFor(() => expect(playButton()).toBeEnabled());
       await settle();
       expect(engine.play).not.toHaveBeenCalled();
-      if (choice === 'End') expect(step('One riff, three feels')).toBeVisible();
+      if (choice === 'End') expect(step('Routines')).toHaveFocus();
       else expect(screen.getByText(/Lift the chorus/)).toBeVisible();
       if (choice === 'Return') expect(bpm()).toHaveTextContent('96');
       else expect(screen.queryByRole('button', { name: 'Mute drums' })).not.toBeInTheDocument();
@@ -3536,7 +3547,7 @@ describe('Timed routines', () => {
     const { queryClient } = await openPage();
     queryClient.setQueryData(sessionKeys.grooves(USER), false);
     await settle();
-    show('One riff, three feels');
+    startRiff();
     expect(screen.getByText('This backing is unavailable.')).toBeVisible();
     expect(playButton()).toBeDisabled();
     show('Click only');

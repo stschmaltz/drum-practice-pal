@@ -148,3 +148,38 @@ it('bounds a retry after a failed check without losing the cached position', asy
   await advance(FRESH_READ_WAIT_MS);
   expect(button('Resume')).toBeEnabled();
 });
+
+const follows = (first: HTMLElement, second: HTMLElement) =>
+  !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+it('gives a new user something to play, then the builder, then the import and what it is for', async () => {
+  queryResult.mockResolvedValue({ data: [], error: null });
+  renderRoutes(<Route path="/" element={<Library />} />);
+  await advance(50);
+  const ready = button('Try it: One riff, three feels');
+  const build = screen.getByRole('region', { name: 'Routine draft' });
+  const file = screen.getByLabelText('Import a plan file');
+  expect(follows(ready, build)).toBe(true);
+  expect(follows(build, file)).toBe(true);
+  expect(file).toHaveAccessibleDescription(/teacher or an AI assistant.*\.json/);
+  fireEvent.click(ready);
+  expect(screen.getByText('Rock')).toBeVisible();
+});
+
+it('puts the drummer’s own routines before the ready-made one, and keeps the file input', async () => {
+  let answer!: (result: FakeResult) => void;
+  queryResult.mockReturnValueOnce(
+    new Promise<FakeResult>((resolve) => {
+      answer = resolve;
+    }),
+  );
+  renderRoutes(<Route path="/" element={<Library />} />);
+  const file = screen.getByLabelText('Import a plan file');
+  answer({ data: [{ ...plan, routine_steps: plan.steps.map(stepToRow) }], error: null });
+  await advance(50);
+  expect(follows(button(plan.name), button('Try it: One riff, three feels'))).toBe(true);
+  // The same element: a picker already open when the list lands still hands over its file.
+  expect(screen.getByLabelText('Import a plan file')).toBe(file);
+  expect(follows(file, button(plan.name))).toBe(true);
+  expect(file).not.toHaveAccessibleDescription();
+});

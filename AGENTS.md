@@ -365,6 +365,7 @@ From 23 QA fix round 1. Any other screen that must be one window copies this: `f
 
 ### Timed routines (Units 27 to 31)
 
+- A new kind of planned work goes inside Routines, not on Free practice's first screen or on Songs. Songs shows its Routines entry only when `useHasSavedRoutines()` says there is one to start. Before a unit that adds an entry point is done, open the app as a new user with nothing saved and look at the whole path.
 - `riff.ts` builds One riff, three feels as four ordinary untimed steps. Keep this disposable queue separate from any closed draft in `useRoutine`. Save a copy through the regular write hook. Entering a backing resets the guide mute even if the score range stays the same. Consecutive unnamed steps on that same backing carry the current BPM. In the starter, Repeat re-enters the current pass paused.
 
 - For coaching files use the [portable plan format](docs/portable-plan.md). Check file size before reading. `portablePlan.ts` validates the entire document on both paths and exports only allowed fields. `planImport.ts` groups file-local keys, never guesses a match and allocates fresh IDs for the selected copies. `PlanTransfer` saves one routine at a time through `useSavedRoutines`. Keep interrupted batches in account-scoped tab storage (`importProgress.ts`, cleared on owner change via `importOwner.ts`). Only an explicit retry can resend outstanding writes. Keep a block's label distinct from its live practice name.

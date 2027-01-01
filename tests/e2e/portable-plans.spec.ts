@@ -36,7 +36,7 @@ const meters = {
 };
 
 async function choosePlan(page: Page, plan: unknown) {
-  await page.getByLabel('Import', { exact: true }).setInputFiles({
+  await page.getByLabel('Import a plan file', { exact: true }).setInputFiles({
     name: 'coach.json',
     mimeType: 'application/json',
     buffer: Buffer.from(typeof plan === 'string' ? plan : JSON.stringify(plan)),
@@ -353,11 +353,11 @@ test('an interrupted import belongs to one tab visit and cannot follow an accoun
     // Same tab. Signing the original owner back in must not resurrect their abandoned import.
     await openFreePractice(page, second);
     await press(page, 'Routines');
-    await expect(page.getByLabel('Import', { exact: true })).toBeEnabled();
+    await expect(page.getByLabel('Import a plan file', { exact: true })).toBeEnabled();
     await expect(page.getByText(/Private cue|Never sent|Saved once/)).toHaveCount(0);
     await openFreePractice(page, user);
     await press(page, 'Routines');
-    await expect(page.getByLabel('Import', { exact: true })).toBeEnabled();
+    await expect(page.getByLabel('Import a plan file', { exact: true })).toBeEnabled();
     await expect(
       saved(page).getByRole('button', { name: 'Saved once', exact: true }),
     ).toBeVisible();

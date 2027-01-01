@@ -611,7 +611,7 @@ test('temporary replacements keep the authored instructions and planned minutes'
       },
     ],
   };
-  await page.getByLabel('Import', { exact: true }).setInputFiles({
+  await page.getByLabel('Import a plan file', { exact: true }).setInputFiles({
     name: 'plan.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(plan)),

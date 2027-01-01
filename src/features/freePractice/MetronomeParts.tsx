@@ -11,7 +11,6 @@ import {
 } from '@/features/player/PlayerControls';
 import type { PlayerService, PlayerSnapshot } from '@/features/player/PlayerService';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
-import { RIFF_TITLE } from '@/features/routines/riff';
 import type { useRoutine } from '@/features/routines/useRoutine';
 import { SessionNotice } from '@/features/song/playerScreen';
 import { announcementText, type Announcement } from '@/lib/announcement';
@@ -37,30 +36,18 @@ interface PlayerViewProps {
 
 type Routine = ReturnType<typeof useRoutine>;
 
-export function RoutineButtons({ routine }: { routine: Routine }) {
+export function RoutinesButton({ routine }: { routine: Routine }) {
   return (
-    <>
-      <button
-        className={`${buttonClass} px-1! text-sm tall:flex-1 tall:gap-2 tall:text-base`}
-        type="button"
-        ref={routine.trigger}
-        disabled={!routine.canOpenLibrary}
-        onClick={routine.openLibrary}
-      >
-        <Icon name="calendar" className="hidden size-5 text-brand tall:block" />
-        Routines
-      </button>
-      <button
-        type="button"
-        ref={routine.riffTrigger}
-        aria-disabled={!routine.canStartRiff}
-        onClick={routine.startRiff}
-        className={`${buttonClass} mr-auto px-1! py-0! text-sm leading-tight max-sm:not-tall:max-w-22 tall:flex-[1.4] tall:text-base short:max-w-20 short:px-0!`}
-      >
-        <Icon name="music" className="hidden size-5 text-brand tall:block" />
-        {RIFF_TITLE}
-      </button>
-    </>
+    <button
+      className={`${buttonClass} mr-auto px-1! text-sm tall:gap-2 tall:px-3!`}
+      type="button"
+      ref={routine.trigger}
+      disabled={!routine.canOpenLibrary}
+      onClick={routine.openLibrary}
+    >
+      <Icon name="calendar" className="hidden size-5 text-brand tall:block" />
+      Routines
+    </button>
   );
 }
 

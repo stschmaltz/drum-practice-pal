@@ -35,7 +35,7 @@ import {
 } from './backing';
 import { BPM_STEP } from './freeTempo';
 import {
-  RoutineButtons,
+  RoutinesButton,
   RoutineHeader,
   PracticeScore,
   MeterChoice,
@@ -241,7 +241,7 @@ export function MetronomePanel({
   const playerError = snapshot.status === 'error' && snapshot.error && (
     <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
   );
-  const routineButtons = <RoutineButtons routine={routine} />;
+  const routinesButton = <RoutinesButton routine={routine} />;
   return (
     <>
       {editing ? (
@@ -284,10 +284,10 @@ export function MetronomePanel({
                     list={list}
                     active={active}
                     choose={choose}
-                    routines={routineButtons}
+                    routines={routinesButton}
                   />
                 ) : (
-                  routineButtons
+                  routinesButton
                 )}
                 <ResumeRoutine routine={routine} />
               </>

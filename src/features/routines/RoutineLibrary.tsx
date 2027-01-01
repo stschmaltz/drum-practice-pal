@@ -8,6 +8,7 @@ import {
   dangerButtonClass,
   dangerPanelClass,
   focusRing,
+  smallHeadingClass,
 } from '@/components/styles';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
@@ -28,6 +29,7 @@ import {
   type SavedRoutine,
   type RoutineWrite,
 } from './savedRoutine';
+import { RIFF_SUMMARY, RIFF_TITLE } from './riff';
 import { isConflict } from './routinesApi';
 import { clearPosition } from './routinePosition';
 import type { useRoutine } from './useRoutine';
@@ -397,6 +399,29 @@ export function RoutineLibrary({
     );
   });
 
+  // Something to play before anything is built; under the drummer's own routines once there are any.
+  const readyMade = (
+    <section
+      aria-label="Ready to play"
+      className={`${cardClass} flex flex-wrap items-center gap-2 p-3 text-sm`}
+    >
+      <div className="mr-auto min-w-0 basis-full grow sm:basis-48">
+        <p className={smallHeadingClass}>Ready to play</p>
+        <h2 className="text-base font-semibold">{RIFF_TITLE}</h2>
+        <p className="text-ink-soft">{RIFF_SUMMARY}</p>
+      </div>
+      <button
+        type="button"
+        className={buttonClass}
+        aria-label={`Try it: ${RIFF_TITLE}`}
+        disabled={!routine.canStartRiff || !!deleting}
+        onClick={routine.startRiff}
+      >
+        Try it
+      </button>
+    </section>
+  );
+
   return (
     <PlanTransfer
       key={id}
@@ -424,6 +449,7 @@ export function RoutineLibrary({
         {notices}
         {routine.usingCachedPlans && <CachedPlansNotice />}
         <ResumeRoutine routine={routine} disabled={!!deleting || locked} />
+        {!plans.length && readyMade}
         {showDraft && (
           // A late list response must not close the song picker after Add song.
           <div
@@ -467,6 +493,7 @@ export function RoutineLibrary({
             }}
           />
         )}
+        {!!plans.length && readyMade}
       </fieldset>
     </PlanTransfer>
   );
