@@ -136,3 +136,57 @@ test('Next and End cancel an in-flight count-in even for two copies of the same 
   await expect(timer(page)).toHaveCount(0);
   await freeSessionCount(user).toBe(0);
 });
+
+test('Play clears the bottom tabs when the offline banner arrives during a long step', async ({
+  page,
+  user,
+  context,
+}, info) => {
+  await openFreePractice(page, user);
+  const name = 'Single strokes over alternating feet with a four bar break';
+  await press(page, 'New');
+  await page.getByLabel('Practice name').fill(name);
+  await press(page, 'Save');
+  await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await press(page, 'Routines');
+  await press(page, 'Add current');
+  await page.getByText('5 min', { exact: true }).click();
+  await page
+    .getByLabel('Instruction (optional)')
+    .fill(
+      'Alternate four quiet and four accented bars without changing pace. Then repeat with a steady left hand, keeping the last two beats soft.',
+    );
+  await press(page, 'Duplicate');
+  await press(page, 'Start');
+  await context.setOffline(true);
+  try {
+    await expect(page.getByTestId('app-banner')).toBeVisible();
+    const sizes = info.project.name === 'phone' ? SMALL_WINDOW_SIZES : [];
+    for (const size of [null, ...sizes]) {
+      if (size) await page.setViewportSize({ width: size[0], height: size[1] });
+      // A button behind the tabs is in the viewport. Playwright's click would scroll it clear.
+      await expect
+        .poll(() =>
+          playButton(page).evaluate((button) => {
+            const rect = button.getBoundingClientRect();
+            const tabs = document.querySelector('[data-bottom-tabs]')?.getBoundingClientRect();
+            const bottom = tabs?.height ? tabs.top : innerHeight;
+            if (rect.top < 0 || rect.bottom > bottom) return false;
+            return [rect.top + 2, rect.y + rect.height / 2, rect.bottom - 2].every((y) =>
+              button.contains(document.elementFromPoint(rect.x + rect.width / 2, y)),
+            );
+          }),
+        )
+        .toBe(true);
+      await expect(timer(page)).toBeInViewport({ ratio: 1 });
+    }
+    await press(page, 'Play');
+    await expect(playButton(page)).toHaveText('Pause');
+    await press(page, 'End');
+  } finally {
+    await context.setOffline(false);
+  }
+});

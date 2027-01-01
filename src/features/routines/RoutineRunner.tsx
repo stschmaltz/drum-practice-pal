@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   buttonClass,
   cardClass,
@@ -16,6 +16,7 @@ type Routine = ReturnType<typeof useRoutine>;
 
 interface Props {
   routine: Routine;
+  controls: RefObject<HTMLDivElement | null>;
   run: RoutineRun;
   eligibleMs: () => number;
   running: boolean;
@@ -24,7 +25,16 @@ interface Props {
   name: string | null;
 }
 
-export function RoutineRunner({ routine, run, eligibleMs, running, ready, bpm, name }: Props) {
+export function RoutineRunner({
+  routine,
+  controls,
+  run,
+  eligibleMs,
+  running,
+  ready,
+  bpm,
+  name,
+}: Props) {
   const { index, step, prepared } = run;
   const next = routine.steps[index + 1];
   const heading = useRef<HTMLHeadingElement>(null);
@@ -32,6 +42,28 @@ export function RoutineRunner({ routine, run, eligibleMs, running, ready, bpm, n
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView?.({ block: 'nearest' });
   }, [step]);
+
+  // A long cue can push Play under the fixed tabs when a banner arrives or the phone
+  // rotates. Move only the covered part into view, leaving the cue and clock together.
+  useLayoutEffect(() => {
+    const title = heading.current;
+    const main = title?.closest('main');
+    if (!title || !main || typeof ResizeObserver === 'undefined') return;
+    function clearTabs() {
+      const tabs = document.querySelector('[data-bottom-tabs]')?.getBoundingClientRect();
+      const buttons = controls.current?.getBoundingClientRect();
+      if (!tabs?.height || !buttons || buttons.bottom <= tabs.top) return;
+      window.scrollBy(0, buttons.bottom - tabs.top + 4);
+    }
+    const observer = new ResizeObserver(clearTabs);
+    observer.observe(main);
+    observer.observe(title);
+    window.addEventListener('resize', clearTabs);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', clearTabs);
+    };
+  }, [controls, step]);
   const missingPractice = !!step.practiceId && !name;
   return (
     <section aria-label="Current step" className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}>

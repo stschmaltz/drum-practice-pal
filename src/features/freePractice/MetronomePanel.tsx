@@ -107,6 +107,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
     },
   });
   const { run } = routine;
+  const controls = useRef<HTMLDivElement>(null);
   const blocked = !!run && !run.prepared;
   const running = isRunning(snapshot.status);
   const optionsOff = blocked || !canChangeOptions(player, snapshot);
@@ -231,6 +232,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         {run ? (
           <RoutineRunner
             routine={routine}
+            controls={controls}
             run={run}
             eligibleMs={tracker.eligibleMs}
             ready={ready}
@@ -314,6 +316,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
       )}
 
       <div
+        ref={controls}
         className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-span-2 short:row-start-1`}
       >
         {!blocked && (

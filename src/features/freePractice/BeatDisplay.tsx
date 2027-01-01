@@ -22,7 +22,7 @@ export function BeatDisplay({
   return (
     <div
       aria-hidden="true"
-      className="flex flex-col items-center gap-3 short:gap-2"
+      className="pointer-events-none flex flex-col items-center gap-3 short:gap-2"
       data-testid="beat-display"
       data-beat={beat ?? ''}
     >

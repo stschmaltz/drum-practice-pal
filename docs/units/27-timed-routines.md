@@ -57,3 +57,10 @@ Ran Chromium on 390x844, 820x1180 and 1440x900 with separate throwaway local acc
 From Free practice a fresh timed click takes five taps through Routines, Add current, 5 min, Start and Play. The next prepared sound takes Next and Play. The ordinary click still takes one. The cue, tempo source and next sound make the block deliberate without needing a separate timer. Silence and skipped steps gave no credit. Playback alone says nothing about even strokes.
 
 **Human check for Shane.** Play a warm-up with sticks in hand. Is the quiet visual cue enough to notice the end while finishing a phrase?
+
+## Build (fixes)
+
+- Reproduced QA's covered Play button with a long name, a wrapped next step and a multiline cue. The new browser test failed on the previous build. It checks both the full button bounds relative to the tabs and what receives a tap at the top, centre and bottom of Play before any automatic scrolling by Playwright.
+- `MetronomePanel` gives `RoutineRunner` the control row. On layout or window size changes the runner measures the fixed tabs and scrolls just enough to uncover the row. The decorative beat number also intercepted the lowest edge of the button on desktop and phone. `BeatDisplay` now lets taps through. This leaves the full cue available, with no change to playback or timekeeping.
+- **Async windows and inputs.** A banner arriving or the phone rotating can move the row. Each resize reads the current controls and tab boundary. Next, Previous and End disconnect the old observer and remove its window listener. The observer never changes player state or writes sessions.
+- `npm run check` passed with 8,580 tests and two skips. All 12 timed routine tests and seven phone layout tests passed across the three browser projects. The phone layout suite skips the other 14 combinations.
