@@ -96,3 +96,14 @@ The two remaining items from Unit 23 belong to Unit 25's backing tempo bounds an
 The unnamed click now takes its working BPM and meter from the session that won the selection tie. New and Rename focus the form on touch and the text field with a fine pointer. New stays focusable while locked and guards activation, so a delayed save or offline cancellation can return focus to it. No new async window.
 
 The regressions reproduced before the fixes. Tests cover tied sessions in either order, both pointer types and presses during the lock. All six named-practice browser cases passed on phone, tablet and desktop. The checklist now covers ties across related values and opening forms on touch. Its existing focus check covers disabled return targets.
+
+## Review after the stack was built (2027-01-01)
+
+**Fixed.** Each test failed without its fix.
+
+- Nothing moves, `PracticeHistory.tsx`. The first session of a new name put "Last time" between the tempo and Play as Pause was pressed: the −5 and +5 steps rose 52 px on a phone, and on a laptop Play dropped 19 px too, just as the hand went to them. The line's room is now there from the moment a name is chosen (`named-practices.spec.ts`, "the first Pause of a new name…").
+- `PracticePicker.tsx`, `usePracticeRow`. A name drawn whole on two lines reported 36 px in a 35 px box, was taken as cut off, and was written out again under the row, which also brought "All" when nothing was hidden. A few pixels of rounding no longer count as clipping.
+- Round trips and lost answers, `freePracticesApi.ts`. A name saved with its answer lost, then corrected and saved again, met its own id and failed on every press. The row now takes the corrected name.
+- Ignored errors, `PracticePicker.tsx`. A refused, signed-out or dropped edit all read "Try again". It now says which, through `failureCopy`.
+
+**Left open.** With a name chosen, a 390 x 664 browser window and a 1440 x 900 laptop scroll by some lines, with Play and the BPM in the window first. History lists the BPM most of each day was played at, not where a session ended, though both are stored. Naming works on a click that is playing: after Pause the minutes are already logged without a name.

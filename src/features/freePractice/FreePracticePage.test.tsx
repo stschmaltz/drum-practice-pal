@@ -2465,7 +2465,9 @@ describe('named practice interleavings', () => {
       queryClient.unmount();
     }
     await waitFor(() => expect(step('New')).toHaveAttribute('aria-disabled', 'false'));
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save this change");
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't save this change. The server refused it.",
+    );
     await user.click(step('Dismiss'));
     await settle();
     expect(screen.queryByRole('alert')).toBeNull();

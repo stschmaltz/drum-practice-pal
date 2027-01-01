@@ -11,10 +11,12 @@ export function PracticeHistory({ rows }: { rows: FreeSession[] }) {
   const [all, setAll] = useState(false);
   const today = useToday();
   const last = rows[0];
-  if (!last) return null;
+  // The line's room is there before the line: the first session of a new name is logged as
+  // Pause is pressed, just when a hand is on its way to the tempo's steps above.
+  if (!last) return <div className="min-h-touch shrink-0" />;
   const days = open ? practiceDays(rows).reverse() : [];
   return (
-    <div className="text-sm">
+    <div className="min-h-touch text-sm">
       <div className="flex items-center justify-center gap-1">
         <p className="text-ink-soft">
           Last time: {last.bpm} BPM · {durationLabel(last.duration_seconds)} ·{' '}

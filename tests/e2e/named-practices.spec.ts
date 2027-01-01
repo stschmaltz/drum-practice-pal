@@ -2,7 +2,10 @@
 import { test, expect } from './auth';
 import {
   bpm,
+  FREE_CONTROLS,
+  only,
   openFreePractice,
+  placedParts,
   shownBeat,
   startClick,
   stopClick,
@@ -135,4 +138,32 @@ test('similar names can be inspected and the chosen name read in full offline', 
   } finally {
     await context.setOffline(false);
   }
+});
+
+test('the first Pause of a new name moves no control, and a name that fits on two lines is said once', async ({
+  page,
+  user,
+}) => {
+  await shortSessions(page, 1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openFreePractice(page, user);
+  const picker = page.getByRole('group', { name: 'Working on' });
+  // The third name leaves each a third of the row, where this one takes two lines, all drawn.
+  for (const name of ['Doubles', 'Flams', 'Three on one pedal']) {
+    await picker.getByRole('button', { name: 'New' }).click();
+    await picker.getByLabel('Practice name').fill(name);
+    await picker.getByRole('button', { name: 'Save' }).click();
+    await expect(picker.getByRole('form')).toHaveCount(0);
+  }
+  const label = picker.getByText('Three on one pedal', { exact: true });
+  await expect.poll(() => label.first().evaluate((el) => el.clientHeight)).toBeGreaterThan(30);
+  await expect(label).toHaveCount(1);
+
+  const before = await placedParts(page);
+  await startClick(page);
+  await expect.poll(() => shownBeat(page)).not.toBeNull();
+  await page.waitForTimeout(2000);
+  await stopClick(page);
+  await expect(page.getByText(/^Last time:/)).toBeVisible();
+  expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(before, FREE_CONTROLS));
 });

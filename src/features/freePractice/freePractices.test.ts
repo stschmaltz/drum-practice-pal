@@ -1,5 +1,5 @@
 import { expect, it, vi, beforeEach } from 'vitest';
-import { queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
+import { opArgs, queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
 import {
   practiceRows,
   recallSetting,
@@ -53,6 +53,19 @@ it('resolves the owning row on a race, never invents one', async () => {
   await expect(createPractice('me', 'loser', 'doubles')).resolves.toEqual(row);
   queryResult.mockResolvedValueOnce(conflict).mockResolvedValueOnce({ data: [], error: null });
   await expect(createPractice('me', 'loser', 'doubles')).rejects.toBeDefined();
+});
+it('a save whose lost answer hid that it landed takes the name as corrected since', async () => {
+  const landed = { ...row, id: 'form', name: 'Doubls' };
+  queryResult
+    .mockResolvedValueOnce({ error: { code: '23505', message: 'taken id' }, data: null })
+    .mockResolvedValueOnce({ data: [landed], error: null })
+    .mockResolvedValueOnce({ data: { ...landed, name: 'Doubles' }, error: null });
+  await expect(createPractice('me', 'form', 'Doubles')).resolves.toMatchObject({
+    id: 'form',
+    name: 'Doubles',
+  });
+  const rename = queryResult.mock.calls[2]![0];
+  expect(opArgs(rename, 'update')).toEqual([{ name: 'Doubles' }]);
 });
 it('disables the UI for a missing table, leaves permission failures visible', async () => {
   queryResult.mockResolvedValueOnce({
