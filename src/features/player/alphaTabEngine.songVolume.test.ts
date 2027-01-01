@@ -51,6 +51,7 @@ const stub = vi.hoisted(() => {
     drums,
     percussion,
     withPercussion: false,
+    percussionFirst: false,
     // The track alphaTab draws: the drum track, or the first track of a song with none.
     drawn: drums as typeof guitar,
   };
@@ -92,6 +93,7 @@ vi.mock('@coderline/alphatab', () => {
       tracks: [
         stub.guitar,
         stub.bass,
+        ...(stub.percussionFirst ? [stub.percussion] : []),
         stub.drums,
         ...(stub.withPercussion ? [stub.percussion] : []),
       ],
@@ -192,10 +194,17 @@ function midiFile() {
 async function setup({
   songVolume,
   withPercussion = false,
+  percussionFirst = false,
   drawn = DRUMS,
-}: { songVolume?: number; withPercussion?: boolean; drawn?: typeof GUITAR } = {}) {
+}: {
+  songVolume?: number;
+  withPercussion?: boolean;
+  percussionFirst?: boolean;
+  drawn?: typeof GUITAR;
+} = {}) {
   stub.apis.length = 0;
   stub.withPercussion = withPercussion;
+  stub.percussionFirst = percussionFirst;
   stub.drawn = drawn;
   const scrollElement = document.createElement('div');
   const element = document.createElement('div');
@@ -296,6 +305,20 @@ describe('the song volume in the engine', () => {
     expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN);
     expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
     for (const channel of BAND_CHANNELS) expect(volumeOf(channel)).toBe(1);
+  });
+
+  it('keeps the cymbals with the kit when a tambourine comes before it', async () => {
+    // setup() finds the cymbals' channel by the kit's boosted level, so it throws at any other.
+    const { engine, cymbalChannel, volumeOf } = await setup({ percussionFirst: true });
+
+    engine.setTrackMuted(DRUMS.index, true);
+    expect(volumeOf(cymbalChannel)).toBe(0);
+    engine.setTrackMuted(DRUMS.index, false);
+    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
+
+    // The tambourine's own mute is not the kit's.
+    engine.setTrackMuted(stub.percussion.index, true);
+    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
   });
 
   it('keeps the level the file gives a drawn track that has no boost', async () => {

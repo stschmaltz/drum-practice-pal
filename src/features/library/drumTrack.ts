@@ -5,7 +5,7 @@
 
 export interface DrumTrackScore {
   tracks: readonly {
-    percussionArticulations: readonly { outputMidiNumber: number }[];
+    percussionArticulations: readonly { elementType: string; outputMidiNumber: number }[];
     staves: readonly {
       isPercussion: boolean;
       bars: readonly {
@@ -17,15 +17,18 @@ export interface DrumTrackScore {
   }[];
 }
 
+/** alphaTab's element for a click, which sounds as a side stick and a snare. */
+const CLICK_ELEMENT = 'Metronome';
+
 /** General MIDI's kicks (35, 36) and snares (37 the side stick, 38, 40). */
 const KICK_AND_SNARE_KEYS: ReadonlySet<number> = new Set([35, 36, 37, 38, 40]);
 
 /**
  * The same for a note whose articulation the track doesn't list: it carries
- * alphaTab's own id (the table on its Note.percussionArticulation), which is
- * mostly the key but not for these snares: 31 and 33 side stick, 34 hit, 91 rim shot.
+ * alphaTab's own id (its PercussionMapper's table), which is mostly the key but
+ * not for sticks (31, sounding as 40) and a rim shot (91, sounding as 38).
  */
-const KICK_AND_SNARE_IDS: ReadonlySet<number> = new Set([...KICK_AND_SNARE_KEYS, 31, 33, 34, 91]);
+const KICK_AND_SNARE_IDS: ReadonlySet<number> = new Set([...KICK_AND_SNARE_KEYS, 31, 91]);
 
 type Track = DrumTrackScore['tracks'][number];
 
@@ -39,7 +42,8 @@ function kickAndSnareNotes(track: Track): number {
           for (const { percussionArticulation } of beat.notes) {
             const listed = track.percussionArticulations[percussionArticulation];
             const counts = listed
-              ? KICK_AND_SNARE_KEYS.has(listed.outputMidiNumber)
+              ? listed.elementType !== CLICK_ELEMENT &&
+                KICK_AND_SNARE_KEYS.has(listed.outputMidiNumber)
               : KICK_AND_SNARE_IDS.has(percussionArticulation);
             if (counts) count += 1;
           }
