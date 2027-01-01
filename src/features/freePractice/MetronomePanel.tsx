@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { buttonClass } from '@/components/styles';
-import { RoutineDraft } from '@/features/routines/RoutineDraft';
+import { RoutineLibrary, ResumeRoutine } from '@/features/routines/RoutineLibrary';
 import { RoutineRunner } from '@/features/routines/RoutineRunner';
 import { useRoutineVisit } from '@/features/routines/visit';
 import { useRoutine } from '@/features/routines/useRoutine';
@@ -250,9 +250,10 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         ) : (
           trigger
         )}
+        {!run && !routine.editing && <ResumeRoutine routine={routine} />}
         {routine.editing && (
-          <RoutineDraft
-            steps={routine.steps}
+          <RoutineLibrary
+            routine={routine}
             current={{
               practiceId: active?.id ?? null,
               label: active?.name ?? 'Just practising',
@@ -262,10 +263,6 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
               minutes: null,
               cue: '',
             }}
-            onChange={routine.setSteps}
-            onStart={() => routine.enter(0)}
-            startDisabled={routine.saving}
-            onClose={routine.close}
           />
         )}
         {practices.isLoadingError && (

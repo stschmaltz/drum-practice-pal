@@ -1,0 +1,30 @@
+# 29 Save a routine and resume it
+
+## Build
+
+### Walk-through before coding
+
+- On day one, take an uploaded song into Free practice → Routines → Add song. A whole tab works without loops, recordings or history. Start remains available before naming anything. Save offers the first label as a name. Another device can pick the saved name and press Play.
+- Without songs or named practice, Add current works with the ordinary click. A deleted target keeps its cue and label. Replace it for this run or skip to the next step.
+- Offline, start a cached plan or a disposable queue. Remote edits wait for a connection. A missing file does not block playing the next available step.
+
+### Decisions and files
+
+- The plan follows the account. Only this device remembers where to offer a return (principles 2 and 7). Resume starts the matching occurrence paused with its entire timer. A changed revision points back to the list. No step, pointer or planned minute counts toward Stats.
+- `20270101032212_saved_routines.sql`, generated database types and `tests/db` add owner-only plans and ordered steps. One transaction checks ownership, revision and references and replaces the children. A deleted target clears its foreign key and keeps a named slot. Deleting a plan cascades only to its steps.
+- In `src/features/routines`, `savedRoutine.ts` converts the rows and checks bounds. `routinesApi.ts` pages the parents and orders each bounded child list. `useSavedRoutines` uses the existing account cache. `RoutineLibrary`, `RoutineDraft` and `MetronomePanel` expose saving, editing, copying, deletion and return. `useRoutine`, `RoutineRoutes`, `visit`, `routine` and `RoutineRunner` keep the existing player and session ownership. `routinePosition` and `AuthProvider` isolate the local pointer. `unsentWrites` guards pending writes. `AGENTS.md` records the conventions.
+- The library caps saved plans at 100 steps. Remote changes become visible on refetch. No cross-device position, elapsed time, automatic playback, background plan writes or proof of completion. If local storage is prohibited, direct playback still works.
+
+### Async windows and inputs
+
+- While the account list loads, the disposable queue and regular playback work. Online starts from the library wait for the read. Offline starts use the cached plan. Reconnect rechecks plans and the existing target hooks verify source availability. Sign-out and account changes clear the position and dispose the old route. Late reads belong to the old query key.
+- While saving, deleting or reloading a stale edit, the draft and library lock together. Mutations join the pending-write warning and bypass the session outbox. A failed write leaves the draft. Retry reuses the same write ID for the unchanged payload. A revision conflict offers Reload routine or Save a copy. A stale delete cannot erase a newer revision. Cache updates cancel outstanding reads and revalidate after the last write.
+- Step changes store the original occurrence ID even for a temporary replacement. Navigation and unavailable sources use Unit 28's recovery and player gates. End or confirmed deletion clears the matching position. A late response cannot change an active player's timer or synthesize practice.
+
+### Verification and release
+
+- Targeted client tests first passed 199 cases. Database tests passed 120 cases across routines, free practices and song links on local Docker. Applied only this migration to the shared stack. No reset, seed or hosted changes.
+- `tests/e2e/saved-routines.spec.ts` covers two accounts, two devices, repeated targets, stale edits, duplicate and delete, a lost save response, offline restart, missing loops and history. The three routine specs passed 60 cases on phone, tablet and desktop. The additional rollout scenario passed three more. It intercepts only the missing-table response, checks a real session save and restores the endpoint before refresh. A separate export of `origin/unit-28` passed the warm-up, repeated loop, tab and First listen flow on the updated database at all three sizes.
+- Before merging, verify that the migration sorts after every migration on `origin/main`. The person releasing should confirm that the hosted migration job succeeds and verify Save after refreshing.
+- The full check passed 8,632 Vitest cases with two existing skips. Repeated all 21 saved-routine browser cases after adding keyboard handoffs to the saved plan summary and the safe Cancel choice during confirmation. All passed.
+- At the kit, save two copies of one target with different cues. Interrupt the second, reload and resume from Free practice. Check that it opens paused and that no practice appears until playing. Try Start over, a rename on another device and a disconnected restart. Bet 13 still needs a drummer to judge whether resetting the timer loses useful context.

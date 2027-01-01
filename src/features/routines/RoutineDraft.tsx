@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/icons';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import {
@@ -14,6 +14,7 @@ import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickSco
 import { randomUuid } from '@/lib/randomUuid';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import { SongStepPicker } from './SongStepPicker';
+import { MAX_CUE } from './savedRoutine';
 import type { RoutineStep } from './routine';
 
 type Setup = Omit<RoutineStep, 'id'>;
@@ -25,6 +26,7 @@ interface Props {
   onStart: () => void;
   startDisabled?: boolean;
   onClose: () => void;
+  saveControls?: ReactNode;
 }
 
 const durations = [
@@ -33,12 +35,21 @@ const durations = [
 ];
 
 function setupLabel(step: Setup) {
+  if (step.unavailable) return step.label + ' · Unavailable';
   if (step.song) return step.label;
   const sound = step.grooveKey ? grooveLabel(step.grooveKey) : 'Click';
   return step.label + ' · ' + sound + ' · ' + meterLabel(step.meter);
 }
 
-export function RoutineDraft({ steps, current, onChange, onStart, startDisabled, onClose }: Props) {
+export function RoutineDraft({
+  steps,
+  current,
+  onChange,
+  onStart,
+  startDisabled,
+  onClose,
+  saveControls,
+}: Props) {
   const draft = useRef<HTMLElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const [choosing, setChoosing] = useState(false);
@@ -81,9 +92,7 @@ export function RoutineDraft({ steps, current, onChange, onStart, startDisabled,
       tabIndex={-1}
       className={`${cardClass} ${focusRing} min-w-0 space-y-2 p-2 text-sm`}
     >
-      <p className="text-ink-soft">
-        This visit only. Reloading or leaving the routine to practise elsewhere clears the draft.
-      </p>
+      <p className="text-ink-soft">Unsaved changes last for this visit only.</p>
       <p className="wrap-anywhere">
         Current · {setupLabel(current)}
         {current.suggestedBpm !== null && ` · ${current.suggestedBpm} BPM`}
@@ -120,6 +129,7 @@ export function RoutineDraft({ steps, current, onChange, onStart, startDisabled,
           Close
         </button>
       </div>
+      {saveControls}
       {choosing && (
         <SongStepPicker
           onCancel={() => {
@@ -218,7 +228,7 @@ function StepFields({
         optionClassName="min-w-touch px-0! last:min-w-16"
         onChange={(minutes) => update({ minutes: minutes || null })}
       />
-      {!step.song && !step.grooveKey && bpm !== null && (
+      {!step.song && !step.unavailable && !step.grooveKey && bpm !== null && (
         <label className="flex min-h-touch cursor-pointer items-center gap-2 text-ink-soft">
           <input
             type="checkbox"
@@ -237,6 +247,7 @@ function StepFields({
       <input
         className={`${inputClass} block w-full`}
         aria-label="Instruction (optional)"
+        maxLength={MAX_CUE}
         placeholder="Instruction (optional)"
         value={step.cue}
         onChange={(event) => update({ cue: event.currentTarget.value })}

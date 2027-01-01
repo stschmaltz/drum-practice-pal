@@ -31,6 +31,7 @@ async function saveAs(page: Page, name: string) {
   await nameField(page).fill(name);
   await press(page, 'Save routine');
   await expect(savedButton(page, name)).toBeVisible();
+  await expect(savedButton(page, name).locator('..')).toBeFocused();
 }
 
 async function savePair(page: Page, name: string) {
@@ -50,6 +51,32 @@ async function pausedAt(page: Page, cue: string) {
   await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
   await expect(playButton(page)).toHaveText('Play');
 }
+
+test('before the migration the draft still plays and saves practice, then refresh enables plans', async ({
+  page,
+  user,
+}) => {
+  const endpoint = '**/rest/v1/routines?*';
+  await page.route(endpoint, (route) =>
+    route.fulfill({ status: 404, json: { code: 'PGRST205', message: 'Missing table' } }),
+  );
+  await shortSessions(page, 2);
+  await openFreePractice(page, user);
+  await press(page, 'Routines');
+  await press(page, 'Add current');
+  await expect(draft(page)).toContainText('Routine saving is unavailable');
+  await expect(draft(page).getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await draft(page).getByText('5 min', { exact: true }).click();
+  await press(page, 'Start');
+  await press(page, 'Play');
+  await expect(current(page).getByRole('timer')).toHaveText(/4:5[0-6]/, { timeout: 10000 });
+  await press(page, 'End');
+  await freeSessionCount(user).toBe(1);
+  await page.unroute(endpoint);
+  await page.reload();
+  await savePair(page, 'Available now');
+  expect(await freeSessionsOf(user)).toHaveLength(1);
+});
 
 test('the saved order follows the account, but the playing position stays on this device', async ({
   page,
@@ -218,6 +245,7 @@ test('a deleted loop remains an unplayable slot, and deleting the plan keeps mus
   expect(loops.map((row) => row.name)).toEqual(['Bridge']);
   await press(page, 'Routines');
   await savedButton(page, 'Delete').click();
+  await expect(saved(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
   await expect(saved(page)).toContainText('Transitions');
   await press(page, 'Delete routine');
   await expect(savedButton(page, 'Transitions')).toHaveCount(0);

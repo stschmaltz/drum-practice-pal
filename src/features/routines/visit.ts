@@ -1,9 +1,11 @@
 import { createContext, useContext, useState } from 'react';
 import type { FreeSession } from '@/features/practice/freeSessions';
+import type { RoutineIdentity } from './savedRoutine';
 import type { RoutineStep } from './routine';
 
 export interface RoutineVisit {
   steps: readonly RoutineStep[];
+  saved?: RoutineIdentity;
   /** End returns the draft to the metronome without selecting a step. */
   index: number | null;
   replacement?: RoutineStep;

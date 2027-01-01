@@ -11,6 +11,9 @@ import {
   type FreePractice,
 } from '@/features/freePractice/freePractices';
 import type { PracticeSetting } from '@/features/freePractice/backing';
+import { clearPosition, positionFor, rememberPosition } from './routinePosition';
+import type { RoutineIdentity, SavedRoutine } from './savedRoutine';
+import { useSavedRoutines } from './useSavedRoutines';
 import { useRoutineVisit } from './visit';
 import { resolveStep, type PreparedStep, type RoutineStep } from './routine';
 
@@ -54,7 +57,13 @@ export function useRoutine({
 }: Inputs) {
   const navigation = useRoutineVisit();
   const visit = navigation?.visit;
-  const [draft, setSteps] = useState<readonly RoutineStep[]>(visit?.steps ?? []);
+  const [draft, setSteps] = useState<readonly RoutineStep[]>(
+    visit?.saved && visit.index === null ? [] : (visit?.steps ?? []),
+  );
+  const [saved, setSaved] = useState<RoutineIdentity | undefined>(
+    visit?.index === null ? undefined : visit?.saved,
+  );
+  const [editor, setEditor] = useState<RoutineIdentity | null>(null);
   // A second device may rename a target while the draft or next cue is visible.
   const steps = draft.map((step) => {
     const practice = list.find((p) => p.id === step.practiceId);
@@ -74,7 +83,27 @@ export function useRoutine({
   const trigger = useRef<HTMLButtonElement>(null);
   const restoring = useRef(false);
   const { id } = useSignedInUser();
-  const saving = useIsMutating({ mutationKey: practiceKeys.writes(id) }) > 0;
+  const [position, setPosition] = useState(() => positionFor(id));
+  const library = useSavedRoutines(editing || !!position);
+  const saving = useIsMutating({ mutationKey: practiceKeys.writes(id) }) > 0 || library.busy;
+
+  useLayoutEffect(() => {
+    const update = () => setPosition(positionFor(id));
+    window.addEventListener('storage', update);
+    return () => window.removeEventListener('storage', update);
+  }, [id]);
+  function edit(plan: SavedRoutine | null) {
+    setSteps(plan?.steps ?? []);
+    setEditor(plan ? { id: plan.id, name: plan.name, revision: plan.revision } : null);
+  }
+  function startSaved(plan: SavedRoutine, index: number) {
+    if (saving || !plan.steps[index]) return;
+    const identity = { id: plan.id, name: plan.name, revision: plan.revision };
+    setSaved(identity);
+    setEditor(null);
+    setSteps(plan.steps);
+    enter(index, undefined, plan.steps, identity);
+  }
   useLayoutEffect(() => {
     if (restoring.current && !editing && !run) {
       restoring.current = false;
@@ -89,23 +118,37 @@ export function useRoutine({
   function end() {
     player?.stopForStep();
     setRun(null);
+    if (saved) {
+      clearPosition(id, saved.id);
+      setPosition(positionFor(id));
+      setSaved(undefined);
+      setSteps([]);
+    }
     close();
   }
 
-  function enter(index: number, replacement?: RoutineStep) {
-    const step = replacement ?? steps[index];
+  function enter(
+    index: number,
+    replacement?: RoutineStep,
+    queue: readonly RoutineStep[] = steps,
+    owner = saved,
+  ) {
+    const step = replacement ?? queue[index];
     if (!step || saving) return;
     const pending = pendingFreeSessions(tracker);
     if (step.song) {
       player?.stopForStep();
       navigation?.move({
-        steps,
+        steps: queue,
+        saved: owner,
         index,
         replacement,
         pending: pending.concat(visit?.pending ?? []),
       });
       return;
     }
+    const original = queue[index];
+    if (owner && original) rememberPosition(id, owner, original.id);
     const history = practiceRows([...rows], pending);
     const practice = list.find((p) => p.id === step.practiceId);
     const prepared =
@@ -141,5 +184,24 @@ export function useRoutine({
     setRun({ ...run, startMs: tracker.startTimer(), restart: run.restart + 1 });
   }
 
-  return { steps, setSteps, editing, setEditing, trigger, saving, run, enter, end, close, repeat };
+  return {
+    steps,
+    setSteps,
+    editing,
+    setEditing,
+    trigger,
+    saving,
+    run,
+    enter,
+    end,
+    close,
+    repeat,
+    editor,
+    setEditor,
+    edit,
+    startSaved,
+    library,
+    position,
+    forgetPosition: () => setPosition(null),
+  };
 }

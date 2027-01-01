@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { checkPositionOwner } from '@/features/routines/routinePosition';
 import { AuthContext, LOADING_AUTH, authStateFromSession, type AuthState } from './auth';
 import { isOnline } from './network';
 import { clearSignedOutReason } from './signedOutReason';
@@ -49,7 +50,9 @@ export function AuthProvider({
       // whose read was refused for the old token, or sent with none, reads again.
       if (event === 'TOKEN_REFRESHED') rereadRefusedQueries(queryClient);
       const kept = event === 'INITIAL_SESSION' && !session ? readStoredSession() : null;
-      setAuth(authStateFromSession(session ?? kept));
+      const current = session ?? kept;
+      checkPositionOwner(current?.user.id ?? null);
+      setAuth(authStateFromSession(current));
     });
     return () => data.subscription.unsubscribe();
   }, [queryClient]);

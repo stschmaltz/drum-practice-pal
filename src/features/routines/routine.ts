@@ -14,6 +14,8 @@ import type { SongTarget } from './songStep';
 export interface RoutineStep {
   /** Song playback owns its speed. Free settings never apply to a song target. */
   song?: SongTarget;
+  /** A deleted reference is not an unnamed click. Keep its intent for repair. */
+  unavailable?: SongTarget['kind'] | 'click' | 'groove';
   /** Identifies this occurrence, even when several steps share their target. */
   id: string;
   practiceId: string | null;
@@ -40,6 +42,7 @@ export function resolveStep(
   ready: boolean,
   currentPracticeId: string | null = null,
 ): PreparedStep | null {
+  if (step.unavailable) return null;
   const history = step.practiceId ? rows.filter((row) => row.practice_id === step.practiceId) : [];
   if (step.grooveKey !== null) {
     const groove = grooveFor(step.grooveKey);

@@ -9,6 +9,7 @@ import {
 import { grooveFor, grooveLabel } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
 import { GROOVES } from '@/features/freePractice/grooves/catalogue';
+import { SongStepPicker } from './SongStepPicker';
 import { timerLabel } from './routine';
 import type { RoutineRun, useRoutine } from './useRoutine';
 
@@ -154,6 +155,50 @@ function StepRecovery({
   ready,
 }: Pick<Props, 'run' | 'routine' | 'name' | 'ready'>) {
   const { step, index } = run;
+  const [replacing, setReplacing] = useState(false);
+  if (step.unavailable) {
+    return (
+      <>
+        <p>This step is unavailable.</p>
+        {!replacing ? (
+          <button type="button" className={buttonClass} onClick={() => setReplacing(true)}>
+            Replace
+          </button>
+        ) : (
+          <SongStepPicker
+            onCancel={() => setReplacing(false)}
+            onPick={(song, label) =>
+              routine.enter(index, {
+                ...step,
+                song,
+                label,
+                unavailable: undefined,
+                grooveKey: null,
+                practiceId: null,
+                suggestedBpm: null,
+              })
+            }
+          />
+        )}
+        {(step.unavailable === 'click' || step.unavailable === 'groove') && (
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={() =>
+              routine.enter(index, {
+                ...step,
+                unavailable: undefined,
+                practiceId: null,
+                label: 'Just practising',
+              })
+            }
+          >
+            Use unnamed
+          </button>
+        )}
+      </>
+    );
+  }
   if (step.practiceId && !name) {
     return (
       <>
