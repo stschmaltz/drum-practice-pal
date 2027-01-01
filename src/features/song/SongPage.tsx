@@ -10,6 +10,7 @@ import {
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
+import { buttonClass } from '@/components/styles';
 import type { Song } from '@/features/library/songForm';
 import type { Loop } from '@/features/loops/loopForm';
 import { findLoopSpeed } from '@/features/loops/loopFocus';
@@ -43,7 +44,6 @@ import {
 import { useRecordingStatus } from '@/features/recordings/useRecordingPlayer';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { announcementText } from '@/lib/announcement';
-import { buttonClass } from '@/components/styles';
 import { FIRST_LISTEN_PARAM, songPath } from '@/lib/routes';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import {
@@ -113,8 +113,8 @@ export function SongPage() {
   const { id = '' } = useParams();
   const [params] = useSearchParams();
   const firstListen = params.get(FIRST_LISTEN_PARAM) === '1';
-  // Keyed by song: another song is another screen, so the session open on this one ends as
-  // the screen goes, as it does when the route is left.
+  // A First listen visit needs its own player even when opening the same song.
+  // Leaving either visit ends its session and releases the temporary mix.
   return (
     <SongGate songId={id}>
       {(song) => (
@@ -308,7 +308,8 @@ function SongPlayer({
   const controlsRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const stickyBarHeight = useHeightOf(stickyBarRef, showControls);
-  const fold = useControlsFold(showControls && isRunning(snapshot.status));
+  const visibleTabRunning = showControls && isRunning(snapshot.status);
+  const fold = useControlsFold(visibleTabRunning);
   const focusWhenReady = useFocusWhenReady();
   const loopPanel = useLoopPanelOpen();
   const { setOpen: setLoopPanelOpen } = loopPanel;
@@ -377,7 +378,7 @@ function SongPlayer({
       scoreCovered: sheetRoom,
       // Not the fold: with the controls shown again mid-song ("Show controls") a turn of the
       // phone still has to bring the bar being played, or the count-in number, back.
-      running: showControls && isRunning(snapshot.status),
+      running: visibleTabRunning,
     },
   );
   // A soundfont failure still leaves readable notation; these leave an empty white box.
@@ -386,6 +387,13 @@ function SongPlayer({
   const readoutTempo = practice.activeLoop
     ? (player?.tempoAtBar(practice.activeLoop.start_bar) ?? snapshot.barTempo)
     : snapshot.barTempo;
+
+  function replayWithDrums() {
+    if (!listen.replay()) return;
+    // Replay disappears on success. Keep Enter available to pause the count-in.
+    stickyBarRef.current?.querySelector('button')?.focus({ preventScroll: true });
+  }
+
   // The controls bar's slider gives way to the playing loop's own speed control: this shows it.
   const showLoopSpeed = () => {
     // Open already, nothing re-renders to run a hand-over: focus it now.
@@ -451,10 +459,7 @@ function SongPlayer({
               type="button"
               className={buttonClass}
               disabled={snapshot.status !== 'ready'}
-              onClick={() => {
-                if (listen.replay())
-                  stickyBarRef.current?.querySelector('button')?.focus({ preventScroll: true });
-              }}
+              onClick={replayWithDrums}
             >
               Replay with drums
             </button>

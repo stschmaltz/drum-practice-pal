@@ -11,10 +11,8 @@ export function listenGate(
   snapshot: Pick<PlayerSnapshot, 'status' | 'tracks' | 'drumsOnly' | 'allMuted' | 'songVolume'>,
 ): ListenGate {
   if (snapshot.status === 'loading' || snapshot.status === 'error') return 'waiting';
-  if (
-    !snapshot.tracks.some((t) => t.drums && t.percussion) ||
-    !snapshot.tracks.some((t) => isBacking(t) && !t.muted)
-  )
-    return 'unavailable';
+  const hasKit = snapshot.tracks.some((track) => track.drums && track.percussion);
+  const hasBacking = snapshot.tracks.some((track) => isBacking(track) && !track.muted);
+  if (!hasKit || !hasBacking) return 'unavailable';
   return snapshot.drumsOnly || snapshot.allMuted || snapshot.songVolume === 0 ? 'confirm' : 'ready';
 }

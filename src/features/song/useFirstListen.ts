@@ -6,7 +6,7 @@ import {
 } from '@/features/player/PlayerService';
 import { isBacking, listenGate } from './firstListen';
 
-function restore(player: PlayerService, prior: PlayerSnapshot) {
+function restoreMix(player: PlayerService, prior: PlayerSnapshot) {
   for (const track of prior.tracks) {
     if (!isBacking(track)) player.setTrackMuted(track.index, track.muted);
   }
@@ -32,7 +32,7 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
       off();
       if (prior.current) {
         player.pauseForReveal();
-        restore(player, prior.current);
+        restoreMix(player, prior.current);
         prior.current = null;
       }
     };
@@ -46,16 +46,16 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
     return player.showBar(replayBar);
   }, [player, replayBar]);
 
-  function prepare(confirm: boolean) {
+  function prepareMix(expectedGate: 'confirm' | 'ready') {
     if (!player || !hidden) return false;
     const current = player.getSnapshot();
-    if (listenGate(current) !== (confirm ? 'confirm' : 'ready')) return false;
+    if (listenGate(current) !== expectedGate) return false;
     prior.current ??= current;
     // The guide and other percussion must already be out before the first sample.
     for (const track of current.tracks) {
       if (!isBacking(track) && !track.muted) player.setTrackMuted(track.index, true);
     }
-    if (confirm) {
+    if (expectedGate === 'confirm') {
       player.setAllMuted(false);
       player.setDrumsOnly(false);
       if (!current.songVolume) player.setSongVolume(1);
@@ -66,7 +66,7 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
   function toggle() {
     if (!player || !hidden) return;
     if (isRunning(player.getSnapshot().status)) player.pause();
-    else if (prepare(false)) {
+    else if (prepareMix('ready')) {
       ended.current = false;
       player.play();
     }
@@ -75,10 +75,11 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
   function reveal() {
     if (!player || !hidden || listenGate(player.getSnapshot()) !== 'ready') return;
     player.pauseForReveal();
-    const last = player.playedBars().at(-1);
-    const bar = ended.current && last ? last.barIndex + 1 : (player.getSnapshot().barNumber ?? 1);
+    // At a natural ending the cursor can already have returned to bar one.
+    const lastPlayed = ended.current ? player.playedBars().at(-1) : undefined;
+    const bar = lastPlayed ? lastPlayed.barIndex + 1 : (player.getSnapshot().barNumber ?? 1);
     if (ended.current) player.seekToBar(bar);
-    if (prior.current) restore(player, prior.current);
+    if (prior.current) restoreMix(player, prior.current);
     prior.current = null;
     setReplayBar(bar);
     setHidden(false);
@@ -98,5 +99,13 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
     return true;
   }
 
-  return { hidden, replayBar, replayButton, replay, toggle, reveal, accept: () => prepare(true) };
+  return {
+    hidden,
+    replayBar,
+    replayButton,
+    replay,
+    toggle,
+    reveal,
+    accept: () => prepareMix('confirm'),
+  };
 }

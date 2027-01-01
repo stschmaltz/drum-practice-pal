@@ -54,3 +54,9 @@ Full check passed 8,548 tests with two skips. All 18 First listen Playwright cas
 Yes. From Songs, choose a song, First listen, Play. Reveal and Replay with drums take one tap each. A drummer can try the change by ear, hear the kit at that same bar and save the passage without finding it again in another player. Without a suitable tab the exercise needs a band. Free practice remains available without a song. The 90 seconds measure playback only. The drummer judges the cue.
 
 **Human check for Shane.** Try an unfamiliar rock chart. Can you hear a missed cue and loop the transition without losing the spot?
+
+## Readability
+
+Named the kit and backing checks in `firstListen.ts`. Mix preparation now says which gate it expects. The temporary mix and replay buttons each have a named handler for the keyboard focus handoff. The sticky controls and score positioning use the same visible playback check. The natural ending still reveals the last played bar even when the cursor has already returned to bar one.
+
+Before and after these changes, `npm run check` passed 8,548 tests with two skips and all 18 First listen browser cases passed at phone, tablet and desktop sizes.

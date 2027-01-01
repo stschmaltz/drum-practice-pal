@@ -30,6 +30,14 @@ export function FirstListenControls({
   const gate = listenGate(snapshot);
   const transport = useRef<HTMLDivElement>(null);
   const focusWhenReady = useFocusWhenReady();
+
+  function acceptTemporaryMix() {
+    if (!listen.accept()) return;
+    focusWhenReady(
+      () => transport.current?.querySelector<HTMLButtonElement>('button:enabled') ?? null,
+    );
+  }
+
   return (
     <section aria-label="First listen" className={`${cardClass} flex flex-col gap-4 p-4 md:p-6`}>
       <div>
@@ -48,17 +56,7 @@ export function FirstListenControls({
             Your current mix silences the band. Use a temporary mix to hear the backing without the
             drums?
           </p>
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => {
-              if (listen.accept())
-                focusWhenReady(
-                  () =>
-                    transport.current?.querySelector<HTMLButtonElement>('button:enabled') ?? null,
-                );
-            }}
-          >
+          <button type="button" className={buttonClass} onClick={acceptTemporaryMix}>
             Use temporary mix
           </button>
         </div>
