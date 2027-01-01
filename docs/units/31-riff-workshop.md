@@ -25,3 +25,14 @@
 - `riff.test.ts` initially failed on the missing module. It checks identities and the catalogue. `FreePracticePage.test.tsx` covers recovery, draft preservation and no time for reading. `tests/e2e/riff.spec.ts` covers the band, jump, tempo, guide reset and offline reload.
 - `npm run check` passed with 8,683 tests and two skips. Playwright passed all nine exercise cases across phone, tablet and desktop plus the seven phone layout tests. The first layout run exposed extra wrapping offline at 360 × 640 and scrolling at 844 × 390. Tighter padding and a shorter offline label resolved both. `AGENTS.md` documents how Repeat and tempo carry work.
 - At the kit try click only, then band only, then mute both and check the uncounted line. Change BPM, unmute the guide, move to another feel and check for silence until Play. Save and edit a copy. For a live rehearsal leave the app stopped, let a guitarist stretch the phrase and signal the return. Can the drummer change feel and lift the chorus without watching the screen? This remains a human check (bet 15). Outside practice stays separate.
+
+## Test
+
+- Two component cases in `FreePracticePage.test.tsx` exercise a rapid Repeat, Next and Previous with a delayed playing event and a named practice already using the same backing. The pending pass stayed paused with the guide muted and recorded nothing. The named 34 seconds at 81 BPM stayed separate from the unnamed 39 seconds at 91 BPM. The tests failed with guide reset or tempo carry disabled.
+- In `tests/e2e/riff.spec.ts`, hold the first save, change feels and repeat, then lose the response after the database commits. Retrying sent the identical write, left one saved copy and preserved the original click draft. The saved copy carried a tempo adjustment, muted the guide on Next and resumed paused on the same occurrence after a reload. The test failed when the pending save blocked Next.
+
+### Bug found and fixed
+
+Ending while the copy was still saving returned focus to the document body because the starter was disabled. `MetronomePanel` keeps the starter focusable with `aria-disabled` while its existing action guard refuses activation. The keyboard regression failed before the fix. Enter did nothing during the write, then opened a fresh exercise after it completed.
+
+Full check passed 8,685 tests with two skips. All 15 exercise browser cases passed at the three project sizes.

@@ -3262,6 +3262,60 @@ describe('Timed routines', () => {
     expect(logged()).toHaveLength(0);
   });
 
+  it('repeats a riff paused with the guide out and ignores the previous pass starting late', async () => {
+    const { answer, seconds } = await openPage();
+    show('One riff, three feels');
+    show('Faster by 5 BPM');
+    show('Drums only');
+    expect(step('Mute drums')).toHaveAttribute('aria-pressed', 'false');
+    show('Play');
+    show('Repeat');
+    expect(step('Mute drums')).toHaveAttribute('aria-pressed', 'true');
+    expect(step('Drums only')).toHaveAttribute('aria-pressed', 'false');
+    expect(bpm()).toHaveTextContent('101');
+    show('Next');
+    show('Previous');
+    answer(true);
+    seconds(45);
+    await settle();
+    expect(playButton()).toHaveTextContent('Play');
+    expect(screen.getByText(/Kick on 1 and 3/)).toBeVisible();
+    expect(bpm()).toHaveTextContent('101');
+    expect(logged()).toHaveLength(0);
+  });
+
+  it('separates named playing from the riff even when both use the same band', async () => {
+    serve({
+      practices: [{ id: 'a', name: 'My band' }],
+      free: [
+        freeRow({ practice_id: 'a', bpm: 81, groove: 'funk', beats_per_bar: 4, beat_unit: 4 }),
+      ],
+    });
+    const { play, seconds, answer } = await openPage();
+    await waitFor(() => expect(bpm()).toHaveTextContent('81'));
+    await play();
+    seconds(34);
+    show('One riff, three feels');
+    answer(false);
+    expect(bpm()).toHaveTextContent('96');
+    expect(playButton()).toHaveTextContent('Play');
+    show('Slower by 5 BPM');
+    await play();
+    seconds(39);
+    show('Next');
+    answer(false);
+    await waitFor(() => expect(logged()).toHaveLength(2));
+    expect(logged()[0]).toMatchObject({
+      practice_id: 'a',
+      groove: 'funk',
+      bpm: 81,
+      duration_seconds: 34,
+    });
+    expect(logged()[1]).toMatchObject({ groove: 'funk', bpm: 91, duration_seconds: 39 });
+    expect(logged()[1]?.practice_id).toBeFalsy();
+    expect(bpm()).toHaveTextContent('91');
+  });
+
   it('offers the click when the exercise backing is unavailable', async () => {
     const { queryClient } = await openPage();
     queryClient.setQueryData(sessionKeys.grooves(USER), false);

@@ -91,3 +91,109 @@ test.describe('cached exercise', () => {
     }
   });
 });
+
+test('a lost save allows feel changes, keeps the closed draft and retries as one copy', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const save = button('Save as routine');
+  const step = page.getByRole('region', { name: 'Current step' });
+  const instruction = page.getByLabel('Instruction (optional)');
+  await button('Routines').click();
+  await button('Add current').click();
+  await instruction.fill('Leave my click draft alone');
+  await button('Close').click();
+  await button(title).click();
+
+  const writes: unknown[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/rest/v1/rpc/save_routine*', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    writes.push(route.request().postDataJSON());
+    if (writes.length > 1) return route.continue();
+    // The first write committed. Only its response is lost, after a change of feel.
+    expect((await route.fetch()).ok()).toBe(true);
+    await pending;
+    await route.abort('failed');
+  });
+  try {
+    await save.click();
+    await expect.poll(() => writes.length).toBe(1);
+    await expect(save).toBeDisabled();
+    await button('Next').click();
+    await expect(step).toContainText('a of 3');
+    await step.getByLabel('Feel').selectOption({ label: 'Return' });
+    await expect(step).toContainText('chorus');
+    await button('Repeat').click();
+    await expect(playButton(page)).toHaveText('Play');
+  } finally {
+    release();
+  }
+  await expect(step.getByRole('alert')).toBeVisible();
+  await save.click();
+  await expect(step.getByText('Routine saved')).toBeVisible();
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual(writes[0]);
+  await button('End').click();
+  await button('Routines').click();
+  await expect(instruction).toHaveValue('Leave my click draft alone');
+  const saved = page
+    .getByRole('region', { name: 'Saved routines' })
+    .getByRole('button', { name: title });
+  await expect(saved).toHaveCount(1);
+  await saved.click();
+  await expect(step).toContainText('Kick on 1 and 3');
+  await tempoStep(page, 'Faster by 5 BPM').click();
+  await muteDrumsButton(page).click();
+  await expect(muteDrumsButton(page)).toHaveAttribute('aria-pressed', 'false');
+  await button('Next').click();
+  await expect(step).toContainText('a of 3');
+  await expect(muteDrumsButton(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(bpm(page)).toHaveText('101');
+  await page.reload();
+  await button('Resume').click();
+  await expect(step).toContainText('a of 3');
+  await expect(playButton(page)).toHaveText('Play');
+  await expect(muteDrumsButton(page)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('End restores keyboard focus while the saved copy is still in flight', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const starter = button(title);
+  await starter.click();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/rest/v1/rpc/save_routine*', async (route) => {
+    await pending;
+    await route.continue();
+  });
+  const sent = page.waitForRequest(
+    (r) => r.method() === 'POST' && r.url().includes('save_routine'),
+  );
+  try {
+    await button('Save as routine').click();
+    await sent;
+    await button('End').click();
+    await expect(starter).toBeDisabled();
+    await expect(starter).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('region', { name: 'Current step' })).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(starter).toBeEnabled();
+  await page.keyboard.press('Enter');
+  await expect(button('Save as routine')).toBeEnabled();
+  await expect(page.getByText('Routine saved')).toHaveCount(0);
+});

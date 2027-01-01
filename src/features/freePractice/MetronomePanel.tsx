@@ -232,7 +232,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
       <button
         type="button"
         ref={routine.riffTrigger}
-        disabled={!routine.canStartRiff}
+        aria-disabled={!routine.canStartRiff}
         onClick={routine.startRiff}
         className={`${buttonClass} mr-auto px-1! py-0! text-sm leading-tight max-sm:max-w-22 short:max-w-20 short:px-0!`}
       >
