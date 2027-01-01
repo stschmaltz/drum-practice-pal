@@ -8,18 +8,57 @@ import { selectedStep, useRoutineVisit } from './visit';
 
 // Snapshot the tracker at detachment. A failed player no longer ticks, but
 // its time still belongs to this step, including when Retry remounts it.
+// So does the time before "Open normal tab", whose new screen has a new tracker.
 function useStepClock(retryMs: number) {
   const [clock, setClock] = useState<SongClock | null>(null);
   const active = useRef<SongClock | null>(null);
+  const counted = useRef(0);
   const [heldMs, hold] = useState(0);
   const [startMs, setStartMs] = useState(-retryMs);
   const attach = useCallback((next: SongClock | null) => {
-    if (!next && active.current) hold(active.current.eligibleMs());
+    if (active.current) {
+      counted.current = active.current.eligibleMs();
+      hold(counted.current);
+    }
+    if (next) {
+      // One tracker's total only grows. Less than before is another tracker's, counting
+      // from nothing: move the baseline so the countdown carries on from where it was.
+      const behind = counted.current - next.eligibleMs();
+      if (behind > 0) setStartMs((start) => start - behind);
+      counted.current = next.eligibleMs();
+    }
     active.current = next;
     setClock(next);
   }, []);
   const frozen = useCallback(() => heldMs, [heldMs]);
   return { clock, attach, startMs, setStartMs, frozen };
+}
+
+/**
+ * The step is drawn in two places, above the player and in its sticky bar, so a move makes
+ * new elements. Focus that was in the step (Space plays from any button) goes to the same
+ * control in the new place.
+ */
+function useFocusKeptInStep(compact: boolean) {
+  const panel = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const last = useRef(compact);
+  const focused = useRef<string | null>(null);
+  // Read while rendering: by the layout effect the old elements, and their focus, are gone.
+  if (last.current !== compact) {
+    const element = document.activeElement;
+    focused.current = element && panel.current?.contains(element) ? element.textContent : null;
+  }
+  useLayoutEffect(() => {
+    if (last.current === compact) return;
+    last.current = compact;
+    if (focused.current === null) return;
+    const same = Array.from(panel.current?.querySelectorAll('button') ?? []).find(
+      (button) => button.textContent === focused.current,
+    );
+    (same ?? heading.current)?.focus({ preventScroll: true });
+  }, [compact]);
+  return { panel, heading };
 }
 
 /** Outside the file and ownership gates, so missing targets can still be skipped. */
@@ -29,12 +68,14 @@ export function SongRoutine({ children }: { children: ReactNode }) {
   const step = selectedStep(visit);
   const { clock, attach, startMs, setStartMs, frozen } = useStepClock(visit?.retryMs ?? 0);
   const [replacing, setReplacing] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
+  // While the tab scrolls into view, move this same step into the player's sticky bar.
+  const compact = !!clock?.running && clock.inJamBar && !replacing;
+  const { panel: section, heading } = useFocusKeptInStep(compact);
   useLayoutEffect(() => {
     if (!step || replacing) return;
     heading.current?.focus();
     heading.current?.scrollIntoView?.({ block: 'start' });
-  }, [step, replacing]);
+  }, [step, replacing, heading]);
   if (!navigation || !visit || visit.index === null || !step?.song) return children;
   const { index, steps } = visit;
   const next = steps[index + 1];
@@ -46,10 +87,9 @@ export function SongRoutine({ children }: { children: ReactNode }) {
     navigation.move({ ...visit, index: to, replacement, retryMs });
   }
 
-  // While the tab scrolls into view, move this same step into the player's sticky bar.
-  const compact = clock?.running && clock.inJamBar && !replacing;
   const panel = (
     <section
+      ref={section}
       aria-label="Current step"
       className={
         compact

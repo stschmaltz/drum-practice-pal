@@ -649,3 +649,42 @@ test('saving a draft whose practice was deleted elsewhere says to remove that st
   await expect(page.getByRole('alert')).toContainText('was deleted or changed');
   await expect(cues(page).first()).toHaveValue('Softer');
 });
+
+test('a save whose answer was lost is retried unchanged after its practice is renamed', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  const made = await admin
+    .from('free_practices')
+    .insert({ id: crypto.randomUUID(), user_id: user.id, name: 'Doubles' });
+  if (made.error) throw made.error;
+  await page.reload();
+  await page.getByRole('button', { name: 'Doubles', exact: true }).click();
+  await savePair(page, 'Hands');
+  await savedButton(page, 'Edit').click();
+  await cues(page).first().fill('Softer');
+  const writes: unknown[] = [];
+  await page.route('**/rest/v1/rpc/save_routine*', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    writes.push(route.request().postDataJSON());
+    if (writes.length > 1) return route.continue();
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort('failed');
+  });
+  await press(page, 'Save routine');
+  await expect(page.getByRole('alert')).toContainText('Couldn’t confirm the save');
+  await press(page, 'Close');
+  const working = page.getByRole('group', { name: 'Working on' });
+  await working.getByRole('button', { name: /^More/ }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const field = working.getByRole('textbox');
+  await field.fill('Double strokes');
+  await field.press('Enter');
+  await expect(working.getByRole('button', { name: 'Double strokes', exact: true })).toBeVisible();
+  await press(page, 'Routines');
+  await press(page, 'Save routine');
+  await expect(nameField(page)).toHaveCount(0);
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual(writes[0]);
+});

@@ -34,12 +34,17 @@ const suggestions = [
 
 interface Props {
   routines?: ReactNode;
-  list: FreePractice[];
+  /** Null until the practices are known, and where there are none to offer: Routines alone. */
+  list: FreePractice[] | null;
   active: FreePractice | null;
   choose: (id: string | null, naming: boolean) => void;
 }
 
-export function PracticePicker({ list, active, choose, routines }: Props) {
+const NO_PRACTICES: FreePractice[] = [];
+
+/** One element from the first render, so focus on Routines survives the list's arrival. */
+export function PracticePicker({ list: known, active, choose, routines }: Props) {
+  const list = known ?? NO_PRACTICES;
   const online = useOnline();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [editingId, setEditingId] = useState<string>();
@@ -123,68 +128,79 @@ export function PracticePicker({ list, active, choose, routines }: Props) {
 
   if ((panel === 'rename' || panel === 'delete') && editingId !== active?.id) setPanel(null);
   return (
-    <div ref={region} role="group" aria-label="Working on" className="min-w-0 text-sm">
+    <div
+      ref={region}
+      {...(known && { role: 'group', 'aria-label': 'Working on' })}
+      className="min-w-0 text-sm"
+    >
       <div className="flex flex-wrap items-center gap-1">
-        {routines || (
-          <span className={`${smallHeadingClass} mr-auto max-[24rem]:sr-only`}>Working on</span>
-        )}
-        <button
-          type="button"
-          className={`${active ? quietButtonClass : quietPressedButtonClass} short:px-1!`}
-          disabled={busy}
-          aria-pressed={!active}
-          onClick={() => pick(null)}
-        >
-          Just practising
-        </button>
-        {showAllButton && (
-          <button
-            type="button"
-            className={quietButtonClass}
-            disabled={busy}
-            aria-expanded={panel === 'all'}
-            onClick={() => (panel === 'all' ? close() : open('all'))}
-          >
-            All
-          </button>
-        )}
-        <button
-          type="button"
-          ref={trigger}
-          aria-label="New"
-          className={online ? buttonClass : `${quietButtonClass} flex-col gap-0! py-0! short:px-1!`}
-          aria-disabled={!writable}
-          aria-expanded={panel === 'new'}
-          onClick={() => {
-            if (!writable || !isOnline()) return;
-            if (panel === 'new') close();
-            else open('new');
-          }}
-        >
-          New
-          {!online && <span className="text-xs">Online only</span>}
-        </button>
-        {active && !busy && (
-          <OverflowMenu
-            name={active.name}
-            items={[
-              {
-                id: 'rename',
-                label: 'Rename',
-                icon: 'edit',
-                disabled: !online,
-                onSelect: () => open('rename'),
-              },
-              {
-                id: 'delete',
-                label: 'Delete',
-                icon: 'trash',
-                danger: true,
-                disabled: !online,
-                onSelect: () => open('delete'),
-              },
-            ]}
-          />
+        {routines ||
+          (known && (
+            <span className={`${smallHeadingClass} mr-auto max-[24rem]:sr-only`}>Working on</span>
+          ))}
+        {known && (
+          <>
+            <button
+              type="button"
+              className={`${active ? quietButtonClass : quietPressedButtonClass} short:px-1!`}
+              disabled={busy}
+              aria-pressed={!active}
+              onClick={() => pick(null)}
+            >
+              Just practising
+            </button>
+            {showAllButton && (
+              <button
+                type="button"
+                className={quietButtonClass}
+                disabled={busy}
+                aria-expanded={panel === 'all'}
+                onClick={() => (panel === 'all' ? close() : open('all'))}
+              >
+                All
+              </button>
+            )}
+            <button
+              type="button"
+              ref={trigger}
+              aria-label="New"
+              className={
+                online ? buttonClass : `${quietButtonClass} flex-col gap-0! py-0! short:px-1!`
+              }
+              aria-disabled={!writable}
+              aria-expanded={panel === 'new'}
+              onClick={() => {
+                if (!writable || !isOnline()) return;
+                if (panel === 'new') close();
+                else open('new');
+              }}
+            >
+              New
+              {!online && <span className="text-xs">Online only</span>}
+            </button>
+            {active && !busy && (
+              <OverflowMenu
+                name={active.name}
+                items={[
+                  {
+                    id: 'rename',
+                    label: 'Rename',
+                    icon: 'edit',
+                    disabled: !online,
+                    onSelect: () => open('rename'),
+                  },
+                  {
+                    id: 'delete',
+                    label: 'Delete',
+                    icon: 'trash',
+                    danger: true,
+                    disabled: !online,
+                    onSelect: () => open('delete'),
+                  },
+                ]}
+              />
+            )}
+          </>
         )}
       </div>
 
