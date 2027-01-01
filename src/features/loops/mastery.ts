@@ -41,9 +41,12 @@ export const isMastered = ({ finished, total }: Mastery) => total > 0 && finishe
 export const masteryFraction = ({ finished, total }: Mastery) =>
   total === 0 ? 0 : finished / total;
 
-/** The line under a song's name: "No loops yet", "2 of 4 loops mastered", "Mastered". */
-export function masteryLine(mastery: Mastery): string {
-  if (mastery.total === 0) return 'No loops yet';
+/**
+ * The line under a song's name: "2 of 4 loops mastered", "Mastered". Null for a song with no
+ * loops: most of a long library has none, and would say so on every row.
+ */
+export function masteryLine(mastery: Mastery): string | null {
+  if (mastery.total === 0) return null;
   if (isMastered(mastery)) return 'Mastered';
   return `${mastery.finished} of ${mastery.total} ${mastery.total === 1 ? 'loop' : 'loops'} mastered`;
 }
@@ -56,7 +59,7 @@ export function masterySummary({ finished, total }: Mastery): string {
 /**
  * "8% to full speed", "Full speed", "10% over full speed": a loop's speed
  * against 100%, as the whole percents shown. Full speed is always 100% here
- * (docs/plan.md, Unit 16: no target speed).
+ * (docs/agents/loops.md: no target speed).
  */
 export function fullSpeedLabel(percent: number): string {
   if (percent === 100) return 'Full speed';

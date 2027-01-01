@@ -65,11 +65,7 @@ import {
 // the way out, and what a Spotify link does.
 
 const songTitles = (page: Page) =>
-  page
-    .getByRole('main')
-    .getByRole('list')
-    .getByRole('listitem')
-    .evaluateAll((items) => items.map((item) => item.querySelector('a')?.textContent ?? ''));
+  page.getByRole('main').getByRole('list').getByRole('link').allTextContents();
 
 test('a YouTube link plays in the play screen over the tab, and nothing of YouTube’s loads before that', async ({
   user,
@@ -274,26 +270,26 @@ test('the Songs list’s recently practised order follows a recording being open
   test.setTimeout(60_000);
   await stubServices(context);
   await signIn(page, user, '/');
-  await uploadFixture(page, 'groove-120', 'Groove 120');
   await uploadFixture(page, 'waltz-34', 'Waltz 3-4');
-  // Neither practised nor played: the newer upload first.
-  await expect.poll(() => songTitles(page)).toEqual(['Waltz 3-4', 'Groove 120']);
+  await uploadFixture(page, 'groove-120', 'Groove 120');
+  // Neither practised nor played: by artist, which is the same, then title.
+  await expect.poll(() => songTitles(page)).toEqual(['Groove 120', 'Waltz 3-4']);
 
-  await openSongOverview(page, 'Groove 120');
-  await saveRecordings(page, 'Groove 120', { Original: WATCH_URL });
+  await openSongOverview(page, 'Waltz 3-4');
+  await saveRecordings(page, 'Waltz 3-4', { Original: WATCH_URL });
   await recordingLink(page, 'Original').click();
   await expect(recordingFrame(page)).toBeVisible();
-  await expect.poll(async () => (await lastPlayedOf(user))['Groove 120']).not.toBeNull();
-  expect((await lastPlayedOf(user))['Waltz 3-4']).toBeNull();
+  await expect.poll(async () => (await lastPlayedOf(user))['Waltz 3-4']).not.toBeNull();
+  expect((await lastPlayedOf(user))['Groove 120']).toBeNull();
 
   await navLink(page, 'Songs').click();
-  await expect.poll(() => songTitles(page)).toEqual(['Groove 120', 'Waltz 3-4']);
+  await expect.poll(() => songTitles(page)).toEqual(['Waltz 3-4', 'Groove 120']);
   // And after a reload, from the server's rows.
   await page.reload();
-  await expect.poll(() => songTitles(page)).toEqual(['Groove 120', 'Waltz 3-4']);
+  await expect.poll(() => songTitles(page)).toEqual(['Waltz 3-4', 'Groove 120']);
   // By date added, playing a recording changes nothing.
   await page.goto('/?sort=added');
-  await expect.poll(() => songTitles(page)).toEqual(['Waltz 3-4', 'Groove 120']);
+  await expect.poll(() => songTitles(page)).toEqual(['Groove 120', 'Waltz 3-4']);
 });
 
 // 14 Test from here on.

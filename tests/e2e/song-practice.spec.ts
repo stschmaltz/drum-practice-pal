@@ -47,11 +47,7 @@ import {
 // themselves are the tracker's unit tests and practice.spec.ts's.
 
 const songTitles = (page: Page) =>
-  page
-    .getByRole('main')
-    .getByRole('list')
-    .getByRole('listitem')
-    .evaluateAll((items) => items.map((item) => item.querySelector('a')?.textContent ?? ''));
+  page.getByRole('main').getByRole('list').getByRole('link').allTextContents();
 
 /** Within a second and a half of what the spec played through. */
 function expectAbout(seconds: number, playedMs: number) {
@@ -69,7 +65,9 @@ test('the tab’s whole song: a short go is kept and added to, a count-in adds n
   await signIn(page, user, '/');
   await uploadFixture(page, 'groove-120', 'Groove 120');
   await uploadFixture(page, 'waltz-34', 'Waltz 3-4');
-  await expect.poll(() => songTitles(page)).toEqual(['Waltz 3-4', 'Groove 120']);
+  await expect.poll(() => songTitles(page)).toEqual(['Groove 120', 'Waltz 3-4']);
+  const headings = page.getByRole('main').getByRole('heading', { level: 3 });
+  await expect(headings).toHaveCount(0);
 
   await openSongPlayer(page, 'Groove 120');
   await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
@@ -108,8 +106,9 @@ test('the tab’s whole song: a short go is kept and added to, a count-in adds n
   await expect(summary.getByRole('listitem')).toHaveText([/^Played through · [5-9] s$/]);
   await expect(summary).toContainText('Streak: 1 day');
 
-  // And the Songs list has it first, recently practised, also from the server's rows.
+  // And the Songs list has it as started, above the one that isn't, also from the server's rows.
   await navLink(page, 'Songs').click();
+  await expect(headings).toHaveText(['Started', 'Not started yet']);
   await expect.poll(() => songTitles(page)).toEqual(['Groove 120', 'Waltz 3-4']);
   await page.reload();
   await expect.poll(() => songTitles(page)).toEqual(['Groove 120', 'Waltz 3-4']);

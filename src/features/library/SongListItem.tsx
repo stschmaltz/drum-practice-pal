@@ -41,6 +41,7 @@ type Mode = 'view' | 'edit' | 'confirm-delete';
 export function SongListItem({
   song,
   mastery,
+  showArtist = true,
   onEditingChange,
   onEditClosed,
   onDeletePressed,
@@ -48,6 +49,8 @@ export function SongListItem({
   song: LibrarySong;
   /** Its loops' mastery; null while the loops are still being read. */
   mastery: Mastery | null;
+  /** False under a heading that already names the artist. */
+  showArtist?: boolean;
   /**
    * The edit form closed (saved or cancelled). A saved rename can take the song
    * out of the list's search, and its Edit button with it, so the list hands
@@ -100,7 +103,7 @@ export function SongListItem({
         />
       ) : (
         <div className="flex items-start gap-2">
-          <SongSummary song={song} mastery={mastery} />
+          <SongSummary song={song} mastery={mastery} showArtist={showArtist} />
           {/* Quiet secondary actions in "More" (16 QA issue 3), as the song's loop rows have
               them. Its button stands for Edit and Delete in the focus hand-overs
               (`findItemControl` falls back to it), and sits above the stretched link. */}
@@ -135,21 +138,31 @@ export function SongListItem({
   );
 }
 
-function SongSummary({ song, mastery }: { song: LibrarySong; mastery: Mastery | null }) {
-  const line = [song.artist, mastery ? masteryLine(mastery) : null].filter(Boolean).join(' · ');
+function SongSummary({
+  song,
+  mastery,
+  showArtist,
+}: {
+  song: LibrarySong;
+  mastery: Mastery | null;
+  showArtist: boolean;
+}) {
+  const line = [showArtist ? song.artist : null, mastery && masteryLine(mastery)]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div className="flex min-w-0 flex-1 items-start gap-3">
       <ProgressRing
         fraction={mastery ? masteryFraction(mastery) : 0}
         empty={mastery === null || mastery.total === 0}
-        className="mt-1.5 size-10"
+        className={`size-10 ${line ? 'mt-1.5' : 'mt-0.5'}`}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         {/* The whole row opens the song: one link, its hit area stretched over the row
             by ::after (the item is `relative`), rather than a link wrapping the buttons. */}
         <Link
           to={songPath(song.id)}
-          className={`inline-flex min-h-touch max-w-full items-center self-start rounded-sm text-lg font-semibold wrap-anywhere text-ink after:absolute after:inset-0 after:content-[''] hover:text-brand ${focusRing}`}
+          className={`inline-flex min-h-touch max-w-full min-w-touch items-center self-start rounded-sm text-lg font-semibold wrap-anywhere text-ink after:absolute after:inset-0 after:content-[''] hover:text-brand ${focusRing}`}
         >
           {song.title}
         </Link>
