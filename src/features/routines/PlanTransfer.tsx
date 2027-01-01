@@ -17,6 +17,7 @@ import {
   PortableError,
   type PortablePlan,
 } from './portablePlan';
+import { isConflict } from './routinesApi';
 import type { RoutineWrite } from './savedRoutine';
 import { ExportPlans } from './ExportPlans';
 import type { useRoutine } from './useRoutine';
@@ -102,7 +103,14 @@ export function PlanTransfer({ routine, children, locked }: Props) {
       while (completed < batch.writes.length) {
         if (!active.current || !isOnline()) break;
         const plan = batch.writes[completed]!;
-        await write.mutateAsync({ kind: 'save', plan });
+        try {
+          await write.mutateAsync({ kind: 'save', plan });
+        } catch (error) {
+          // A new copy can only conflict with itself: an earlier try saved it, the
+          // answer was lost and another device has edited it since. Keep that edit.
+          if (!isConflict(error)) throw error;
+          dismissFailure(plan.id);
+        }
         if (!active.current) return;
         completed++;
         recordProgress({ ...batch, completed });

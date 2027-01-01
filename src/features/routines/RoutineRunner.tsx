@@ -9,6 +9,7 @@ import {
 import { grooveFor, grooveLabel } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
 import { GROOVES } from '@/features/freePractice/grooves/catalogue';
+import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import { PracticeChoices } from './PracticeChoices';
 import { SongStepPicker } from './SongStepPicker';
 import { timerLabel } from './routine';
@@ -160,25 +161,36 @@ function StepRecovery({
 }: Pick<Props, 'run' | 'routine' | 'name' | 'ready'>) {
   const { step, index } = run;
   const [replacing, setReplacing] = useState(false);
+  const replace = useRef<HTMLButtonElement>(null);
+  const focusWhenReady = useFocusWhenReady();
+  function cancelReplacing() {
+    setReplacing(false);
+    focusWhenReady(() => replace.current);
+  }
   if (step.unavailable) {
     const practice = step.unavailable === 'click' || step.unavailable === 'groove';
     return (
       <>
         <p>This step is unavailable.</p>
         {!replacing ? (
-          <button type="button" className={buttonClass} onClick={() => setReplacing(true)}>
+          <button
+            ref={replace}
+            type="button"
+            className={buttonClass}
+            onClick={() => setReplacing(true)}
+          >
             Replace
           </button>
         ) : practice ? (
           <PracticeChoices
-            cancel={() => setReplacing(false)}
+            cancel={cancelReplacing}
             choose={({ practiceId }) =>
               routine.enter(index, { ...step, unavailable: undefined, practiceId })
             }
           />
         ) : (
           <SongStepPicker
-            onCancel={() => setReplacing(false)}
+            onCancel={cancelReplacing}
             onPick={(song, label) =>
               routine.enter(index, {
                 ...step,

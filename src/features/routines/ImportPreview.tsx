@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Icon } from '@/components/icons';
 import { buttonClass, quietButtonClass, primaryButtonClass, focusRing } from '@/components/styles';
 import { grooveFor } from '@/features/freePractice/backing';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
@@ -22,6 +23,9 @@ interface Props {
   onSave: (writes: RoutineWrite[]) => void;
 }
 
+// A month of practice fits on one page. A file may hold thousands.
+const MATERIALS_PAGE = 50;
+
 const kinds = {
   first: 'First listen',
   tab: 'Whole tab',
@@ -36,6 +40,9 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
   const [bindings, bind] = useState(new Map<string, Binding>());
   const [matching, match] = useState<string | null>(null);
   const materials = importMaterials(plan);
+  const [shown, show] = useState(MATERIALS_PAGE);
+  const more = Math.min(MATERIALS_PAGE, materials.length - shown);
+  const focusWhenReady = useFocusWhenReady();
   const list = useRef<HTMLElement>(null);
   const names = new Set(saved.map((p) => p.name.toLowerCase()));
   const enabled = canSave && selected.size > 0 && matching === null;
@@ -83,7 +90,12 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
                 </span>
               </label>
               {conflict && <p>Same name already in use. Saving makes a separate copy.</p>}
-              <RoutineDetails routine={routine} index={i} bindings={bindings} />
+              <RoutineDetails
+                routine={routine}
+                index={i}
+                bindings={bindings}
+                expandedInitially={plan.routines.length === 1}
+              />
             </li>
           );
         })}
@@ -96,7 +108,7 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
           className={focusRing + ' space-y-1'}
         >
           <h3 className="font-semibold">Materials</h3>
-          {materials.map((material) => (
+          {materials.slice(0, shown).map((material) => (
             <MaterialChoice
               key={material.key}
               material={material}
@@ -107,6 +119,20 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
               choose={(target) => choose(material.key, target)}
             />
           ))}
+          {more > 0 && (
+            <button
+              type="button"
+              className={quietButtonClass}
+              onClick={() => {
+                show(shown + more);
+                focusWhenReady(
+                  () => list.current?.querySelectorAll<HTMLElement>('[data-match]')[shown] ?? null,
+                );
+              }}
+            >
+              Show {more} more materials
+            </button>
+          )}
         </section>
       )}
       <div className="flex flex-wrap gap-1">
@@ -142,35 +168,52 @@ function RoutineDetails({
   routine,
   index,
   bindings,
+  expandedInitially,
 }: {
   routine: PortableRoutine;
   index: number;
   bindings: ReadonlyMap<string, Binding>;
+  expandedInitially: boolean;
 }) {
+  const [expanded, expand] = useState(expandedInitially);
   const minutes = routine.steps.reduce((sum, step) => sum + (step.minutes ?? 0), 0);
   const untimed = routine.steps.filter((step) => !step.minutes).length;
   return (
     <>
-      <p className="text-ink-soft">
-        {minutes} min{untimed > 0 ? ' · ' + untimed + ' untimed' : ''}
-      </p>
-      <ol className="space-y-2 pl-3">
-        {routine.steps.map((step, j) => {
-          const key = materialKey(step, index, j);
-          return (
-            <li key={j}>
-              <p>
-                {j + 1}. {step.label} · {step.minutes ? step.minutes + ' min' : 'Untimed'}
-              </p>
-              <p className="text-ink-soft">
-                {stepSound(step)}
-                {key && ' · ' + key + ' · ' + (bindings.get(key)?.label ?? 'Unmatched')}
-              </p>
-              {step.cue && <p className="whitespace-pre-wrap">{step.cue}</p>}
-            </li>
-          );
-        })}
-      </ol>
+      <div className="flex items-center justify-between">
+        <p className="text-ink-soft">
+          {minutes} min{untimed > 0 ? ' · ' + untimed + ' untimed' : ''}
+        </p>
+        <button
+          type="button"
+          className={quietButtonClass}
+          aria-label={'Steps for ' + (index + 1) + '. ' + routine.name}
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          Steps
+          <Icon name={expanded ? 'chevronUp' : 'chevronDown'} />
+        </button>
+      </div>
+      {expanded && (
+        <ol className="space-y-2 pl-3">
+          {routine.steps.map((step, j) => {
+            const key = materialKey(step, index, j);
+            return (
+              <li key={j}>
+                <p>
+                  {j + 1}. {step.label} · {step.minutes ? step.minutes + ' min' : 'Untimed'}
+                </p>
+                <p className="text-ink-soft">
+                  {stepSound(step)}
+                  {key && ' · ' + key + ' · ' + (bindings.get(key)?.label ?? 'Unmatched')}
+                </p>
+                {step.cue && <p className="whitespace-pre-wrap">{step.cue}</p>}
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </>
   );
 }
@@ -213,6 +256,7 @@ function MaterialChoice({
       {binding && <p className="text-ink-soft">{binding.label}</p>}
       <button
         ref={trigger}
+        data-match
         type="button"
         aria-expanded={expanded}
         className={buttonClass + ' max-w-full wrap-anywhere'}
