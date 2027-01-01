@@ -70,6 +70,6 @@ A production build reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`
 
 ## Working on it
 
-Read [`AGENTS.md`](AGENTS.md) first for the conventions and patterns, then [`docs/plan.md`](docs/plan.md) for the plan, the units and what's carried forward. Each unit's handoff notes are in `docs/units/`, and `docs/review-checklist.md` lists the defect classes reviews keep finding.
+Read [`AGENTS.md`](AGENTS.md) first for the conventions, and the guide in `docs/agents/` for the area you're changing, then [`docs/plan.md`](docs/plan.md) for the plan, the units and what's carried forward. Each unit's handoff notes are in `docs/units/`, and `docs/review-checklist.md` lists the defect classes reviews keep finding.
 
 Real Songsterr exports for local testing go in `tests/fixtures/real/`, which git ignores. Never commit them.
