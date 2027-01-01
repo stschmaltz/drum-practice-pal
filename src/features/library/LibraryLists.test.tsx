@@ -4,10 +4,10 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import { Route } from 'react-router';
 import { listKeys } from '@/features/lists/listKeys';
-import { queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
+import { opArgs, queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
 import { listTable } from '@/test/listTable';
 import { renderRoutes, settle } from '@/test/render';
-import { moreButton } from '@/test/songActions';
+import { chooseSongAction, moreButton } from '@/test/songActions';
 import { LibraryPage } from './LibraryPage';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
@@ -123,6 +123,48 @@ describe('choosing a list', () => {
     refuse = false;
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(shown()).toEqual(['Day Tripper', 'Roxanne']));
+  });
+});
+
+describe('a library with no songs (Copilot on #91)', () => {
+  it('still shows its lists, to rename and delete, beside the way to a first song', async () => {
+    const { user, table, served, queryClient } = await open([band]);
+    await findListButton('Band set');
+    served.songs = [];
+    await act(() => queryClient.invalidateQueries());
+    expect(await screen.findByText(/^No songs yet/)).toBeInTheDocument();
+    await user.click(listButton('Band set'));
+    await chooseListAction(user, 'Edit list');
+    await user.clear(nameField());
+    await user.type(nameField(), 'Jam');
+    await user.click(save());
+    await findListButton('Jam');
+    await user.click(screen.getByRole('button', { name: 'More actions for the list Jam' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete list' }));
+    await user.click(screen.getByRole('button', { name: 'Delete list' }));
+    await waitFor(() => expect(table.lists()).toEqual([]));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Lists' })).toBeNull());
+    expect(screen.getByText(/^No songs yet/)).toBeInTheDocument();
+  });
+
+  it('the last song deleted, focus goes to the upload, not to a search no longer there', async () => {
+    const table = listTable([band]);
+    let songs = [library[0]!];
+    queryResult.mockImplementation(async (call) => {
+      if (table.handles(call)) return table.answer(call);
+      if (call.table !== 'songs') return { data: [], error: null };
+      if (!opArgs(call, 'delete')) return { data: songs, error: null };
+      songs = [];
+      return { data: null, error: null };
+    });
+    renderRoutes(<Route path="/library" element={<LibraryPage />} />, { path: '/library' });
+    const user = userEvent.setup();
+    await findListButton('Band set');
+    await chooseSongAction(user, 'Day Tripper', 'Delete');
+    await user.click(screen.getByRole('button', { name: 'Delete song' }));
+    expect(await screen.findByText(/^No songs yet/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Search title or artist')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Upload a Guitar Pro file')).toHaveFocus());
   });
 });
 
@@ -326,6 +368,66 @@ describe('changing a list', () => {
     expect(location()).toBe('/library');
     await waitFor(() => expect(listButton('All')).toHaveFocus());
   });
+});
+
+// Copilot on #91: the server did it, the answer was lost, and the cache still shows it undone.
+describe('put back after a save whose answer was lost, with no read since', () => {
+  it('a song taken out of a list, and its old name', async () => {
+    const { user, table } = await open([band, funk], '/library?list=band');
+    await chooseListAction(user, 'Edit list');
+    await user.type(nameField(), ' 2');
+    await user.click(tickBox('Day Tripper'));
+    table.failReads(true);
+    table.loseNext('delete');
+    await user.click(save());
+    await screen.findByText(/^Couldn't save the list\./);
+    expect(table.lists()[0]).toMatchObject({ name: 'Band set 2', songIds: ['roxanne'] });
+
+    await user.click(tickBox('Day Tripper'));
+    await user.clear(nameField());
+    await user.type(nameField(), 'Band set');
+    await user.click(save());
+    await waitFor(() => expect(screen.queryByLabelText('Name')).not.toBeInTheDocument());
+    expect(table.lists()[0]).toMatchObject({ name: 'Band set', songIds: ['roxanne', 'day'] });
+  });
+
+  it('a list ticked off from the song’s own row', async () => {
+    const { user, table } = await open([band, funk]);
+    await findListButton('Funk');
+    await user.click(moreButton('Day Tripper'));
+    await user.click(screen.getByRole('menuitem', { name: 'Lists' }));
+    await user.click(tickBox('Band set'));
+    table.failReads(true);
+    table.loseNext('delete');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/^Couldn't save the song's lists\./);
+    await user.click(tickBox('Band set'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument());
+    expect(table.lists()[0]!.songIds).toEqual(['roxanne', 'day']);
+  });
+});
+
+it('a list made while the lists can’t be read isn’t shown as the only one: the page says so, and Try again has it', async () => {
+  const table = listTable([band]);
+  table.failReads(true);
+  queryResult.mockImplementation(async (call) =>
+    table.handles(call)
+      ? table.answer(call)
+      : { data: call.table === 'songs' ? library : [], error: null },
+  );
+  renderRoutes(<Route path="/library" element={<LibraryPage />} />, { path: '/library' });
+  const user = userEvent.setup();
+  await screen.findByText(/Couldn't load your lists\./);
+  await user.click(listButton('New list'));
+  await user.type(nameField(), 'Jam');
+  await user.click(tickBox('Breed'));
+  await user.click(save());
+  expect(await screen.findByText(/Couldn't load your lists\./)).toBeInTheDocument();
+  table.failReads(false);
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { name: 'Jam (1)' })).toBeInTheDocument();
+  expect(listButton('Band set')).toBeInTheDocument();
 });
 
 describe('one song’s lists', () => {

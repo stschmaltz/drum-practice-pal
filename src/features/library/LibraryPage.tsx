@@ -76,18 +76,6 @@ export function LibraryPage() {
           <LoadErrorAlert onRetry={() => void songs.refetch()}>
             Couldn't load your songs. {failureCopy(songs.error)}
           </LoadErrorAlert>
-        ) : songs.data.length === 0 ? (
-          <EmptyState
-            icon="library"
-            // A way to sound before any upload (Unit 23): quiet, never the only door.
-            action={
-              <Link to={FREE_PRACTICE_PATH} className={linkClass}>
-                Or start with free practice
-              </Link>
-            }
-          >
-            No songs yet. Upload a Guitar Pro file to start your library.
-          </EmptyState>
         ) : (
           <SongList songs={songs.data} mastery={mastery} focusAfterDelete={focusAfterDelete} />
         )}
@@ -167,6 +155,22 @@ function useSongsInEdit(songs: readonly LibrarySong[]) {
   }, []);
   const isHeld = useCallback((songId: string) => heldShown.current.has(songId), []);
   return { held, isHeld, onEditingChange };
+}
+
+function EmptyLibrary() {
+  return (
+    <EmptyState
+      icon="library"
+      // A way to sound before any upload (Unit 23): quiet, never the only door.
+      action={
+        <Link to={FREE_PRACTICE_PATH} className={linkClass}>
+          Or start with free practice
+        </Link>
+      }
+    >
+      No songs yet. Upload a Guitar Pro file to start your library.
+    </EmptyState>
+  );
 }
 
 /** A song with no loops: no entry in the mastery map. */
@@ -264,6 +268,10 @@ function SongList({
     );
   }
 
+  // No songs: nothing to search or sort. The lists outlive them, to be renamed or deleted.
+  const noSongs = songs.length === 0;
+  if (noSongs && !lists.data?.length) return <EmptyLibrary />;
+
   return (
     <section aria-labelledby="songs-heading" className="flex flex-col gap-4">
       <ListBar
@@ -281,41 +289,45 @@ function SongList({
           Couldn't load your lists. {failureCopy(lists.error)}
         </LoadErrorAlert>
       )}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <div className="flex flex-1 flex-col gap-1">
-          <label htmlFor={searchId} className={labelClass}>
-            Search title or artist
-          </label>
-          <input
-            ref={searchRef}
-            id={searchId}
-            type="search"
-            className={inputClass}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
+      {!noSongs && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="flex flex-1 flex-col gap-1">
+            <label htmlFor={searchId} className={labelClass}>
+              Search title or artist
+            </label>
+            <input
+              ref={searchRef}
+              id={searchId}
+              type="search"
+              className={inputClass}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={sortId} className={labelClass}>
+              Sort by
+            </label>
+            <select
+              id={sortId}
+              className={inputClass}
+              value={sort}
+              onChange={(event) => {
+                if (isLibrarySort(event.target.value)) setSort(event.target.value);
+              }}
+            >
+              {Object.entries(SORT_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={sortId} className={labelClass}>
-            Sort by
-          </label>
-          <select
-            id={sortId}
-            className={inputClass}
-            value={sort}
-            onChange={(event) => {
-              if (isLibrarySort(event.target.value)) setSort(event.target.value);
-            }}
-          >
-            {Object.entries(SORT_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      {awaitsList ? (
+      )}
+      {noSongs ? (
+        <EmptyLibrary />
+      ) : awaitsList ? (
         <LoadingLine>Loading the list…</LoadingLine>
       ) : chosen && chosenCount === 0 && shown.length === 0 ? (
         <p className="text-ink-muted">

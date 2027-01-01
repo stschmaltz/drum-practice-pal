@@ -73,6 +73,11 @@ describe('ticks', () => {
     expect(tickChanges(saved, new Map())).toEqual({ add: [], remove: [] });
   });
 
+  it('sends again what a failed save may have done, whatever the cache says', () => {
+    const ticks = withTicks(withTicks(new Map(), ['a', 'c'], true), ['b'], true);
+    expect(tickChanges(saved, ticks, new Set(['a']))).toEqual({ add: ['a', 'c'], remove: [] });
+  });
+
   it('shows what another device did since to a song not touched here', () => {
     const ticks = withTicks(new Map(), ['c'], true);
     const savedNow = new Set(['b', 'e']);

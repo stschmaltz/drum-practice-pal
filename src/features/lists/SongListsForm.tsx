@@ -22,6 +22,8 @@ export function SongListsForm({
   const save = useSaveSongLists();
   const online = useOnline();
   const [ticks, setTicks] = useState<Ticks>(new Map());
+  // Lists a failed save may have changed all the same (`tickChanges`).
+  const [unsure, setUnsure] = useState<ReadonlySet<string>>(new Set());
   const savedIn = new Set(lists.filter((l) => l.songIds.includes(songId)).map((l) => l.id));
   const saving = save.isPending;
   // In place of the button that opened it.
@@ -37,9 +39,17 @@ export function SongListsForm({
     if (saving || !isOnline()) return;
     // A list deleted on another device meanwhile is off the form, and its tick with it.
     const known = new Map([...ticks].filter(([id]) => lists.some((list) => list.id === id)));
-    const { add, remove } = tickChanges(savedIn, known);
+    const { add, remove } = tickChanges(savedIn, known, unsure);
     if (add.length + remove.length === 0) onDone();
-    else save.mutate({ songId, add, remove }, { onSuccess: onDone });
+    else {
+      save.mutate(
+        { songId, add, remove },
+        {
+          onSuccess: onDone,
+          onError: () => setUnsure((before) => new Set([...before, ...add, ...remove])),
+        },
+      );
+    }
   };
 
   return (

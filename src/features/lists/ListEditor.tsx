@@ -58,6 +58,11 @@ export function ListEditor({
   const savedSongs = saved ? new Set(saved.songIds) : NO_SONGS;
   const [typedName, setTypedName] = useState<string | null>(null);
   const [ticks, setTicks] = useState<Ticks>(NO_TICKS);
+  // What a failed save may have changed all the same (`tickChanges`), the name among it.
+  const [unsure, setUnsure] = useState<{ name: boolean; songs: ReadonlySet<string> }>({
+    name: false,
+    songs: NO_SONGS,
+  });
   const [query, setQuery] = useState('');
   const [nameProblem, setNameProblem] = useState<string | null>(null);
   const name = typedName ?? saved?.name ?? '';
@@ -107,8 +112,9 @@ export function ListEditor({
       ...tickChanges(
         savedSongs,
         new Map([...ticks].filter(([song]) => songs.some((s) => s.id === song))),
+        unsure.songs,
       ),
-      name: trimmed === saved?.name ? null : trimmed,
+      name: trimmed === saved?.name && !unsure.name ? null : trimmed,
     };
     if (saved && changes.name === null && changes.add.length + changes.remove.length === 0) {
       onSaved(id);
@@ -116,7 +122,14 @@ export function ListEditor({
     }
     save.mutate(
       { id, isNew: listId === null && !saved, ...changes },
-      { onSuccess: () => onSaved(id) },
+      {
+        onSuccess: () => onSaved(id),
+        onError: () =>
+          setUnsure((before) => ({
+            name: before.name || changes.name !== null,
+            songs: new Set([...before.songs, ...changes.add, ...changes.remove]),
+          })),
+      },
     );
   };
 

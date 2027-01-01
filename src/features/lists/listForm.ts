@@ -71,9 +71,17 @@ export function withTicks(ticks: Ticks, ids: readonly string[], on: boolean): Ti
   return next;
 }
 
-/** What a save has to add and take out. */
-export function tickChanges(saved: ReadonlySet<string>, ticks: Ticks) {
-  const changed = [...ticks].filter(([id, on]) => on !== saved.has(id));
+/**
+ * What a save has to add and take out. `unsure`: ids a failed save had sent. It
+ * may have got through with only its answer lost, and `saved` may not know, so
+ * they are sent again however they are ticked now.
+ */
+export function tickChanges(
+  saved: ReadonlySet<string>,
+  ticks: Ticks,
+  unsure: ReadonlySet<string> = new Set(),
+) {
+  const changed = [...ticks].filter(([id, on]) => on !== saved.has(id) || unsure.has(id));
   return {
     add: changed.filter(([, on]) => on).map(([id]) => id),
     remove: changed.filter(([, on]) => !on).map(([id]) => id),
