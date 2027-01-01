@@ -128,6 +128,15 @@ it('waits for confirmation before clearing a position absent from cache', async 
   expect(positionFor('user-1')).toBeNull();
 });
 
+it('still offers the cached position when the check is refused', async () => {
+  const answer = open();
+  answer({ data: null, error: { code: '42501', message: 'Denied' } });
+  await advance(50);
+  expect(screen.getByText(/Couldn’t check the saved routine/)).toBeVisible();
+  fireEvent.click(button('Resume'));
+  expect(screen.getByText('Accents')).toBeVisible();
+});
+
 it('bounds a retry after a failed check without losing the cached position', async () => {
   const answer = open();
   answer({ data: null, error: { code: '42501', message: 'Denied' } });
