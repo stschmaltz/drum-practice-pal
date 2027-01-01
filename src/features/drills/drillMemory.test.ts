@@ -3,6 +3,7 @@ import { freeStatsSession } from '@/test/freeStatsSession';
 import { outsideStatsSession } from '@/test/outsideStatsSession';
 import { songStatsSession } from '@/test/songStatsSession';
 import {
+  drillLines,
   drillMemories,
   drillMemoryBefore,
   LATELY_COUNT,
@@ -168,5 +169,42 @@ describe('where a drill opens', () => {
         ? null
         : { last: { startedAt: '2026-12-28T10:00:00Z', seconds: 600, bpm }, startedAtBpm: 60 };
     expect(reopensAtBpm(memory, 70)).toBe(opensAt);
+  });
+});
+
+describe('drillLines', () => {
+  const openedAt = at(0, 17);
+  const lines = (sessions: Parameters<typeof drillLines>[0]) =>
+    drillLines(sessions, 'flam', { openedAt, now: NOW });
+
+  it('says nothing before the sessions are read, and that there are none once they are', () => {
+    expect(lines(undefined)).toEqual({ last: null, today: null });
+    expect(lines([on('drag', at(1), 80), on(null, at(0), 120)])).toEqual({
+      last: 'No practice logged yet',
+      today: null,
+    });
+  });
+
+  it('adds up today’s sessions on this drill alone, the ones before this visit too', () => {
+    const visit = on('flam', at(0, 18), 60, 100);
+    expect(lines([visit]).last).toBe('Today: 1 min on this drill');
+    expect(
+      lines([
+        on('flam', at(3), 55, 600),
+        on('flam', at(0, 9), 58, 300),
+        visit,
+        on('drag', at(0, 18), 60, 3000),
+      ]),
+    ).toEqual({
+      last: 'Last time: 58 BPM · 5 min · Today',
+      today: 'Today: 6 min · Started at 55 BPM',
+    });
+  });
+
+  it('leaves yesterday out of today, a minute before midnight', () => {
+    expect(lines([on('flam', at(1, 23, 59), 60)])).toEqual({
+      last: 'Last time: 60 BPM · 10 min · Yesterday',
+      today: null,
+    });
   });
 });

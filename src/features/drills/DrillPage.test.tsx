@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
-import { Route } from 'react-router';
+import { Link, Route } from 'react-router';
 import { SILENT_UNCOUNTED_COPY } from '@/features/freePractice/freeSetting';
 import { ratioOfBpm } from '@/features/freePractice/freeTempo';
 import { IDLE_PAUSED_COPY } from '@/features/freePractice/idleStop';
@@ -18,6 +18,7 @@ import { barsInPlayOrder, FakePlayerEngine } from '@/test/fakePlayerEngine';
 import { renderRoutes, settle, testQueryClient } from '@/test/render';
 import { drillOf, drillsInGroup } from './catalogue';
 import { DrillPage } from './DrillPage';
+import { drillPath, FROM_DRILLS_STATE } from '@/lib/routes';
 import { DRILL_PLAYER_ERROR_MESSAGES } from './drillPlayer';
 import { drillScoreBytes } from './drillScores';
 
@@ -102,7 +103,8 @@ const playButton = () => screen.getByRole('button', { name: /^(Play|Pause)$/ });
 const bpm = () => screen.getByTestId('free-bpm');
 const hearIt = () => screen.getByRole('button', { name: 'Hear it' });
 const lastTime = () => screen.getByTestId('drill-last-time');
-const started = () => screen.getByTestId('drill-started');
+const today = () => screen.getByTestId('drill-today');
+const statusText = () => screen.getByTestId('player-status');
 const uncounted = () => screen.getByTestId('free-uncounted');
 const setVolume = (percent: number) =>
   fireEvent.change(screen.getByRole('slider', { name: 'Metronome volume' }), {
@@ -177,13 +179,13 @@ describe('a drill’s screen', () => {
     expect(engine().setCursorScroll).toHaveBeenLastCalledWith(true);
   });
 
-  it('opens a drill never practised at its own starting BPM, with nothing said of last time', async () => {
+  it('opens a drill never practised at its own starting BPM, and says there is no practice on it', async () => {
     const { engine } = await openDrill();
 
     expect(bpm()).toHaveTextContent(String(DRILL.startBpm));
     expect(engine().setSpeed).toHaveBeenLastCalledWith(ratioOfBpm(DRILL.startBpm));
-    expect(lastTime()).toBeEmptyDOMElement();
-    expect(started()).toBeEmptyDOMElement();
+    await waitFor(() => expect(lastTime()).toHaveTextContent(/^No practice logged yet$/));
+    expect(today()).toBeEmptyDOMElement();
   });
 
   it('opens where it was left, and says so beside where it was begun', async () => {
@@ -199,7 +201,48 @@ describe('a drill’s screen', () => {
     await waitFor(() => expect(bpm()).toHaveTextContent('92'));
     expect(engine().setSpeed).toHaveBeenLastCalledWith(ratioOfBpm(92));
     expect(lastTime()).toHaveTextContent('Last time: 92 BPM · 12 min · 3 days ago');
-    expect(started()).toHaveTextContent('Started at 70 BPM');
+    expect(today()).toHaveTextContent(/^Started at 70 BPM$/);
+  });
+
+  it('says nothing of practice it has not read: not that there is none', async () => {
+    const answers: ((result: FakeResult) => void)[] = [];
+    const serving = queryResult.getMockImplementation()!;
+    queryResult.mockImplementation((call: QueryCall) =>
+      call.table === 'free_sessions'
+        ? new Promise<FakeResult>((resolve) => answers.push(resolve))
+        : serving(call),
+    );
+    await openDrill();
+    await settle();
+    expect(answers.length).toBeGreaterThan(0);
+    expect(lastTime()).toBeEmptyDOMElement();
+    for (const answer of answers) answer(ok([]));
+    await waitFor(() => expect(lastTime()).toHaveTextContent('No practice logged yet'));
+  });
+
+  it('says which bar is playing only where there is more than one', async () => {
+    const view = await openDrill();
+    expect(DRILL.bars).toHaveLength(1);
+    expect(statusText()).toBeEmptyDOMElement();
+    expect(screen.getByTestId('drill-bar')).not.toHaveTextContent('·');
+    act(() => view.engine().fire('error', { error: new Error('no') }));
+    expect(statusText()).toHaveTextContent("Can't play");
+    view.leave();
+
+    engines.length = 0;
+    const longer = drillsInGroup('hands').find((drill) => drill.bars.length > 1)!;
+    await openDrill(`/practice/drills/${longer.key}`);
+    expect(statusText()).toHaveTextContent('Bar 1 of 4');
+    expect(screen.getByTestId('drill-bar')).toHaveTextContent('Hand builders · Bar 1 of 4');
+  });
+
+  it('says whose hand a letter is on a drill with grace notes, and not on one without', async () => {
+    const view = await openDrill('/practice/drills/flam');
+    expect(screen.getByText(/^Letter: the main stroke's hand/)).toBeInTheDocument();
+    view.leave();
+    engines.length = 0;
+    await openDrill();
+    expect(screen.queryByText(/main stroke's hand/)).not.toBeInTheDocument();
   });
 
   it('plays the click with the written part silent, and "Hear it" plays it, live', async () => {
@@ -293,6 +336,36 @@ describe('what a drill records', () => {
     expect(logged()[0]).toMatchObject({ bpm: 92 });
     await settle();
     expect(bpm()).toHaveTextContent('87');
+    expect(lastTime()).toHaveTextContent('Last time: 92 BPM · 12 min · 3 days ago');
+  });
+
+  it('says what was logged on a drill never practised before, once it is and not before', async () => {
+    const { play, pause, seconds } = await openDrill();
+    await waitFor(() => expect(lastTime()).toHaveTextContent('No practice logged yet'));
+    await play();
+    seconds(20);
+    await pause();
+    await settle();
+    // Too short to be a session: nothing has been logged, whatever has been played.
+    expect(lastTime()).toHaveTextContent('No practice logged yet');
+    await play();
+    seconds(130);
+    expect(lastTime()).toHaveTextContent('No practice logged yet');
+    await pause();
+    await waitFor(() => expect(lastTime()).toHaveTextContent(/^Today: 2 min on this drill$/));
+  });
+
+  it('adds today’s time beside where the drill was begun, with last time as it was', async () => {
+    serve([
+      freeRow({ id: 'a', started_at: daysAgo(9), bpm: 70 }),
+      freeRow({ id: 'b', started_at: daysAgo(3), bpm: 92 }),
+    ]);
+    const { play, pause, seconds } = await openDrill();
+    await waitFor(() => expect(today()).toHaveTextContent(/^Started at 70 BPM$/));
+    await play();
+    seconds(45);
+    await pause();
+    await waitFor(() => expect(today()).toHaveTextContent(/^Today: <1 min · Started at 70 BPM$/));
     expect(lastTime()).toHaveTextContent('Last time: 92 BPM · 12 min · 3 days ago');
   });
 
@@ -409,6 +482,58 @@ describe('getting to a drill and back', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(
       `/practice/drills/${GROUP[0]!.key}?group=${last.group}`,
     );
+  });
+
+  /** From Free practice to the list (a stand-in for each) and into the drill, as the app's links go. */
+  async function fromTheList(listPath: string) {
+    renderRoutes(
+      <>
+        <Route path="/practice" element={<Link to={listPath}>To the list</Link>} />
+        <Route
+          path="/practice/drills"
+          element={
+            <Link to={drillPath(DRILL.key)} state={FROM_DRILLS_STATE}>
+              To the drill
+            </Link>
+          }
+        />
+        <Route path="/practice/drills/:drillKey" element={<DrillPage />} />
+      </>,
+      { path: '/practice' },
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: 'To the list' }));
+    await user.click(screen.getByRole('link', { name: 'To the drill' }));
+    await screen.findByRole('heading', { level: 1, name: DRILL.name });
+    return user;
+  }
+  const back = () => screen.getByRole('link', { name: 'Drills' });
+  const location = () => screen.getByTestId('location');
+
+  it('goes back to the list as the browser would, from the next drill along too', async () => {
+    // The list's own address, which the drill's link here doesn't carry: only Back has it.
+    const user = await fromTheList('/practice/drills?q=diddle&kept=1');
+    await user.click(screen.getByRole('link', { name: /^Next drill/ }));
+    await screen.findByRole('heading', { level: 1, name: NEXT.name });
+    await user.click(back());
+    expect(location()).toHaveTextContent('/practice/drills?q=diddle&kept=1');
+  });
+
+  it('goes back once, however fast it is pressed', async () => {
+    await fromTheList('/practice/drills?kept=1');
+    const link = back();
+    act(() => {
+      fireEvent.click(link);
+      fireEvent.click(link);
+    });
+    expect(location()).toHaveTextContent('/practice/drills?kept=1');
+  });
+
+  it('is a plain link to the list for a drill opened by its address', async () => {
+    const { user } = await openDrill(`/practice/drills/${DRILL.key}?group=diddles&q=single`);
+    expect(back()).toHaveAttribute('href', '/practice/drills?group=diddles&q=single');
+    await user.click(back());
+    expect(location()).toHaveTextContent('/practice/drills?group=diddles&q=single');
   });
 
   it.each(['no-such-drill', 'constructor', 'SINGLE-PARADIDDLE'])(

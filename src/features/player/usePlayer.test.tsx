@@ -285,6 +285,49 @@ describe('usePlayer layout', () => {
     expect(engine.setCursorScroll).not.toHaveBeenCalledWith(false);
   });
 
+  it('draws an exercise as large as its box has room for, from the first drawing and as it changes', async () => {
+    let width = 560;
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => width);
+    const observers: (() => void)[] = [];
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(onResize: () => void) {
+          observers.push(onResize);
+        }
+        observe = vi.fn();
+        disconnect = disconnect;
+      },
+    );
+    const engine = new FakePlayerEngine();
+    const view = render(<Harness createEngine={fakeEngineFactory(engine)} exercise />);
+    await screen.findByText('player yes');
+    expect(engine.mount?.scale).toBe(1.5);
+
+    const resizedTo = (next: number) => {
+      width = next;
+      for (const onResize of observers) onResize();
+    };
+    // Turned on its side, and hidden for a moment: no width is no reason to shrink.
+    resizedTo(1152);
+    expect(engine.setScale).toHaveBeenLastCalledWith(2);
+    resizedTo(0);
+    expect(engine.setScale).toHaveBeenLastCalledWith(2);
+    view.unmount();
+    expect(disconnect).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('leaves a song at its one size', async () => {
+    const engine = new FakePlayerEngine();
+    render(<Harness createEngine={fakeEngineFactory(engine)} />);
+    await screen.findByText('player yes');
+    expect(engine.mount?.scale).toBeUndefined();
+    expect(engine.setScale).not.toHaveBeenCalled();
+  });
+
   it('goes to page layout and back live as reading along starts and ends, without restarting', async () => {
     fakeMatchMedia(false);
     const engine = new FakePlayerEngine();

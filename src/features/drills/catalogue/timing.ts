@@ -58,7 +58,7 @@ export const TIMING: readonly Drill[] = [
     name: 'One sixteenth at a time',
     group: 'timing',
     trains: 'Finding each sixteenth without playing the others.',
-    how: 'Count "one e and a" aloud and play one of them in each bar. The two after the click are the hard ones.',
+    how: 'Count "one e and a" aloud and play one of them in each bar. The "e" and the "a" are the hard ones.',
     startBpm: 60,
     beatsPerBar: 4,
     bars: [
@@ -88,7 +88,7 @@ export const TIMING: readonly Drill[] = [
     name: 'Two bars in, two bars out',
     group: 'timing',
     trains: 'Holding the time through a silence.',
-    how: 'Play two bars, count two bars of rest, and come back in on beat one. For a harder test, turn the click down.',
+    how: 'Play two bars, count two bars of rest, and come back in on beat one. The click keeps going, and tells you whether you did.',
     startBpm: 70,
     beatsPerBar: 4,
     bars: [

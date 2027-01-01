@@ -29,19 +29,48 @@ export function asksForSignOutAnyway(state: unknown): boolean {
   );
 }
 
-/** The query parameter the list of drills keeps its group filter in. */
+/** The query parameters the list of drills keeps its group filter and its search in. */
 export const DRILL_GROUP_PARAM = 'group';
+export const DRILL_SEARCH_PARAM = 'q';
+
+/** What the list of drills is showing: one group (null for all), and a search. */
+export interface DrillsShown {
+  group?: string | null;
+  query?: string;
+}
+
+function drillsSearch({ group = null, query = '' }: DrillsShown): string {
+  const params = new URLSearchParams();
+  if (group !== null) params.set(DRILL_GROUP_PARAM, group);
+  if (query !== '') params.set(DRILL_SEARCH_PARAM, query);
+  const search = params.toString();
+  return search === '' ? '' : `?${search}`;
+}
+
+/** The list of drills, showing that. */
+export const drillsPath = (shown: DrillsShown = {}) => `${DRILLS_PATH}${drillsSearch(shown)}`;
 
 /**
- * One drill, by its key in the catalogue. `group`: the filter the list was
+ * One drill, by its key in the catalogue. `from` is what the list was
  * showing, carried along so the way back is to the same list.
  */
-export const drillPath = (drillKey: string, group: string | null = null) =>
-  `${DRILLS_PATH}/${drillKey}${group === null ? '' : `?${DRILL_GROUP_PARAM}=${group}`}`;
+export const drillPath = (drillKey: string, from: DrillsShown = {}) =>
+  `${DRILLS_PATH}/${drillKey}${drillsSearch(from)}`;
 
-/** The list of drills showing one group; all of them for null. */
-export const drillGroupPath = (group: string | null) =>
-  group === null ? DRILLS_PATH : `${DRILLS_PATH}?${DRILL_GROUP_PARAM}=${group}`;
+/**
+ * Router state on a drill opened from the list: the browser's last entry is
+ * then the list as it was left, so the way back is the browser's own Back,
+ * which also finds the place in it (33 QA issue 6).
+ */
+export const FROM_DRILLS_STATE = { from: 'drills' } as const;
+
+export function cameFromDrills(state: unknown): boolean {
+  return (
+    typeof state === 'object' &&
+    state !== null &&
+    (state as { from?: unknown }).from === FROM_DRILLS_STATE.from
+  );
+}
 
 /** A song's overview: its loops and how far each has come. Loads no player. */
 export const songPath = (songId: string) => `/songs/${songId}`;

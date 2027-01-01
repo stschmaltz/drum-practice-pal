@@ -5,11 +5,13 @@ import {
   libraryRedirect,
   loopPracticePath,
   newLoopPath,
-  drillGroupPath,
+  cameFromDrills,
   drillPath,
+  drillsPath,
   DRILLS_PATH,
   fillsWindow,
   FREE_PRACTICE_PATH,
+  FROM_DRILLS_STATE,
   showsScore,
   songPath,
   songPlayPath,
@@ -46,9 +48,22 @@ it.each([
 it('builds the drills’ paths under free practice (Unit 33)', () => {
   expect(DRILLS_PATH).toBe('/practice/drills');
   expect(drillPath('flam-tap')).toBe('/practice/drills/flam-tap');
-  expect(drillPath('flam-tap', 'flams')).toBe('/practice/drills/flam-tap?group=flams');
-  expect(drillGroupPath('flams')).toBe('/practice/drills?group=flams');
-  expect(drillGroupPath(null)).toBe(DRILLS_PATH);
+  expect(drillPath('flam-tap', { group: 'flams' })).toBe('/practice/drills/flam-tap?group=flams');
+  expect(drillPath('flam-tap', { group: null, query: 'flam & tap' })).toBe(
+    '/practice/drills/flam-tap?q=flam+%26+tap',
+  );
+  expect(drillsPath({ group: 'flams', query: 'tap' })).toBe('/practice/drills?group=flams&q=tap');
+  expect(drillsPath({ group: null, query: '' })).toBe(DRILLS_PATH);
+  expect(drillsPath()).toBe(DRILLS_PATH);
+});
+
+it.each([
+  [FROM_DRILLS_STATE, true],
+  [null, false],
+  ['drills', false],
+  [{ show: 'signOutAnyway' }, false],
+])('a drill with router state %j came from the list: %s', (state, came) => {
+  expect(cameFromDrills(state)).toBe(came);
 });
 
 it('keeps the library’s search and sort on its way to the songs list', () => {

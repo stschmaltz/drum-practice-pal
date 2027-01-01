@@ -273,20 +273,34 @@ export function PlayerStatusLine({ snapshot }: { snapshot: PlayerSnapshot }) {
  * meta line). A failure isn't said here: the screen shows `PlayerStatusLine`'s
  * alert for it.
  */
-export function PlayerStatusText({ snapshot }: { snapshot: PlayerSnapshot }) {
+export function PlayerStatusText({
+  snapshot,
+  after,
+  oneBar = false,
+}: {
+  snapshot: PlayerSnapshot;
+  /** What stands before it on its line, with a dot between the two while it says anything. */
+  after?: string;
+  /** There is only one bar (a drill's): which one is playing says nothing. */
+  oneBar?: boolean;
+}) {
+  const text = playerStatusText(snapshot, oneBar);
   return (
-    <span aria-live="polite" data-testid="player-status">
-      {snapshot.status === 'error' ? "Can't play" : playerStatusText(snapshot)}
-    </span>
+    <>
+      {after}
+      {after && text && ' · '}
+      <span aria-live="polite" data-testid="player-status">
+        {text}
+      </span>
+    </>
   );
 }
 
-function playerStatusText(snapshot: PlayerSnapshot): string {
-  const where =
-    snapshot.status === 'loading'
-      ? 'Loading the score and sounds…'
-      : `Bar ${snapshot.barNumber ?? 1} of ${snapshot.barCount ?? '?'}`;
-  return snapshot.status === 'countingIn' ? `${where} · Counting in…` : where;
+function playerStatusText(snapshot: PlayerSnapshot, oneBar = false): string {
+  if (snapshot.status === 'error') return "Can't play";
+  if (snapshot.status === 'loading') return 'Loading the score and sounds…';
+  const where = oneBar ? [] : [`Bar ${snapshot.barNumber ?? 1} of ${snapshot.barCount ?? '?'}`];
+  return [...where, ...(snapshot.status === 'countingIn' ? ['Counting in…'] : [])].join(' · ');
 }
 
 /** A bar that sticks at the top of the window, full-bleed over the page gutter. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { DRILLS, drillOf } from './catalogue';
 import type { Drill } from './drill';
-import { drillGroupFrom, neighboursOf } from './drillList';
+import { drillGroupFrom, graceHandLine, neighboursOf, searchDrills } from './drillList';
 
 const drill = (key: string): Drill => ({
   key,
@@ -23,6 +24,40 @@ describe('drillGroupFrom', () => {
     [null, null],
   ])('%s is the filter %s', (value, group) => {
     expect(drillGroupFrom(value)).toBe(group);
+  });
+});
+
+describe('searchDrills', () => {
+  it('finds a word of the name in every group: "paradiddle" is in twelve drills', () => {
+    const found = searchDrills(DRILLS, 'paradiddle');
+    expect(found).toHaveLength(12);
+    expect(new Set(found.map((one) => one.group)).size).toBeGreaterThan(3);
+    for (const { name } of found) expect(name.toLowerCase()).toContain('paradiddle');
+  });
+
+  it.each([
+    ['FLAM tap', 'flam-tap'],
+    ['ratama trip', 'triple-ratamacue'],
+  ])('takes words in any case, order and part: "%s"', (query, key) => {
+    expect(searchDrills(DRILLS, query).map((one) => one.key)).toContain(key);
+  });
+
+  it('finds all of them for nothing typed, and none for what no name has', () => {
+    expect(searchDrills(DRILLS, '  ')).toEqual(DRILLS);
+    // By name alone: what a drill trains is read, not searched.
+    expect(searchDrills(DRILLS, 'passed from hand')).toEqual([]);
+  });
+});
+
+describe('graceHandLine', () => {
+  it('is said of every flam and drag rudiment with a grace note, and of nothing without one', () => {
+    const said = DRILLS.filter((one) => graceHandLine(one) !== null).map((one) => one.key);
+    expect(said).toEqual(expect.arrayContaining(['flam', 'flam-drag', 'drag', 'triple-ratamacue']));
+    // The dragadiddle doubles its first note and has no grace note.
+    for (const key of ['single-dragadiddle', 'single-paradiddle', 'multiple-bounce-roll']) {
+      expect(drillOf(key)).not.toBeNull();
+      expect(said).not.toContain(key);
+    }
   });
 });
 

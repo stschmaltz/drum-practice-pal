@@ -34,8 +34,8 @@ import { useToday } from '@/features/stats/useToday';
 import { announcementText } from '@/lib/announcement';
 import { useOnline } from '@/lib/network';
 import type { Drill } from './drill';
-import { drillGroupName } from './drillList';
-import { drillMemoryBefore, lastTimeLine, reopensAtBpm, startedLine } from './drillMemory';
+import { drillGroupName, graceHandLine } from './drillList';
+import { drillLines, drillMemoryBefore, reopensAtBpm } from './drillMemory';
 import { DRILL_PLAYER_ERROR_MESSAGES, isDrillSilent } from './drillPlayer';
 import { useDrillPlayer } from './useDrillPlayer';
 
@@ -112,6 +112,7 @@ export function DrillPanel({
   });
 
   const now = useToday();
+  const graces = graceHandLine(drill);
   const uncounted = snapshot.status === 'playing' && silent;
   const nothingToShow = snapshot.error === 'score' || snapshot.error === 'engine';
 
@@ -138,7 +139,11 @@ export function DrillPanel({
             {drill.name}
           </h1>
           <p className="truncate text-sm text-ink-muted tabular-nums">
-            {drillGroupName(drill.group)} · <PlayerStatusText snapshot={snapshot} />
+            <PlayerStatusText
+              after={drillGroupName(drill.group)}
+              snapshot={snapshot}
+              oneBar={drill.bars.length === 1}
+            />
           </p>
         </div>
         {/* No box of its own where its two parts are placed one by one. */}
@@ -158,12 +163,14 @@ export function DrillPanel({
         <ErrorAlert>{DRILL_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
       )}
       <DrillLines
-        lastTime={memory && lastTimeLine(memory, now)}
-        started={memory && startedLine(memory)}
+        {...drillLines(sessions.data, drill.key, { openedAt, now })}
         uncounted={uncounted}
         idlePaused={idlePaused && !running}
       />
-      <p className="text-sm text-ink-soft">{drill.how}</p>
+      <div className="flex flex-col gap-1 text-sm text-ink-soft">
+        <p>{drill.how}</p>
+        {graces && <p className="text-ink-muted">{graces}</p>}
+      </div>
       <ScoreBox
         scrollRef={scrollRef}
         scoreRef={scoreRef}
@@ -211,20 +218,20 @@ export function DrillPanel({
 }
 
 /**
- * What is remembered of the drill, and in its place the two things said while
+ * What was logged on the drill (`drillLines`), and in its place the two things said while
  * they are true: that silent time isn't counted, and that the click paused
  * itself. Two rows that are there from the first render, side by side where
  * there is width, so a line that arrives moves nothing; the regions are there,
  * empty, from the start, so a screen reader hears each line, once.
  */
 function DrillLines({
-  lastTime,
-  started,
+  last,
+  today,
   uncounted,
   idlePaused,
 }: {
-  lastTime: string | null;
-  started: string | null;
+  last: string | null;
+  today: string | null;
   uncounted: boolean;
   idlePaused: boolean;
 }) {
@@ -235,15 +242,15 @@ function DrillLines({
           {uncounted ? SILENT_UNCOUNTED_COPY : ''}
         </p>
         <p hidden={uncounted} data-testid="drill-last-time">
-          {lastTime}
+          {last}
         </p>
       </div>
       <div className="min-h-5">
         <p role="status" className="text-ink-soft" data-testid="idle-paused">
           {idlePaused ? IDLE_PAUSED_COPY : ''}
         </p>
-        <p hidden={idlePaused} data-testid="drill-started">
-          {started}
+        <p hidden={idlePaused} data-testid="drill-today">
+          {today}
         </p>
       </div>
     </div>

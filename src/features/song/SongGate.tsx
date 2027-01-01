@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { MouseEventHandler, ReactNode } from 'react';
 import { Link } from 'react-router';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { PageHeader } from '@/components/PageHeader';
@@ -73,10 +73,20 @@ function SongNotFound() {
 }
 
 /** "← Song title": the way up a level, above a screen's own title. */
-export function BackLink({ to, children }: { to: string; children: ReactNode }) {
+export function BackLink({
+  to,
+  onClick,
+  children,
+}: {
+  to: string;
+  /** For a way back that isn't only the address; it prevents the click's default then. */
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
+  children: ReactNode;
+}) {
   return (
     <Link
       to={to}
+      onClick={onClick}
       className={`${linkClass} -mb-2 max-w-full self-start text-sm no-underline hover:underline`}
     >
       <span aria-hidden="true" className="mr-1">

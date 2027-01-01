@@ -7,6 +7,7 @@
 import { clampBpm } from '@/features/freePractice/freeTempo';
 import { drillKeyOf, type FreeSession } from '@/features/practice/freeSessions';
 import { practiceDateLabel } from '@/features/practice/sessions';
+import { dayKeyOf } from '@/features/stats/days';
 import { isFreePractice, sessionDay } from '@/features/stats/sessionDay';
 import { minutesLabel } from '@/features/stats/statLabels';
 
@@ -126,6 +127,45 @@ export function lastTimeLine({ last }: DrillMemory, now: Date): string {
 /** "Started at 70 BPM", once there are two practice days; null before. */
 export function startedLine({ startedAtBpm }: DrillMemory): string | null {
   return startedAtBpm === null ? null : `Started at ${startedAtBpm} BPM`;
+}
+
+/** Time logged on one drill on `now`'s local day, in seconds: this sitting's sessions once they are. */
+function drillSecondsToday(
+  sessions: readonly MaybeDrillSession[],
+  drill: string,
+  now: Date,
+): number {
+  const today = dayKeyOf(now);
+  let seconds = 0;
+  for (const session of sessions) {
+    if (!isFreePractice(session) || drillKeyOf(session) !== drill) continue;
+    if (sessionDay(session) === today) seconds += session.duration_seconds;
+  }
+  return seconds;
+}
+
+/**
+ * The two lines on a drill's screen that say what practice on it was logged
+ * (33 QA issue 4). `last` is the time before this visit ("Last time: …"), or
+ * that there has been none; `today` is what today came to, this visit's
+ * sessions included as they are logged, and where it was begun. Only what the
+ * sessions read say: nothing at all before they are (`sessions` undefined),
+ * and "logged", because practice waiting on the device isn't in them yet.
+ */
+export function drillLines(
+  sessions: readonly MaybeDrillSession[] | undefined,
+  drill: string,
+  { openedAt, now }: { openedAt: Date; now: Date },
+): { last: string | null; today: string | null } {
+  if (!sessions) return { last: null, today: null };
+  const memory = drillMemoryBefore(sessions, drill, openedAt);
+  const seconds = drillSecondsToday(sessions, drill, now);
+  const today = seconds > 0 ? `Today: ${minutesLabel(seconds)}` : null;
+  if (memory === null) {
+    return { last: today ? `${today} on this drill` : 'No practice logged yet', today: null };
+  }
+  const both = [today, startedLine(memory)].filter((line) => line !== null);
+  return { last: lastTimeLine(memory, now), today: both.length > 0 ? both.join(' · ') : null };
 }
 
 /**

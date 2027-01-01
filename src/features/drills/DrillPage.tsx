@@ -1,11 +1,20 @@
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useRef, type MouseEvent } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Icon } from '@/components/icons';
 import { PageHeader } from '@/components/PageHeader';
 import { LoadingLine } from '@/components/StatusMessages';
 import { linkClass, quietButtonClass, warningNoteClass } from '@/components/styles';
 import { useOpeningOptions } from '@/features/freePractice/useOpeningOptions';
 import { BackLink } from '@/features/song/SongGate';
-import { DRILL_GROUP_PARAM, drillGroupPath, drillPath, DRILLS_PATH } from '@/lib/routes';
+import {
+  cameFromDrills,
+  DRILL_GROUP_PARAM,
+  DRILL_SEARCH_PARAM,
+  drillPath,
+  drillsPath,
+  DRILLS_PATH,
+  type DrillsShown,
+} from '@/lib/routes';
 import { drillOf, drillsInGroup } from './catalogue';
 import type { Drill } from './drill';
 import { drillGroupFrom, neighboursOf } from './drillList';
@@ -22,8 +31,12 @@ import { drillScoreBytes } from './drillScores';
 export function DrillPage() {
   const { drillKey = '' } = useParams();
   const [params] = useSearchParams();
-  // The filter the list was showing, for the way back to it.
-  const group = drillGroupFrom(params.get(DRILL_GROUP_PARAM));
+  // What the list was showing, for the way back to it.
+  const list: DrillsShown = {
+    group: drillGroupFrom(params.get(DRILL_GROUP_PARAM)),
+    query: params.get(DRILL_SEARCH_PARAM) ?? '',
+  };
+  const goBackToList = useBackToList();
   const settings = useOpeningOptions();
   const drill = drillOf(drillKey);
   const fileBytes = drill && drillScoreBytes(drill.key);
@@ -44,8 +57,10 @@ export function DrillPage() {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-4">
-        <BackLink to={drillGroupPath(group)}>Drills</BackLink>
-        <Neighbours drill={drill} group={group} />
+        <BackLink to={drillsPath(list)} onClick={goBackToList}>
+          Drills
+        </BackLink>
+        <Neighbours drill={drill} list={list} />
       </div>
       {settings.waiting ? (
         <>
@@ -73,17 +88,40 @@ export function DrillPage() {
 }
 
 /**
+ * The way back to the list as it was left, place and all: the browser's own
+ * Back, when the list is what it goes to. Opened any other way (an address, a
+ * new tab), or pressed to open elsewhere, the link is a link.
+ */
+function useBackToList() {
+  const navigate = useNavigate();
+  const fromList = cameFromDrills(useLocation().state);
+  // Back is done a moment after it is asked for, and a second press then would go back twice.
+  const going = useRef(false);
+  return (event: MouseEvent<HTMLAnchorElement>) => {
+    const elsewhere = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+    if (!fromList || event.button !== 0 || elsewhere) return;
+    event.preventDefault();
+    if (going.current) return;
+    going.current = true;
+    void navigate(-1);
+  };
+}
+
+/**
  * The drills either side in the group, round from the last to the first. The
  * address is replaced, so the browser's Back still goes to the list.
  */
-function Neighbours({ drill, group }: { drill: Drill; group: string | null }) {
+function Neighbours({ drill, list }: { drill: Drill; list: DrillsShown }) {
+  // Kept from drill to drill, since each takes the last one's place in the browser's history.
+  const { state } = useLocation() as { state: unknown };
   const drills = drillsInGroup(drill.group);
   const { previous, next, position } = neighboursOf(drills, drill.key);
   if (!previous || !next) return null;
   return (
     <nav aria-label="Drills in this group" className="flex items-center gap-1">
       <Link
-        to={drillPath(previous.key, group)}
+        to={drillPath(previous.key, list)}
+        state={state}
         replace
         className={`${quietButtonClass} min-w-touch`}
         aria-label={`Previous drill: ${previous.name}`}
@@ -95,7 +133,8 @@ function Neighbours({ drill, group }: { drill: Drill; group: string | null }) {
         {position} of {drills.length}
       </span>
       <Link
-        to={drillPath(next.key, group)}
+        to={drillPath(next.key, list)}
+        state={state}
         replace
         className={`${quietButtonClass} min-w-touch`}
         aria-label={`Next drill: ${next.name}`}

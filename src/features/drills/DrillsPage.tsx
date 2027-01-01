@@ -8,10 +8,17 @@ import { BackLink } from '@/features/song/SongGate';
 import { useGaveUpWaiting } from '@/features/song/useGaveUpWaiting';
 import { useToday } from '@/features/stats/useToday';
 import { waitsForNetwork } from '@/lib/network';
-import { DRILL_GROUP_PARAM, drillPath, FREE_PRACTICE_PATH } from '@/lib/routes';
+import {
+  DRILL_GROUP_PARAM,
+  DRILL_SEARCH_PARAM,
+  drillPath,
+  type DrillsShown,
+  FREE_PRACTICE_PATH,
+  FROM_DRILLS_STATE,
+} from '@/lib/routes';
 import { DRILLS, drillOf, drillsInGroup } from './catalogue';
 import { DRILL_GROUPS, type Drill, type DrillGroupKey } from './drill';
-import { drillGroupFrom } from './drillList';
+import { drillGroupFrom, searchDrills } from './drillList';
 import { drillMemories, lastLine, latelyDrillKeys, type DrillMemory } from './drillMemory';
 
 /**
@@ -23,12 +30,14 @@ import { drillMemories, lastLine, latelyDrillKeys, type DrillMemory } from './dr
 export function DrillsPage() {
   const [params, setParams] = useSearchParams();
   const group = drillGroupFrom(params.get(DRILL_GROUP_PARAM));
-  const setGroup = (next: string) =>
+  const query = params.get(DRILL_SEARCH_PARAM) ?? '';
+  /** Replaced, so Back leaves the list and doesn't undo it a letter at a time. */
+  const setParam = (name: string) => (next: string) =>
     setParams(
       (current) => {
         const changed = new URLSearchParams(current);
-        if (next) changed.set(DRILL_GROUP_PARAM, next);
-        else changed.delete(DRILL_GROUP_PARAM);
+        if (next) changed.set(name, next);
+        else changed.delete(name);
         return changed;
       },
       { replace: true },
@@ -43,7 +52,10 @@ export function DrillsPage() {
           Exercises and rudiments, each at the tempo you last worked at.
         </PageHeader>
       </div>
-      <GroupFilter group={group} onChange={setGroup} />
+      <div className="grid grid-cols-2 gap-3 sm:max-w-xl">
+        <SearchField query={query} onChange={setParam(DRILL_SEARCH_PARAM)} />
+        <GroupFilter group={group} onChange={setParam(DRILL_GROUP_PARAM)} />
+      </div>
       {history.waiting ? (
         <LoadingLine>Loading what you've practised…</LoadingLine>
       ) : (
@@ -54,7 +66,7 @@ export function DrillsPage() {
               each drill.
             </p>
           )}
-          <DrillSections group={group} memories={history.memories ?? NO_MEMORIES} />
+          <DrillSections group={group} query={query} memories={history.memories ?? NO_MEMORIES} />
         </>
       )}
     </div>
@@ -83,6 +95,25 @@ function useDrillHistory(): {
   return { waiting, memories: drawnWithout ? null : drillMemories(sessions.data) };
 }
 
+/** By name, over every group: "paradiddle" is in six of them (33 QA issue 7). */
+function SearchField({ query, onChange }: { query: string; onChange: (query: string) => void }) {
+  const id = useId();
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label htmlFor={id} className={labelClass}>
+        Search by name
+      </label>
+      <input
+        id={id}
+        type="search"
+        className={`${inputClass} w-full min-w-0`}
+        value={query}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  );
+}
+
 /** Ten groups are too many for a row of segments on a phone, and a select is one tap and a pick. */
 function GroupFilter({
   group,
@@ -93,13 +124,13 @@ function GroupFilter({
 }) {
   const id = useId();
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex min-w-0 flex-col gap-1">
       <label htmlFor={id} className={labelClass}>
         Show
       </label>
       <select
         id={id}
-        className={`${inputClass} min-w-0 flex-1 sm:flex-none`}
+        className={`${inputClass} w-full min-w-0`}
         value={group ?? ''}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -116,9 +147,11 @@ function GroupFilter({
 
 function DrillSections({
   group,
+  query,
   memories,
 }: {
   group: DrillGroupKey | null;
+  query: string;
   memories: ReadonlyMap<string, DrillMemory>;
 }) {
   const now = useToday();
@@ -130,24 +163,37 @@ function DrillSections({
           <DrillRow
             key={drill.key}
             drill={drill}
-            group={group}
+            list={{ group, query }}
             last={memory ? lastLine(memory, now) : null}
           />
         );
       })}
     </ul>
   );
-  if (group !== null) return list(drillsInGroup(group));
+  const found = DRILL_GROUPS.filter(({ key }) => group === null || key === group)
+    .map(({ key, name }) => ({ key, name, drills: searchDrills(drillsInGroup(key), query) }))
+    .filter(({ drills }) => drills.length > 0);
+  if (found.length === 0) {
+    return (
+      <p className="text-ink-muted">
+        {group === null
+          ? 'No drills match your search.'
+          : 'No drills in this group match your search.'}
+      </p>
+    );
+  }
+  if (group !== null) return list(found.flatMap(({ drills }) => drills));
 
-  const lately = latelyDrillKeys(memories, (key) => drillOf(key) !== null).flatMap(
-    (key) => drillOf(key) ?? [],
-  );
+  // Yesterday's drill is for a list nobody has asked anything of yet.
+  const latelyKeys =
+    query.trim() === '' ? latelyDrillKeys(memories, (key) => drillOf(key) !== null) : [];
+  const lately = latelyKeys.flatMap((key) => drillOf(key) ?? []);
   return (
     <>
       {lately.length > 0 && <DrillSection title="Lately">{list(lately)}</DrillSection>}
-      {DRILL_GROUPS.map(({ key, name }) => (
+      {found.map(({ key, name, drills }) => (
         <DrillSection key={key} title={name}>
-          {list(drillsInGroup(key))}
+          {list(drills)}
         </DrillSection>
       ))}
     </>
@@ -169,18 +215,20 @@ function DrillSection({ title, children }: { title: string; children: ReactNode 
 /** The whole row is the way to the drill, so a tap with a stick in the hand lands. */
 function DrillRow({
   drill,
-  group,
+  list,
   last,
 }: {
   drill: Drill;
-  group: DrillGroupKey | null;
+  /** What the list is showing, for the way back to it. */
+  list: DrillsShown;
   /** "Last: 92 BPM · 3 days ago"; null for one never practised. */
   last: string | null;
 }) {
   return (
     <li>
       <Link
-        to={drillPath(drill.key, group)}
+        to={drillPath(drill.key, list)}
+        state={FROM_DRILLS_STATE}
         className={`group flex flex-col gap-0.5 rounded-sm py-3 md:flex-row md:items-baseline md:justify-between md:gap-6 ${focusRing}`}
       >
         <span className="flex min-w-0 flex-col gap-0.5">

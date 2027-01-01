@@ -294,7 +294,7 @@ export const KIT: readonly Drill[] = [
     name: 'Six stroke roll round the kit',
     group: 'kit',
     trains: 'Accents on the toms, doubles on the snare.',
-    how: 'Play it all on the snare first. Then move only the accents: right hand to the floor tom, left to the high tom.',
+    how: 'Play it all on the snare first. Then move the accents: right hand to the floor tom, left to the high tom. The kick joins each right-hand accent.',
     startBpm: 50,
     beatsPerBar: 2,
     bars: [

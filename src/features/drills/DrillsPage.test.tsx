@@ -38,6 +38,7 @@ const rowsOf = (list: HTMLElement) =>
   within(list)
     .getAllByRole('link')
     .map((link) => link.textContent);
+const searchField = () => screen.getByRole('searchbox', { name: 'Search by name' });
 const groupSelect = () => screen.getByRole('combobox', { name: 'Show' });
 
 beforeEach(() => {
@@ -99,6 +100,43 @@ describe('the list of drills', () => {
 
     await userEvent.setup().selectOptions(groupSelect(), '');
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/practice\/drills$/);
+  });
+
+  it('finds drills by name over every group, in the address, with no "Lately" in the way', async () => {
+    serve([row('single-paradiddle', 3, 92), row('flam-tap', 1, 60)]);
+    open();
+    await screen.findByRole('region', { name: 'Lately' });
+    const user = userEvent.setup();
+    await user.type(searchField(), 'paradiddle');
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/practice/drills?q=paradiddle');
+    expect(screen.getAllByRole('listitem')).toHaveLength(12);
+    expect(screen.queryByRole('region', { name: 'Lately' })).not.toBeInTheDocument();
+    // Still under their groups, and a group with none isn't there.
+    expect(section(drillGroupName('diddles'))).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: drillGroupName('timing') })).toBeNull();
+    const first = within(screen.getAllByRole('listitem')[0]!).getByRole('link');
+    expect(first.getAttribute('href')).toMatch(/\?q=paradiddle$/);
+    expect(searchField()).toHaveFocus();
+
+    await user.clear(searchField());
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/practice\/drills$/);
+    expect(screen.getByRole('region', { name: 'Lately' })).toBeInTheDocument();
+  });
+
+  it('searches within the group on show, and says so plainly when nothing matches', async () => {
+    open('/practice/drills?group=flams&q=paradiddle');
+    await waitFor(() => expect(screen.getAllByRole('listitem').length).toBeGreaterThan(0));
+    expect(searchField()).toHaveValue('paradiddle');
+    for (const text of rowsOf(screen.getByRole('list'))) expect(text).toMatch(/^Flam paradiddle/);
+
+    const user = userEvent.setup();
+    await user.type(searchField(), ' <b>polka');
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    expect(screen.getByText('No drills in this group match your search.')).toBeInTheDocument();
+    await user.selectOptions(groupSelect(), '');
+    expect(screen.getByText('No drills match your search.')).toBeInTheDocument();
+    expect(screen.queryByText(/polka/, { selector: 'p' })).not.toBeInTheDocument();
   });
 
   it('shows every drill for a group the address made up', async () => {

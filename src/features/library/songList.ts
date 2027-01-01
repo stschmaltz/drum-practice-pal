@@ -2,6 +2,7 @@
  * Search and sort for the library list. Pure, so node tests cover them; the
  * page keeps the query and sort in the URL.
  */
+import { hasEveryWord, searchWords } from '@/lib/textSearch';
 import type { LibrarySong, Song } from './songForm';
 
 export const LIBRARY_SORTS = ['practiced', 'added'] as const;
@@ -9,14 +10,6 @@ export type LibrarySort = (typeof LIBRARY_SORTS)[number];
 
 export function isLibrarySort(value: string | null): value is LibrarySort {
   return (LIBRARY_SORTS as readonly (string | null)[]).includes(value);
-}
-
-/** Case- and accent-insensitive, so "beyonce" finds "Beyoncé". */
-function searchable(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLocaleLowerCase();
 }
 
 /**
@@ -28,12 +21,11 @@ export function searchSongs<T extends Pick<Song, 'id' | 'title' | 'artist'>>(
   query: string,
   keep: ReadonlySet<string> = new Set(),
 ): T[] {
-  const words = searchable(query).split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   if (words.length === 0) return [...songs];
   return songs.filter((song) => {
     if (keep.has(song.id)) return true;
-    const haystack = searchable(`${song.title} ${song.artist}`);
-    return words.every((word) => haystack.includes(word));
+    return hasEveryWord(`${song.title} ${song.artist}`, words);
   });
 }
 
