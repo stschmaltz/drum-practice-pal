@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Icon } from '@/components/icons';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
@@ -21,7 +21,13 @@ import { waitsForNetwork } from '@/lib/network';
 import { FREE_PRACTICE_PATH } from '@/lib/routes';
 import { useFocusWhenReady, type FocusWhenReady } from '@/lib/useFocusWhenReady';
 import type { LibrarySong } from './songForm';
-import { isLibrarySort, searchSongs, sortSongs, type LibrarySort } from './songList';
+import {
+  hasBeenPlayed,
+  isLibrarySort,
+  searchSongs,
+  songSections,
+  type LibrarySort,
+} from './songList';
 import { SongListItem } from './SongListItem';
 import { UploadPanel } from './UploadPanel';
 import { findUploadPicker } from './uploadPicker';
@@ -29,6 +35,8 @@ import { useSongs } from './useSongs';
 
 const SORT_LABELS: Record<LibrarySort, string> = {
   practiced: 'Recently practised',
+  artist: 'Artist',
+  title: 'Title',
   added: 'Recently added',
 };
 
@@ -138,22 +146,37 @@ function useLibraryView() {
 }
 
 /**
- * Songs with their edit form open. The search keeps them, so an optimistic
- * rename that no longer matches doesn't unmount the form (and lose its draft
- * or error) before the save settles; it drops out once the form closes.
+ * Songs with their edit form open, each as it was when the form opened. The
+ * list finds and files them by that, so an optimistic rename that no longer
+ * matches the search doesn't unmount the form (and lose its draft or error)
+ * before the save settles, and one that belongs under another artist doesn't
+ * move it away; the song takes its new place once the form closes.
  */
-function useEditingIds() {
-  const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
+function useSongsInEdit(songs: readonly LibrarySong[]) {
+  const [held, setHeld] = useState<ReadonlyMap<string, LibrarySong>>(new Map());
+  // The same map for a handler that runs before the next render.
+  const heldNow = useRef(held);
+  // As last drawn, for the focus hand-over: a song just let go is still in its old place.
+  const heldShown = useRef(held);
+  useEffect(() => {
+    heldShown.current = held;
+  }, [held]);
+  const songsNow = useRef(songs);
+  useEffect(() => {
+    songsNow.current = songs;
+  }, [songs]);
+
   const onEditingChange = useCallback((songId: string, editing: boolean) => {
-    setIds((current) => {
-      if (current.has(songId) === editing) return current;
-      const next = new Set(current);
-      if (editing) next.add(songId);
-      else next.delete(songId);
-      return next;
-    });
+    if (heldNow.current.has(songId) === editing) return;
+    const next = new Map(heldNow.current);
+    const song = songsNow.current.find(({ id }) => id === songId);
+    if (!editing) next.delete(songId);
+    else if (song) next.set(songId, song);
+    heldNow.current = next;
+    setHeld(next);
   }, []);
-  return [ids, onEditingChange] as const;
+  const isHeld = useCallback((songId: string) => heldShown.current.has(songId), []);
+  return { held, isHeld, onEditingChange };
 }
 
 /** A song with no loops: no entry in the mastery map. */
@@ -172,21 +195,30 @@ function SongList({
   const { query, sort, setQuery, setSort } = useLibraryView();
   const searchId = useId();
   const sortId = useId();
-  const [editingIds, onEditingChange] = useEditingIds();
-  const shown = sortSongs(searchSongs(songs, query, editingIds), sort);
+  const { held, isHeld, onEditingChange } = useSongsInEdit(songs);
+  const current = new Map(songs.map((song) => [song.id, song]));
+  const filed = songs.map((song) => held.get(song.id) ?? song);
+  const sections = songSections(
+    searchSongs(filed, query, new Set(held.keys())),
+    sort,
+    (song) => hasBeenPlayed(song) || (mastery?.get(song.id)?.total ?? 0) > 0,
+  );
+  const shown = sections.flatMap((section) => section.songs);
   const searchRef = useRef<HTMLInputElement>(null);
   // The list's own: a Cancel re-renders the list (its editing ids), not the page.
   const focusWhenReady = useFocusWhenReady();
 
-  // Closing the edit form brings back the song's Edit, unless a saved rename no
-  // longer matches the search: the song leaves the list once the form has closed,
-  // so focus goes to the next song's Edit, or to the search that hid it.
+  // Closing the edit form brings back the song's Edit, wherever its new name files it,
+  // unless a saved rename no longer matches the search: the song leaves the list once the
+  // form has closed, so focus goes to the next song's Edit, or to the search that hid it.
   const followEditClosed = (songId: string) => {
     const nextId = neighbourAfterLeaving(
       shown.map((song) => song.id),
       songId,
     );
     focusWhenReady(() => {
+      // Not in its new place yet, and being moved there would take focus off it.
+      if (isHeld(songId)) return null;
       const own = findItemControl(songId, 'edit');
       if (own) return own;
       if (isItemListed(songId)) return null;
@@ -252,19 +284,41 @@ function SongList({
         // Not the query itself: it comes from the URL.
         <p className="text-ink-muted">No songs match your search.</p>
       ) : (
+        // One list, its headings items of it, rather than a list a section: a row that
+        // changes section (another order, a search, a song started) then stays the same
+        // element, and an edit form open in it keeps what was typed.
         <ul className="divide-y divide-line border-y border-line">
-          {shown.map((song) => (
-            <SongListItem
-              key={song.id}
-              song={song}
-              mastery={mastery ? (mastery.get(song.id) ?? NO_LOOPS) : null}
-              onEditingChange={onEditingChange}
-              onEditClosed={followEditClosed}
-              onDeletePressed={followDelete}
-            />
-          ))}
+          {sections.flatMap((section) => [
+            section.heading !== null && (
+              <SectionHeading key={section.key} count={section.songs.length}>
+                {section.heading}
+              </SectionHeading>
+            ),
+            ...section.songs.map((song) => (
+              <SongListItem
+                key={song.id}
+                song={current.get(song.id) ?? song}
+                mastery={mastery ? (mastery.get(song.id) ?? NO_LOOPS) : null}
+                showArtist={!section.isArtist}
+                onEditingChange={onEditingChange}
+                onEditClosed={followEditClosed}
+                onDeletePressed={followDelete}
+              />
+            )),
+          ])}
         </ul>
       )}
     </section>
+  );
+}
+
+function SectionHeading({ count, children }: { count: number; children: string }) {
+  return (
+    <li className="pt-8 pb-2 first:pt-4">
+      <h3 className="font-bold wrap-anywhere text-ink">
+        {children}
+        {count > 1 && <span className="text-ink-muted"> ({count})</span>}
+      </h3>
+    </li>
   );
 }

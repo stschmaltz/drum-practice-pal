@@ -61,12 +61,14 @@ describe('SongListItem summary', () => {
     expect(screen.queryByText(/No drum track found/)).not.toBeInTheDocument();
   });
 
-  it.each([
-    [{ finished: 0, total: 0 }, 'No loops yet'],
-    [{ finished: 3, total: 3 }, 'Mastered'],
-  ])('says %j as "%s"', (mastery, line) => {
-    renderItem({ ...song, artist: '' }, mastery);
-    expect(screen.getByTestId('song-line')).toHaveTextContent(new RegExp(`^${line}$`));
+  it('says a song is mastered once every loop is', () => {
+    renderItem({ ...song, artist: '' }, { finished: 3, total: 3 });
+    expect(screen.getByTestId('song-line')).toHaveTextContent(/^Mastered$/);
+  });
+
+  it('says nothing about loops for a song with none', () => {
+    renderItem(song, { finished: 0, total: 0 });
+    expect(screen.getByTestId('song-line')).toHaveTextContent(/^Band$/);
   });
 
   it('shows the artist alone while the loops are read, and the no-drum-track note', () => {

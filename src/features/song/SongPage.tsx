@@ -11,6 +11,7 @@ import {
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { SongRoutine } from '@/features/routines/SongRoutine';
 import { SongStripContext, useSongClock } from '@/features/routines/songClock';
+import { usePlannedSong } from '@/features/routines/visit';
 import { PageHeader } from '@/components/PageHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { buttonClass } from '@/components/styles';
@@ -353,6 +354,7 @@ function SongPlayer({
   const sheetRoom = loopPanel.open && showControls;
   const banner = useAppBannerLayout();
   const strip = useContext(SongStripContext);
+  const inRoutine = !!usePlannedSong();
   // The controls fold and unfold above the score at Play and Pause: the score stays where it
   // is on screen, so a bar tapped just after a Pause is the bar that was under the finger.
   // What the window can't scroll back is held as room under the controls. Likewise when the
@@ -419,7 +421,8 @@ function SongPlayer({
           : fold.folded
             ? 'playing'
             : null,
-      scoreCovered: sheetRoom,
+      // A routine's step joins the sticky bar a render after Play too, as on a loop's screen.
+      scoreCovered: sheetRoom || (inRoutine && !strip),
       // Not the fold: with the controls shown again mid-song ("Show controls") a turn of the
       // phone still has to bring the bar being played, or the count-in number, back.
       running: visibleTabRunning,

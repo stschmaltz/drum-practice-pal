@@ -8,7 +8,7 @@ How Drum Practice Pal goes from `main` to the hosted Supabase project and the pr
 
 - [ ] `main` is green in CI: `check`, `e2e` (the first-run journey in `tests/e2e/journey.spec.ts` at phone, tablet and desktop) and `db` (RLS tests, generated types match the migrations, seed runs).
 - [ ] Locally: `npm run check`, `npm run e2e`, `npm run test:db` against a fresh `npm run db:reset`.
-- [ ] The Open human checks in `docs/plan.md` that block a release are done (at least the Unit 01, 05 and 11 iPhone rows: sound on the first tap, the ringer switch, an installed PWA offline).
+- [ ] The Open human checks in `docs/plan.md` that block a release are done (at least First sound on iOS and Offline).
 
 ## Where things are (Nov 2026)
 

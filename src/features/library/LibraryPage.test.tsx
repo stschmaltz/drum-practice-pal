@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { onlineManager } from '@tanstack/react-query';
+import { notifyManager, onlineManager } from '@tanstack/react-query';
 import { restoredCacheIsStale } from '@/features/offline/queryPersister';
 import { offlineGeneration } from '@/features/offline/offlineData';
 import { Route } from 'react-router';
@@ -12,6 +12,7 @@ import {
   type FakeResult,
 } from '@/test/fakeSupabase';
 import { routineKeys } from '@/features/routines/savedRoutine';
+import { loopRow } from '@/test/loopTable';
 import { renderRoutes, settle, testQueryClient } from '@/test/render';
 import { chooseSongAction, moreButton } from '@/test/songActions';
 import { LibraryPage } from './LibraryPage';
@@ -547,6 +548,151 @@ describe('LibraryPage', () => {
   });
 });
 
+describe('the list’s sections', () => {
+  const headings = () =>
+    screen.queryAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+  const many = [
+    ...library,
+    song('roxanne', { title: 'Roxanne', artist: 'The Police' }),
+    song('beat', { title: 'Beat It', artist: 'Michael Jackson' }),
+  ];
+
+  it('puts the songs started above the rest, which go by artist', async () => {
+    serveLibrary(many);
+    renderLibrary();
+    await screen.findByRole('list');
+    expect(headings()).toEqual(['Started (2)', 'Not started yet (3)']);
+    expect(shownTitles()).toEqual(['Halo', 'Waltz 3-4', 'Chorus Fill', 'Beat It', 'Roxanne']);
+  });
+
+  it('counts a song with a loop as started before any of it is practised', async () => {
+    serveLibrary(many);
+    const serve = queryResult.getMockImplementation()!;
+    queryResult.mockImplementation(async (call) =>
+      call.table === 'loops'
+        ? {
+            data: [{ ...loopRow('verse'), song_id: 'beat', songs: { title: 'Beat It' } }],
+            error: null,
+          }
+        : serve(call),
+    );
+    renderLibrary();
+    await waitFor(() => expect(headings()).toEqual(['Started (3)', 'Not started yet (2)']));
+    expect(shownTitles()).toEqual(['Halo', 'Waltz 3-4', 'Beat It', 'Chorus Fill', 'Roxanne']);
+  });
+
+  it('by artist: the heading says the artist, so the rows don’t', async () => {
+    serveLibrary(many);
+    const { user } = renderLibrary();
+    await screen.findByRole('list');
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'Artist');
+    expect(location()).toBe('/library?sort=artist');
+    expect(headings()).toEqual(['Beyoncé', 'Fixture (2)', 'Michael Jackson', 'The Police']);
+    expect(screen.queryByTestId('song-line')).not.toBeInTheDocument();
+  });
+
+  it('by title: one list, each row with its artist', async () => {
+    serveLibrary(many);
+    renderLibrary('/library?sort=title');
+    await screen.findByRole('list');
+    expect(headings()).toEqual([]);
+    expect(shownTitles()).toEqual(['Beat It', 'Chorus Fill', 'Halo', 'Roxanne', 'Waltz 3-4']);
+    expect(screen.getByText(/The Police/)).toBeInTheDocument();
+  });
+
+  it('keeps an open edit, and what was typed in it, through another order and a search', async () => {
+    serveLibrary(many);
+    const { user } = renderLibrary();
+    await screen.findByRole('list');
+    await chooseSongAction(user, 'Halo', 'Edit');
+    await user.type(screen.getByLabelText('Title'), ' (Live)');
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'Artist');
+    expect(screen.getByLabelText('Title')).toHaveValue('Halo (Live)');
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'Recently practised');
+    // No started song is left but this one, and then no other section at all.
+    await user.type(screen.getByLabelText('Search title or artist'), 'halo');
+    expect(screen.getByLabelText('Title')).toHaveValue('Halo (Live)');
+  });
+
+  it('a song given another artist stays put until its save is answered, then moves with focus on it', async () => {
+    serveLibrary(many);
+    const serve = queryResult.getMockImplementation()!;
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    queryResult.mockImplementation(async (call) => {
+      if (opArgs(call, 'update')) await held;
+      return serve(call);
+    });
+    const { user, queryClient } = renderLibrary('/library?sort=artist');
+    await screen.findByRole('list');
+    await chooseSongAction(user, 'Chorus Fill', 'Edit');
+    await user.clear(screen.getByLabelText('Artist'));
+    await user.type(screen.getByLabelText('Artist'), 'Zebrahead');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData<LibrarySong[]>(songKeys.forUser('user-1'))?.map((s) => s.artist),
+      ).toContain('Zebrahead'),
+    );
+    await settle();
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeInTheDocument();
+    expect(headings()).toEqual(['Beyoncé', 'Fixture (2)', 'Michael Jackson', 'The Police']);
+
+    answer();
+    await waitFor(() =>
+      expect(headings()).toEqual([
+        'Beyoncé',
+        'Fixture',
+        'Michael Jackson',
+        'The Police',
+        'Zebrahead',
+      ]),
+    );
+    expect(shownTitles().at(-1)).toBe('Chorus Fill');
+    await waitFor(() => expect(moreButton('Chorus Fill')).toHaveFocus());
+  });
+
+  it('a form closed as fresh data draws the list again hands focus on, not to the row about to go', async () => {
+    serveLibrary(many);
+    const { user, queryClient } = renderLibrary('/library?q=halo');
+    await screen.findByRole('list');
+    await settle();
+    await chooseSongAction(user, 'Halo', 'Edit');
+    const readAs = (title: string) =>
+      queryClient.setQueryData<LibrarySong[]>(songKeys.forUser('user-1'), (songs) =>
+        songs?.map((s) => (s.id === 'halo' ? { ...s, title } : s)),
+      );
+    // Renamed on another device: out of the search, and held there by its open form.
+    act(() => void readAs('Crown'));
+    await settle();
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    // The data and the press in one render: the list is drawn with the form closed, its song still held.
+    notifyManager.setScheduler((callback) => callback());
+    try {
+      act(() => {
+        fireEvent.click(cancel);
+        readAs('Crowns');
+      });
+    } finally {
+      notifyManager.setScheduler((callback) => setTimeout(callback, 0));
+    }
+    expect(await screen.findByText('No songs match your search.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search title or artist')).toHaveFocus();
+  });
+
+  it('a deleted song hands focus to the next row on show, across a heading', async () => {
+    serveLibrary(many);
+    const { user } = renderLibrary();
+    await screen.findByRole('list');
+    await chooseSongAction(user, 'Waltz 3-4', 'Delete');
+    await user.click(screen.getByRole('button', { name: 'Delete song' }));
+    await waitFor(() => expect(shownTitles()).not.toContain('Waltz 3-4'));
+    await waitFor(() => expect(moreButton('Chorus Fill')).toHaveFocus());
+  });
+});
+
 describe('LibraryPage offline (Unit 11)', () => {
   it('says why, rather than loading for ever, when the library was never read on this device', async () => {
     serveLibrary(library);
@@ -822,7 +968,7 @@ describe('LibraryPage layout (12 UX pass)', () => {
     serveLibrary(library);
     renderLibrary();
     await screen.findByRole('heading', { name: 'Your songs (3)' });
-    const card = screen.getAllByRole('listitem')[0] as HTMLElement;
+    const card = screen.getByRole('link', { name: 'Halo' }).closest('li')!;
     const links = within(card).getAllByRole('link');
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAccessibleName('Halo');
@@ -842,7 +988,7 @@ describe('LibraryPage layout (12 UX pass)', () => {
     serveLibrary(library);
     const { user } = renderLibrary();
     await screen.findByRole('heading', { name: 'Your songs (3)' });
-    const card = screen.getAllByRole('listitem')[0] as HTMLElement;
+    const card = screen.getByRole('link', { name: 'Halo' }).closest('li')!;
     expect(
       within(card)
         .getAllByRole('button')

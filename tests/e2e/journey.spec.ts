@@ -59,7 +59,7 @@ test('first run: sign in, upload, jam, make a loop, practise, hit full speed, fi
   // Upload, and open the song: its overview, with no loops yet.
   await page.getByLabel('Upload a Guitar Pro file').setInputFiles(fixture('groove-120'));
   await expect(page.getByRole('status').filter({ hasText: 'Added “Groove 120”.' })).toBeVisible();
-  await expect(page.getByTestId('song-line')).toHaveText('Fixture · No loops yet');
+  await expect(page.getByTestId('song-line')).toHaveText('Fixture');
   await openSongOverview(page, 'Groove 120');
   await expect(page.getByText(/No loops yet/)).toBeVisible();
 
