@@ -44,6 +44,7 @@ export function RoutineButtons({ routine }: { routine: Routine }) {
         className={`${buttonClass} px-1! text-sm tall:flex-1 tall:gap-2 tall:text-base`}
         type="button"
         ref={routine.trigger}
+        disabled={!routine.canOpenLibrary}
         onClick={routine.openLibrary}
       >
         <Icon name="calendar" className="hidden size-5 text-brand tall:block" />

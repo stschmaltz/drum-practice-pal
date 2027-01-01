@@ -105,7 +105,9 @@ export function useRoutine({
   const [position, setPosition] = useState(() => positionFor(id));
   const online = useOnline();
   const library = useSavedRoutines(editing || !!position || !!riff);
-  const saving = useIsMutating({ mutationKey: practiceKeys.writes(id) }) > 0 || library.busy;
+  // Opening the library unmounts the picker that attaches a new name to the sounding session.
+  const savingPractice = useIsMutating({ mutationKey: practiceKeys.writes(id) }) > 0;
+  const saving = savingPractice || library.busy;
 
   useLayoutEffect(() => {
     const update = () => setPosition(positionFor(id));
@@ -235,7 +237,10 @@ export function useRoutine({
     steps,
     setSteps,
     editing,
-    openLibrary: () => setEditing(true),
+    canOpenLibrary: !savingPractice,
+    openLibrary: () => {
+      if (!savingPractice) setEditing(true);
+    },
     trigger,
     riffTrigger,
     riff,

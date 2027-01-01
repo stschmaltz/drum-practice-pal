@@ -46,3 +46,11 @@ The month now works as a list of playable instructions. A phone timer alone cann
 The metronome panel now separates the playing step, the picker and the routine library. The buttons and heading live with the other controls in `MetronomeParts.tsx`. Layout choices live in `freeLayout.ts`. The score stays mounted across all three views. In `useRoutine.ts`, `activePlan` is the saved queue being played while `draft` remains the editable work. Import names distinguish the material being matched from the count of steps still open. The same durations, fast paths and recovery options apply.
 
 To verify the boundaries, start with an unfinished draft, play a saved loop and return. Check that the draft survives and that closing the library returns focus to Routines. In a month preview change the selected sessions while matching a material and check that only relevant matches remain.
+
+## Review
+
+**Inventory.** Songs and Review entry links, FreePracticePage route state, MetronomePanel and its header, buttons, picker and shortcuts. RoutineLibrary and SavedRoutineList handle resume, search, outlines, drafts, conflicts and deletion. PlanTransfer and ImportPreview handle file reads, selection, matching, progress and focus. useRoutine and visit keep the draft separate from the playing queue. RoutineRunner, SongRoutine and StepPanel manage recovery, navigation, clocks, cue scrolling and focus. No schema, script, engine or API changes.
+
+**Interleavings, gates and what is recorded.** Opening Routines during a name save unmounted the picker at `MetronomePanel.tsx:276` before its success callback could associate the playing session with the saved practice. `useRoutine.ts:109,240` and `MetronomeParts.tsx:47` now guard both the action and its button until the write settles. The regression in `FreePracticePage.test.tsx:2383` failed before the fix. It tries to open Routines during the write and checks the full sounding stretch against the winning practice ID. All 407 tests in the free practice and routine suites passed after the fix.
+
+The review also checked editing across a saved loop, offline starts, stale revisions, import reselection, keyboard shortcuts, touch navigation, timer cleanup and focus after closing. No further findings.

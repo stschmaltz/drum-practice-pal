@@ -2390,6 +2390,8 @@ describe('named practice interleavings', () => {
     await user.click(step('New'));
     await user.click(step('Fills'));
     await waitFor(() => expect(step('Save')).toBeDisabled());
+    await user.click(step('Routines'));
+    expect(screen.queryByRole('region', { name: 'Routine workspace' })).toBeNull();
     expect(step('New')).toHaveAttribute('aria-disabled', 'true');
     for (const name of ['Just practising', 'Existing', 'Cancel', 'Fills']) {
       expect(step(name)).toBeDisabled();
