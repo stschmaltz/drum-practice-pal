@@ -11,7 +11,7 @@ import {
   quietButtonClass,
   sectionHeadingClass,
 } from '@/components/styles';
-import { planSummary, routineHints, type SavedRoutine } from './savedRoutine';
+import { planSummary, routineHints, stepUnavailable, type SavedRoutine } from './savedRoutine';
 
 interface Props {
   plans: readonly SavedRoutine[];
@@ -101,7 +101,7 @@ function SavedRoutineRow({
 }: Props & { plan: SavedRoutine; hint?: string }) {
   const [expanded, setExpanded] = useState(false);
   const description = hint ? `routine-detail-${plan.id}` : undefined;
-  const unavailable = plan.steps.filter((step) => step.unavailable).length;
+  const unavailable = plan.steps.filter(stepUnavailable).length;
   const summary = `routine-summary-${plan.id}`;
   const disabledAt = (index: number) => !!deletion.plan || !canStart(plan, index);
   const disabled = !writable || hasDraft || !!deletion.plan;
@@ -167,7 +167,7 @@ function SavedRoutineRow({
           {hint}
         </p>
       )}
-      {expanded && <Outline plan={plan} disabledAt={disabledAt} onStart={onStart} />}
+      {expanded && <Outline plan={plan} hint={hint} disabledAt={disabledAt} onStart={onStart} />}
       {deleting && (
         <div
           role="group"
@@ -202,10 +202,12 @@ function SavedRoutineRow({
 
 function Outline({
   plan,
+  hint,
   disabledAt,
   onStart,
 }: {
   plan: SavedRoutine;
+  hint?: string;
   disabledAt: (index: number) => boolean;
   onStart: Props['onStart'];
 }) {
@@ -230,7 +232,7 @@ function Outline({
           <div className="min-w-0 flex-1 pt-1 wrap-anywhere">
             <p className="font-medium">
               {step.label}
-              {step.unavailable && ' · Unavailable'}
+              {stepUnavailable(step) && ' · Unavailable'}
               <span className="text-ink-muted tabular-nums">
                 {' · '}
                 {step.minutes === null ? 'Untimed' : `${step.minutes} min`}
@@ -241,7 +243,9 @@ function Outline({
           <button
             type="button"
             disabled={disabledAt(index)}
-            aria-label={`Start at step ${index + 1}`}
+            aria-label={[`Start at step ${index + 1}`, step.label, plan.name, hint]
+              .filter(Boolean)
+              .join(' · ')}
             className={`${quietButtonClass} shrink-0 px-2!`}
             onClick={() => onStart(plan, index)}
           >

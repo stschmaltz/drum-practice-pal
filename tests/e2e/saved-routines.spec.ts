@@ -636,7 +636,12 @@ test('a saved click session leaves the draft intact until explicitly discarded',
   await expect(draft(page)).toBeFocused();
   await press(page, 'Add current');
   await cues(page).fill('Keep this idea');
-  await outline.getByRole('button', { name: 'Start at step 2' }).click();
+  await outline
+    .getByRole('button', {
+      name: 'Start at step 2 · Just practising · Daily practice',
+      exact: true,
+    })
+    .click();
   await pausedAt(page, 'Accent every fourth stroke');
   await press(page, 'Previous');
   await pausedAt(page, 'Play even doubles');

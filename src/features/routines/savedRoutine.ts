@@ -27,6 +27,11 @@ export const MAX_CUE = 500;
 export const MAX_STEPS = 100;
 export const MAX_MINUTES = 180;
 
+// Removed backings retain their stored key even when all database references are intact.
+export function stepUnavailable(step: RoutineStep) {
+  return !!step.unavailable || (step.grooveKey !== null && !grooveFor(step.grooveKey));
+}
+
 export function planSummary(steps: readonly RoutineStep[]) {
   const timed = steps.filter((step) => step.minutes !== null);
   const minutes = timed.reduce((sum, step) => sum + (step.minutes ?? 0), 0);

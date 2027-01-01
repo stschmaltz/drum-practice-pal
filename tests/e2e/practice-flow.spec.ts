@@ -62,9 +62,12 @@ test('from Songs, choose a later block in a prepared month and resume it after l
     );
   });
   await press('Steps in ' + name);
-  const firstStart = page.getByRole('button', { name: 'Start at step 1' });
+  const firstStart = page.getByRole('button', {
+    name: `Start at step 1 · Warm up · ${name}`,
+    exact: true,
+  });
   expect(await clearOfTabs(firstStart)).toBe(true);
-  await press('Start at step 4');
+  await press(`Start at step 4 · Land the fill · ${name}`);
   await expect(step).toContainText('Land the fill');
   await expect(step).toContainText('Full take');
   await expect(page.getByRole('timer')).toHaveText('20:00');

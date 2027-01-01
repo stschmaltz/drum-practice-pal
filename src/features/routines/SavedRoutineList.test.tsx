@@ -116,7 +116,7 @@ it('starts at the chosen occurrence and respects the same lock on every entry po
   const { props, view, user } = setup();
   await user.click(screen.getByRole('button', { name: 'Steps in Session 8' }));
   const start = screen.getByRole('button', { name: 'Session 8' });
-  const step = screen.getByRole('button', { name: 'Start at step 2' });
+  const step = screen.getByRole('button', { name: 'Start at step 2 · Feet · Session 8' });
   view.rerender(<SavedRoutineList {...props} canStart={() => false} />);
   expect(start).toBeDisabled();
   expect(step).toBeDisabled();
@@ -141,4 +141,49 @@ it('finds an exercise by its step name even if the routine name is unrelated', a
     '1 step · 5 min',
   );
   expect(screen.getAllByRole('listitem')).toHaveLength(1);
+});
+
+it('counts a retired backing with deleted targets and labels only the affected steps', async () => {
+  const { props, view, user } = setup();
+  const plan = session(1);
+  const steps = [
+    { ...plan.steps[0]!, grooveKey: 'retired' },
+    { ...plan.steps[1]!, grooveKey: 'funk' },
+    plan.steps[2]!,
+  ];
+  view.rerender(<SavedRoutineList {...props} plans={[{ ...plan, steps }]} />);
+  expect(screen.getByRole('button', { name: plan.name })).toHaveAccessibleDescription(
+    '3 steps · 15 min · 1 untimed · 2 unavailable',
+  );
+  await user.click(screen.getByRole('button', { name: 'Steps in Session 1' }));
+  const outline = screen.getByRole('list', { name: 'Steps in Session 1' });
+  const rows = within(outline).getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('Hands · Unavailable');
+  expect(rows[1]).not.toHaveTextContent('Unavailable');
+  expect(rows[2]).toHaveTextContent('Encore · Unavailable');
+});
+
+it('distinguishes the same exercise in two open outlines for identically named routines', async () => {
+  const { props, view, user } = setup();
+  const first = session(1);
+  const second = {
+    ...first,
+    id: 'second',
+    steps: first.steps.map((step) =>
+      step.id === 'feet' ? { ...step, cue: 'Play quietly' } : step,
+    ),
+  };
+  view.rerender(<SavedRoutineList {...props} plans={[first, second]} />);
+  for (const expand of screen.getAllByRole('button', { name: 'Steps in Session 1' })) {
+    await user.click(expand);
+  }
+  const buttons = screen.getAllByRole('button', { name: /^Start at step 1/ });
+  expect(buttons[0]).toHaveAccessibleName(
+    'Start at step 1 · Hands · Session 1 · Step 2 · Feet · Keep time',
+  );
+  expect(buttons[1]).toHaveAccessibleName(
+    'Start at step 1 · Hands · Session 1 · Step 2 · Feet · Play quietly',
+  );
+  await user.click(buttons[1]!);
+  expect(props.onStart).toHaveBeenCalledExactlyOnceWith(second, 0);
 });
