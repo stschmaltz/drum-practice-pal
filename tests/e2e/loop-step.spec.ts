@@ -94,3 +94,50 @@ for (const source of ['Intro', 'Whole tab'] as const) {
     }
   });
 }
+
+for (const source of ['Intro', 'Whole tab'] as const) {
+  test(`Space keeps focus on the step's control as the step moves: ${source}`, async ({
+    page,
+    user,
+  }) => {
+    const current = await prepareLoop(page, user, source === 'Intro' ? /^Intro / : source);
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+    for (const name of ['Repeat', 'Next']) {
+      const control = current.getByRole('button', { name, exact: true });
+      await control.focus();
+      await page.keyboard.press('Space');
+      await expect(playButton(page)).toHaveText('Pause');
+      await expect(control).toBeFocused();
+      await page.keyboard.press('Space');
+      await expect(playButton(page)).toHaveText('Play');
+      await expect(control).toBeFocused();
+    }
+  });
+}
+
+test('a First listen step in a short window keeps its clock on screen with Play', async ({
+  page,
+  user,
+}) => {
+  const current = await prepareLoop(page, user, 'First listen');
+  await page.setViewportSize({ width: Math.max(844, page.viewportSize()!.width), height: 390 });
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await windowScrollSettled(page);
+  for (const state of ['Play', 'Pause']) {
+    await expect(playButton(page)).toHaveText(state);
+    for (const item of [
+      playButton(page),
+      page.getByRole('button', { name: 'Reveal', exact: true }),
+      current.getByRole('timer'),
+      current.getByText('Play even strokes'),
+      current.getByRole('button', { name: 'Next' }),
+    ]) {
+      await expect(item).toBeInViewport({ ratio: 1, timeout: 2000 });
+    }
+    await expect(viewport(page)).toBeHidden();
+    if (state === 'Play') await playButton(page).click();
+  }
+  await expect(current.getByRole('timer')).toHaveText(/4:5[0-7]/, { timeout: 10_000 });
+});

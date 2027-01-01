@@ -73,7 +73,12 @@ export function FirstListenControls({
                 : 'Drums out. Listen for a change, then reveal the part when you’re ready.'}
             </p>
           )}
-          <div ref={transport} className="flex flex-wrap gap-2">
+          {/* In a short window Play waits at the window's foot, so reaching it never scrolls
+              a routine's cue and clock away. Below 768 px the foot is above the tab bar. */}
+          <div
+            ref={transport}
+            className="flex flex-wrap gap-2 short:sticky short:bottom-0 short:-mx-4 short:bg-surface short:px-4 short:py-2 short:max-md:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] short:md:-mx-6 short:md:px-6"
+          >
             <PlayPauseButton
               player={player}
               snapshot={snapshot}
