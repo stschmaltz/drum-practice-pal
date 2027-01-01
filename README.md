@@ -4,7 +4,7 @@ A tab-first drum practice app. Upload a Guitar Pro export once, save the bars yo
 
 - **Whole song**: the full score with a follow cursor. Tap a bar to go there.
 - **Loops**: a named bar range with its own speed, saved as you play it and aimed at full speed. Speed shows as a percent and as BPM (at the tempo of the loop's first bar), and you can type either.
-- **Recordings**: a YouTube link on a song plays in the app with the tab following along. Spotify and other links open outside it.
+- **Recordings**: a YouTube link saved as a song's Original or Drumless plays in the app, and the tab follows it once you've lined the two up. Every other link opens outside the app.
 - **Free practice**: a metronome with no song, whose time counts like any other practice.
 - **Practice log**: loops, whole songs and free practice are logged once they pass 30 seconds, and practice done elsewhere can be added by hand. Stats shows time, streaks and how each loop's speed has moved. Reaching full speed asks whether the loop is finished. Finished loops can be reopened, and their history is kept.
 - **Playback**: alphaTab's synth plays the file's tracks, with a metronome, Mute drums, Drums only, and a count-in (off, 1 or 2 bars, at the start or before every repeat). The app holds no original audio.
@@ -70,6 +70,6 @@ A production build reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`
 
 ## Working on it
 
-Read [`AGENTS.md`](AGENTS.md) first for the conventions and patterns, then [`docs/plan.md`](docs/plan.md) for the plan, the units and what's carried forward. Each unit's handoff notes are in `docs/units/`, and `docs/review-checklist.md` lists the defect classes reviews keep finding.
+Read [`AGENTS.md`](AGENTS.md) first for the conventions, and the guide in `docs/agents/` for the area you're changing, then [`docs/plan.md`](docs/plan.md) for the plan, the units and what's carried forward. Each unit's handoff notes are in `docs/units/`, and `docs/review-checklist.md` lists the defect classes reviews keep finding.
 
 Real Songsterr exports for local testing go in `tests/fixtures/real/`, which git ignores. Never commit them.

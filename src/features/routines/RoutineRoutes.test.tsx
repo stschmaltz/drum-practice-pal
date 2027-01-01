@@ -123,3 +123,29 @@ it('holds the countdown through failure, Retry and Repeat', async () => {
   await settle();
   expect(time()).toHaveTextContent('4:55');
 });
+
+it('carries the time already played into another player of the same step', async () => {
+  const navigation = { visit, move: () => {} };
+  const view = (screenKey: string, elapsed: number | null) => (
+    <VisitContext.Provider value={navigation}>
+      <SongRoutine>
+        <Clock key={screenKey} elapsed={elapsed} />
+      </SongRoutine>
+    </VisitContext.Provider>
+  );
+  const time = () => screen.getByRole('timer');
+  const panel = render(view('listen', 60_000), { reactStrictMode: true });
+  expect(time()).toHaveTextContent('4:00');
+  panel.rerender(view('listen', null));
+  // "Open normal tab": a new screen whose own tracker counts from nothing.
+  panel.rerender(view('tab', null));
+  panel.rerender(view('tab', 0));
+  await settle();
+  expect(time()).toHaveTextContent('4:00');
+  panel.rerender(view('tab', 10_000));
+  expect(time()).toHaveTextContent('3:50');
+  fireEvent.click(screen.getByRole('button', { name: 'Repeat' }));
+  expect(time()).toHaveTextContent('5:00');
+  panel.rerender(view('tab', 15_000));
+  expect(time()).toHaveTextContent('4:55');
+});
