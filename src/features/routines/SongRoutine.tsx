@@ -112,15 +112,18 @@ export function SongRoutine({ children }: { children: ReactNode }) {
     >
       {compact ? (
         <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-          <h2
-            ref={heading}
-            tabIndex={-1}
-            title={compactTitle}
-            className={step.cue ? 'sr-only' : 'truncate'}
-          >
-            {index + 1}/{steps.length} · {compactTitle}
-          </h2>
-          <StepCue step={step} compact />
+          <div className="min-w-0">
+            {/* A phone on its side has no height for a second line: its bar names the song. */}
+            <h2
+              ref={heading}
+              tabIndex={-1}
+              title={compactTitle}
+              className={step.cue ? 'truncate text-xs text-ink-soft short:sr-only' : 'truncate'}
+            >
+              {index + 1}/{steps.length} · {compactTitle}
+            </h2>
+            <StepCue step={step} compact />
+          </div>
           {timer}
         </div>
       ) : (

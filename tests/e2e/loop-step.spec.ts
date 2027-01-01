@@ -91,6 +91,10 @@ test('starting a loop leaves its notation clear of the step in the sticky band',
     await expect(page.getByTestId('practice-bar').getByText(/^Play even strokes/)).toBeVisible();
     await expect(current.getByRole('timer')).not.toHaveText('5:00', { timeout: 10_000 });
     await windowScrollSettled(page);
+    // What is being played stays with the cue, for everyone and not only a screen reader.
+    const title = await boxOf(current.getByRole('heading', { name: /Intro/ }), 'the step title');
+    expect(title.height).toBeGreaterThan(10);
+    expect(title.width).toBeGreaterThan(60);
     const band = await boxOf(page.getByTestId('practice-bar'), 'the sticky band');
     const score = await scoreBox(page);
     expect(score.y).toBeGreaterThanOrEqual(band.y + band.height);
