@@ -189,7 +189,7 @@ If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA 
 
 ### Shipped
 
-Units 00 to 14, 16, 17 and 19 to 23 are built, with the changes after 13, 20 and 21 (practice feedback, song volume, weekly streaks). What they were asked to do, and what was decided, is in their notes in `docs/units/` and in this file's git history before January 2027. The rules that still bind are in `docs/agents/`.
+Units 00 to 14, 16, 17 and 19 to 23 are built, with the changes after 13, 20 and 21 (practice feedback, song volume, weekly streaks). What they were asked to do, and what was decided, is in their notes in `docs/units/` and in this file's git history before January 2027. The rules that still bind are in `docs/agents/`. The `song_links` table, which the Data model leaves to its unit, is defined in `supabase/migrations/20261130000000_song_links.sql`.
 
 Choices built as defaults that Shane can still overrule:
 
@@ -544,13 +544,13 @@ Known, real and not worth fixing now. Don't raise these again unless the "revisi
 
 - **23.1** Offline in a short window, the banner pushes the controls down. Revisit if Pause is out of reach at the jam space.
 - **23.2** In the smallest windows the page scrolls, and its lines can be out of sight. Revisit if such a phone is used.
-- **23.3** While the sounds load, Play is off with no reason given. Revisit if it lasts seconds.
+- **23.3** While the sounds load, Play is off with no reason given, and on a device's first visit a settings read that never answers holds the page on "Loading the metronome…" (20.1a). Revisit if Play is off for seconds.
 - **23.4** On a phone on its side with the sounds open, the volume slider is 48 px. Revisit if it is often used so.
 - **23.5** With larger text on a phone on its side, the pause's line can wrap. Revisit when those rows change.
-- **23.6** Up to five seconds count around a loss of sound, the price of not dropping real practice. Revisit after an alphaTab upgrade.
+- **23.6** Around a loss of sound, up to five seconds count after the last sound report, and up to five more for the first press after it. A stutter or a clock jump under five seconds counts too. It is the price of not dropping real practice. Revisit with Shane's answer on the five seconds, or after an alphaTab upgrade.
 - **23.7** A press after the idle hour lets the click run on, uncounted, for up to a minute. Revisit if it seems to stop by itself.
 - **23.8** If Safari went five seconds between sound reports, real practice would go uncounted. Revisit if a session comes out short.
-- **23.9** A session not yet sent isn't in "Today". Revisit if Shane practises offline for whole sittings.
+- **23.9** A session not yet sent isn't in "Today", nor is it where the page reopens (its BPM and meter) after a reload. Revisit if Shane practises offline for whole sittings; the fix reads the outbox beside the list.
 - **23.10** Loops, the whole song and recordings count time with the laptop asleep. Shane: "a nice to have". Revisit if such a session is seen, or when the tracker is next opened; free practice's proof of sound is the model.
 
 ## Risks and mitigations
