@@ -249,7 +249,7 @@ export function MetronomePanel({
         )
       ) : (
         <h1
-          className={`sr-only text-2xl font-bold tracking-tight md:text-3xl ${run || !online ? '' : 'tall:not-sr-only'}`}
+          className={`sr-only text-2xl font-bold tracking-tight md:text-3xl ${run || !online || groove ? '' : 'tall:not-sr-only'}`}
         >
           Free practice
         </h1>

@@ -54,3 +54,11 @@ To verify the boundaries, start with an unfinished draft, play a saved loop and 
 **Interleavings, gates and what is recorded.** Opening Routines during a name save unmounted the picker at `MetronomePanel.tsx:276` before its success callback could associate the playing session with the saved practice. `useRoutine.ts:109,240` and `MetronomeParts.tsx:47` now guard both the action and its button until the write settles. The regression in `FreePracticePage.test.tsx:2383` failed before the fix. It tries to open Routines during the write and checks the full sounding stretch against the winning practice ID. All 407 tests in the free practice and routine suites passed after the fix.
 
 The review also checked editing across a saved loop, offline starts, stale revisions, import reselection, keyboard shortcuts, touch navigation, timer cleanup and focus after closing. No further findings.
+
+## Copilot follow-up
+
+The review on #80 found four misses. A fresh history entry can change the view at the same URL. The navigation test keeps a draft and the dial through two Free practice presses. A hidden set of controls still needs its session feedback, including recovery from a failed write and the reason for an automatic stop. A retired backing now counts as unavailable in the row and the outline. Step actions announce the exercise, routine and any distinguishing hint across expanded lists. See the updated review checklist.
+
+The desktop offline check in CI also measured one pixel of overflow with a saved-on-device notice. Removing the extra gap between the two top rows on wider screens gives the banner more room. The zero-scroll assertion is unchanged.
+
+The desktop backing check also found Play partly below the fold after reopening a named practice with history and notation. The heading stays available to screen readers and gives its space to the backing. On phone, wider fonts wrapped Pause and the folded strip slid over the cue. The space kept for the score now sits on its own element. The mixed run checks the strip against the full sticky bar after scrolling, including a deliberately wrapped phone layout.

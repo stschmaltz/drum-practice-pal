@@ -337,6 +337,7 @@ function SongPlayer({
   const showControls = !onRecording && !listen.hidden;
   const stickyBarRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
+  const roomRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const stickyBarHeight = useHeightOf(stickyBarRef, showControls);
   const visibleTabRunning = showControls && isRunning(snapshot.status);
@@ -353,7 +354,7 @@ function SongPlayer({
   // What the window can't scroll back is held as room under the controls. Likewise when the
   // sheet's room goes from under the window (playback closes the sheet, 20.4a) and when the
   // app's banner comes above the song (20.7a): room at the page's end, the window where it was.
-  useStaysOnScreen(scrollRef, controlsRef, fold.folded, {
+  useStaysOnScreen(scrollRef, roomRef, fold.folded, {
     endRef: pageRef,
     layout: `${sheetRoom ? 'sheet' : ''}|${banner}|${strip ? 'step' : ''}`,
   });
@@ -469,8 +470,7 @@ function SongPlayer({
       {/* Folded while playing, the controls are a strip that sticks under the sticky bar. */}
       <div
         ref={controlsRef}
-        // No style prop: useStaysOnScreen writes the room it holds as this element's bottom margin.
-        data-testid="controls-slot"
+        data-testid="controls-strip"
         className={
           fold.folded ? `sticky top-(--jam-bar-height) -mt-3 ${fullBleedBarClass}` : undefined
         }
@@ -486,6 +486,9 @@ function SongPlayer({
           />
         )}
       </div>
+      {/* A margin on the sticky strip itself limits how far it can stick. On short
+          scores it would slide over the cue. This spacer cancels its own flex gap. */}
+      <div ref={roomRef} data-testid="controls-slot" aria-hidden="true" className="-mt-3" />
       {listen.hidden ? null : onRecording ? (
         // Where the tab's playback is says nothing about the video; a score that failed still does.
         snapshot.status === 'error' && <PlayerStatusLine snapshot={snapshot} />

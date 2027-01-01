@@ -152,7 +152,19 @@ test('a warm-up, a saved loop twice, a tab and First listen keep distinct cues, 
   await press(page, 'Next');
   await pausedAt(page, 'Play through changes');
   await expect(page.getByTestId('jam-speed')).toHaveText('100%');
+  // Wider system fonts wrap Pause onto a second row. Leave enough space
+  // below expanded controls to exercise the folded strip on a short score.
+  if (page.viewportSize()!.width < 500) {
+    await page.addStyleTag({
+      content:
+        '[data-testid="jam-bar"] dl {width:100%} [data-testid="controls-strip"]:not(.sticky) {padding-bottom:100px}',
+    });
+  }
   await sound(page);
+  await windowScrollSettled(page);
+  const jam = (await page.getByTestId('jam-bar').boundingBox())!;
+  const strip = (await page.getByTestId('controls-strip').boundingBox())!;
+  expect(strip.y).toBeGreaterThanOrEqual(jam.y + jam.height - 1);
   // Check before Playwright can scroll the Next button into view for us.
   for (const item of [
     current(page).getByText('Play through changes', { exact: true }),
