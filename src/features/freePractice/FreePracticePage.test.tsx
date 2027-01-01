@@ -3316,6 +3316,13 @@ describe('Timed routines', () => {
     expect(bpm()).toHaveTextContent('91');
   });
 
+  it('says whose drums the chart shows, since no feel has that part', async () => {
+    await openPage();
+    show('One riff, three feels');
+    expect(screen.getByText(/Kick on 1 and 3/)).toBeVisible();
+    expect(screen.getByText('Chart: Funk in E’s own drums · 8 bars')).toBeVisible();
+  });
+
   it('keeps keyboard focus on Feel after a selection', async () => {
     await openPage();
     show('One riff, three feels');
