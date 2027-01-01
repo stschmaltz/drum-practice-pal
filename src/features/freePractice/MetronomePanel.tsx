@@ -95,6 +95,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   const routine = useRoutine({
     player,
     tracker,
+    currentPracticeId: active?.id ?? null,
     setting,
     list,
     rows,
@@ -338,18 +339,20 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
         />
       </div>
 
-      <VolumeAndSounds
-        className="order-4 short:col-span-2 short:row-start-4 short:order-none"
-        player={player}
-        snapshot={snapshot}
-        disabled={optionsOff}
-        groove={groove}
-      />
+      {!blocked && (
+        <VolumeAndSounds
+          className="order-4 short:col-span-2 short:row-start-4 short:order-none"
+          player={player}
+          snapshot={snapshot}
+          disabled={optionsOff}
+          groove={groove}
+        />
+      )}
 
       <ShortcutOverlay
         open={shortcuts.helpOpen}
         onClose={shortcuts.closeHelp}
-        entries={groove ? BACKING_SHORTCUTS : FREE_PRACTICE_SHORTCUTS}
+        entries={groove && !blocked ? BACKING_SHORTCUTS : FREE_PRACTICE_SHORTCUTS}
         note={FREE_PRACTICE_SHORTCUTS_NOTE}
       />
     </section>

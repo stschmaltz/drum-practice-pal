@@ -62,6 +62,15 @@ describe('routine settings', () => {
       )?.setting.bpm,
     ).toBe(80);
   });
+  it('keeps the current click across a backing only within its own practice', () => {
+    const click = { bpm: 113, meter: step.meter };
+    const band = { ...step, grooveKey: 'rock' };
+    const same = resolveStep(band, [], click, true, 'a')!;
+    expect(same.setting.previousClick).toEqual(click);
+    const changed = resolveStep({ ...band, practiceId: 'b' }, [], same.setting, true, 'a')!;
+    expect(changed.setting.previousClick).toBeUndefined();
+  });
+
   it('rounds up to zero and stays there across an overrun', () => {
     expect(timerLabel(5, -500)).toBe('5:00');
     expect(timerLabel(5, 299_999)).toBe('0:01');

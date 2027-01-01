@@ -32,15 +32,18 @@ export function resolveStep(
   rows: readonly FreeSession[],
   current: PracticeSetting,
   ready: boolean,
+  currentPracticeId: string | null = null,
 ): PreparedStep | null {
   const history = step.practiceId ? rows.filter((row) => row.practice_id === step.practiceId) : [];
   if (step.grooveKey !== null) {
     const groove = grooveFor(step.grooveKey);
     if (!ready || !groove) return null;
+    // A detour through a backing can only carry the same practice's current click.
+    const currentClick = current.groove ? current.previousClick : current;
     return {
       setting: {
         ...backingSetting(groove, history),
-        previousClick: current.groove ? current.previousClick : current,
+        previousClick: step.practiceId === currentPracticeId ? currentClick : undefined,
       },
       source: history.some((row) => row.groove === step.grooveKey)
         ? 'Last backing'

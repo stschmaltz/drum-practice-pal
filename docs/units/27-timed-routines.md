@@ -74,3 +74,14 @@ From Free practice a fresh timed click takes five taps through Routines, Add cur
 - In `RoutineRunner.tsx`, `useStepHeading` keeps focus and scrolling together. `StepRecovery` separates the choices for a missing practice, a restored target and an unavailable backing.
 - In `routine.ts`, each click tempo is paired with its source label where the choice is made. History still wins over a suggestion and the step keeps its meter.
 - Before and after, `npm run check` passed 8,580 tests with two skips. All 12 timed routine browser checks passed across phone, tablet and desktop, including Play visibility after a connection change.
+
+## Review
+
+**Inventory.** FreePracticePage scopes the metronome by account. MetronomePanel, PracticePicker, BeatDisplay, TapAndPlay and the keyboard handlers share controls with the runner. RoutineDraft owns field edits and focus. useRoutine owns occurrences, entry, recovery, transitions and the repeat baseline. RoutineRunner and StepTime manage focus, scrolling, observers and the redraw interval. PlayerService holds late starts. usePracticeTracker accumulates closed intervals and previews the outgoing session through sessionTracker. No new network writes, migrations or scripts.
+
+**Findings fixed.**
+
+- `routine.ts:44`, checklist 5, per-item settings. Start a backing saved in the draft under Doubles after switching to Singles at 96 BPM. End and select None. Doubles took 96 instead of its own 91 BPM in 6/8. The runner now supplies the active practice ID. Only a backing for that same practice carries its current click. Tests cover crossing names and returning to the same name.
+- `MetronomePanel.tsx:342`, checklist 2, control gates. When a backing became unavailable, the previous band's mixer was still live. An unresolved step now hides that mixer and removes its shortcut from help until the drummer chooses a usable source. Both defects failed their component checks before the fixes.
+
+**Verification.** Reviewed against `origin/unit-26`. No outstanding carried items. `npm run check` passed 8,582 tests with two skips. Timed routines, backing grooves, named practices, Free practice layout and First listen passed 58 browser cases with 14 device-specific skips across all three sizes. The kit check for the quiet cue remains open.

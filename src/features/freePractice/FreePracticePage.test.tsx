@@ -3106,6 +3106,33 @@ describe('Timed routines', () => {
     expect(playButton()).toBeEnabled();
   });
 
+  it('never carries a different click through a backing for another practice', async () => {
+    serve({
+      practices: [
+        { id: 'a', name: 'Doubles' },
+        { id: 'b', name: 'Singles' },
+      ],
+      free: [freeRow({ practice_id: 'a', bpm: 91 })],
+    });
+    const { user } = await openPage();
+    const backing = () => screen.getByRole('combobox', { name: 'Backing' });
+    await waitFor(() => expect(bpm()).toHaveTextContent('91'));
+    await user.selectOptions(backing(), 'rock');
+    addFive();
+    show('Close');
+    await user.selectOptions(backing(), '');
+    show('Singles');
+    show('Faster by 5 BPM');
+    expect(bpm()).toHaveTextContent('96');
+    show('Routines');
+    show('Start');
+    show('End');
+    expect(backing()).toHaveValue('rock');
+    await user.selectOptions(backing(), '');
+    expect(bpm()).toHaveTextContent('91');
+    expect(meterRadio('6/8')).toBeChecked();
+  });
+
   it('requires an explicit fallback when the backing is unavailable', async () => {
     const { user, queryClient } = await openPage();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Backing' }), 'rock');
@@ -3116,6 +3143,7 @@ describe('Timed routines', () => {
     show('Start');
     expect(screen.getByText('This backing is unavailable.')).toBeVisible();
     expect(playButton()).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Mute drums' })).not.toBeInTheDocument();
     show('Skip');
     show('Click only');
     expect(screen.getByRole('timer')).toHaveTextContent('Untimed');

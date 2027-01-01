@@ -16,6 +16,7 @@ import { resolveStep, type PreparedStep, type RoutineStep } from './routine';
 interface Inputs {
   player: PlayerService | null;
   tracker: PracticeTracker;
+  currentPracticeId: string | null;
   setting: PracticeSetting;
   list: readonly FreePractice[];
   rows: readonly FreeSession[];
@@ -32,7 +33,16 @@ export interface RoutineRun {
 }
 
 /** Every transition except Repeat stops the outgoing source before changing the controls. */
-export function useRoutine({ player, tracker, setting, list, rows, ready, apply }: Inputs) {
+export function useRoutine({
+  player,
+  tracker,
+  currentPracticeId,
+  setting,
+  list,
+  rows,
+  ready,
+  apply,
+}: Inputs) {
   const [draft, setSteps] = useState<readonly RoutineStep[]>([]);
   // A second device may rename a target while the draft or next cue is visible.
   const steps = draft.map((step) => {
@@ -72,7 +82,9 @@ export function useRoutine({ player, tracker, setting, list, rows, ready, apply 
     const history = practiceRows([...rows], pending);
     const practice = list.find((p) => p.id === step.practiceId);
     const prepared =
-      step.practiceId && !practice ? null : resolveStep(step, history, setting, ready);
+      step.practiceId && !practice
+        ? null
+        : resolveStep(step, history, setting, ready, currentPracticeId);
     const startMs = tracker.eligibleMs();
     player?.stopForStep();
     if (prepared) apply(step.practiceId, prepared.setting);
