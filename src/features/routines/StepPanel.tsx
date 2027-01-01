@@ -34,7 +34,8 @@ export function StepHeading({
 }) {
   return (
     <div className="flex items-start justify-between gap-2">
-      <h2 ref={heading} tabIndex={-1} className={`${focusRing} min-w-0 flex-1`}>
+      {/* Scrolled to as a step starts: the room above keeps the clock beside it whole. */}
+      <h2 ref={heading} tabIndex={-1} className={`${focusRing} min-w-0 flex-1 scroll-mt-5`}>
         <span className="flex items-center gap-2 text-xs font-semibold text-brand tabular-nums">
           {index + 1}/{steps.length}
           {/* A visit can start anywhere. Mark only the current position. */}
@@ -90,10 +91,9 @@ function Instruction({ cue, compact }: { cue: string; compact: boolean }) {
       element.removeEventListener('scroll', measure);
     };
   }, [cue]);
-  // Six lines on a tall phone: a seventh takes the clock off the top once the offline banner is up.
   const size = compact
     ? 'max-h-[2lh] font-semibold'
-    : 'max-h-[4lh] text-base leading-snug tall:max-h-[6lh] tall:text-lg tall:leading-snug short:max-h-[3lh]';
+    : 'max-h-[4lh] text-base leading-snug tall:max-h-[7lh] tall:text-lg tall:leading-snug short:max-h-[3lh]';
   return (
     <div className="relative min-w-0">
       <p

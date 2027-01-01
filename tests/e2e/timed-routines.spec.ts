@@ -167,6 +167,8 @@ test('Play clears the bottom tabs when the offline banner arrives during a long 
       'Alternate four quiet and four accented bars without changing pace. Then repeat with a steady left hand, keeping the last two beats soft.',
     );
   await press(page, 'Duplicate');
+  // A taller page (other fonts) has room to scroll the step right up to the window's edge.
+  await page.addStyleTag({ content: 'main { padding-bottom: 8rem !important; }' });
   await press(page, 'Start');
   await context.setOffline(true);
   try {
