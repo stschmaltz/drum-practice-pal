@@ -121,6 +121,13 @@ test('a First listen step in a short window keeps its clock on screen with Play'
   user,
 }) => {
   const current = await prepareLoop(page, user, 'First listen');
+  const cue =
+    'Hide the chart and listen for two bars. Join simply, hold the groove through the first change, then name what tipped it off before you reveal the part. Score the entry, the change and the ending.';
+  await page
+    .getByRole('region', { name: 'Routine draft' })
+    .getByLabel('Instruction (optional)')
+    .first()
+    .fill(cue);
   await page.setViewportSize({ width: Math.max(844, page.viewportSize()!.width), height: 390 });
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
@@ -131,7 +138,7 @@ test('a First listen step in a short window keeps its clock on screen with Play'
       playButton(page),
       page.getByRole('button', { name: 'Reveal', exact: true }),
       current.getByRole('timer'),
-      current.getByText('Play even strokes'),
+      current.getByText(cue),
       current.getByRole('button', { name: 'Next' }),
     ]) {
       await expect(item).toBeInViewport({ ratio: 1, timeout: 2000 });
