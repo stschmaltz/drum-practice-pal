@@ -4,16 +4,26 @@
  * whatever needs today takes `now`.
  */
 import type { WeekStartDay } from '@/lib/schema';
-import { addDays, dateOfDayKey, dayKeyOf, daysBetween, startOfDay, weekStartOf } from './days';
+import {
+  addDays,
+  dateOfDayKey,
+  dayKeyOf,
+  daysBetween,
+  startOfDay,
+  weekStartOf,
+  type DayKey,
+} from './days';
 import { sessionDay, type PracticeDated } from './sessionDay';
-import { daysLabel } from './statLabels';
+import { daysLabel, weeksLabel } from './statLabels';
 import { secondsByDay, type PracticeDay, type StatsSession } from './totals';
 
 export interface HeatmapDay extends PracticeDay {
   /** 0 for none, then 1 to 4 by play time (`heatLevel`). */
   level: HeatLevel;
-  /** After today: drawn empty, so the last column ends on the right weekday. */
+  /** After today: not drawn, so the last column ends on the right weekday. */
   future: boolean;
+  /** Before the first practice day ever: not drawn, so it can't read as a day missed. */
+  beforeStart: boolean;
 }
 
 export type HeatLevel = 0 | 1 | 2 | 3 | 4;
@@ -28,34 +38,43 @@ export function heatLevel(seconds: number): HeatLevel {
   return (step === -1 ? 4 : step + 1) as HeatLevel;
 }
 
-/** The map's fewest and most weeks. */
-export const HEATMAP_MIN_WEEKS = 12;
+/** The map's most weeks on the Stats page. */
 export const HEATMAP_MAX_WEEKS = 26;
 
+/** The first day practised, of any kind, by its day (`sessionDay`): practice added by hand has no instant. */
+function firstPracticeDay(sessions: readonly PracticeDated[]): DayKey | null {
+  return sessions
+    .map(sessionDay)
+    .reduce<DayKey | null>(
+      (earliest, day) => (earliest === null || day < earliest ? day : earliest),
+      null,
+    );
+}
+
 /**
- * How many weeks the map spans: from the week of the first session to this
- * one, but never fewer than twelve nor more than twenty-six (17 QA issue 7:
- * three weeks of practice were a corner of colour in 160 empty squares).
+ * How many weeks the map spans: from the week of the first practice day to
+ * this one, at most `maxWeeks`. There is no fewest (Shane, 2027-01-01): weeks
+ * from before the drummer began read as weeks they missed.
  */
 export function heatmapWeekCount(
   sessions: readonly PracticeDated[],
   now: Date,
   weekStartsOn: WeekStartDay,
+  maxWeeks = HEATMAP_MAX_WEEKS,
 ): number {
-  if (sessions.length === 0) return HEATMAP_MIN_WEEKS;
-  // Every kind, by its day (`sessionDay`): practice added by hand has no instant.
-  const first = sessions
-    .map(sessionDay)
-    .reduce((earliest, day) => (day < earliest ? day : earliest));
+  const first = firstPracticeDay(sessions);
+  if (first === null) return 1;
   const firstWeek = weekStartOf(dateOfDayKey(first), weekStartsOn);
   const weeks = daysBetween(firstWeek, weekStartOf(now, weekStartsOn)) / 7 + 1;
-  return Math.min(Math.max(weeks, HEATMAP_MIN_WEEKS), HEATMAP_MAX_WEEKS);
+  // A first day ahead of this device's (added further east) still has this week to draw.
+  return Math.min(Math.max(weeks, 1), maxWeeks);
 }
 
 /**
  * The last `weeks` weeks (`heatmapWeekCount` unless told) as columns of seven
  * days, the week's first day (`weekStartsOn`) first, oldest week first. The
- * last column is this week, with the days after today marked `future`.
+ * last column is this week, with the days after today marked `future`; the
+ * days before the first practice day are marked `beforeStart`.
  */
 export function practiceHeatmap(
   sessions: readonly StatsSession[],
@@ -66,6 +85,9 @@ export function practiceHeatmap(
   const byDay = secondsByDay(sessions);
   const today = startOfDay(now);
   const todayKey = dayKeyOf(now);
+  const firstDay = firstPracticeDay(sessions);
+  // Never today, which the map always shows, when the first practice day is ahead of it.
+  const start = firstDay !== null && firstDay < todayKey ? firstDay : todayKey;
   const firstWeek = addDays(weekStartOf(today, weekStartsOn), -(weeks - 1) * 7);
   return Array.from({ length: weeks }, (_, week) =>
     Array.from({ length: 7 }, (_, weekday) => {
@@ -73,7 +95,15 @@ export function practiceHeatmap(
       const key = dayKeyOf(date);
       const future = date.getTime() > today.getTime();
       const seconds = future ? 0 : (byDay.get(key) ?? 0);
-      return { key, date, seconds, today: key === todayKey, future, level: heatLevel(seconds) };
+      return {
+        key,
+        date,
+        seconds,
+        today: key === todayKey,
+        future,
+        beforeStart: key < start,
+        level: heatLevel(seconds),
+      };
     }),
   );
 }
@@ -111,8 +141,9 @@ export interface HeatmapSummary {
   daysPractised: number;
   /**
    * The calendar week with the most play time (the earlier one on a tie).
-   * Null until two days of the map were practised: the best week of one day
-   * is that day again (17 QA issue 7).
+   * Null until two days of the map were practised, and while it is one week:
+   * the best week of one day is that day again (17 QA issue 7), and the best
+   * of one week is that week.
    */
   bestWeek: HeatmapWeek | null;
 }
@@ -131,8 +162,13 @@ export function heatmapSummary(weeks: readonly (readonly HeatmapDay[])[]): Heatm
   return {
     weeksShown: weeks.length,
     daysPractised,
-    bestWeek: daysPractised >= BEST_WEEK_FROM_DAYS ? bestWeek : null,
+    bestWeek: weeks.length > 1 && daysPractised >= BEST_WEEK_FROM_DAYS ? bestWeek : null,
   };
+}
+
+/** What the map covers, beside its heading: "Last 12 weeks", or "This week" when it is one. */
+export function heatmapSpanLabel(weeksShown: number): string {
+  return weeksShown === 1 ? 'This week' : `Last ${weeksLabel(weeksShown)}`;
 }
 
 /**
@@ -143,7 +179,8 @@ export function heatmapLine({
   daysPractised,
   weeksShown,
 }: Pick<HeatmapSummary, 'daysPractised' | 'weeksShown'>): string {
-  return `Practised on ${daysLabel(daysPractised)} in the last ${weeksShown} weeks.`;
+  const span = weeksShown === 1 ? 'this week' : `in the last ${weeksLabel(weeksShown)}`;
+  return `Practised on ${daysLabel(daysPractised)} ${span}.`;
 }
 
 /** How close two month names over the heatmap may come, in columns, before the first is dropped. */

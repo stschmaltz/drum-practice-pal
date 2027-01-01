@@ -85,7 +85,11 @@ test('a new user starts a streak from Stats, adds an earlier day and deletes a m
   else await streak.hover();
   const calendar = page.getByTestId('practice-heatmap');
   await expect(calendar).toBeInViewport({ ratio: 1 });
-  await expect(calendar).toHaveAccessibleName('Practised on 2 days in the last 12 weeks.');
+  // From the first day practised, yesterday: in last week when today is a Monday.
+  await expect(calendar).toHaveAccessibleName(
+    `Practised on 2 days ${new Date().getDay() === 1 ? 'in the last 2 weeks' : 'this week'}.`,
+  );
+  await expect(calendar.locator('title')).toHaveCount(2);
   if (test.info().project.use.hasTouch) {
     await streak.tap();
   } else {

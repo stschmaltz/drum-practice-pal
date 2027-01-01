@@ -702,7 +702,7 @@ Shane after using Unit 16's Stats page (2026-11-27): the idea is good, but the c
 - **Not practised lately**, under Loop progress: up to three active loops whose last session was 7 or more days ago, the most recently practised first, so the loop that slipped last week is named ahead of ones dropped months ago (loops never practised count from the day they were saved and come after those, the most recently saved first), each with its song, how long it has been and its name as the way to its practice screen. Nothing when there is none.
 - **Where the time went:** play time per song in the chosen period, as bars with their minutes, most first (five songs, then "Other"). The bars are scaled to the longest named song; "Other" is muted and never wider than it.
 - **Records:** longest streak (and the longest weekly streak, from "After 21: weekly streaks"), most practice in one day (with its date), longest single session. From the second practice day on: after one day they would all be that day.
-- **Practice days heatmap stays** (Shane asked for it in 16 QA) and gains its numbers: "Practised on N days in the last W weeks" and, from two practised days, the best calendar week (the account's weeks, Monday to Sunday unless set otherwise; "calendar" beside the rolling "Last 7 days"). It spans from the first practice week to this one, 12 to 26 weeks, and has a hidden table with a row a week.
+- **Practice days heatmap stays** (Shane asked for it in 16 QA) and gains its numbers: "Practised on N days in the last W weeks" and, from two practised days on a map of two weeks or more, the best calendar week (the account's weeks, Monday to Sunday unless set otherwise; "calendar" beside the rolling "Last 7 days"). It starts at the first practice day, goes back at most 26 weeks, draws no day from before that first one (Shane, 2027-01-01; it was never under 12 weeks before), and has a hidden table with a row a week.
 - **Which period:** only the totals and "Where the time went" follow the Period choice; every other section says what it covers beside its heading ("All time", "Last 12 weeks").
 - **Badges, less wall:** earned ones, then "Next up": the three unearned badges closest to done, with their progress; the rest behind a "Show all badges" disclosure.
 - **Goes:** the lone "Speed over time" picker, and any caption that only restates the heading.
@@ -853,7 +853,7 @@ Shane, 2026-12-06: "for streaks let's also include weekly streaks." Branch `week
 
 **Goal:** a drummer who practises a few times a week, not every day, has a streak that says so. The daily streak reads "No streak running" for them most mornings, which is true and says nothing about showing up.
 
-**What it does for a drummer, and what it can't.** The Songs calendar shows which days kept the streak going, without leaving the song list. It shows recorded practice in the last 12 weeks. A longer streak can start before the first day shown, and time alone cannot say how well someone played.
+**What it does for a drummer, and what it can't.** The Songs calendar shows which days kept the streak going, without leaving the song list. It shows recorded practice in the last 12 weeks, or from the first practice day when that is later. A longer streak can start before the first day shown, and time alone cannot say how well someone played.
 
 **The rule** (`streak.ts`, pure, beside the daily one)
 

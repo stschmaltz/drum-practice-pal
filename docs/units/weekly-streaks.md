@@ -125,3 +125,13 @@ Known and left (what the user sees, and how to reach it): on a device that holds
 ## Build fixes for the Songs streak calendar
 
 Copilot on #69 found that pressing the caption closed the pinned calendar. A desktop Playwright test reproduced it. The panel now takes focus on an internal press without adding a Tab stop. The test checks that the calendar stays visible and Escape returns focus to the counter.
+
+## Practice days start with the drummer (2027-01-01)
+
+Shane: the calendars shouldn't include the 90 days before the user started using the app. Size: Small.
+
+- Both calendars (Practice days on Stats, the Songs flame's preview) start at the first practice day, of any kind. The 12-week minimum from 17 QA issue 7 is gone; the most is still 26 weeks on Stats and 12 in the preview. In the first week, the days before that first day have no square. The principle was honest over flattering, where true numbers cut both ways: an empty square says a day was missed, and those days weren't.
+- "Started" is the first practice day, not the day the account was made. It needs no new read, and practice added by hand for an earlier day takes the calendar back to it.
+- One week reads "This week" and "Practised on 1 day this week.", with no "Best calendar week" line, which would only repeat it.
+- Left as it is: "Last two weeks" is a fixed window of 14 bars, whose caption says "of the last 14 days".
+- Verify with `heatmap.test.ts`, `StatsPage.test.tsx`, `stats.spec.ts` and `outside-practice.spec.ts`.

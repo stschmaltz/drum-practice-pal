@@ -479,14 +479,14 @@ function dateText(date: Date, withYear = date.getFullYear() !== new Date().getFu
 /**
  * The weeks the practice-days map spans, oldest first, each with its Monday,
  * days practised and play time: from the week of the first session to this
- * one, never fewer than 12 nor more than 26.
+ * one, never more than 26.
  */
 function heatmapWeeks(sessions: Session[]) {
   const byDay = secondsPerDay(sessions);
   const thisMonday = weekStartOf(today());
   const firstDay = Math.min(...byDay.keys(), today());
   const spanned = (thisMonday - weekStartOf(firstDay)) / 7 + 1;
-  const count = Math.min(Math.max(spanned, 12), 26);
+  const count = Math.min(spanned, 26);
   return Array.from({ length: count }, (_, index) => {
     const monday = thisMonday - (count - 1 - index) * 7;
     const practised = [0, 1, 2, 3, 4, 5, 6]
@@ -494,6 +494,12 @@ function heatmapWeeks(sessions: Session[]) {
       .filter((seconds) => seconds > 0);
     return { monday, days: practised.length, seconds: sum(practised) };
   });
+}
+
+/** How many squares the map draws: each day from the first practised, or from its first Monday, to today. */
+function heatmapSquares(sessions: Session[]) {
+  const firstDay = Math.min(...secondsPerDay(sessions).keys(), today());
+  return today() - Math.max(firstDay, heatmapWeeks(sessions)[0]!.monday) + 1;
 }
 
 /**
@@ -510,16 +516,22 @@ async function expectDayCounts(page: Page, sessions: Session[]) {
 
   const weeks = heatmapWeeks(sessions);
   await expect(
-    page.getByRole('heading', { name: `Practice days Last ${weeks.length} weeks` }),
+    page.getByRole('heading', {
+      name: `Practice days ${weeks.length === 1 ? 'This week' : `Last ${weeks.length} weeks`}`,
+    }),
   ).toBeVisible();
+  // No square for a day before the first practised.
+  await expect(page.getByTestId('practice-heatmap').locator('title')).toHaveCount(
+    heatmapSquares(sessions),
+  );
   const practised = sum(weeks.map((week) => week.days));
   await expect(page.getByTestId('heatmap-days')).toHaveText(
-    `Practised on ${practised} ${practised === 1 ? 'day' : 'days'} in the last ${weeks.length} weeks.`,
+    `Practised on ${practised} ${practised === 1 ? 'day' : 'days'} ${weeks.length === 1 ? 'this week' : `in the last ${weeks.length} weeks`}.`,
   );
 
   const bestWeek = page.getByTestId('heatmap-best-week');
-  if (practised < 2) {
-    // The best week of one day would be that day again.
+  if (practised < 2 || weeks.length === 1) {
+    // The best week of one day would be that day again, and of one week that week.
     await expect(bestWeek).toHaveCount(0);
   } else {
     // The earlier of two equal weeks.
@@ -1118,10 +1130,8 @@ test('after one session ever, every section speaks from that session', async ({ 
   await expectSongTimes(page, sessions, loops, midnight(6));
   await expectWholePage(page, sessions, loops);
   await expect(page.getByTestId('streak-line')).toHaveText('On a 1-day streak. Your longest yet.');
-  // The map is its shortest, and neither a best week nor records restate the one day.
-  await expect(page.getByTestId('heatmap-days')).toHaveText(
-    'Practised on 1 day in the last 12 weeks.',
-  );
+  // The map is that one day, and neither a best week nor records restate the one day.
+  await expect(page.getByTestId('heatmap-days')).toHaveText('Practised on 1 day this week.');
   await expect(page.getByTestId('heatmap-best-week')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: /^Records/ })).toHaveCount(0);
   await expect(page.getByTestId('neglected-loop')).toHaveCount(0);

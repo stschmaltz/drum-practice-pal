@@ -22,7 +22,7 @@ import { useFocusWhenReady, type FocusWhenReady } from '@/lib/useFocusWhenReady'
 import { badgeProgress } from './badges';
 import { BadgeSection } from './BadgeSection';
 import { DailyMinutesChart } from './DailyMinutesChart';
-import { practiceHeatmap } from './heatmap';
+import { heatmapSpanLabel, practiceHeatmap } from './heatmap';
 import { LoopProgressList } from './LoopProgressList';
 import { NeglectedLoops } from './NeglectedLoops';
 import { PeriodTotals, StreakLine } from './PeriodTotals';
@@ -260,7 +260,7 @@ function Stats({
         <StatsSection
           id="heatmap-heading"
           title="Practice days"
-          aside={`Last ${heatmapWeeks.length} weeks`}
+          aside={heatmapSpanLabel(heatmapWeeks.length)}
         >
           <PracticeHeatmap weeks={heatmapWeeks} now={now} />
         </StatsSection>
