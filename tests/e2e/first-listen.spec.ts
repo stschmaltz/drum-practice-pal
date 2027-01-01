@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import type { Page } from '@playwright/test';
 import { expect, signIn, test } from './auth';
+import { textSpillingOutOf } from './designPage';
 import { loopPanel, saveNewLoop } from './loopsPage';
 import {
   barNumber,
@@ -252,9 +253,28 @@ test('the ending stays concealed until Reveal, then the final bar can be replaye
   await expect(reveal(page)).toBeEnabled();
   await reveal(page).click();
   await expect.poll(() => barNumber(page)).toBe(8);
+  const leadIn = 'Starts at bar 6, two bars before bar 8';
+  await expect(replay(page)).toHaveAccessibleDescription(leadIn);
+  expect(await textSpillingOutOf(page.locator('#replay-lead-in'))).toEqual([]);
+  const scoreTop = () =>
+    viewport(page).evaluate((box) => box.getBoundingClientRect().top + scrollY);
+  const top = await scoreTop();
   await replay(page).click();
   await expect.poll(() => starts(page)).toEqual([true, false]);
-  await expect(playButton(page)).toHaveText('Play', { timeout: 8_000 });
+  await expect.poll(() => barNumber(page)).toBe(6);
+  await expect.poll(() => barNumber(page)).toBe(7);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  // The same change again, from the same bar and not two more back.
+  await expect(replay(page)).toHaveAccessibleDescription(leadIn);
+  expect(Math.abs((await scoreTop()) - top)).toBeLessThanOrEqual(1);
+  await replay(page).click();
+  await expect.poll(() => starts(page)).toEqual([true, false, false]);
+  // The bar moves before the sound starts, while the button still says Play.
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect.poll(() => barNumber(page)).toBe(6);
+  await expect(playButton(page)).toHaveText('Play', { timeout: 15_000 });
+  await expect(replay(page)).toBeEnabled();
   expect(await songSessionsOf(user)).toEqual([]);
 });
 

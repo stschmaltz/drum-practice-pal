@@ -88,6 +88,13 @@ describe('the built-in band', () => {
     },
   );
 
+  it.each(GROOVES)('$name opens at a pulse a drummer would count it at', ({ bpm, meter }) => {
+    // The BPM counts the meter's clicks. A 12/8 is felt in dotted quarters, three clicks each.
+    const pulse = meter.beatUnit === 8 ? bpm / 3 : bpm;
+    expect(pulse).toBeGreaterThanOrEqual(50);
+    expect(pulse).toBeLessThanOrEqual(160);
+  });
+
   it('places the same scores after silent click bars without a spacer or tail', () => {
     const score = parse(combinedScoreTex());
     let start = clickScoreBarCount();

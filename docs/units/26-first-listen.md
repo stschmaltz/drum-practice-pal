@@ -74,3 +74,25 @@ Before and after these changes, `npm run check` passed 8,548 tests with two skip
 ## Build (fixes) · Copilot #73
 
 Both reports reproduced before the fixes. The installed alphaTab 1.9.0 generator writes volume to MIDI controller 7 and ignores the file's mute and solo flags. First listen now uses generated notes and positive file volume for both the backing and the replay kit. User-muted backing stays excluded. A muted kit with gain remains eligible because Replay explicitly unmutes it. A kit with zero file volume cannot be replayed and gets the normal tab choice. Added a checklist row covering the engine's actual gain and mute behavior.
+
+## Review (2027-01-01)
+
+Two defects, each reproduced by a failing test in `SongPage.test.tsx` and fixed.
+
+- **Replay ignored the bar chosen after Reveal** (`useFirstListen.ts`, `replay`). Reveal at bar 9, tap bar 4, and the cursor and status line said bar 4 while "Replay with drums" played bar 9. After a whole pass the revealed bar is the song's last, so this was the usual way to replay an earlier change. Replay now goes by the last bar chosen (see "Build (replay with a lead-in)" below).
+- **Drums came back with the drums muted by default** (`restoreMix`; `PlayerService.applyMutes`). On a tab with a second percussion track after the kit, Reveal restored the kit's mute and then that track's "on". Percussion shares one synth channel and the last mute sent wins (Accepted SV.1), so Play sounded the kit with "Mute drums" showing on. The kit's mute is now sent last, and again when every mute is sent for a new MIDI. Muting the second track on its own, and Drums only, still behave as SV.1 says.
+
+A third new test pins what was already right: a pass left by Cancel logs one session of its sounding time, and none of the wait before the sound began. In Chromium at all three sizes, a tab with two percussion tracks and a named section showed no notation, section or bar before Reveal through two turns of the screen and a reload, and the drum channel was muted at the first start.
+
+## Build (replay with a lead-in)
+
+Shane's plan replays the first change to hear what gave it away. Replay started on the change, after its cue, and left after one press.
+
+- **Two bars early.** `replayStart` and `replayLeadIn` (`firstListen.ts`): "Starts at bar 7, two bars before bar 9" is under the button and is its description. Bar 1 is the floor.
+- **The button stays.** It is off while the song plays. A pause brings it back for the same bar.
+- **Which bar.** The one revealed, until the drummer taps a bar or steps to one with a key or pedal, playing or paused. Playing on, pausing, the lead-in itself and a loop's seeks don't move it. `PlayerService` emits `barSought` from `seekToBar`, and `useFirstListen` listens once revealed.
+- **Time.** Only what sounds counts, lead-in included, as for any whole-song play. The tracker is untouched.
+
+**Known.** In a song with repeats the lead-in is by bar number, from that bar's first playthrough, as every seek is. Just after a repeat it can therefore play more than two bars. "Back to start" doesn't change the bar to replay; the line under the button says which it is.
+
+**Verified.** The First listen, Jam, drum mix and shortcut specs at three sizes. Merged with `practice-flow`, whose routines step into First listen, this spec, the mixed-routine spec and the routine component tests pass.

@@ -1,5 +1,7 @@
 # Loose ends: triage of every carried-forward item
 
+**A closed record.** Unit 20 is finished and its batches are built, apart from what waits on a real device. What still stands is in `docs/plan.md` (Accepted, Open human checks, Unit 20's decisions); this file is kept as the evidence behind their ids.
+
 Unit 20, written 2026-11-28 on branch `unit-20-loose-ends` (main at `9dd2f3c`, after Units 14, 16 and 17, plus `6f1f945`, the rule that Carried forward lists are kept short: AGENTS.md, Stage workflow). Every bullet of every **Carried forward** list in `docs/plan.md` was checked against the code and tests on this branch and given one class. A bullet that held two issues was split, so ids such as 13.05a and 13.05b are parts of one old bullet.
 
 How to read the classes:
