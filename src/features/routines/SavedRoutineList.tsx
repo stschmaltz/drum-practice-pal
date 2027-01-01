@@ -40,7 +40,10 @@ export function SavedRoutineList(props: Props) {
     (plan) =>
       plan.id === deletion.plan?.id ||
       plan.name.toLowerCase().includes(query) ||
-      plan.steps.some((step) => step.label.toLowerCase().includes(query)),
+      plan.steps.some(
+        (step) =>
+          step.label.toLowerCase().includes(query) || step.cue.toLowerCase().includes(query),
+      ),
   );
   // Disambiguate against the full collection, even if the user has narrowed the list.
   const hints = routineHints(plans);
@@ -49,15 +52,17 @@ export function SavedRoutineList(props: Props) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className={sectionHeadingClass}>
           Saved routines{' '}
-          <span className="ml-1 text-sm font-medium text-ink-muted">{plans.length}</span>
+          <span className="ml-1 text-sm font-medium text-ink-muted">
+            {query ? visible.length + ' of ' + plans.length : plans.length}
+          </span>
         </h2>
         {(plans.length >= 6 || search) && (
           <input
             type="search"
             aria-label="Search routines"
-            placeholder="Search routines or exercises"
+            placeholder="Find a routine or exercise"
             autoComplete="off"
-            className={`${inputClass} w-full sm:w-64`}
+            className={`${inputClass} w-full sm:w-72`}
             disabled={!!deletion.plan}
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
@@ -80,7 +85,13 @@ export function SavedRoutineList(props: Props) {
       ) : (
         <ul className={`${cardClass} divide-y divide-line px-3 sm:px-4`}>
           {visible.map((plan) => (
-            <SavedRoutineRow key={plan.id} {...props} plan={plan} hint={hints.get(plan.id)} />
+            <SavedRoutineRow
+              key={plan.id}
+              {...props}
+              plan={plan}
+              hint={hints.get(plan.id)}
+              revealMatch={visible.length === 1 && !plan.name.toLowerCase().includes(query)}
+            />
           ))}
         </ul>
       )}
@@ -91,6 +102,7 @@ export function SavedRoutineList(props: Props) {
 function SavedRoutineRow({
   plan,
   hint,
+  revealMatch,
   writable,
   hasDraft,
   canStart,
@@ -98,8 +110,11 @@ function SavedRoutineRow({
   onEdit,
   onDuplicate,
   deletion,
-}: Props & { plan: SavedRoutine; hint?: string }) {
-  const [expanded, setExpanded] = useState(false);
+}: Props & { plan: SavedRoutine; hint?: string; revealMatch: boolean }) {
+  // With a single exercise match, put the matching instruction and Start in reach.
+  // The drummer can still close the outline or keep a manually opened one.
+  const [choice, setChoice] = useState<{ revealMatch: boolean; open: boolean } | null>(null);
+  const expanded = choice?.revealMatch === revealMatch ? choice.open : revealMatch;
   const description = hint ? `routine-detail-${plan.id}` : undefined;
   const unavailable = plan.steps.filter(stepUnavailable).length;
   const summary = `routine-summary-${plan.id}`;
@@ -131,9 +146,9 @@ function SavedRoutineRow({
           aria-label={`Steps in ${plan.name}`}
           aria-expanded={expanded}
           aria-describedby={description}
-          onClick={() => setExpanded(!expanded)}
+          onClick={() => setChoice({ revealMatch, open: !expanded })}
         >
-          <span id={summary} className="text-left">
+          <span id={summary} className="text-left text-balance">
             {planSummary(plan.steps)}
             {unavailable > 0 && <span className="text-ink-soft"> · {unavailable} unavailable</span>}
           </span>
@@ -213,6 +228,8 @@ function Outline({
 }) {
   const outline = useRef<HTMLOListElement>(null);
   useLayoutEffect(() => {
+    // A unique match opens while the player is typing. Keep the search field in view.
+    if (document.activeElement?.matches('input[type="search"]')) return;
     const first = outline.current?.firstElementChild;
     if (!first) return;
     const tabs = document.querySelector('[data-bottom-tabs]')?.getBoundingClientRect();

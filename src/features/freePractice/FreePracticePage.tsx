@@ -33,25 +33,19 @@ export function FreePracticePage() {
   return <AccountPractice key={user.id} />;
 }
 
+function reviewTarget(state: unknown) {
+  if (!state || typeof state !== 'object' || !('reviewPractice' in state)) return;
+  if (typeof state.reviewPractice !== 'string') return;
+  const setup = 'reviewSetup' in state ? state.reviewSetup : undefined;
+  return { id: state.reviewPractice, setup: typeof setup === 'string' ? setup : undefined };
+}
+
 function AccountPractice() {
   const settings = useSettings();
   const { state } = useLocation() as { state: unknown };
   const openRoutines =
     !!state && typeof state === 'object' && 'openRoutines' in state && state.openRoutines === true;
-  const [reviewPractice] = useState(() =>
-    state &&
-    typeof state === 'object' &&
-    'reviewPractice' in state &&
-    typeof state.reviewPractice === 'string'
-      ? {
-          id: state.reviewPractice,
-          setup:
-            'reviewSetup' in state && typeof state.reviewSetup === 'string'
-              ? state.reviewSetup
-              : undefined,
-        }
-      : undefined,
-  );
+  const [reviewPractice] = useState(() => reviewTarget(state));
   // Settings are waited for only before the player first opens. Opened offline on the
   // defaults, the settings read that starts on reconnect (pending, now fetching) must
   // not take the click off the page (checklist: a wait that comes back after the start).

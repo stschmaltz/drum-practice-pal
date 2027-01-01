@@ -26,17 +26,15 @@ test('review opens the chosen meter of an earlier named practice without startin
     beats_per_bar: 3,
     beat_unit: 4,
   };
-  const played = await admin
-    .from('free_sessions')
-    .insert([
-      earlier,
-      {
-        ...earlier,
-        started_at: new Date(Date.now() - 1800000).toISOString(),
-        beats_per_bar: 4,
-        bpm: 115,
-      },
-    ]);
+  const played = await admin.from('free_sessions').insert([
+    earlier,
+    {
+      ...earlier,
+      started_at: new Date(Date.now() - 1800000).toISOString(),
+      beats_per_bar: 4,
+      bpm: 115,
+    },
+  ]);
   if (played.error) throw played.error;
   await addFreeSession(user, { startedAt: new Date(), seconds: 120 });
   await signIn(page, user, '/stats');

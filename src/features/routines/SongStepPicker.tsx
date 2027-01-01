@@ -3,6 +3,7 @@ import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { buttonClass, focusRing, inputClass, quietButtonClass } from '@/components/styles';
 import { songFactsLabel, type Song } from '@/features/library/songForm';
 import { searchSongs, sortSongs } from '@/features/library/songList';
+import { FIRST_LISTEN_DRUM_NOTE } from '@/features/library/songMetadata';
 import { useSongs } from '@/features/library/useSongs';
 import { useLoops } from '@/features/loops/useLoops';
 import { ratioToPercent } from '@/features/player/speed';
@@ -163,7 +164,7 @@ function Sources({ song, onPick, required }: Pick<Props, 'onPick' | 'required'> 
           ))}
       </div>
       {required?.kind === 'first' && song.drum_track_index === null && (
-        <p>First listen needs a drum track.</p>
+        <p>{FIRST_LISTEN_DRUM_NOTE}</p>
       )}
       {required?.kind === 'loop' && loops.data?.length === 0 && (
         <p>This song has no saved loops.</p>

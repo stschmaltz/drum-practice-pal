@@ -266,30 +266,31 @@ function Duration({
 }) {
   const custom = minutes !== null && otherMinutes.includes(minutes);
   return (
-    <div className="flex flex-wrap gap-1">
-      {/* Leave room for four touch targets, Untimed and the track padding before wrapping. */}
-      <SegmentedControl
-        label="Duration"
-        options={quickDurations}
-        value={minutes ?? 0}
-        className="min-w-0 grow basis-[15.625rem] flex-wrap gap-0! sm:gap-1!"
-        optionClassName="min-w-touch flex-auto! px-0! text-xs! last:min-w-16 sm:text-sm!"
-        onChange={(value) => onChange(value || null)}
-      />
-      <select
-        aria-label="Other duration in minutes"
-        className={`${inputClass} px-1! text-xs! sm:text-sm! ${custom ? 'bg-selected! ring-2 ring-selected-line ring-inset' : ''}`}
-        value={custom ? minutes : ''}
-        onChange={(event) => {
-          const selected = Number(event.currentTarget.value);
-          if (otherMinutes.includes(selected)) onChange(selected);
-        }}
-      >
-        <option value="" disabled>
-          Other
-        </option>
-        {otherOptions}
-      </select>
+    <div className="@container">
+      <div className="grid grid-cols-[1fr_1fr_minmax(5rem,1fr)] items-center gap-1 rounded-control border border-line bg-canvas p-1 @[27rem]:grid-cols-[repeat(5,minmax(0,1fr))_6rem]">
+        <SegmentedControl
+          label="Duration"
+          options={quickDurations}
+          value={minutes ?? 0}
+          className="contents!"
+          optionClassName="min-w-touch px-0!"
+          onChange={(value) => onChange(value || null)}
+        />
+        <select
+          aria-label="Other duration in minutes"
+          className={`${inputClass} min-w-0 px-1! text-sm! @max-[17rem]:text-xs! ${custom ? 'bg-selected! ring-2 ring-selected-line ring-inset' : ''}`}
+          value={custom ? minutes : ''}
+          onChange={(event) => {
+            const selected = Number(event.currentTarget.value);
+            if (otherMinutes.includes(selected)) onChange(selected);
+          }}
+        >
+          <option value="" disabled>
+            Other
+          </option>
+          {otherOptions}
+        </select>
+      </div>
     </div>
   );
 }

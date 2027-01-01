@@ -48,7 +48,10 @@ export function PracticeChoices({
       ) : query.isLoading ? (
         <p>Loading practices…</p>
       ) : (
-        <p>No named practices available. You can leave this open.</p>
+        <p>
+          No named practices yet. Leave this open, or use New in Free practice to name an exercise
+          before matching it.
+        </p>
       )}
     </section>
   );

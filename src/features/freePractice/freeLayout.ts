@@ -41,5 +41,8 @@ export function metronomeLayout({ editing, hasRun }: { editing: boolean; hasRun:
   const desktop = hasRun
     ? 'xl:tall:grid xl:tall:flex-none xl:tall:grid-cols-2 xl:tall:gap-x-8 xl:tall:gap-y-4'
     : '';
-  return `flex flex-1 flex-col ${stackGapClass} short:flex-none short:grid-cols-2 short:gap-x-6 short:gap-y-0.5 ${landscape} ${desktop}`;
+  // On a tall stand the controls otherwise collect at the very bottom.
+  // Reserve only surplus height so the offline banner can still fit.
+  const stand = !editing && !hasRun ? 'md:pb-[clamp(0px,calc(100dvh-60rem),16rem)]' : '';
+  return `flex flex-1 flex-col ${stackGapClass} short:flex-none short:grid-cols-2 short:gap-x-6 short:gap-y-0.5 ${landscape} ${desktop} ${stand}`;
 }

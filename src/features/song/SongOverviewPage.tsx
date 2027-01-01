@@ -13,7 +13,7 @@ import {
   sectionHeadingClass,
 } from '@/components/styles';
 import { songFactsLabel, type Song } from '@/features/library/songForm';
-import { NO_DRUM_TRACK_NOTE } from '@/features/library/songMetadata';
+import { FIRST_LISTEN_DRUM_NOTE, NO_DRUM_TRACK_NOTE } from '@/features/library/songMetadata';
 import { ConfirmDeleteLoop } from '@/features/loops/ConfirmDeleteLoop';
 import {
   findFormOpener,
@@ -117,7 +117,7 @@ function SongOverview({ song }: { song: Song }) {
             {song.drum_track_index === null && (
               <span className="mt-1 flex items-start gap-2 text-sm text-warning">
                 <Icon name="alert" className="mt-0.5 size-4" />
-                {NO_DRUM_TRACK_NOTE}
+                {NO_DRUM_TRACK_NOTE} {FIRST_LISTEN_DRUM_NOTE}
               </span>
             )}
           </PageHeader>
@@ -163,9 +163,11 @@ function SongOverview({ song }: { song: Song }) {
               <Icon name="plus" />
               New loop
             </Link>
-            <Link to={firstListenPath(song.id)} className={ghostButtonAtEdgeClass}>
-              First listen
-            </Link>
+            {song.drum_track_index !== null && (
+              <Link to={firstListenPath(song.id)} className={ghostButtonAtEdgeClass}>
+                First listen
+              </Link>
+            )}
           </>
         }
       />

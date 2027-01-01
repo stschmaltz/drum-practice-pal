@@ -140,7 +140,9 @@ it('finds an exercise by its step name even if the routine name is unrelated', a
   expect(screen.getByRole('button', { name: 'Session 17' })).toHaveAccessibleDescription(
     '1 step · 5 min',
   );
-  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  expect(screen.getByRole('list', { name: 'Steps in Session 17' })).toHaveTextContent(
+    'Slow shuffle',
+  );
 });
 
 it('counts a retired backing with deleted targets and labels only the affected steps', async () => {
@@ -186,4 +188,31 @@ it('distinguishes the same exercise in two open outlines for identically named r
   );
   await user.click(buttons[1]!);
   expect(props.onStart).toHaveBeenCalledExactlyOnceWith(second, 0);
+});
+
+it('finds an unnamed exercise by the instruction the player wrote', async () => {
+  const { props, view, user } = setup();
+  const extra = session(17);
+  const step = { ...extra.steps[0]!, label: 'Just practising', cue: 'Accent every third note' };
+  view.rerender(<SavedRoutineList {...props} plans={[...month, { ...extra, steps: [step] }]} />);
+  const row = screen.getByRole('button', { name: 'Session 17' }).closest('li')!;
+  const scroll = vi.fn();
+  row.scrollIntoView = scroll;
+  // A long first instruction extends below the phone keyboard.
+  const bounds = vi
+    .spyOn(HTMLLIElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 0, 320, window.innerHeight + 100));
+  try {
+    await user.type(screen.getByRole('searchbox'), ' EVERY THIRD ');
+    expect(screen.getByRole('heading', { name: 'Saved routines 1 of 17' })).toBeVisible();
+    expect(screen.getByText(step.cue)).toBeVisible();
+    expect(scroll).not.toHaveBeenCalled();
+    const toggle = screen.getByRole('button', { name: 'Steps in Session 17' });
+    await user.click(toggle);
+    expect(screen.queryByText(step.cue)).toBeNull();
+    await user.click(toggle);
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' });
+  } finally {
+    bounds.mockRestore();
+  }
 });
