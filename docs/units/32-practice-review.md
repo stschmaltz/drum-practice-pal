@@ -48,3 +48,9 @@ Playwright with throwaway local Supabase accounts passed at 390×844, 820×1180 
 From Songs, Stats and Review take two taps. An existing loop or exercise opens paused on the intended item and Play makes four taps to sound. An empty account takes the same four through Free practice, even without a tab, recording or loop. An invalid range recovers. All time offers a period choice. The three optional questions keep judgement with the drummer. Compared with a phone timer, the review shows which exercise occupied the time and what speed held, then takes the drummer back to it. That makes practice visible and the next choice deliberate. The figures matched the recorded activity. They cannot establish mastery.
 
 No issues found. Shane's human check for Bet 16 is to use the review to choose one exercise to keep next month. Did it change the choice?
+
+## Readability
+
+- Separated grouping by practice, meter and backing from formatting exercise rows. The same name lookup now serves those rows and the missing-target check. Song aliases stay shared across source and loop rows.
+- Extracted the list of played targets in `ReviewPanel`. Named the preview opt-in `includeNames` so consent stays distinct from the underlying practice list. The account, period and clipboard boundaries are unchanged.
+- Verify with `npm run check` and the practice review and named practice browser specs at all three sizes.

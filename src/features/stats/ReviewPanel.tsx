@@ -69,36 +69,7 @@ export function PracticeReview({
               ))}
             </ul>
           </div>
-          {review.rows.length > 0 && (
-            <div>
-              <h3 className={sectionHeadingClass}>What you played</h3>
-              <p className="text-sm text-ink-muted">
-                {review.hasSpeeds &&
-                  'Speeds show the tempo used longest on the first and last practice days for each setup. '}
-                Song time can include part of a song.
-              </p>
-              <ul className="divide-y divide-line">
-                {review.rows.map(({ alias, name, details, to, practiceId }) => (
-                  <li key={alias + details} className="py-2 wrap-anywhere">
-                    {to ? (
-                      <Link
-                        className={linkClass}
-                        to={to}
-                        state={practiceId ? { reviewPractice: practiceId } : undefined}
-                      >
-                        {name || alias}
-                      </Link>
-                    ) : (
-                      alias
-                    )}
-                    <p className="text-sm text-ink-soft tabular-nums">
-                      {alias} · {details}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <PlayedTargets review={review} />
           <div>
             <h3 className={sectionHeadingClass}>For you to consider privately</h3>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-soft">
@@ -114,9 +85,43 @@ export function PracticeReview({
   );
 }
 
+function PlayedTargets({ review }: { review: Review }) {
+  if (review.rows.length === 0) return null;
+  return (
+    <div>
+      <h3 className={sectionHeadingClass}>What you played</h3>
+      <p className="text-sm text-ink-muted">
+        {review.hasSpeeds &&
+          'Speeds show the tempo used longest on the first and last practice days for each setup. '}
+        Song time can include part of a song.
+      </p>
+      <ul className="divide-y divide-line">
+        {review.rows.map(({ alias, name, details, to, practiceId }) => (
+          <li key={alias + details} className="py-2 wrap-anywhere">
+            {to ? (
+              <Link
+                className={linkClass}
+                to={to}
+                state={practiceId ? { reviewPractice: practiceId } : undefined}
+              >
+                {name || alias}
+              </Link>
+            ) : (
+              alias
+            )}
+            <p className="text-sm text-ink-soft tabular-nums">
+              {alias} · {details}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Preview({ review, notice }: { review: Review; notice?: string }) {
-  const [names, setNames] = useState(false);
-  const text = summaryText(review, names, notice);
+  const [includeNames, setIncludeNames] = useState(false);
+  const text = summaryText(review, includeNames, notice);
   return (
     <div className={cardClass + ' flex flex-col items-start gap-2 p-4'}>
       <h3 className={sectionHeadingClass}>Summary preview</h3>
@@ -125,8 +130,8 @@ function Preview({ review, notice }: { review: Review; notice?: string }) {
           <input
             className="size-5"
             type="checkbox"
-            checked={names}
-            onChange={(e) => setNames(e.target.checked)}
+            checked={includeNames}
+            onChange={(e) => setIncludeNames(e.target.checked)}
           />
           Include names and titles
         </label>
