@@ -2827,7 +2827,7 @@ describe('switching backing without replacing the player', () => {
     await play();
     seconds(12);
     await user.selectOptions(backing(), 'blues');
-    expect(bpm()).toHaveTextContent('60');
+    expect(bpm()).toHaveTextContent('180');
     expect(meterRadio('12/8')).toBeDisabled();
     seconds(25);
     await user.selectOptions(backing(), '');
@@ -2838,7 +2838,7 @@ describe('switching backing without replacing the player', () => {
     await waitFor(() => expect(logged()).toHaveLength(1));
     expect(logged()[0]).toMatchObject({
       groove: 'blues',
-      bpm: 60,
+      bpm: 180,
       beats_per_bar: 12,
       beat_unit: 8,
       last_click_bpm: 95,
@@ -2878,8 +2878,8 @@ describe('switching backing without replacing the player', () => {
   it('disables exactly the steps that cannot change a backing tempo', async () => {
     const { user } = await openPage();
     await user.selectOptions(backing(), 'blues');
-    for (let i = 0; i < 6; i++) await user.click(step('Slower by 5 BPM'));
-    expect(bpm()).toHaveTextContent('30');
+    for (let i = 0; i < 27; i++) await user.click(step('Slower by 5 BPM'));
+    expect(bpm()).toHaveTextContent('45');
     expect(step('Slower by 5 BPM')).toBeDisabled();
     expect(step('Slower by 1 BPM')).toBeDisabled();
     await user.click(step('Faster by 1 BPM'));
