@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
   buttonClass,
   quietButtonClass,
@@ -95,6 +95,16 @@ function copyOf(plan: SavedRoutine): SavedRoutine {
   };
 }
 
+// A lost response can leave a committed save. Retry the same draft with the original write ID.
+function writeFor(draft: SavedRoutine, previous: RoutineWrite | null): RoutineWrite {
+  const unchanged =
+    previous &&
+    previous.id === draft.id &&
+    previous.name === draft.name &&
+    JSON.stringify(previous.steps) === JSON.stringify(draft.steps);
+  return { ...draft, writeId: unchanged ? previous.writeId : randomUuid() };
+}
+
 export function RoutineLibrary({ routine, current }: Props & { current: Omit<RoutineStep, 'id'> }) {
   const {
     steps,
@@ -111,7 +121,6 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
   const [loading, setLoading] = useState(false);
   const online = useOnline();
   const writable = online && !!query.data;
-  const hints = routineHints(query.data ?? []);
   const locked = busy || loading;
   const saveField = useRef<HTMLInputElement>(null);
   const submit = useRef<HTMLDivElement>(null);
@@ -149,19 +158,7 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
       return;
     }
     setError('');
-    // Retry an unknown outcome with the same write ID, but never reuse it for a different payload.
-    const last = previousWrite.current;
-    const plan: RoutineWrite = {
-      ...editor,
-      steps,
-      writeId:
-        last &&
-        last.id === editor.id &&
-        last.name === editor.name &&
-        JSON.stringify(last.steps) === JSON.stringify(steps)
-          ? last.writeId
-          : randomUuid(),
-    };
+    const plan = writeFor({ ...editor, steps }, previousWrite.current);
     previousWrite.current = plan;
     write.mutate(
       { kind: 'save', plan },
@@ -313,100 +310,141 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
         saveControls={saveControls}
       />
       {!!query.data?.length && (
-        <section
-          aria-label="Saved routines"
-          className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}
-        >
-          <h2 className="font-semibold">Saved routines</h2>
-          {query.data.map((plan) => {
-            const hint = hints.get(plan.id);
-            const description = hint ? `routine-detail-${plan.id}` : undefined;
-            return (
-              <div
-                key={plan.id}
-                className="flex flex-wrap items-center gap-1 border-t border-line py-1"
-              >
-                <div data-plan={plan.id} tabIndex={-1} className={`${focusRing} mr-auto min-w-0`}>
-                  <button
-                    type="button"
-                    aria-describedby={description}
-                    disabled={saving || (online && query.isFetching)}
-                    className={`${buttonClass} text-left wrap-anywhere`}
-                    onClick={() => routine.startSaved(plan, 0)}
-                  >
-                    {plan.name}
-                  </button>
-                  <p className="text-ink-soft">{planSummary(plan.steps)}</p>
-                  {hint && (
-                    <p className="wrap-anywhere" id={description}>
-                      {hint}
-                    </p>
-                  )}
-                </div>
-                {deleting?.id === plan.id ? (
-                  <div role="group" aria-label="Confirm deletion" className="min-w-0 wrap-anywhere">
-                    <p>Delete {plan.name}? Your music and practice history stay.</p>
-                    {hint && <p>{hint}</p>}
-                    <button
-                      type="button"
-                      aria-describedby={description}
-                      className={dangerButtonClass}
-                      disabled={!writable}
-                      onClick={() => remove(deleting)}
-                    >
-                      Delete routine
-                    </button>
-                    <button
-                      type="button"
-                      ref={cancel}
-                      className={buttonClass}
-                      onClick={() => {
-                        confirmDelete(null);
-                        focusPlan(plan.id);
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={!writable}
-                      aria-describedby={description}
-                      className={quietButtonClass}
-                      onClick={() => load(plan)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!writable}
-                      aria-describedby={description}
-                      className={quietButtonClass}
-                      onClick={() => load(copyOf(plan))}
-                    >
-                      Duplicate
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!writable}
-                      aria-describedby={description}
-                      className={quietButtonClass}
-                      onClick={() => {
-                        confirmDelete(plan);
-                        focusWhenReady(() => cancel.current);
-                      }}
-                    >
-                      Delete
-                    </button>
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </section>
+        <SavedRoutineList
+          plans={query.data}
+          writable={writable}
+          startDisabled={saving || (online && query.isFetching)}
+          onStart={(plan) => routine.startSaved(plan, 0)}
+          load={load}
+          deletion={{
+            plan: deleting,
+            cancelRef: cancel,
+            request(plan) {
+              confirmDelete(plan);
+              focusWhenReady(() => cancel.current);
+            },
+            cancel(planId) {
+              confirmDelete(null);
+              focusPlan(planId);
+            },
+            remove,
+          }}
+        />
       )}
     </fieldset>
+  );
+}
+
+interface SavedRoutineListProps {
+  plans: readonly SavedRoutine[];
+  writable: boolean;
+  startDisabled: boolean;
+  onStart: (plan: SavedRoutine) => void;
+  load: (plan: SavedRoutine) => void;
+  deletion: {
+    // Keep the revision the user chose even if a refetch replaces the displayed row.
+    plan: SavedRoutine | null;
+    cancelRef: RefObject<HTMLButtonElement | null>;
+    request: (plan: SavedRoutine) => void;
+    cancel: (planId: string) => void;
+    remove: (plan: SavedRoutine) => void;
+  };
+}
+
+function SavedRoutineList({
+  plans,
+  writable,
+  startDisabled,
+  onStart,
+  load,
+  deletion,
+}: SavedRoutineListProps) {
+  const hints = routineHints(plans);
+  const deleting = deletion.plan;
+  return (
+    <section aria-label="Saved routines" className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}>
+      <h2 className="font-semibold">Saved routines</h2>
+      {plans.map((plan) => {
+        const hint = hints.get(plan.id);
+        const description = hint ? `routine-detail-${plan.id}` : undefined;
+        return (
+          <div
+            key={plan.id}
+            className="flex flex-wrap items-center gap-1 border-t border-line py-1"
+          >
+            <div data-plan={plan.id} tabIndex={-1} className={`${focusRing} mr-auto min-w-0`}>
+              <button
+                type="button"
+                aria-describedby={description}
+                disabled={startDisabled}
+                className={`${buttonClass} text-left wrap-anywhere`}
+                onClick={() => onStart(plan)}
+              >
+                {plan.name}
+              </button>
+              <p className="text-ink-soft">{planSummary(plan.steps)}</p>
+              {hint && (
+                <p className="wrap-anywhere" id={description}>
+                  {hint}
+                </p>
+              )}
+            </div>
+            {deleting?.id === plan.id ? (
+              <div role="group" aria-label="Confirm deletion" className="min-w-0 wrap-anywhere">
+                <p>Delete {plan.name}? Your music and practice history stay.</p>
+                {hint && <p>{hint}</p>}
+                <button
+                  type="button"
+                  aria-describedby={description}
+                  className={dangerButtonClass}
+                  disabled={!writable}
+                  onClick={() => deletion.remove(deleting)}
+                >
+                  Delete routine
+                </button>
+                <button
+                  type="button"
+                  ref={deletion.cancelRef}
+                  className={buttonClass}
+                  onClick={() => deletion.cancel(plan.id)}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={!writable}
+                  aria-describedby={description}
+                  className={quietButtonClass}
+                  onClick={() => load(plan)}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  disabled={!writable}
+                  aria-describedby={description}
+                  className={quietButtonClass}
+                  onClick={() => load(copyOf(plan))}
+                >
+                  Duplicate
+                </button>
+                <button
+                  type="button"
+                  disabled={!writable}
+                  aria-describedby={description}
+                  className={quietButtonClass}
+                  onClick={() => deletion.request(plan)}
+                >
+                  Delete
+                </button>
+              </>
+            )}
+          </div>
+        );
+      })}
+    </section>
   );
 }

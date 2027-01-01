@@ -69,3 +69,9 @@ The phone regression first failed on the original list. Two identically named pl
 ## QA recheck
 
 **PASS.** On phone, tablet and desktop I saved two Daily warm-ups of equal length with different first cues. After reloading, each cue was visible beside its own plan and in the corresponding confirmation. I cancelled deletion of one, deleted the other, then opened the remaining plan. Its original cue appeared paused and no time was recorded. See [phone](29-shots/phone-distinct.png), [tablet](29-shots/tablet-distinct.png) and [desktop](29-shots/desktop-distinct.png). The minor issue is resolved. The kit check remains open.
+
+## Readability
+
+Extracted the saved list from the draft editor in `RoutineLibrary.tsx`. The editor still owns the confirmation and the revision selected for deletion. `writeFor` keeps the unchanged-draft retry rule together. In `savedRoutine.ts`, possible hints now travel with their plan IDs when names repeat.
+
+The shared QA baseline and the post-refactor run each passed `npm run check` with 8,636 tests and two skips. All 24 saved-routine browser cases passed before and after across phone, tablet and desktop. No behavior change intended.

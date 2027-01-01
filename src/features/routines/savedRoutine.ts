@@ -51,26 +51,30 @@ export function routineHints(plans: readonly SavedRoutine[]) {
   }
   const hints = new Map<string, string>();
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const counts = new Map<string, number>();
-    const options = group.map((plan) =>
-      plan.steps.map((step, index) => {
-        const text = [`Step ${index + 1}`, step.label, step.cue.trim()].filter(Boolean).join(' · ');
-        counts.set(text, (counts.get(text) ?? 0) + 1);
-        return text;
-      }),
-    );
-    group.forEach((plan, index) => {
-      const descriptions = options[index] ?? [];
-      const unique = descriptions.find((text) => counts.get(text) === 1);
-      hints.set(
-        plan.id,
-        unique ??
-          [`Routine ${index + 1} of ${group.length}`, descriptions[0]].filter(Boolean).join(' · '),
-      );
-    });
+    if (group.length > 1) addDistinctHints(group, hints);
   }
   return hints;
+}
+
+function addDistinctHints(group: SavedRoutine[], hints: Map<string, string>) {
+  const counts = new Map<string, number>();
+  const candidates = group.map((plan) => ({
+    id: plan.id,
+    descriptions: plan.steps.map((step, index) => {
+      const text = [`Step ${index + 1}`, step.label, step.cue.trim()].filter(Boolean).join(' · ');
+      counts.set(text, (counts.get(text) ?? 0) + 1);
+      return text;
+    }),
+  }));
+
+  candidates.forEach(({ id, descriptions }, index) => {
+    const unique = descriptions.find((text) => counts.get(text) === 1);
+    hints.set(
+      id,
+      unique ??
+        [`Routine ${index + 1} of ${group.length}`, descriptions[0]].filter(Boolean).join(' · '),
+    );
+  });
 }
 
 export function resumeIndex(plan: SavedRoutine, position: RoutinePosition) {
