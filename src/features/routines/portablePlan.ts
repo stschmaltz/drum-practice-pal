@@ -1,3 +1,4 @@
+import { isPortableText as plain } from '@/lib/portableText';
 import { offeredMeter } from '@/features/freePractice/clickScore';
 import { isRecordingSource, type RecordingSource } from '@/features/recordings/songLinks';
 import { FREE_BPM_MAX, FREE_BPM_MIN, isValidBarRange } from '@/lib/schema';
@@ -54,24 +55,6 @@ function whole(value: unknown, min: number, max: number): value is number {
 }
 
 // Labels and instructions are user text too. Never silently truncate or rewrite a coach's cue.
-const privateText = [
-  /[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/i,
-  /\/\/|\b(?:www|youtube|youtu|spotify)\.|\b(?:https?|ftp|data|javascript|mailto|spotify|blob):/i,
-  /\S+@\S+\.\S+/,
-  /\b(?:access_token|refresh_token|token|api_key)\s*=\s*\S+|\bBearer\s+\S+/i,
-  /\beyJ[\w-]+\.[\w-]+\.[\w-]+|\b(?:sb_secret_|sb_publishable_|sk-)\S+/i,
-];
-
-function plain(value: unknown, max: number, allowEmpty = false): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length <= max &&
-    (allowEmpty || !!value.trim()) &&
-    !/[\p{Cs}\p{Cc}]/u.test(value.replace(/[\r\n\t]/g, ' ')) &&
-    !privateText.some((pattern) => pattern.test(value))
-  );
-}
-
 function key(value: unknown): value is string {
   return plain(value, 64) && /^[a-z][a-z0-9_-]*$/i.test(value);
 }

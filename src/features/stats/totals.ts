@@ -43,6 +43,7 @@ export type FreeStatsSession = Pick<
   | 'beats_per_bar'
   | 'beat_unit'
   | 'practice_id'
+  | 'groove'
 >;
 
 /**

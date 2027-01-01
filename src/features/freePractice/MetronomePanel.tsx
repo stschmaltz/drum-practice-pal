@@ -56,7 +56,13 @@ import { useIdleStop } from './useIdleStop';
  * A late session read may choose the initial setup only until a press claims it.
  * From then on the same setting drives the controls, player and tracker.
  */
-export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptions }) {
+export function MetronomePanel({
+  initialOptions,
+  reviewPractice,
+}: {
+  initialOptions: PlayerOptions;
+  reviewPractice?: string;
+}) {
   const sessions = useAllSessions();
   const practices = useFreePractices();
   const queued = useQueuedPractices();
@@ -66,7 +72,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   const rows = practiceRows(sessions.data, carried ? queued.concat(carried) : queued);
   const list = recentPractices(practices.data ?? [], rows);
   const [selection, setSelection] = useState<{ id: string | null; naming: boolean } | null>(null);
-  const selectedId = selection ? selection.id : rows[0]?.practice_id;
+  const selectedId = selection ? selection.id : (reviewPractice ?? rows[0]?.practice_id);
   const active = list.find((p) => p.id === selectedId) ?? null;
   const history = active ? rows.filter((row) => row.practice_id === active.id) : [];
   const support = useGroovesReady();

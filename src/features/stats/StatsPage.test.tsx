@@ -136,6 +136,34 @@ const progressRows = () =>
 beforeEach(resetFakeSupabase);
 
 describe('StatsPage', () => {
+  it('copies only the inspected preview and selects it on denial', async () => {
+    serve();
+    const { user } = await openStats();
+    const write = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValueOnce(new Error('denied'))
+      .mockResolvedValue(undefined);
+    try {
+      await user.click(screen.getByRole('button', { name: 'Review' }));
+      const field = () =>
+        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary to copy' });
+      expect(field().value).toContain('Loop 1 · Song 1 · 15 min · 80% → 70%');
+      expect(field().value).not.toContain('Groove');
+      expect(write).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Copy summary' }));
+      expect(write).toHaveBeenCalledWith(field().value);
+      expect(field().selectionEnd).toBe(field().value.length);
+      expect(field().selectionStart).toBe(0);
+      await user.click(screen.getByLabelText('Include names and titles'));
+      expect(field().value).toContain('Groove 120 · Groove');
+      await user.click(screen.getByRole('button', { name: 'Copy summary' }));
+      expect(write).toHaveBeenLastCalledWith(field().value);
+      expect(await screen.findByText('Summary copied.')).toBeVisible();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it('sums the week, then the month and all time, keeping the choice in the URL', async () => {
     serve();
     const { choosePeriod } = await openStats();

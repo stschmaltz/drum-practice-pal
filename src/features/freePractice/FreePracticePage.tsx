@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router';
 import { useState } from 'react';
 import { Icon } from '@/components/icons';
 import { LoadingLine } from '@/components/StatusMessages';
@@ -34,6 +35,15 @@ export function FreePracticePage() {
 
 function AccountPractice() {
   const settings = useSettings();
+  const { state } = useLocation() as { state: unknown };
+  const [reviewPractice] = useState(() =>
+    state &&
+    typeof state === 'object' &&
+    'reviewPractice' in state &&
+    typeof state.reviewPractice === 'string'
+      ? state.reviewPractice
+      : undefined,
+  );
   // Settings are waited for only before the player first opens. Opened offline on the
   // defaults, the settings read that starts on reconnect (pending, now fetching) must
   // not take the click off the page (checklist: a wait that comes back after the start).
@@ -60,6 +70,7 @@ function AccountPractice() {
             </p>
           )}
           <MetronomePanel
+            reviewPractice={reviewPractice}
             initialOptions={
               settings.data ? playerOptionsFromSettings(settings.data) : DEFAULT_PLAYER_OPTIONS
             }

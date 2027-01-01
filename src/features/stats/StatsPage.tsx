@@ -4,7 +4,7 @@ import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { PageHeader } from '@/components/PageHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { EmptyState, LoadingLine } from '@/components/StatusMessages';
-import { linkClass, sectionHeadingClass } from '@/components/styles';
+import { buttonClass, linkClass, sectionHeadingClass } from '@/components/styles';
 import { useFreePractices } from '@/features/freePractice/useFreePractices';
 import { usePracticeLoops } from '@/features/loops/useLoops';
 import { AddedByYou } from '@/features/outside/AddedByYou';
@@ -15,6 +15,7 @@ import { findAddPractice } from '@/features/outside/outsideFocus';
 import { DAY_SPEED_NOTE } from '@/features/practice/sessions';
 import { useAllSessions } from '@/features/practice/useSessions';
 import { useWeekStart } from '@/features/settings/useWeekStart';
+import { useSignedInUser } from '@/lib/auth';
 import { failureCopy } from '@/lib/errorCopy';
 import { waitsForNetwork } from '@/lib/network';
 import { FREE_PRACTICE_PATH, SONGS_PATH } from '@/lib/routes';
@@ -31,6 +32,7 @@ import { PracticeHeatmap } from './PracticeHeatmap';
 import { PracticeTempoList } from './PracticeTempoList';
 import { hasRecords } from './records';
 import { RecordsList } from './RecordsList';
+import { PracticeReview } from './ReviewPanel';
 import { isOutsidePractice } from './sessionDay';
 import { SongTimeBars } from './SongTimeBars';
 import type { StatsData } from './statsData';
@@ -59,6 +61,19 @@ const RANGE_PARAM = 'range';
  */
 export function StatsPage() {
   const sessions = useAllSessions();
+  const { id } = useSignedInUser();
+  const [reviewFor, setReviewFor] = useState<string | null>(null);
+  const [range, setRange] = useStatsRange();
+  const hasNamedTime = !!sessions.data?.some((s) => s.kind === 'free' && s.practice_id);
+  const practices = useFreePractices(hasNamedTime);
+  const period = (
+    <SegmentedControl
+      label="Period"
+      options={STATS_RANGES.map((value) => ({ value, label: STATS_RANGE_LABELS[value] }))}
+      value={range}
+      onChange={setRange}
+    />
+  );
   const loops = usePracticeLoops();
   // Undefined while the settings are first read: the page waits, so no week is counted from
   // Monday and then counted again.
@@ -90,6 +105,8 @@ export function StatsPage() {
       />
     );
 
+  const reviewing = reviewFor === id;
+  const ready = sessions.data && loops.data && weekStartsOn !== undefined && !addForm;
   let body: ReactNode;
   if (waitsForNetwork(sessions) || waitsForNetwork(loops)) {
     body = (
@@ -114,6 +131,34 @@ export function StatsPage() {
     );
   } else if (!sessions.data || !loops.data || weekStartsOn === undefined) {
     body = <LoadingLine>Loading your stats…</LoadingLine>;
+  } else if (reviewing) {
+    body = (
+      <section aria-label="Practice review" className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className={sectionHeadingClass}>Practice review</h2>
+          {period}
+        </div>
+        {range === 'all' ? (
+          <p>Choose Week or Month to review your practice.</p>
+        ) : (
+          <PracticeReview
+            key={id + range}
+            userId={id}
+            data={{ sessions: sessions.data, loops: loops.data }}
+            names={practices.data ?? []}
+            range={range}
+            now={now}
+            incomplete={
+              sessions.isError ||
+              loops.isError ||
+              sessions.isFetching ||
+              loops.isFetching ||
+              (hasNamedTime && (!practices.data || practices.isError || practices.isFetching))
+            }
+          />
+        )}
+      </section>
+    );
   } else if (!hasPracticeHistory(sessions.data, loops.data)) {
     // 16 QA issue 5: not four zeros, empty charts and ten locked badges. Practice added by
     // hand needs no song, so a new user's streak can start here (Unit 22).
@@ -144,6 +189,10 @@ export function StatsPage() {
   } else {
     body = (
       <Stats
+        range={range}
+        period={period}
+        practices={practices}
+        hasNamedTime={hasNamedTime}
         sessions={sessions.data}
         loops={loops.data}
         now={now}
@@ -156,7 +205,19 @@ export function StatsPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title="Stats" />
+      <div className="flex items-center justify-between gap-2">
+        <PageHeader title="Stats" />
+        {ready && (
+          <button
+            type="button"
+            className={buttonClass}
+            aria-expanded={reviewing}
+            onClick={() => setReviewFor(reviewing ? null : id)}
+          >
+            {reviewing ? 'Close review' : 'Review'}
+          </button>
+        )}
+      </div>
       {body}
     </div>
   );
@@ -197,6 +258,10 @@ interface Adder {
 
 /** The page once both lists are in and there is practice to show: its sections, top to bottom. */
 function Stats({
+  range,
+  period,
+  practices,
+  hasNamedTime,
   sessions,
   loops,
   now,
@@ -204,15 +269,17 @@ function Stats({
   adder,
   addPracticeForm,
 }: StatsData & {
+  range: StatsRange;
+  period: ReactNode;
+  practices: ReturnType<typeof useFreePractices>;
+  hasNamedTime: boolean;
   now: Date;
   weekStartsOn: WeekStartDay;
   adder: Adder;
   addPracticeForm: ReactNode;
 }) {
-  const [range, setRange] = useStatsRange();
   const heatmapWeeks = practiceHeatmap(sessions, now, weekStartsOn);
-  const hasNamedTime = sessions.some((session) => session.kind === 'free' && session.practice_id);
-  const practices = useFreePractices(hasNamedTime);
+
   const names = practices.data ?? [];
 
   return (
@@ -223,12 +290,7 @@ function Stats({
             {STATS_RANGE_HEADINGS[range]}
           </h2>
           <div className="flex flex-wrap items-start gap-3">
-            <SegmentedControl
-              label="Period"
-              options={STATS_RANGES.map((value) => ({ value, label: STATS_RANGE_LABELS[value] }))}
-              value={range}
-              onChange={setRange}
-            />
+            {period}
             {adder.form === null && <AddPracticeButton onOpen={adder.open} />}
           </div>
         </div>
