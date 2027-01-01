@@ -114,7 +114,9 @@ begin
       return current_plan.revision;
     end if;
     if not found or current_plan.revision <> p_revision or current_plan.write_id = p_write_id then
-      raise serialization_failure using message = 'Routine changed';
+      -- PostgREST answers 409. Never raise 40001 here: PostgREST before 16 takes
+      -- it as transient and retries the transaction without end.
+      raise sqlstate 'PT409' using message = 'Routine changed';
     end if;
     update public.routines set name = p_name, revision = revision + 1,
       write_id = p_write_id, updated_at = clock_timestamp()
