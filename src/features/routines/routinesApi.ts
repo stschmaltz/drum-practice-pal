@@ -1,4 +1,5 @@
 import { fetchAllPages, uniqueById } from '@/lib/fetchAllPages';
+import { PG } from '@/lib/postgresCodes';
 import { supabase } from '@/lib/supabase';
 import { unwrap } from '@/lib/supabaseResult';
 import {
@@ -46,8 +47,22 @@ export async function fetchRoutines(userId: string): Promise<SavedRoutine[] | nu
   }
 }
 
+function codeOf(error: unknown) {
+  return error && typeof error === 'object' && 'code' in error ? error.code : null;
+}
+
+/** What `save_routine` raises when the plan is no longer at the revision that was edited. */
+const STALE_REVISION = 'PT409';
+
+/** 40001 is what a local database migrated before PT409 still raises. */
 export function isConflict(error: unknown) {
-  return !!error && typeof error === 'object' && 'code' in error && error.code === '40001';
+  const code = codeOf(error);
+  return code === STALE_REVISION || code === '40001';
+}
+
+/** The save named a song, loop, recording or practice that has since gone or changed. */
+export function isTargetGone(error: unknown) {
+  return codeOf(error) === PG.FOREIGN_KEY_VIOLATION;
 }
 
 export async function saveRoutine(userId: string, write: RoutineWrite): Promise<SavedRoutine> {
@@ -79,5 +94,5 @@ export async function deleteRoutine(userId: string, plan: RoutineIdentity) {
       .select('id'),
     'deleted routine',
   );
-  if (!removed.length) throw Object.assign(new Error('Routine changed'), { code: '40001' });
+  if (!removed.length) throw Object.assign(new Error('Routine changed'), { code: STALE_REVISION });
 }

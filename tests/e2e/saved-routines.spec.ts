@@ -604,3 +604,48 @@ for (const kind of ['save', 'delete'] as const) {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 }
+
+test('a cached plan still resumes and starts when its refresh fails', async ({ page, user }) => {
+  await openFreePractice(page, user);
+  await savePair(page, 'Morning');
+  await savedButton(page, 'Morning').click();
+  await press(page, 'Next');
+  await pausedAt(page, 'Accent every fourth stroke');
+  await persistedCacheHolds(page, 'Accent every fourth stroke');
+  let failed = 0;
+  await page.route('**/rest/v1/routines?*', async (route) => {
+    failed += 1;
+    await route.abort('connectionfailed');
+  });
+  await page.reload();
+  await press(page, 'Resume');
+  await pausedAt(page, 'Accent every fourth stroke');
+  expect(failed).toBeGreaterThan(0);
+  await press(page, 'End');
+  await press(page, 'Routines');
+  await savedButton(page, 'Morning').click();
+  await pausedAt(page, 'Play even doubles');
+  expect(await freeSessionsOf(user)).toEqual([]);
+});
+
+test('saving a draft whose practice was deleted elsewhere says to remove that step', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  const made = await admin
+    .from('free_practices')
+    .insert({ id: crypto.randomUUID(), user_id: user.id, name: 'Doubles' });
+  if (made.error) throw made.error;
+  await page.reload();
+  await page.getByRole('button', { name: 'Doubles', exact: true }).click();
+  await savePair(page, 'Hands');
+  await savedButton(page, 'Edit').click();
+  await cues(page).first().fill('Softer');
+  const gone = await admin.from('free_practices').delete().eq('user_id', user.id).select('id');
+  if (gone.error) throw gone.error;
+  expect(gone.data).toHaveLength(1);
+  await press(page, 'Save routine');
+  await expect(page.getByRole('alert')).toContainText('was deleted or changed');
+  await expect(cues(page).first()).toHaveValue('Softer');
+});

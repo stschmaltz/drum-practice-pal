@@ -52,7 +52,8 @@ export function ResumeRoutine({ routine }: Props) {
     }
   }, [online, id, position, query.data, query.isError, checking, saved, forgetPosition]);
   if (!position || checking) return null;
-  if (online && query.isError)
+  // A failed refresh leaves the plan already on this device playable, as offline.
+  if (online && query.isError && !saved)
     return (
       <LoadErrorAlert compact onRetry={() => void query.refetch()}>
         Couldn’t check the saved routine.
@@ -297,7 +298,9 @@ export function RoutineLibrary({ routine, current }: Props & { current: Omit<Rou
             <ErrorAlert>
               {failure.conflict
                 ? `“${failure.name}” changed. Check the updated list before trying to ${failure.kind} it again.`
-                : `Couldn’t confirm the ${failure.kind === 'save' ? 'save' : 'deletion'} of “${failure.name}”. Check the list before trying again.`}
+                : failure.targetGone
+                  ? `“${failure.name}” wasn’t saved. A song, loop, recording or practice in it was deleted or changed. Remove that step and save again.`
+                  : `Couldn’t confirm the ${failure.kind === 'save' ? 'save' : 'deletion'} of “${failure.name}”. Check the list before trying again.`}
             </ErrorAlert>
             <button
               type="button"
