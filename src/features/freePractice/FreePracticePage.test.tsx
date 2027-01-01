@@ -1,4 +1,4 @@
-import { act, render, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import { AuthContext } from '@/lib/auth';
@@ -27,11 +27,13 @@ import {
   signedInAs,
   wrapperFor,
 } from '@/test/render';
+import { stepToRow } from '@/features/routines/savedRoutine';
 import { clickSectionOf, clickSections, type FreeMeter } from './clickScore';
 import { GROOVES } from './grooves/catalogue';
 import { grooveRange } from './backing';
 import { clickScoreBytes } from './clickScoreFile';
 import { practiceKeys } from './freePractices';
+import { FRESH_READ_WAIT_MS } from '@/features/song/useGaveUpWaiting';
 import { FreePracticePage } from './FreePracticePage';
 import { SILENT_UNCOUNTED_COPY, todayLine } from './freeSetting';
 import { IDLE_PAUSED_COPY } from './idleStop';
@@ -315,12 +317,10 @@ describe('FreePracticePage', () => {
 
   it('has the way to the drills (Unit 33)', async () => {
     await openPage();
-    // One in the row of things to do and one beside the beat; each window shows one of them.
-    const links = screen.getAllByRole('link', { name: 'Drills' });
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(
-      links.map(() => '/practice/drills'),
+    expect(screen.getByRole('link', { name: 'Drills' })).toHaveAttribute(
+      'href',
+      '/practice/drills',
     );
-    expect(links).toHaveLength(2);
   });
 
   it('plays the click score through the song screens’ player: its section looped, never drawn whole', async () => {
@@ -3184,6 +3184,10 @@ describe('switching backing without replacing the player', () => {
 
 describe('Timed routines', () => {
   const show = (name: string) => fireEvent.click(step(name));
+  function startRiff() {
+    show('Routines');
+    show('Try it: One riff, three feels');
+  }
   function addFive() {
     show('Routines');
     show('Add current');
@@ -3325,6 +3329,209 @@ describe('Timed routines', () => {
     expect(screen.getByRole('timer')).toHaveTextContent('5:00');
   });
 
+  /** Holds the first read of the named history. The rest of the page loads as usual. */
+  function holdHistory() {
+    const answered = queryResult.getMockImplementation()!;
+    let release: (answer: FakeResult) => void = () => {};
+    const held = new Promise<FakeResult>((resolve) => (release = resolve));
+    queryResult.mockImplementation((call: QueryCall) =>
+      call.table === 'free_sessions' && !opArgs(call, 'upsert') ? held : answered(call),
+    );
+    return release;
+  }
+  const doublesAt91 = freeRow({ practice_id: 'a', bpm: 91, beats_per_bar: 4, beat_unit: 4 });
+
+  it('waits for the named history with Play off, then opens at the last click without moving focus', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    const release = holdHistory();
+    const { engine, play } = await openPage();
+    await screen.findByRole('button', { name: 'Doubles' });
+    show('Doubles');
+    addFive();
+    show('Duplicate');
+    show('Start');
+    expect(screen.getByText('Finding your last tempo…')).toBeVisible();
+    expect(playButton()).toBeDisabled();
+    fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
+    await settle();
+    expect(engine.play).not.toHaveBeenCalled();
+    step('End').focus();
+    release(ok([doublesAt91]));
+    await waitFor(() => expect(playButton()).toBeEnabled());
+    expect(bpm()).toHaveTextContent('91');
+    expect(screen.getByText(/Last click/)).toBeVisible();
+    expect(step('End')).toHaveFocus();
+    await play();
+    expect(engine.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the exercises too when a saved routine starts on a device that has not read them', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }], free: [doublesAt91] });
+    const answered = queryResult.getMockImplementation()!;
+    let release: (answer: FakeResult) => void = () => {};
+    const held = new Promise<FakeResult>((resolve) => (release = resolve));
+    const saved = {
+      id: 'one',
+      practiceId: 'a',
+      label: 'Doubles',
+      grooveKey: null,
+      meter: { beatsPerBar: 4, beatUnit: 4 } as const,
+      suggestedBpm: 70,
+      minutes: 5,
+      cue: '',
+    };
+    const routines = ok([
+      { id: 'plan', name: 'Morning', revision: 1, routine_steps: [stepToRow(saved)] },
+    ]);
+    queryResult.mockImplementation(async (call: QueryCall) => {
+      if (call.table === 'free_practices') return held;
+      return call.table === 'routines' ? routines : answered(call);
+    });
+    await openPage();
+    show('Routines');
+    const morning = await screen.findByRole('button', { name: 'Morning' });
+    await waitFor(() => expect(morning).toBeEnabled());
+    fireEvent.click(morning);
+    expect(screen.getByText('Finding your last tempo…')).toBeVisible();
+    expect(screen.queryByText('This practice is unavailable.')).toBeNull();
+    expect(playButton()).toBeDisabled();
+    release(ok([{ id: 'a', name: 'Doubles' }]));
+    await waitFor(() => expect(playButton()).toBeEnabled());
+    expect(bpm()).toHaveTextContent('91');
+  });
+
+  it('goes by the suggestion once a hanging history read has had its time, and a late answer moves nothing', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    const release = holdHistory();
+    await openPage();
+    await screen.findByRole('button', { name: 'Doubles' });
+    show('Doubles');
+    addFive();
+    show('Duplicate');
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      now: T0,
+    });
+    show('Start');
+    expect(playButton()).toBeDisabled();
+    act(() => vi.advanceTimersByTime(FRESH_READ_WAIT_MS));
+    expect(playButton()).toBeEnabled();
+    expect(bpm()).toHaveTextContent('120');
+    // The wait is for the read, not for each step.
+    show('Next');
+    expect(playButton()).toBeEnabled();
+    release(ok([doublesAt91]));
+    await settle();
+    expect(bpm()).toHaveTextContent('120');
+    show('Previous');
+    expect(bpm()).toHaveTextContent('91');
+  });
+
+  it('keeps the suggestion when the history read fails', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    const release = holdHistory();
+    await openPage();
+    await screen.findByRole('button', { name: 'Doubles' });
+    show('Doubles');
+    addFive();
+    show('Start');
+    expect(playButton()).toBeDisabled();
+    release({ data: null, error: { message: 'refused', code: '42501' } });
+    await waitFor(() => expect(playButton()).toBeEnabled());
+    expect(bpm()).toHaveTextContent('120');
+    expect(screen.getByText(/Suggested/)).toBeVisible();
+  });
+
+  it('never waits for the history offline, nor for an unnamed click', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    holdHistory();
+    await openPage();
+    addFive();
+    show('Start');
+    expect(playButton()).toBeEnabled();
+    show('End');
+    cleanup();
+    engines.length = 0;
+
+    const queryClient = testQueryClient();
+    queryClient.setQueryData(practiceKeys.list(USER), [
+      { id: 'a', name: 'Doubles', last_practiced_at: null, created_at: '' },
+    ]);
+    act(() => onlineManager.setOnline(false));
+    await openPage({ queryClient });
+    show('Doubles');
+    addFive();
+    show('Start');
+    expect(playButton()).toBeEnabled();
+    expect(bpm()).toHaveTextContent('120');
+  });
+
+  it('keeps focus on Routines as the practice list arrives', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    const answered = queryResult.getMockImplementation()!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    queryResult.mockImplementation(async (call: QueryCall) => {
+      if (call.table === 'free_practices') await held;
+      return answered(call);
+    });
+    await openPage();
+    expect(screen.queryByRole('group', { name: 'Working on' })).not.toBeInTheDocument();
+    step('Routines').focus();
+    release();
+    await screen.findByRole('button', { name: 'Doubles' });
+    expect(step('Routines')).toHaveFocus();
+  });
+
+  it('puts the status lines after Play during a step, and keeps the same lines', async () => {
+    await openPage();
+    const status = screen.getByTestId('free-status');
+    const comesAfterPlay = () =>
+      !!(playButton().compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(comesAfterPlay()).toBe(false);
+    addFive();
+    show('Start');
+    expect(screen.getByTestId('free-status')).toBe(status);
+    expect(comesAfterPlay()).toBe(true);
+    show('End');
+    expect(screen.getByTestId('free-status')).toBe(status);
+    expect(comesAfterPlay()).toBe(false);
+  });
+
+  it.each([
+    ['Play, which the removal turns off', () => playButton()],
+    ['a tempo step, which it takes away', () => step('Faster by 5 BPM')],
+  ])('says a removed practice and hands on focus from %s', async (_, control) => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    const { queryClient } = await openPage();
+    await screen.findByRole('button', { name: 'Doubles' });
+    show('Doubles');
+    addFive();
+    show('Start');
+    const region = screen.getByTestId('step-recovery');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    control().focus();
+    act(() => queryClient.setQueryData(practiceKeys.list(USER), []));
+    await waitFor(() => expect(region).toHaveTextContent('This practice is unavailable.'));
+    expect(screen.getByTestId('step-recovery')).toBe(region);
+    expect(step('Use unnamed')).toHaveFocus();
+  });
+
+  it('leaves focus on a control a removed practice did not take away', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    const { queryClient } = await openPage();
+    await screen.findByRole('button', { name: 'Doubles' });
+    show('Doubles');
+    addFive();
+    show('Start');
+    step('End').focus();
+    act(() => queryClient.setQueryData(practiceKeys.list(USER), []));
+    await screen.findByText('This practice is unavailable.');
+    expect(step('End')).toHaveFocus();
+  });
+
   it('freezes at one second, lets the phrase finish, and keeps Repeat in one session', async () => {
     const { play, pause, seconds, engine } = await openPage();
     addFive();
@@ -3423,11 +3630,18 @@ describe('Timed routines', () => {
     expect(meterRadio('6/8')).toBeChecked();
   });
 
+  it('keeps the exercise with the routines, off the metronome', async () => {
+    await openPage();
+    expect(screen.queryByRole('button', { name: /One riff/ })).not.toBeInTheDocument();
+    startRiff();
+    expect(screen.getByText(/Kick on 1 and 3/)).toBeVisible();
+  });
+
   it('keeps a closed draft and records nothing for moving between feels', async () => {
     const { engine } = await openPage();
     addFive();
     show('Close');
-    show('One riff, three feels');
+    startRiff();
     fireEvent.change(screen.getByLabelText('Feel'), { target: { value: '3' } });
     expect(screen.getByText(/Lift the chorus/)).toBeVisible();
     asleep(60);
@@ -3445,7 +3659,7 @@ describe('Timed routines', () => {
 
   it('repeats a riff paused with the guide out and ignores the previous pass starting late', async () => {
     const { answer, seconds } = await openPage();
-    show('One riff, three feels');
+    startRiff();
     show('Faster by 5 BPM');
     show('Drums only');
     expect(step('Mute drums')).toHaveAttribute('aria-pressed', 'false');
@@ -3476,7 +3690,7 @@ describe('Timed routines', () => {
     await waitFor(() => expect(bpm()).toHaveTextContent('81'));
     await play();
     seconds(34);
-    show('One riff, three feels');
+    startRiff();
     answer(false);
     expect(bpm()).toHaveTextContent('96');
     expect(playButton()).toHaveTextContent('Play');
@@ -3499,14 +3713,14 @@ describe('Timed routines', () => {
 
   it('says whose drums the chart shows, since no feel has that part', async () => {
     await openPage();
-    show('One riff, three feels');
+    startRiff();
     expect(screen.getByText(/Kick on 1 and 3/)).toBeVisible();
     expect(screen.getByText('Chart: Funk in E’s own drums · 8 bars')).toBeVisible();
   });
 
   it('keeps keyboard focus on Feel after a selection', async () => {
     await openPage();
-    show('One riff, three feels');
+    startRiff();
     const picker = screen.getByLabelText('Feel');
     picker.focus();
     fireEvent.change(picker, { target: { value: '1' } });
@@ -3525,7 +3739,7 @@ describe('Timed routines', () => {
         call.table === 'free_sessions' ? pending : respond(call),
       );
       const { engine, queryClient } = await openPage();
-      show('One riff, three feels');
+      startRiff();
       expect(screen.getByText('Checking backing…')).toBeVisible();
       expect(playButton()).toBeDisabled();
       fireEvent.change(screen.getByLabelText('Feel'), { target: { value: '3' } });
@@ -3535,7 +3749,7 @@ describe('Timed routines', () => {
       await waitFor(() => expect(playButton()).toBeEnabled());
       await settle();
       expect(engine.play).not.toHaveBeenCalled();
-      if (choice === 'End') expect(step('One riff, three feels')).toBeVisible();
+      if (choice === 'End') expect(step('Routines')).toHaveFocus();
       else expect(screen.getByText(/Lift the chorus/)).toBeVisible();
       if (choice === 'Return') expect(bpm()).toHaveTextContent('96');
       else expect(screen.queryByRole('button', { name: 'Mute drums' })).not.toBeInTheDocument();
@@ -3546,7 +3760,7 @@ describe('Timed routines', () => {
     const { queryClient } = await openPage();
     queryClient.setQueryData(sessionKeys.grooves(USER), false);
     await settle();
-    show('One riff, three feels');
+    startRiff();
     expect(screen.getByText('This backing is unavailable.')).toBeVisible();
     expect(playButton()).toBeDisabled();
     show('Click only');

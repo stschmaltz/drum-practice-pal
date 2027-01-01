@@ -171,7 +171,7 @@ A unit runs through the stages its size needs, each agent starting cold and pick
 3. **QA** (Standard and Full): runs the app at phone, tablet and desktop sizes and tries to break it.
 4. **Review** (Standard and Full; by hand at Small): reviews the full branch diff at PR-reviewer level (ignored errors, pagination, partial failures, test teardown), fixes what it confirms and tidies as it goes. Only the January stack has a separate Readability stage between QA and Review.
 
-If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA checks those issues again before Review. For Units 24–32 leave the reviewed PR open with checks green. The usual merge step applies elsewhere.
+If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA checks those issues again before Review. For Units 24–32 and any follow-up stacked on them, leave the reviewed PR open with checks green until Shane says to merge the stack. The usual merge step applies elsewhere.
 
 **Repo conventions**
 
@@ -1432,11 +1432,11 @@ None yet.
 
 **Build brief.** Standard. Read AGENTS.md sections Free practice, Count-in, Visual design and Practice sessions and progress. Use the existing groove catalogue, routine steps and cue text. No alternate player or new session type.
 
-- In Free practice offer an optional “One riff, three feels” exercise. Start a disposable routine with one original eight-bar 4/4 backing around 90 BPM and muted guide drums. Keep the same bass and harmony throughout. Reuse a suitable Unit 25 groove if available. Include a short turnaround and a distinct cue back to one.
+- In Routines (moved from Free practice's first screen on 2027-01-01, see the follow-up to 24–32) offer an optional “One riff, three feels” exercise. Start a disposable routine with one original eight-bar 4/4 backing around 90 BPM and muted guide drums. Keep the same bass and harmony throughout. Reuse a suitable Unit 25 groove if available. Include a short turnaround and a distinct cue back to one.
 - Give each pass a short visible cue. Keep snare on 2 and 4. Try a rock kick on 1 and 3, a funk variation adding the & of 2 with a quiet snare on the a of 3, then a disco kick on all four beats with offbeat hat accents. On the return, choose a favourite and make the chorus lift without speeding up. Change only when ready.
 - Offer Save as a regular routine. Play cached copies offline. Editing a saved routine follows Unit 29. For a live rehearsal, let the guitarist stretch the phrase and signal the return. Leave the app stopped when playing away from it. Existing outside practice is available separately.
 
-**Walk-throughs.** From Songs, Free practice → One riff, three feels → Play (3). A returning drummer can repeat any pass or choose the return first. No songs and no network after installation? Use the bundled backing. No usable backing? Name the problem and offer Click only or another groove.
+**Walk-throughs.** From Songs, Free practice → Routines → Try it → Play (4). A returning drummer can repeat any pass or choose the return first. No songs and no network after installation? Use the bundled backing. No usable backing? Name the problem and offer Click only or another groove.
 
 **Acceptance**
 
@@ -1487,6 +1487,14 @@ None yet.
 Shane, 2027-01-01. Evaluate the shipped work as one practice session. Playing over managing decides the layout. Make routines reachable directly from Songs. Put resume and saved sessions ahead of editing, let players find a session by title, exercise or words from an instruction, see missing materials and start from a chosen step in the outline, keep a draft across saved runs, and make a long plan easy to preview and match. The current instruction, time, Play and next step must be legible together where space allows. Keep separate decisions to prepare a step and sound it. From the private review, let the drummer tap a whole row to return to that work or choose a routine. Preserve plain click, missing material, offline and honest time behaviour.
 
 On 2027-01-01 Shane asked that general-purpose features grow out of his needs. Test this flow with a prepared month and a homemade pad routine with a three-minute warm-up and an untimed exercise. The second player can save, find and start their own work without importing a plan, naming a practice or choosing a song. A player can still open Free practice and play immediately. A chart known to lack a drum track explains the limitation without offering First listen. A link from a named review row returns to its meter and backing, paused at the last matching tempo when available.
+
+**Judged as one product (Shane, 2027-01-01).** He asked whether the changes "made sense as feature changes to our product", not only for one month's plan, and chose to have the three most plan-shaped parts moved out of a new user's way. Nothing was removed:
+
+- Songs offers Routines only once the account has a saved routine ("Start a session or resume one"). It is drawn from the copy on the device, so it is there at once for someone who uses it. Until then the upload comes first, and the way to a first routine is Free practice → Routines. On a device that has never read the list, the entry arrives with that read and moves the page down once
+- “One riff, three feels” is a ready-made exercise inside Routines, first when there is nothing saved and after the drummer's own routines once there is. Free practice has one row above the metronome
+- “Import a plan file” says what it takes, and sits under the builder until there is a routine
+
+What the month should settle before more is built on it: bets 12 to 16 are guesses resting on one user. By the end of January, what has not been used is taken out or simplified.
 
 QA walks a 16-session, 80-step month at all three sizes, checks a return mid-plan and a missing item, compares the old screens and reports work left to the drummer. See [practice flow](units/practice-flow.md).
 

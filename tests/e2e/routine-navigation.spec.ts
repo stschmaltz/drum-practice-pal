@@ -8,7 +8,8 @@ test('Free practice switches out of Routines on the same route without resetting
 }) => {
   const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
   await signIn(page, user);
-  await page.getByRole('link', { name: /Start a session/ }).click();
+  await navLink(page, 'Free practice').click();
+  await press('Routines');
   const draft = page.getByLabel('Instruction (optional)');
   await press('Add current');
   await draft.fill('Leave room on beat four');

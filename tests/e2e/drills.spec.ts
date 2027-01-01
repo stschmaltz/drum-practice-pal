@@ -24,8 +24,6 @@ import {
 } from './drillsPage';
 import {
   bpm,
-  beatDisplay,
-  chooseMeter,
   metronome,
   ONE_WINDOW_SIZES,
   openFreePractice,
@@ -411,14 +409,13 @@ test('the list’s filter is in the address and is there again on the way back f
   ).toHaveAttribute('aria-current', 'page');
 });
 
-test('the way to the drills lies over nothing on the Free practice page, in every window and meter', async ({
+test('the way to the drills is in one row with Routines and New on the Free practice page, in every window', async ({
   page,
   user,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'phone', 'it sets every window itself');
   await openFreePractice(page, user);
   const link = metronome(page).getByRole('link', { name: 'Drills' });
-  await chooseMeter(page, '7/8');
   for (const [width, height] of [
     [390, 844],
     [820, 1180],
@@ -430,9 +427,10 @@ test('the way to the drills lies over nothing on the Free practice page, in ever
     const at = `${width} x ${height}`;
     const box = await boxOf(link, 'Drills');
     expect(box.height, at).toBeGreaterThanOrEqual(44);
-    const marks = await boxOf(beatDisplay(page).locator('ol'), 'the beat marks');
-    const tempo = await boxOf(page.getByRole('group', { name: 'Tempo' }), 'the tempo');
-    expect(overlaps(box, marks), `${at}: over the beat marks`).toBe(false);
-    expect(overlaps(box, tempo), `${at}: over the tempo`).toBe(false);
+    for (const name of ['Routines', 'Just practising', 'New']) {
+      const other = await boxOf(metronome(page).getByRole('button', { name, exact: true }), name);
+      expect(Math.abs(other.y - box.y), `${at}: ${name} on another row`).toBeLessThan(4);
+      expect(overlaps(box, other), `${at}: over ${name}`).toBe(false);
+    }
   }
 });

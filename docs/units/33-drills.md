@@ -94,7 +94,7 @@ From memory; I have not seen the sheet. All 40 names are the Percussive Arts Soc
 
 ### Run, and not run
 
-Run, Chromium only: my own scripts for all 95 drills at two sizes, the audio, eight odd windows and text sizes, unknown keys and groups, Back, fast next and previous, BPM at both ends and nonsense typed, Hear it twelve times mid-play (playback never stopped), keyboard only, a sessions read that never answers (the list comes in 2.6 s); `drills.spec.ts` (17 passed, 4 skipped by project), "drill" in `design.spec.ts` and `offline.spec.ts` (6 passed), `npm run check`, `tests/db/free-sessions.test.ts`. **Not run:** the whole e2e suite, a real phone, Safari, a page really hidden, tracker interleavings, Stats read against the database. Shots: `docs/units/33-shots/`; the two marked "tried" are the copy with bigger letters.
+Run, Chromium only: my own scripts for all 95 drills at two sizes, the audio, eight odd windows and text sizes, unknown keys and groups, Back, fast next and previous, BPM at both ends and nonsense typed, Hear it twelve times mid-play (playback never stopped), keyboard only, a sessions read that never answers (the list comes in 2.6 s); `drills.spec.ts` (17 passed, 4 skipped by project), "drill" in `design.spec.ts` and `offline.spec.ts` (6 passed), `npm run check`, `tests/db/free-sessions.test.ts`. **Not run:** the whole e2e suite, a real phone, Safari, a page really hidden, tracker interleavings, Stats read against the database.
 
 ### Questions for Shane
 
@@ -138,7 +138,7 @@ Units 24 to 32 (`practice-flow` at a213f41) merged in on 2027-01-01. Its last mi
 - **Whose sessions.** `practiceRows` leaves drills out, which covers the metronome's opening, names, backings, history and routine steps. Stats' totals and "Where the time went" count drills under Free practice as before. The private review has one more source, "Free practice on drills", so its sources add up; it names no drill and has no row for one.
 - **The column missing.** The stack's ladder of selects has one more rung, so a project without `drill` still reads names, endings and backings, and still offers backings. Writes off the drills don't name the column. A drill's session stays in the outbox and is tried again until the column is there.
 - **The presses.** The metronome's panel took the stack's page with this unit's `useClickControls`, which now knows a backing's tempo limits, M, and a routine's blocked step. The idle stop moved out to `useIdlePause`, because the tracker needs it before the routine exists.
-- **The way in.** "Drills" is a third button beside Routines and One riff where the window is at least 737 px tall, and lies beside the beat's number in a shorter one, where that row has no room. It adds no height anywhere. In a shorter window it is not on show while a backing's guide is, or during a routine.
+- **The way in.** "Drills" is a button beside Routines in every window, in one row with "Just practising" and "New". It adds no height. Not on show during a routine.
 
 Open:
 
@@ -152,6 +152,5 @@ One pass over the diff against `practice-flow`, mainly what records practice tim
 - **Who reads it.** The metronome's opening, names, History (the newer "where a day ended" included) and routines go through `practiceRows`, which leaves drills out. Totals, streak and today's minutes count them as free practice.
 - **Play pressed right after Pause on a drill with flams**, when the sound is made again for a new tempo, looked like a press that could be lost. Tried in the browser at 0, 20 and 150 ms: it plays, with an even click (499 to 501 ms at 120 BPM).
 - **`practice-flow` merged again** (1e1f7e8). Its one-time review link stays on the metronome's page, and the settings wait stays in `useOpeningOptions`.
-- **Browser tests here** (Chromium; drills, free practice, named practices, routines, the private review and Stats). All pass but the Stats test that needs the seeded demo user, which this machine's database doesn't have; CI seeds it. Two tests from `practice-flow` failed there alone too, and were changed here:
-  - The History test dated a session two weeks back. In early January that label has a year, and "ended at" wraps on a phone. It now uses days of the same week; the wrap itself is left, as it hides nothing.
-  - "saving a draft whose practice was deleted elsewhere" pressed Edit, which has since moved into "More actions".
+- **Browser tests here** (Chromium; drills, free practice, named practices, routines, the private review and Stats). All pass but the Stats test that needs the seeded demo user, which this machine's database doesn't have; CI seeds it.
+- **`practice-flow` merged a third time** (61fffc6), after it moved "One riff" into Routines: that left room for Drills beside Routines in every window, where it had been beside the beat's number in short ones. Under 640 px wide the row's buttons are as compact in a tall window as in a short one, so New stays on it. Drills' rules for agents are in `docs/agents/drills.md`, and the QA screenshots are out, as for every finished unit.

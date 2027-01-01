@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import type { Locator } from '@playwright/test';
 import { test, expect, signIn } from './auth';
-import { freeSessionsOf } from './practicePage';
+import { freeSessionsOf, navLink } from './practicePage';
 
 // The browser's viewport includes the fixed tab bar on phones.
 function clearOfTabs(button: Locator) {
@@ -38,10 +38,14 @@ test('from Songs, choose a later block in a prepared month and resume it after l
   const step = page.getByRole('region', { name: 'Current step' });
   const play = page.getByRole('button', { name: 'Play', exact: true });
   await signIn(page, user);
-  await entry.click();
+  // Nothing to start yet, so Songs offers no session. The way to a first one is Free practice.
+  await expect(page.getByText(/^No songs yet/)).toBeVisible();
+  await expect(entry).toHaveCount(0);
+  await navLink(page, 'Free practice').click();
+  await press('Routines');
   await expect(page.getByRole('heading', { name: 'Routines', level: 1 })).toBeFocused();
   await expect(play).toHaveCount(0);
-  await page.getByLabel('Import', { exact: true }).setInputFiles({
+  await page.getByLabel('Import a plan file', { exact: true }).setInputFiles({
     name: 'month.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ version: 1, routines: month })),

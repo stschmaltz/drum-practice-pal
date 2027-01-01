@@ -7,6 +7,7 @@ import {
   planSummary,
   validatePlan,
   resumeIndex,
+  writeFor,
 } from './savedRoutine';
 import {
   positionFor,
@@ -103,5 +104,27 @@ describe('saved routines', () => {
     expect(positionFor('b')).toEqual(pointer);
     clearPosition('b', plan.id);
     expect(positionFor('b')).toBeNull();
+  });
+});
+
+describe('retrying a save whose answer was lost', () => {
+  const sent = writeFor({ id: 'plan', name: 'Hands', revision: 1, steps: [click, loop] }, null);
+
+  it('sends the same write again when only the practice behind a step was renamed', () => {
+    const renamed = { ...sent, steps: [{ ...click, label: 'Double strokes' }, loop] };
+    expect(writeFor(renamed, sent)).toBe(sent);
+  });
+
+  it.each([
+    ['the name', { name: 'Feet' }],
+    ['an instruction', { steps: [{ ...click, cue: 'Louder' }, loop] }],
+    ['a duration', { steps: [{ ...click, minutes: null }, loop] }],
+    ['the order', { steps: [loop, click] }],
+    ['the practice itself', { steps: [{ ...click, practiceId: 'flams' }, loop] }],
+    ['a label that is the step’s own', { steps: [click, { ...loop, label: 'Bridge' }] }],
+  ])('makes a new write when %s changed', (_, change) => {
+    const next = writeFor({ ...sent, ...change }, sent);
+    expect(next).toMatchObject({ ...sent, ...change, writeId: next.writeId });
+    expect(next.writeId).not.toBe(sent.writeId);
   });
 });

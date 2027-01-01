@@ -169,7 +169,7 @@ test('the first Pause of a new name moves no control, and a name that fits on tw
   expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(before, FREE_CONTROLS));
 });
 
-test('History says where a day ended, on one line of a phone, and closing it puts every control back', async ({
+test('History says where a day ended, whole on a phone, and closing it puts every control back', async ({
   page,
   user,
 }) => {
@@ -180,8 +180,7 @@ test('History says where a day ended, on one line of a phone, and closing it put
     .select('id')
     .single();
   if (practice.error) throw practice.error;
-  // The first day: most of it on the way up at 85, settled at 105. Under a week ago, so its
-  // label never has a year: early in January that line takes two lines on a phone.
+  // Two weeks ago: most of it on the way up at 85, settled at 105.
   const at = (daysAgo: number, bpm: number, ending: number | null) => ({
     user_id: user.id,
     practice_id: practice.data.id,
@@ -196,7 +195,7 @@ test('History says where a day ended, on one line of a phone, and closing it put
   });
   const added = await admin
     .from('free_sessions')
-    .insert([at(5, 85, 105), at(3, 110, 110), at(2, 112, null)]);
+    .insert([at(14, 85, 105), at(3, 110, 110), at(2, 112, null)]);
   if (added.error) throw added.error;
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -209,8 +208,11 @@ test('History says where a day ended, on one line of a phone, and closing it put
   await expect(rows.nth(0)).toContainText('12 min · 112 BPM');
   await expect(rows.filter({ hasText: 'ended at' })).toHaveCount(1);
   await expect(rows.nth(2)).toContainText('12 min · 85 BPM · ended at 105 BPM');
-  const heights = await rows.evaluateAll((items) => items.map((li) => li.clientHeight));
-  expect(new Set(heights).size).toBe(1);
+  // It may wrap (a wide font, a date that carries its year), but no part of it is cut off.
+  const cut = await rows.evaluateAll(
+    (items) => items.filter((li) => li.scrollWidth > li.clientWidth).length,
+  );
+  expect(cut).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.getByRole('button', { name: 'History' }).click();
   expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(before, FREE_CONTROLS));

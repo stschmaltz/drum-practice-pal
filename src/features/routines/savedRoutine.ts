@@ -1,6 +1,7 @@
 import { grooveFor } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, offeredMeter } from '@/features/freePractice/clickScore';
 import { isRecordingSource } from '@/features/recordings/songLinks';
+import { randomUuid } from '@/lib/randomUuid';
 import { FREE_BPM_MAX, FREE_BPM_MIN } from '@/lib/schema';
 import type { RoutineStep } from './routine';
 import type { RoutinePosition } from './routinePosition';
@@ -116,6 +117,27 @@ export function validatePlan(name: string, steps: readonly RoutineStep[]) {
     }
   }
   return null;
+}
+
+/** A named practice's label follows its current name, so a rename elsewhere is no edit here. */
+function editedFields(steps: readonly RoutineStep[]) {
+  return JSON.stringify(
+    steps.map((step) => (step.practiceId ? { ...step, label: undefined } : step)),
+  );
+}
+
+/**
+ * A lost response can leave a committed save. Until the draft is edited, a retry is that
+ * same write whole: a new ID at the old revision would be refused as a competing edit.
+ */
+export function writeFor(draft: SavedRoutine, previous: RoutineWrite | null): RoutineWrite {
+  if (
+    previous?.id === draft.id &&
+    previous.name === draft.name &&
+    editedFields(previous.steps) === editedFields(draft.steps)
+  )
+    return previous;
+  return { ...draft, writeId: randomUuid() };
 }
 
 export function stepToRow(step: RoutineStep) {

@@ -38,17 +38,22 @@ export interface OverflowMenuItem {
  * edge, and the button sits at the end of its row, so the menu lies over the
  * item, inside whatever clips it, at every width.
  *
+ * `compact`: on a phone, upright or on its side, the button is its dots alone, for a row with
+ * no width to spare.
+ *
  * `buttonAttributes` are data attributes for focus hand-overs that land on
  * the button (`itemMenuAttributes`, `editButtonAttributes`).
  */
 export function OverflowMenu({
   name,
   items,
+  compact = false,
   buttonAttributes,
 }: {
   /** Read after "More" by screen readers: "More actions for Verse groove". */
   name: string;
   items: readonly OverflowMenuItem[];
+  compact?: boolean;
   buttonAttributes?: Record<string, string>;
 }) {
   const [open, setOpen] = useState(false);
@@ -117,7 +122,7 @@ export function OverflowMenu({
       <button
         ref={buttonRef}
         type="button"
-        className={open ? quietPressedButtonClass : quietButtonClass}
+        className={`${open ? quietPressedButtonClass : quietButtonClass} ${compact ? 'max-sm:w-touch max-sm:px-0! short:w-touch short:px-0!' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -126,7 +131,8 @@ export function OverflowMenu({
         onKeyDown={onButtonKeyDown}
       >
         <Icon name="more" className="size-4" />
-        More<span className="sr-only"> actions for {name}</span>
+        <span className={compact ? 'max-sm:sr-only short:sr-only' : undefined}>More</span>
+        <span className="sr-only"> actions for {name}</span>
       </button>
       {open && (
         <ul

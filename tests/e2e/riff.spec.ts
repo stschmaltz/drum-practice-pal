@@ -1,17 +1,25 @@
 /// <reference lib="dom" />
+import type { Page } from '@playwright/test';
 import { test, expect } from './auth';
 import { bpm, openFreePractice, tempoStep, uncountedLine } from './freePracticePage';
 import { controls, metronomeButton, muteDrumsButton, playButton } from './playerPage';
 import { persistedCacheHolds } from './deviceCache';
 
 const title = 'One riff, three feels';
+
+/** From the metronome: the exercise sits with the routines. */
+async function startRiff(page: Page) {
+  await page.getByRole('button', { name: 'Routines', exact: true }).click();
+  await page.getByRole('button', { name: 'Try it: ' + title, exact: true }).click();
+}
+
 test('start from an empty library, jump, repeat and change feels at the chosen tempo', async ({
   page,
   user,
 }) => {
   await openFreePractice(page, user);
   const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
-  await press(title);
+  await startRiff(page);
   const step = page.getByRole('region', { name: 'Current step' });
   await expect(step).toContainText('Kick on 1 and 3');
   await expect(bpm(page)).toHaveText('96');
@@ -32,7 +40,7 @@ test('start from an empty library, jump, repeat and change feels at the chosen t
   await expect(step).toContainText('chorus');
   await expect(bpm(page)).toHaveText('91');
   await press('End');
-  await expect(page.getByRole('button', { name: title })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Routines', exact: true })).toBeFocused();
 });
 
 test('arrow keys keep choosing feels until focus moves to the step heading', async ({
@@ -40,7 +48,7 @@ test('arrow keys keep choosing feels until focus moves to the step heading', asy
   user,
 }) => {
   await openFreePractice(page, user);
-  await page.getByRole('button', { name: title }).click();
+  await startRiff(page);
   const step = page.getByRole('region', { name: 'Current step' });
   const picker = step.getByLabel('Feel');
   await picker.focus();
@@ -70,7 +78,7 @@ test('a cold start opens the chosen feel paused once the backing is available', 
   const step = page.getByRole('region', { name: 'Current step' });
   try {
     await openFreePractice(page, user);
-    await page.getByRole('button', { name: title }).click();
+    await startRiff(page);
     await expect(step).toContainText('Checking backing');
     await expect(playButton(page)).toBeDisabled();
     await step.getByLabel('Feel').selectOption({ label: 'Return' });
@@ -86,7 +94,7 @@ test('a cold start opens the chosen feel paused once the backing is available', 
 
 test('compare the click alone, full silence and the band alone', async ({ page, user }) => {
   await openFreePractice(page, user);
-  await page.getByRole('button', { name: title }).click();
+  await startRiff(page);
   const band = controls(page).getByRole('slider', { name: 'Song volume' });
   await band.fill('0');
   const click = metronomeButton(page);
@@ -117,14 +125,14 @@ test.describe('cached exercise', () => {
     });
     await page.reload();
     const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
-    await press(title);
+    await startRiff(page);
     await press('Save as routine');
     await expect(page.getByText('Routine saved')).toBeVisible();
     await persistedCacheHolds(page, title);
     await context.setOffline(true);
     try {
       await page.reload();
-      await press(title);
+      await startRiff(page);
       await expect(page.getByRole('button', { name: 'Save as routine' })).toBeDisabled();
       await press('End');
       await press('Routines');
@@ -154,7 +162,7 @@ test('a lost save allows feel changes, keeps the closed draft and retries as one
   await button('Add current').click();
   await instruction.fill('Leave my click draft alone');
   await button('Close').click();
-  await button(title).click();
+  await startRiff(page);
 
   const writes: unknown[] = [];
   let release!: () => void;
@@ -224,8 +232,9 @@ test('End restores keyboard focus while the saved copy is still in flight', asyn
 }) => {
   await openFreePractice(page, user);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
-  const starter = button(title);
-  await starter.click();
+  const starter = button('Routines');
+  const again = button('Try it: ' + title);
+  await startRiff(page);
   let release!: () => void;
   const pending = new Promise<void>((resolve) => {
     release = resolve;
@@ -241,15 +250,15 @@ test('End restores keyboard focus while the saved copy is still in flight', asyn
     await button('Save as routine').click();
     await sent;
     await button('End').click();
-    await expect(starter).toBeDisabled();
     await expect(starter).toBeFocused();
     await page.keyboard.press('Enter');
+    await expect(again).toBeDisabled();
     await expect(page.getByRole('region', { name: 'Current step' })).toHaveCount(0);
   } finally {
     release();
   }
-  await expect(starter).toBeEnabled();
-  await page.keyboard.press('Enter');
+  await expect(again).toBeEnabled();
+  await again.press('Enter');
   await expect(button('Save as routine')).toBeEnabled();
   await expect(page.getByText('Routine saved')).toHaveCount(0);
 });

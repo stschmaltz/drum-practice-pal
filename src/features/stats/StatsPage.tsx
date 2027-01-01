@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { PageHeader } from '@/components/PageHeader';
@@ -63,6 +63,7 @@ export function StatsPage() {
   const sessions = useAllSessions();
   const { id } = useSignedInUser();
   const [reviewFor, setReviewFor] = useState<string | null>(null);
+  const reviewToggle = useRef<HTMLButtonElement>(null);
   const [range, setRange] = useStatsRange();
   const hasNamedTime = !!sessions.data?.some((s) => s.kind === 'free' && s.practice_id);
   const practices = useFreePractices(hasNamedTime);
@@ -138,6 +139,8 @@ export function StatsPage() {
           <h2 className={sectionHeadingClass}>Practice review</h2>
           {period}
         </div>
+        {/* Under no form here, so an add left on its way is said in Review as on the page. */}
+        <AddPracticeOutcome focusOnDismiss={() => reviewToggle.current?.focus()} />
         {range === 'all' ? (
           <p>Choose Week or Month to review your practice.</p>
         ) : (
@@ -209,6 +212,7 @@ export function StatsPage() {
         <PageHeader title="Stats" />
         {ready && (
           <button
+            ref={reviewToggle}
             type="button"
             className={buttonClass}
             aria-expanded={reviewing}

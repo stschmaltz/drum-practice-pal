@@ -18,6 +18,9 @@ interface Props {
   onSave: (writes: RoutineWrite[]) => void;
 }
 
+// A month of practice fits on one page. A file may hold thousands.
+const MATERIALS_PAGE = 50;
+
 const kinds = {
   first: 'First listen',
   tab: 'Whole tab',
@@ -39,6 +42,9 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
     totalOpen,
     duration,
   } = importSelection(plan, selected, choices);
+  const [shown, show] = useState(MATERIALS_PAGE);
+  const more = Math.min(MATERIALS_PAGE, materials.length - shown);
+  const focusWhenReady = useFocusWhenReady();
   const list = useRef<HTMLElement>(null);
   const summary = useRef<HTMLDivElement>(null);
   const names = new Set(saved.map((p) => p.name.toLowerCase()));
@@ -168,7 +174,7 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
               <p className="mb-3 text-ink-soft">
                 One match covers every use in the selected routines.
               </p>
-              {materials.map((material) => (
+              {materials.slice(0, shown).map((material) => (
                 <MaterialChoice
                   key={material.key}
                   material={material}
@@ -179,6 +185,21 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
                   choose={(target) => choose(material.key, target)}
                 />
               ))}
+              {more > 0 && (
+                <button
+                  type="button"
+                  className={quietButtonClass}
+                  onClick={() => {
+                    show(shown + more);
+                    focusWhenReady(
+                      () =>
+                        list.current?.querySelectorAll<HTMLElement>('[data-match]')[shown] ?? null,
+                    );
+                  }}
+                >
+                  Show {more} more materials
+                </button>
+              )}
               <Jump to={summary} label="Back to selection" />
             </section>
           )}
@@ -210,9 +231,9 @@ function RoutineChoice({
   conflict,
   repeated,
   openCount,
-  expandedInitially,
   bindings,
   toggle,
+  expandedInitially,
 }: {
   routine: PortableRoutine;
   index: number;
@@ -220,9 +241,9 @@ function RoutineChoice({
   conflict: boolean;
   repeated: boolean;
   openCount: number;
-  expandedInitially: boolean;
   bindings: ReadonlyMap<string, Binding>;
   toggle: () => void;
+  expandedInitially: boolean;
 }) {
   const [expanded, expand] = useState(expandedInitially);
   const description = useId();
@@ -344,6 +365,7 @@ function MaterialChoice({
         </div>
         <button
           ref={trigger}
+          data-match
           type="button"
           aria-expanded={expanded}
           className={buttonClass + ' max-w-full wrap-anywhere'}

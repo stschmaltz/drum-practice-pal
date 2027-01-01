@@ -77,3 +77,4 @@ Each named exercise row now opens the meter and backing the drummer chose. The p
 
 - A review link chose its exercise again on every reload and on Back, over whatever had been practised since, because the browser keeps navigation state. `FreePracticePage.tsx` now clears it once read. Covered by `FreePracticePage.test.tsx` ("uses a review link once…") and the reload at the end of `practice-review.spec.ts`.
 - Totals, sources, per-setup times and first and last speeds were worked out again with separate arithmetic over 1,500 generated reviews in five time zones (midnight, 1 January, clock changes, ties, deleted loops and practices). All agreed.
+- Copilot after the merge of `main`. At midnight the summary field and Copy button keep focus: `Preview` resets its name consent in place when its dates change, with no `key`. An "Add practice" save left on its way is now said in Review too, and Dismiss there hands focus to "Close review".

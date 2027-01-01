@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
@@ -36,7 +37,7 @@ const meters = {
 };
 
 async function choosePlan(page: Page, plan: unknown) {
-  await page.getByLabel('Import', { exact: true }).setInputFiles({
+  await page.getByLabel('Import a plan file', { exact: true }).setInputFiles({
     name: 'coach.json',
     mimeType: 'application/json',
     buffer: Buffer.from(typeof plan === 'string' ? plan : JSON.stringify(plan)),
@@ -353,11 +354,11 @@ test('an interrupted import belongs to one tab visit and cannot follow an accoun
     // Same tab. Signing the original owner back in must not resurrect their abandoned import.
     await openFreePractice(page, second);
     await press(page, 'Routines');
-    await expect(page.getByLabel('Import', { exact: true })).toBeEnabled();
+    await expect(page.getByLabel('Import a plan file', { exact: true })).toBeEnabled();
     await expect(page.getByText(/Private cue|Never sent|Saved once/)).toHaveCount(0);
     await openFreePractice(page, user);
     await press(page, 'Routines');
-    await expect(page.getByLabel('Import', { exact: true })).toBeEnabled();
+    await expect(page.getByLabel('Import a plan file', { exact: true })).toBeEnabled();
     await expect(
       saved(page).getByRole('button', { name: 'Saved once', exact: true }),
     ).toBeVisible();
@@ -438,6 +439,50 @@ test('deleted match stops a partial import and explains rematching after reload'
   expect(await routineNames(user)).toEqual([{ name: 'First', revision: 1 }]);
 });
 
+test('a copy saved without an answer and then edited elsewhere counts as saved, and the import goes on', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await press(page, 'Routines');
+  let sent = 0;
+  await page.route('**/rest/v1/rpc/save_routine*', async (route) => {
+    if (route.request().method() !== 'POST' || ++sent > 1) return route.continue();
+    // Committed, but the answer never arrives.
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort('failed');
+  });
+  await choosePlan(page, {
+    version: 1,
+    routines: [
+      { name: 'First', steps: [click] },
+      { name: 'Second', steps: [click] },
+    ],
+  });
+  await press(page, 'Save selected');
+  await expect(page.getByRole('button', { name: 'Retry remaining' })).toBeEnabled();
+
+  // The other device's edit moves the copy on to a new write and revision.
+  const { error } = await admin
+    .from('routines')
+    .update({ name: 'First, edited', revision: 2, write_id: randomUUID() })
+    .eq('user_id', user.id)
+    .eq('name', 'First')
+    .select('id')
+    .single();
+  if (error) throw error;
+  await press(page, 'Retry remaining');
+  await expect(page.getByText('2 of 2 saved')).toBeVisible();
+  await press(page, 'Done');
+  expect(sent).toBe(3);
+  expect(await routineNames(user)).toEqual([
+    { name: 'First, edited', revision: 2 },
+    { name: 'Second', revision: 1 },
+  ]);
+  await expect(saved(page)).toContainText('First, edited');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('recover unmatched clicks and grooves with a named practice for this run', async ({
   page,
   user,
@@ -469,6 +514,10 @@ test('recover unmatched clicks and grooves with a named practice for this run', 
     await press(page, 'Replace');
     const choices = step(page).getByRole('region', { name: 'Match practice' });
     await expect(choices).toBeVisible();
+    await choices.getByRole('button', { name: 'Cancel' }).press('Enter');
+    const replace = step(page).getByRole('button', { name: 'Replace' });
+    await expect(replace).toBeFocused();
+    await replace.press('Enter');
     await choices.getByRole('button', { name: 'Double strokes' }).click();
     await expect(step(page).getByRole('heading')).toContainText('Double strokes');
     await expect(step(page)).toContainText(sound);

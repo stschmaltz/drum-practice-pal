@@ -12,14 +12,13 @@ import {
 } from '@/features/player/PlayerControls';
 import type { PlayerService, PlayerSnapshot } from '@/features/player/PlayerService';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
-import { RIFF_TITLE } from '@/features/routines/riff';
 import type { useRoutine } from '@/features/routines/useRoutine';
 import { SessionNotice } from '@/features/song/playerScreen';
 import { announcementText, type Announcement } from '@/lib/announcement';
 import { DRILLS_PATH } from '@/lib/routes';
 import { METRONOME_VOLUME_MAX, METRONOME_VOLUME_MIN } from '@/lib/schema';
 import { FREE_METERS, meterLabel, type FreeMeter } from './clickScore';
-import { statusRowsClass } from './freeLayout';
+import { statusRowsClass, stepStatusRowsClass } from './freeLayout';
 import { SILENT_UNCOUNTED_COPY } from './freeSetting';
 import { GROOVES, type Groove } from './grooves/catalogue';
 import { IDLE_PAUSED_COPY } from './idleStop';
@@ -39,37 +38,31 @@ interface PlayerViewProps {
 
 type Routine = ReturnType<typeof useRoutine>;
 
-export function RoutineButtons({ routine }: { routine: Routine }) {
+export function RoutinesButton({ routine }: { routine: Routine }) {
   return (
-    <>
-      <button
-        className={`${buttonClass} px-1! text-sm tall:flex-1 tall:gap-2 tall:text-base`}
-        type="button"
-        ref={routine.trigger}
-        disabled={!routine.canOpenLibrary}
-        onClick={routine.openLibrary}
-      >
-        <Icon name="calendar" className="hidden size-5 text-brand tall:block" />
-        Routines
-      </button>
-      <Link
-        to={DRILLS_PATH}
-        className={`${buttonClass} hidden! px-1! tall:inline-flex! tall:flex-1 tall:gap-2`}
-      >
-        <Icon name="loop" className="size-5 text-brand" />
-        Drills
-      </Link>
-      <button
-        type="button"
-        ref={routine.riffTrigger}
-        aria-disabled={!routine.canStartRiff}
-        onClick={routine.startRiff}
-        className={`${buttonClass} mr-auto px-1! py-0! text-sm leading-tight max-sm:not-tall:max-w-22 tall:flex-[1.4] tall:text-base short:max-w-20 short:px-0!`}
-      >
-        <Icon name="music" className="hidden size-5 text-brand tall:block" />
-        {RIFF_TITLE}
-      </button>
-    </>
+    <button
+      className={`${buttonClass} px-1! text-sm sm:tall:gap-2 sm:tall:px-3!`}
+      type="button"
+      ref={routine.trigger}
+      disabled={!routine.canOpenLibrary}
+      onClick={routine.openLibrary}
+    >
+      <Icon name="calendar" className="hidden size-5 text-brand sm:tall:block" />
+      Routines
+    </button>
+  );
+}
+
+/** Beside Routines, as small as it is there: with a name to work on, the row is full on a phone. */
+export function DrillsLink() {
+  return (
+    <Link
+      to={DRILLS_PATH}
+      className={`${buttonClass} mr-auto min-w-touch px-1! text-sm sm:tall:gap-2 sm:tall:px-3! short:px-0! short:text-xs`}
+    >
+      <Icon name="loop" className="hidden size-5 text-brand sm:tall:block" />
+      Drills
+    </Link>
   );
 }
 
@@ -155,6 +148,7 @@ export function PracticeScore({
  */
 export function StatusRows({
   workspace,
+  inStep,
   className,
   today,
   uncounted,
@@ -164,6 +158,8 @@ export function StatusRows({
   announcement,
 }: {
   workspace: boolean;
+  /** A routine step is on show: the rows are under Play, and the last one grows. */
+  inStep: boolean;
   className: string;
   /** "Today: 12 min of free practice"; null before any is logged today. */
   today: string | null;
@@ -181,7 +177,9 @@ export function StatusRows({
     : SILENT_UNCOUNTED_COPY;
   return (
     <div
-      className={workspace ? 'text-sm' : `${statusRowsClass} ${className}`}
+      className={
+        workspace ? 'text-sm' : `${inStep ? stepStatusRowsClass : statusRowsClass} ${className}`
+      }
       data-testid="free-status"
     >
       <div className={workspace ? undefined : 'min-h-0 short:whitespace-nowrap'}>

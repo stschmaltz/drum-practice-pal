@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   buttonClass,
   quietButtonClass,
@@ -17,6 +17,7 @@ import {
   PortableError,
   type PortablePlan,
 } from './portablePlan';
+import { isConflict } from './routinesApi';
 import type { RoutineWrite } from './savedRoutine';
 import { ExportPlans } from './ExportPlans';
 import type { useRoutine } from './useRoutine';
@@ -38,6 +39,7 @@ type View =
 export function PlanTransfer({ routine, children, locked, create, header }: Props) {
   const { id } = useSignedInUser();
   const online = useOnline();
+  const hint = useId();
   const { query, write, dismissFailure } = routine.library;
   const [view, show] = useState<View | null>(() => {
     const batch = readImport(id);
@@ -113,7 +115,14 @@ export function PlanTransfer({ routine, children, locked, create, header }: Prop
       while (completed < batch.writes.length) {
         if (!active.current || !isOnline()) break;
         const plan = batch.writes[completed]!;
-        await write.mutateAsync({ kind: 'save', plan });
+        try {
+          await write.mutateAsync({ kind: 'save', plan });
+        } catch (error) {
+          // A new copy can only conflict with itself: an earlier try saved it, the
+          // answer was lost and another device has edited it since. Keep that edit.
+          if (!isConflict(error)) throw error;
+          dismissFailure(plan.id);
+        }
         if (!active.current) return;
         completed++;
         recordProgress({ ...batch, completed });
@@ -147,6 +156,65 @@ export function PlanTransfer({ routine, children, locked, create, header }: Prop
     show(null);
   }
 
+  const hasPlans = !!query.data?.length;
+  // Keyed, so the file input is moved and not made again if the list lands while its picker is open.
+  const tools = (
+    <div key="tools" className={hasPlans ? 'pb-4' : 'pt-5'}>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {create && <div inert={reading}>{create}</div>}
+        <label
+          className={
+            quietButtonClass +
+            ' cursor-pointer focus-within:outline-2 focus-within:outline-focus' +
+            (hasPlans ? '' : ' -ml-3')
+          }
+        >
+          Import a plan file
+          <input
+            type="file"
+            aria-describedby={hasPlans ? undefined : hint}
+            accept=".json,application/json"
+            onKeyDown={(event) => {
+              if (event.key === ' ') event.stopPropagation();
+            }}
+            className="sr-only"
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = '';
+              if (file) void read(file);
+            }}
+          />
+        </label>
+        {!!query.data?.length && (
+          <button
+            type="button"
+            disabled={busy}
+            className={quietButtonClass}
+            onClick={() => {
+              setError('');
+              show({ mode: 'export' });
+            }}
+          >
+            Export
+          </button>
+        )}
+        {reading && <span role="status">Reading plan…</span>}
+      </div>
+      {!hasPlans && (
+        <p id={hint} className="text-sm text-ink-soft">
+          Already have a plan from a teacher or an AI assistant? Bring it in as a .json file.
+        </p>
+      )}
+      {error && <ErrorAlert>{error}</ErrorAlert>}
+    </div>
+  );
+  const body = (
+    <div key="body" inert={reading}>
+      {children}
+    </div>
+  );
+
   if (!view)
     return (
       <>
@@ -155,46 +223,7 @@ export function PlanTransfer({ routine, children, locked, create, header }: Prop
             {header}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2 pb-4 text-sm">
-          {create && <div inert={reading}>{create}</div>}
-          <label
-            className={
-              buttonClass + ' cursor-pointer focus-within:outline-2 focus-within:outline-focus'
-            }
-          >
-            Import
-            <input
-              type="file"
-              accept=".json,application/json"
-              onKeyDown={(event) => {
-                if (event.key === ' ') event.stopPropagation();
-              }}
-              className="sr-only"
-              disabled={busy}
-              onChange={(e) => {
-                const file = e.currentTarget.files?.[0];
-                e.currentTarget.value = '';
-                if (file) void read(file);
-              }}
-            />
-          </label>
-          {!!query.data?.length && (
-            <button
-              type="button"
-              disabled={busy}
-              className={quietButtonClass}
-              onClick={() => {
-                setError('');
-                show({ mode: 'export' });
-              }}
-            >
-              Export
-            </button>
-          )}
-          {reading && <span role="status">Reading plan…</span>}
-        </div>
-        {error && <ErrorAlert>{error}</ErrorAlert>}
-        <div inert={reading}>{children}</div>
+        {hasPlans ? [tools, body] : [body, tools]}
       </>
     );
 
