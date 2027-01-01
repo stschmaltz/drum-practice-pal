@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "routines": [
+    {
+      "name": "Find the groove",
+      "steps": [
+        {
+          "kind": "click",
+          "targetKey": "doubles",
+          "label": "Even doubles",
+          "beatsPerBar": 4,
+          "beatUnit": 4,
+          "minutes": 5,
+          "cue": "Alternate one bar of singles and one of doubles. Listen for the second tap."
+        },
+        {
+          "kind": "click",
+          "targetKey": "one-pedal",
+          "label": "Three on one pedal",
+          "beatsPerBar": 4,
+          "beatUnit": 4,
+          "minutes": 10,
+          "cue": "Ride eighths. Start with one kick, then add the second and third sixteenths."
+        },
+        {
+          "kind": "first",
+          "targetKey": "track-1",
+          "label": "Track 1 · rock",
+          "minutes": 10,
+          "cue": "Join after two bars. Reveal after the change. What signalled the chorus?"
+        },
+        {
+          "kind": "loop",
+          "targetKey": "bridge",
+          "label": "Bridge transition",
+          "startBar": 15,
+          "endBar": 21,
+          "minutes": 20,
+          "cue": "Slow down the transition. Include two bars either side. Check the first kick after the fill."
+        },
+        {
+          "kind": "loop",
+          "targetKey": "riff-b",
+          "label": "Riff B · medium",
+          "minutes": 15,
+          "cue": "Try rock, funk and disco. Go back to the best fit and cue the ending."
+        }
+      ]
+    },
+    {
+      "name": "Short session",
+      "steps": [
+        {
+          "kind": "click",
+          "targetKey": "doubles",
+          "label": "Even doubles",
+          "beatsPerBar": 4,
+          "beatUnit": 4,
+          "minutes": 5,
+          "cue": "Alternate one bar of singles and one of doubles. Listen for the second tap."
+        },
+        {
+          "kind": "loop",
+          "targetKey": "bridge",
+          "label": "Bridge transition",
+          "startBar": 15,
+          "endBar": 21,
+          "minutes": 10,
+          "cue": "Play through the bridge once more."
+        },
+        {
+          "kind": "first",
+          "targetKey": "track-1",
+          "label": "Track 1 · rock",
+          "minutes": 5,
+          "cue": "Join after two bars. Reveal after the change. What signalled the chorus?"
+        }
+      ]
+    }
+  ]
+}

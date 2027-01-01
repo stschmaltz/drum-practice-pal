@@ -1,12 +1,13 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { PageHeader } from '@/components/PageHeader';
 import { LoadingLine } from '@/components/StatusMessages';
@@ -48,8 +49,12 @@ import {
 import { usePlayer } from '@/features/player/usePlayer';
 import { useAppBannerLayout } from '@/features/offline/useAppBannerLayout';
 import { repeatsLabel } from '@/features/practice/sessions';
+import { practiceTargetOf } from '@/features/practice/trackerFeed';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { loopPractised, useSittingRecorder } from '@/features/practice/useVisitSittings';
+import { SongRoutine } from '@/features/routines/SongRoutine';
+import { SongStripContext, useSongClock } from '@/features/routines/songClock';
+import { useCheckingStepTarget, useRoutineVisit } from '@/features/routines/visit';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { clockLabel } from '@/features/stats/statLabels';
 import { useOnline, waitsForNetwork } from '@/lib/network';
@@ -96,12 +101,16 @@ import { useSongShortcuts } from './useSongShortcuts';
 export function LoopPracticePage() {
   const { id = '', loopId = '' } = useParams();
   return (
-    <SongGate songId={id}>{(song) => <PracticeScreen song={song} loopId={loopId} />}</SongGate>
+    <SongRoutine>
+      <SongGate songId={id}>{(song) => <PracticeScreen song={song} loopId={loopId} />}</SongGate>
+    </SongRoutine>
   );
 }
 
 function PracticeScreen({ song, loopId }: { song: Song; loopId: string }) {
-  const loops = useLoops(song.id);
+  const verify = !!useRoutineVisit()?.visit;
+  const loops = useLoops(song.id, { verify });
+  if (useCheckingStepTarget(loops) && verify) return <LoadingLine>Checking loop…</LoadingLine>;
   const lookup = lookUpPracticeLoop(loops, loopId);
 
   const back = <BackLink to={songPath(song.id)}>{song.title}</BackLink>;
@@ -183,10 +192,11 @@ function useEverySecond(on: boolean): void {
  */
 function useUrlFollowsLoop(songId: string, routeLoopId: string, activeLoopId: string | null) {
   const navigate = useNavigate();
+  const { state } = useLocation();
   useEffect(() => {
     if (activeLoopId === null || activeLoopId === routeLoopId) return;
-    void navigate(loopPracticePath(songId, activeLoopId), { replace: true });
-  }, [navigate, songId, routeLoopId, activeLoopId]);
+    void navigate(loopPracticePath(songId, activeLoopId), { replace: true, state });
+  }, [navigate, songId, routeLoopId, activeLoopId, state]);
 }
 
 /** Around the practice screen's Play/Pause, for the focus hand-overs that land on it. */
@@ -309,6 +319,16 @@ function PracticePlayer({
       scoreOnScreen: wholeSong ? 'picking-bars' : running ? 'playing' : null,
     },
   );
+  useSongClock({
+    material: song,
+    loops: loops.data,
+    tracker,
+    player,
+    current: practiceTargetOf(practice.activeLoop?.id ?? null, null),
+    available: playGate(player, snapshot),
+    inJamBar: true,
+    running,
+  });
   useEverySecond(running);
   const [declinedFinish, setDeclinedFinish] = useState<string | null>(null);
   const focusWhenReady = useFocusWhenReady();
@@ -328,13 +348,15 @@ function PracticePlayer({
     loopIds: askToFinish && practice.activeLoop ? [practice.activeLoop.id] : [],
   });
   const nothingToShow = snapshot.error === 'score' || snapshot.error === 'engine';
-  // Nothing folds here. What comes and goes above the score must not move it (20.7a): the
+  const strip = useContext(SongStripContext);
+  // The routine moves into the sticky band during playback. Account for this in the same
+  // render as the move, just as for the other changes above the score (20.7a): the
   // app's banner (offline, a new version), the line about a session that couldn't be sent
   // or is waiting for the connection, and the player's error.
   const notice = sessionNoticeKind(tracker, { online, showLogged: false, loops: loops.data });
   useStaysOnScreen(scrollRef, null, false, {
     endRef: pageRef,
-    layout: `${banner}|${notice ?? ''}|${snapshot.status === 'error' ? 'error' : ''}`,
+    layout: `${!!strip}|${banner}|${notice ?? ''}|${snapshot.status === 'error' ? 'error' : ''}`,
   });
 
   return (
@@ -388,6 +410,7 @@ function PracticePlayer({
           <WholeSongToggle practice={practice} snapshot={snapshot} />
           <ShortcutsButton onOpen={shortcuts.openHelp} compact />
         </div>
+        {strip && <div className="col-span-full min-w-0">{strip}</div>}
       </div>
       {snapshot.status === 'error' && <PlayerStatusLine snapshot={snapshot} />}
       <ScoreBox

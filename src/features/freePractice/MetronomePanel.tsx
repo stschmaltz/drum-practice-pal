@@ -1,170 +1,378 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { ErrorAlert } from '@/components/ErrorAlert';
-import { Icon } from '@/components/icons';
 import { buttonClass } from '@/components/styles';
+import { RoutineLibrary, ResumeRoutine } from '@/features/routines/RoutineLibrary';
+import { RoutineRunner } from '@/features/routines/RoutineRunner';
+import { useRoutineVisit } from '@/features/routines/visit';
+import { useRoutine } from '@/features/routines/useRoutine';
+import { ErrorAlert } from '@/components/ErrorAlert';
+import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { canChangeOptions } from '@/features/player/controlGates';
 import type { PlayerOptions } from '@/features/player/playerOptions';
 import { isRunning } from '@/features/player/PlayerService';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
-import { useAllSessions } from '@/features/practice/useSessions';
+import { useAllSessions, useGroovesReady } from '@/features/practice/useSessions';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
+import { useOnline } from '@/lib/network';
 import { useToday } from '@/features/stats/useToday';
 import { DRILLS_PATH } from '@/lib/routes';
+import { practiceRows, recentPractices } from './freePractices';
+import { useFreePractices, useQueuedPractices } from './useFreePractices';
+import { PracticePicker } from './PracticePicker';
+import { PracticeHistory } from './PracticeHistory';
 import { BeatDisplay } from './BeatDisplay';
 import { BpmStepper } from './BpmStepper';
-import { stackGapClass } from './freeLayout';
+import { metronomeLayout, stackGapClass } from './freeLayout';
 import { FREE_PLAYER_ERROR_MESSAGES } from './freePlayer';
-import { freeSecondsToday, lastFreeSetting, todayLine, type FreeSetting } from './freeSetting';
-import { clampBpm } from './freeTempo';
+import { freeSecondsToday, lastFreeSetting, todayLine } from './freeSetting';
 import {
-  HiddenScore,
+  backingSetting,
+  clickSetting,
+  grooveFor,
+  limitTempo,
+  practiceIsSilent,
+  resumeSetting,
+  type PracticeSetting,
+} from './backing';
+import {
+  RoutineButtons,
+  RoutineHeader,
+  PracticeScore,
   MeterChoice,
   StatusRows,
   TapAndPlay,
   VolumeAndSounds,
 } from './MetronomeParts';
 import { useClickBeat } from './useClickBeat';
-import { useClickControls } from './useClickControls';
+import { useClickControls, useIdlePause } from './useClickControls';
 import { useClickPlayer } from './useClickPlayer';
-import { FREE_PRACTICE_SHORTCUTS, FREE_PRACTICE_SHORTCUTS_NOTE } from './useFreePracticeShortcuts';
+import {
+  BACKING_SHORTCUTS,
+  FREE_PRACTICE_SHORTCUTS,
+  FREE_PRACTICE_SHORTCUTS_NOTE,
+} from './useFreePracticeShortcuts';
 
 /**
- * Free practice's one tool so far (Unit 23): a metronome whose time counts.
- * The beat, the BPM and Play; the meter, the volume and the sounds around
- * them. A later kind of practice with no song is another panel beside this
- * one, not another page.
- *
- * Under it is the song screens' player over the click score (`useClickPlayer`),
- * looping the section of the meter chosen. The score is never shown: it is
- * rests, and says nothing. Every change is live: the BPM is the player's
- * speed and the meter its range, so neither stops the click.
- *
- * This component holds the state and the presses (what Play, the keys, Tap and
- * the idle stop do is `useClickControls`, shared with a drill's screen); what is drawn is a block
- * each in MetronomeParts.tsx, placed here (the `short:` classes are the short
- * window's grid, whose every cell is named in this one return).
- *
- * The page opens at the BPM and meter of the last free session
- * (`lastFreeSetting`, from the sessions already read for the streak), shown
- * straight from them until the user sets either or presses Play. From then on
- * the page keeps its own (`chosen`): a read that lands later, or this page's
- * own sessions as they are logged, never moves the click under a drummer.
+ * A late session read may choose the initial setup only until a press claims it.
+ * From then on the same setting drives the controls, player and tracker.
  */
-export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptions }) {
+export function MetronomePanel({
+  initialOptions,
+  reviewPractice,
+  openRoutines,
+}: {
+  initialOptions: PlayerOptions;
+  reviewPractice?: { id: string; setup?: string };
+  openRoutines?: boolean;
+}) {
+  const online = useOnline();
   const sessions = useAllSessions();
-  const remembered = lastFreeSetting(sessions.data);
-  const [chosen, setChosen] = useState<FreeSetting | null>(null);
-  const setting = chosen ?? remembered;
-  const { bpm, meter } = setting;
+  const practices = useFreePractices();
+  const queued = useQueuedPractices();
+  // An unnamed step without a suggestion takes the current click on its first render.
+  // Its last session may still be travelling to the outbox when the song ends.
+  const carried = useRoutineVisit()?.visit?.pending;
+  const rows = practiceRows(sessions.data, carried ? queued.concat(carried) : queued);
+  const list = recentPractices(practices.data ?? [], rows);
+  const [selection, setSelection] = useState<{ id: string | null; naming: boolean } | null>(null);
+  const selectedId = selection ? selection.id : (reviewPractice?.id ?? rows[0]?.practice_id);
+  const active = list.find((p) => p.id === selectedId) ?? null;
+  const history = active ? rows.filter((row) => row.practice_id === active.id) : [];
+  const support = useGroovesReady();
+  const ready = support === true;
+  const remembered = active
+    ? resumeSetting(history, ready, reviewPractice?.setup)
+    : lastFreeSetting(rows.filter((row) => !row.groove).slice(0, 1));
+  const [chosen, setChosen] = useState<PracticeSetting | null>(null);
+  const setting: PracticeSetting = chosen ?? remembered;
+  const { bpm, meter, groove } = setting;
   const { beatsPerBar, beatUnit } = meter;
 
   const { scoreRef, scrollRef, player, snapshot } = useClickPlayer(initialOptions, setting);
+
+  const { idlePaused, clearIdlePause, countsUntil } = useIdlePause(player);
+
+  const silent = practiceIsSilent(snapshot, !!groove);
+  const tracker = usePracticeTracker(player, snapshot, null, null, {
+    click: { bpm, beatsPerBar, beatUnit },
+    groove: groove?.key ?? null,
+    practiceId: active?.id ?? null,
+    naming: selection?.naming,
+    silent,
+    countsUntil,
+  });
+
+  const routine = useRoutine({
+    openRoutines,
+    player,
+    tracker,
+    currentPracticeId: active?.id ?? null,
+    setting,
+    list,
+    rows,
+    ready,
+    checkingBacking: support === undefined && sessions.isFetching,
+    apply(id, next) {
+      forgetTaps();
+      setSelection({ id, naming: false });
+      setChosen(next);
+      clearIdlePause();
+    },
+  });
+  const { run, editing } = routine;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (editing) heading.current?.focus();
+  }, [editing]);
+  const controls = useRef<HTMLDivElement>(null);
+  const blocked = !!run && !run.prepared;
+  const running = isRunning(snapshot.status);
+  const optionsOff = blocked || !canChangeOptions(player, snapshot);
+  const beat = useClickBeat(player, !groove && snapshot.status === 'playing', beatsPerBar);
 
   /**
    * Every change of the BPM or the meter. It asks the gate of the player as it
    * is at the press, and works from the setting as it stands then, so two
    * presses before a render add up. The page's setting is its own from here.
    */
-  const changeSetting = (change: (setting: FreeSetting) => FreeSetting) => {
-    if (!player || !canChangeOptions(player, player.getSnapshot())) return;
+  const changeSetting = (change: (setting: PracticeSetting) => PracticeSetting) => {
+    if (blocked || !player || !canChangeOptions(player, player.getSnapshot())) return;
+    setSelection((current) => current ?? { id: active?.id ?? null, naming: false });
     setChosen((current) => change(current ?? remembered));
   };
   const changeBpm = (next: (bpm: number) => number) =>
-    changeSetting((current) => ({ ...current, bpm: clampBpm(next(current.bpm)) }));
+    changeSetting((current) => ({
+      ...current,
+      bpm: limitTempo(next(current.bpm), current.groove),
+    }));
 
-  const { togglePlay, tap, shortcuts, announcement, idlePaused, countsUntil } = useClickControls({
+  const { togglePlay, tap, forgetTaps, shortcuts, announcement } = useClickControls({
     player,
     bpm,
     changeBpm,
-    // What is on show is what plays, and what the session is logged at.
-    onStart: () => setChosen((current) => current ?? remembered),
+    onStart() {
+      // What is on show is what plays, and what the session is logged at.
+      setSelection((current) => current ?? { id: active?.id ?? null, naming: false });
+      setChosen((current) => current ?? remembered);
+      clearIdlePause();
+      const now = player?.getSnapshot();
+      if (groove && now?.countInBars && now.range) player?.seekToBar(now.range.startBar);
+    },
+    limit: (next) => limitTempo(next, groove),
+    blocked,
+    keysOff: editing,
+    withBand: !!groove,
   });
 
-  // Nothing else sounds here: at volume 0 the click runs unheard, and that time isn't practice.
-  const silent = snapshot.metronomeVolume <= 0;
-  const tracker = usePracticeTracker(player, snapshot, null, null, {
-    click: { bpm, beatsPerBar, beatUnit },
-    silent,
-    countsUntil,
-  });
-
-  const running = isRunning(snapshot.status);
-  const optionsOff = !canChangeOptions(player, snapshot);
-  const beat = useClickBeat(player, snapshot.status === 'playing', beatsPerBar);
-
+  function choose(id: string | null, naming: boolean) {
+    forgetTaps();
+    setSelection({ id, naming });
+    const previous = rows.filter((row) => row.practice_id === id);
+    const switching = id !== (active?.id ?? null);
+    if (switching && id && previous.length) setChosen(resumeSetting(previous, ready));
+    // Naming an open unnamed session keeps its click. Only a different
+    // practice needs to start without the click from before the detour.
+    else if (switching && groove && !(naming && !active)) setChosen({ bpm, meter, groove });
+    else setChosen((current) => current ?? setting);
+  }
+  function chooseBacking(key: string) {
+    const next = grooveFor(key);
+    if (key && (!next || !ready)) return;
+    forgetTaps();
+    changeSetting((current) => {
+      const previousClick = current.groove
+        ? current.previousClick
+        : { bpm: current.bpm, meter: current.meter };
+      if (next) return { ...backingSetting(next, history), previousClick };
+      return (
+        previousClick ?? clickSetting(active ? history : rows.filter((row) => !row.practice_id))
+      );
+    });
+  }
   const today = todayLine(freeSecondsToday(sessions.data, useToday()));
   // Said where today's line is while it applies: the beat display runs, and nothing is counted.
   const uncounted = snapshot.status === 'playing' && silent;
 
+  const playerError = snapshot.status === 'error' && snapshot.error && (
+    <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
+  );
+  const routineButtons = <RoutineButtons routine={routine} />;
   return (
-    <section
-      aria-label="Metronome"
-      className={`flex flex-1 flex-col ${stackGapClass} short:grid short:flex-none short:grid-cols-2 short:items-center short:gap-x-6 short:gap-y-1.5`}
-    >
-      <HiddenScore scrollRef={scrollRef} scoreRef={scoreRef} />
+    <>
+      {editing ? (
+        running && (
+          <button type="button" className={buttonClass} onClick={togglePlay}>
+            Pause
+          </button>
+        )
+      ) : (
+        <h1
+          className={`sr-only text-2xl font-bold tracking-tight md:text-3xl ${run || !online || groove ? '' : 'tall:not-sr-only'}`}
+        >
+          Free practice
+        </h1>
+      )}
+      <section
+        data-routine-run={!!run || undefined}
+        data-routine-workspace={editing || undefined}
+        aria-label={editing ? 'Routine workspace' : 'Metronome'}
+        className={metronomeLayout({ editing, hasRun: !!run })}
+      >
+        <div className={editing ? undefined : 'contents'}>
+          <div className="short:col-start-1 short:row-start-1 xl:tall:row-span-4">
+            {run && (
+              <RoutineRunner
+                routine={routine}
+                controls={controls}
+                run={run}
+                eligibleMs={tracker.eligibleMs}
+                ready={ready}
+                bpm={bpm}
+                name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
+                running={running}
+              />
+            )}
+            {!run && !editing && (
+              <>
+                {practices.data ? (
+                  <PracticePicker
+                    list={list}
+                    active={active}
+                    choose={choose}
+                    routines={routineButtons}
+                  />
+                ) : (
+                  routineButtons
+                )}
+                <ResumeRoutine routine={routine} />
+              </>
+            )}
+            {practices.isLoadingError && (
+              <LoadErrorAlert compact onRetry={() => void practices.refetch()}>
+                Couldn't load practices.
+              </LoadErrorAlert>
+            )}
+          </div>
+          {/* Playback can still fail or end and save while the routine library is open. */}
+          {editing && playerError}
+          <StatusRows
+            workspace={editing}
+            className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none tall:grid-rows-[auto_auto_auto]! xl:tall:col-start-2 xl:tall:row-start-4' : ''}`}
+            today={today}
+            uncounted={uncounted}
+            withBand={!!groove}
+            idlePaused={idlePaused && !running}
+            tracker={tracker}
+            announcement={announcement}
+          />
 
-      {/* At the top: the controls below stay in reach (freeLayout.ts). */}
-      <StatusRows
-        className="short:col-span-2 short:row-start-4"
-        today={today}
-        uncounted={uncounted}
-        idlePaused={idlePaused && !running}
-        tracker={tracker}
-        announcement={announcement}
-      />
-
-      {/* What the window has to spare goes above the beat, so it and the controls under it sit
-          at the window's foot: the app's banner, when it comes, takes its room from here. */}
-      <div className="flex flex-1 flex-col items-center justify-end gap-2 short:col-start-1 short:row-start-1">
-        {snapshot.status === 'error' && snapshot.error && (
-          <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
-        )}
-        {/* The way to the drills (Unit 33) takes no height of its own, so the page is the one
-            window it was and nothing on it moved: beside the beat's number, or in a tall window,
-            where the page draws its heading, at the end of the heading's row (the page is what
-            it is placed in there: this box is not). */}
-        <div className="relative w-full tall:static">
-          <Link to={DRILLS_PATH} className={`${buttonClass} absolute top-0 right-0`}>
-            Drills
-            <Icon name="next" className="-mr-1 size-4" />
-          </Link>
-          <BeatDisplay beatsPerBar={beatsPerBar} beat={beat} />
+          {editing && (
+            <RoutineLibrary
+              header={<RoutineHeader routine={routine} headingRef={heading} />}
+              routine={routine}
+              current={{
+                practiceId: active?.id ?? null,
+                label: active?.name ?? 'Just practising',
+                meter,
+                grooveKey: groove?.key ?? null,
+                suggestedBpm: groove ? null : bpm,
+                minutes: null,
+                cue: '',
+              }}
+            />
+          )}
         </div>
-      </div>
+        {/* Retain the score refs across preparation without exposing a second set of controls. */}
+        <div hidden={editing} className={editing ? undefined : 'contents'}>
+          {/* What the window has to spare goes above the beat, so it and the controls under it sit
+          at the window's foot: the app's banner, when it comes, takes its room from here. */}
+          <div
+            className={`flex min-w-0 flex-1 flex-col items-center justify-end gap-2 short:col-start-1 short:row-start-2 ${run ? 'order-2 short:order-none tall:justify-center xl:tall:col-start-2 xl:tall:row-start-1' : ''}`}
+          >
+            {!editing && playerError}
+            <PracticeScore
+              scrollRef={scrollRef}
+              scoreRef={scoreRef}
+              snapshot={snapshot}
+              visible={!!groove && !blocked}
+            />
+            {blocked ? null : groove ? (
+              <p className="text-center text-sm text-ink-soft">
+                {groove.name} · {groove.bars} bars · {beatUnit === 8 ? 'Eighth' : 'Quarter'} note
+                click
+              </p>
+            ) : (
+              <div className="relative w-full">
+                {/* In a taller window it is a button in the row of things to do instead. Here it
+                    lies beside the beat's number, and takes no height from a page of one window. */}
+                {!run && (
+                  <Link
+                    to={DRILLS_PATH}
+                    className={`${buttonClass} absolute top-0 right-0 tall:hidden`}
+                  >
+                    Drills
+                  </Link>
+                )}
+                <BeatDisplay beatsPerBar={beatsPerBar} beat={beat} />
+              </div>
+            )}
+          </div>
 
-      <MeterChoice
-        className="short:col-span-2 short:row-start-2"
-        meter={meter}
-        disabled={optionsOff}
-        onChange={(next) => changeSetting((current) => ({ ...current, meter: next }))}
-      />
+          {!run && (
+            <MeterChoice
+              className="short:col-span-2 short:row-start-3"
+              meter={meter}
+              disabled={optionsOff || !!groove}
+              fixed={!!groove}
+              onChange={(next) =>
+                changeSetting((current) => (current.groove ? current : { ...current, meter: next }))
+              }
+            />
+          )}
 
-      <div className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-start-1`}>
-        <BpmStepper bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
-        <TapAndPlay
-          player={player}
-          snapshot={snapshot}
-          tapDisabled={optionsOff}
-          onTap={tap}
-          onTogglePlay={togglePlay}
-          onOpenShortcuts={shortcuts.openHelp}
-        />
-      </div>
+          <div
+            ref={controls}
+            className={`flex flex-col ${stackGapClass} short:col-start-2 short:row-span-2 short:row-start-1 xl:tall:col-start-2 xl:tall:row-start-2`}
+          >
+            {!blocked && (
+              <BpmStepper groove={groove} bpm={bpm} disabled={optionsOff} onChange={changeBpm} />
+            )}
+            {!run && active && <PracticeHistory key={active.id} rows={history} />}
+            {!(blocked && run?.step.unavailable) && (
+              <TapAndPlay
+                player={player}
+                snapshot={snapshot}
+                tapDisabled={optionsOff}
+                fixed={!!run}
+                blocked={blocked}
+                groove={groove}
+                ready={ready}
+                onBacking={chooseBacking}
+                onTap={tap}
+                onTogglePlay={togglePlay}
+                onOpenShortcuts={shortcuts.openHelp}
+              />
+            )}
+          </div>
 
-      <VolumeAndSounds
-        className="short:col-span-2 short:row-start-3"
-        player={player}
-        snapshot={snapshot}
-        disabled={optionsOff}
-      />
+          {!blocked && (
+            <VolumeAndSounds
+              className="order-4 short:col-span-2 short:row-start-4 short:order-none xl:tall:col-start-2 xl:tall:row-start-3"
+              player={player}
+              snapshot={snapshot}
+              disabled={optionsOff}
+              groove={groove}
+            />
+          )}
 
-      <ShortcutOverlay
-        open={shortcuts.helpOpen}
-        onClose={shortcuts.closeHelp}
-        entries={FREE_PRACTICE_SHORTCUTS}
-        note={FREE_PRACTICE_SHORTCUTS_NOTE}
-      />
-    </section>
+          <ShortcutOverlay
+            open={shortcuts.helpOpen}
+            onClose={shortcuts.closeHelp}
+            entries={groove && !blocked ? BACKING_SHORTCUTS : FREE_PRACTICE_SHORTCUTS}
+            note={FREE_PRACTICE_SHORTCUTS_NOTE}
+          />
+        </div>
+      </section>
+    </>
   );
 }

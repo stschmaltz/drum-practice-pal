@@ -46,6 +46,8 @@ export type FreeStatsSession = Pick<
   | 'beats_per_bar'
   | 'beat_unit'
   | 'drill'
+  | 'practice_id'
+  | 'groove'
 >;
 
 /**
@@ -111,6 +113,11 @@ const RANGE_DAYS: Record<StatsRange, number | null> = { week: 7, month: 30, all:
 export function rangeStart(range: StatsRange, now: Date): Date | null {
   const days = RANGE_DAYS[range];
   return days === null ? null : addDays(now, -(days - 1));
+}
+
+/** Exclusive local midnight after today. All time remains unbounded. */
+export function rangeEnd(range: StatsRange, now: Date): Date | null {
+  return range === 'all' ? null : addDays(now, 1);
 }
 
 /**
@@ -181,7 +188,7 @@ export function statsTotals(
   range: StatsRange,
   now: Date,
 ): StatsTotals {
-  return totalsBetween(sessions, loops, rangeStart(range, now), null, now);
+  return totalsBetween(sessions, loops, rangeStart(range, now), rangeEnd(range, now), now);
 }
 
 /** The same totals for the period before (`previousRange`); null for all time. */

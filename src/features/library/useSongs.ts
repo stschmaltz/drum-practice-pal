@@ -48,7 +48,7 @@ function invalidateWhenIdle(queryClient: QueryClient, userId: string) {
   return queryClient.invalidateQueries({ queryKey: songKeys.forUser(userId) });
 }
 
-export function useSongs() {
+export function useSongs({ verify = false } = {}) {
   const user = useSignedInUser();
   const queryClient = useQueryClient();
   // Not by itself (focus, reconnect, a screen mounting the list) while a "recording opened"
@@ -62,16 +62,24 @@ export function useSongs() {
     queryFn: () => fetchSongs(user.id),
     refetchOnWindowFocus: whenNoPlayPending,
     refetchOnReconnect: whenNoPlayPending,
-    refetchOnMount: whenNoPlayPending,
+    refetchOnMount: () => {
+      if (!whenNoPlayPending()) return false;
+      if (!verify) return true;
+      // A coach's chart may have just arrived on another device. Keep local edits intact.
+      return queryClient.isMutating({ mutationKey: songKeys.writes(user.id) }) === 0
+        ? 'always'
+        : false;
+    },
   });
 }
 
 /** One song's row, for the song page. Null data means no such song. */
-export function useSong(songId: string, { enabled = true } = {}) {
+export function useSong(songId: string, { enabled = true, verify = false } = {}) {
   const user = useSignedInUser();
   return useQuery({
     queryKey: songKeys.detail(user.id, songId),
     queryFn: () => fetchSong(user.id, songId),
+    ...(verify && { staleTime: 0 }),
     enabled,
   });
 }

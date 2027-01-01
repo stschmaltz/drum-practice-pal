@@ -283,7 +283,11 @@ test('offline, free practice opens and plays with no request, and its session re
   expect(kept.y + kept.height).toBeLessThanOrEqual(await visibleBottom(page));
 
   // The page is closed, not reloaded, and the app opened again, still offline: the device kept it.
+  // Unload while Chromium still has the offline override. Closing the target directly
+  // can release that override while the old page still has a paused mutation.
+  await page.goto('about:blank');
   await page.close();
+  expect(await freeSessionsOf(user)).toEqual([]);
   const reopened = await context.newPage();
   await reopened.goto(FREE_PRACTICE_PATH);
   await expect(reopened.getByRole('heading', { level: 1, name: 'Free practice' })).toBeVisible();

@@ -78,6 +78,10 @@ export const songPath = (songId: string) => `/songs/${songId}`;
 /** Jam mode: the whole song in the player. */
 export const songPlayPath = (songId: string) => `${songPath(songId)}/play`;
 
+export const FIRST_LISTEN_PARAM = 'listen';
+export const firstListenPath = (songId: string) =>
+  `${songPlayPath(songId)}?${FIRST_LISTEN_PARAM}=1`;
+
 /** The query parameter that opens the play screen on one of the song's recordings (Unit 14). */
 export const SOURCE_PARAM = 'source';
 

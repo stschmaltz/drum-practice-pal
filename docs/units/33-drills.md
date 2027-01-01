@@ -14,7 +14,7 @@ Two agents: one wrote the content (`catalogue/`, `drillTex.ts`, `scripts/generat
 
 ### What was built
 
-- **Data:** `free_sessions.drill` (`20261231000000_free_session_drill.sql`: null or 1 to 64 characters, on the insert grant; additive), `docs/release.md` rows, types, `schema.ts`. It goes out before the build that reads it: the read of every session names the column.
+- **Data:** `free_sessions.drill` (`20270101120000_free_session_drill.sql`: null or 1 to 64 characters, on the insert grant; additive), `docs/release.md` rows, types, `schema.ts`. It goes out before the build that reads it: the read of every session names the column.
 - **Recording:** the tracker's free target carries the drill, so another drill ends the session. Every guard of Unit 23 is as it was; `silent` on a drill needs the written part unheard too.
 - **Screens:** the list (groups, "Lately", a filter in `?group=`), the drill (band with name, tempo and Play; two lines of memory; how to play it; the score; Hear it, Tap, volume, sounds). `useClickControls` and `useOpeningOptions` came out of the metronome's page so both share them.
 - **Stats:** a drill counts wherever free practice does; the longest session names it ("Free practice · Single paradiddle").

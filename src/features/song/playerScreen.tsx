@@ -68,6 +68,7 @@ export function ScoreBox({
   scoreRef,
   snapshot,
   hidden,
+  concealed = false,
   fitsScore = false,
   scrollsInside = false,
   readOnly = false,
@@ -77,6 +78,7 @@ export function ScoreBox({
   scoreRef: Ref<HTMLDivElement>;
   snapshot: PlayerSnapshot;
   hidden: boolean;
+  concealed?: boolean;
   /**
    * From 768 px the box is as tall as what is drawn, up to its usual height:
    * a loop's few bars, not a fixed 60% of the window of blank paper under them.
@@ -113,6 +115,10 @@ export function ScoreBox({
         data-testid="score-viewport"
         // Hidden, not unmounted: alphaTab keeps its elements until the player is disposed.
         hidden={hidden}
+        // Keep a measured viewport for alphaTab while practising by ear.
+        inert={concealed || undefined}
+        aria-hidden={concealed || undefined}
+        style={concealed ? { visibility: 'hidden', height: '11rem' } : undefined}
         // jam-score: the cursor, highlight and tap styles in index.css. The bottom scroll
         // margin keeps the box clear of the loop sheet's header (and on a phone the
         // fixed tab bar under it) when playback scrolls it into view (useJamMode sets the

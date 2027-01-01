@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "routines": [
+    {
+      "name": "Conflict",
+      "steps": [
+        { "kind": "tab", "label": "First", "targetKey": "track" },
+        { "kind": "loop", "label": "Further", "targetKey": "track" }
+      ]
+    }
+  ]
+}

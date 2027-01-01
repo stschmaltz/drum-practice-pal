@@ -1075,3 +1075,50 @@ describe('PlayerService visible bars', () => {
     expect(engine.setVisibleBars).not.toHaveBeenCalled();
   });
 });
+
+describe('First listen in the shared player', () => {
+  it('keeps the MIDI backing facts across mixer edits and clears them on reload', () => {
+    const { engine, service } = setup();
+    service.load(bytes);
+    engine.finishLoading({ trackNames: ['Bass', 'Guitar', 'Kit'] });
+    engine.fire('trackPlayback', [
+      { percussion: false, playable: true, hasNotes: true },
+      { percussion: false, playable: false, hasNotes: false },
+      { percussion: true, playable: true, hasNotes: true },
+    ]);
+    service.setTrackMuted(0, true);
+    expect(service.getSnapshot().tracks).toMatchObject([
+      { percussion: false, playable: true, muted: true },
+      { percussion: false, playable: false, muted: false },
+      { percussion: true, playable: true, drums: true },
+    ]);
+    service.load(bytes);
+    engine.finishLoading({ trackNames: ['Bass', 'Guitar', 'Kit'] });
+    expect(service.getSnapshot().tracks[0]?.playable).toBeUndefined();
+  });
+
+  it.each([false, true])(
+    'reveals without accepting a late play or sample (already playing %s)',
+    (started) => {
+      const { engine, service, wakeLock } = setup();
+      service.load(bytes);
+      engine.finishLoading();
+      service.play();
+      if (started) engine.fire('stateChanged', { playing: true });
+      engine.fire('position', { tick: TICKS_PER_BAR });
+      service.pauseForReveal();
+      expect(engine.pause).toHaveBeenCalledTimes(1);
+      expect(service.getSnapshot()).toMatchObject({ status: 'ready', barNumber: 2 });
+      engine.fire('stateChanged', { playing: true });
+      engine.fire('position', { tick: 2 * TICKS_PER_BAR });
+      expect(service.getSnapshot()).toMatchObject({ status: 'ready', barNumber: 2 });
+      expect(wakeLock.setActive).toHaveBeenLastCalledWith(false);
+      engine.fire('stateChanged', { playing: false });
+      expect(service.seekToBar(4)).toBe(true);
+      service.play();
+      engine.fire('stateChanged', { playing: true });
+      engine.fire('position', { tick: 3 * TICKS_PER_BAR });
+      expect(service.getSnapshot()).toMatchObject({ status: 'playing', barNumber: 4 });
+    },
+  );
+});

@@ -536,6 +536,37 @@ test('offline (a stated limit): at 390 x 844 nothing moves, and in a window with
   expect(kept.bottom - onItsSide.foot, 'by no more than the page scrolls').toBeLessThanOrEqual(
     onItsSide.overflow.down,
   );
+
+  // Wider system fonts can wrap the offline New button onto a second row in landscape.
+  const picker = page.getByRole('group', { name: 'Working on' });
+  await picker.evaluate((element) => {
+    element.style.letterSpacing = '0.5px';
+  });
+  const buttons = picker.getByRole('button');
+  const tops = await buttons.evaluateAll((items) =>
+    items.map((item) => item.getBoundingClientRect().top),
+  );
+  expect(new Set(tops).size).toBe(1);
+  const wider = await readAt(page, [844, 390]);
+  expect(wider.drawn.lines.notice!.top).toBeLessThan(wider.foot);
+
+  // Stress the starter and Offline together on Windows, where the default font is narrower.
+  await picker.evaluate((element) => {
+    element.style.fontFamily = 'Verdana, system-ui';
+    element.style.letterSpacing = '1px';
+  });
+  const bounds = await buttons.evaluateAll((items) =>
+    items.map((item) => ({
+      top: item.getBoundingClientRect().top,
+      width: item.clientWidth,
+      content: item.scrollWidth,
+    })),
+  );
+  expect(new Set(bounds.map(({ top }) => top)).size).toBe(1);
+  for (const { width, content } of bounds) {
+    expect(width).toBeGreaterThanOrEqual(44);
+    expect(content).toBeLessThanOrEqual(width);
+  }
   await context.setOffline(false);
 });
 

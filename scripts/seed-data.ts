@@ -41,6 +41,7 @@ export interface SeedFreeSession {
   beatUnit: number;
   /** The key of the drill it was on (Unit 33); left out for the metronome alone. */
   drill?: string;
+  endingBpm?: number;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -53,6 +54,7 @@ export function seedFreeSessionRows(
   userId: string,
   sessions: readonly SeedFreeSession[],
   now: number,
+  practiceId?: string,
 ): TablesInsert<'free_sessions'>[] {
   return sessions.map((session) => ({
     user_id: userId,
@@ -61,7 +63,13 @@ export function seedFreeSessionRows(
     bpm: session.bpm,
     beats_per_bar: session.beatsPerBar,
     beat_unit: session.beatUnit,
-    drill: session.drill ?? null,
+    ...(session.drill ? { drill: session.drill } : {}),
+    ...(practiceId && {
+      practice_id: practiceId,
+      last_click_bpm: session.endingBpm ?? session.bpm,
+      last_click_beats_per_bar: session.beatsPerBar,
+      last_click_beat_unit: session.beatUnit,
+    }),
   }));
 }
 
@@ -121,6 +129,7 @@ export interface SeedUser {
    * shorter than the longest session (Multi Track's 14 minutes), which that spec names.
    */
   freeSessions?: SeedFreeSession[];
+  freePractices?: { name: string; sessions: SeedFreeSession[] }[];
 }
 
 /**
@@ -264,6 +273,20 @@ export const seedUsers: SeedUser[] = [
   },
   {
     email: 'other@drumpal.test',
+    // Named practice lives on the second account to preserve the demo's unnamed click.
+    freePractices: [
+      {
+        name: 'Double strokes',
+        sessions: [
+          { daysAgo: 7, minutes: 5, bpm: 90, beatsPerBar: 4, beatUnit: 4 },
+          { daysAgo: 1, minutes: 9, bpm: 100, endingBpm: 104, beatsPerBar: 4, beatUnit: 4 },
+        ],
+      },
+      {
+        name: 'Paradiddles',
+        sessions: [{ daysAgo: 3, minutes: 6, bpm: 110, beatsPerBar: 4, beatUnit: 4 }],
+      },
+    ],
     songs: [
       {
         fixture: 'waltz-34',

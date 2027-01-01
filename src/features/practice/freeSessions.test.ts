@@ -38,15 +38,19 @@ describe('free_sessions columns', () => {
       bpm: 105,
       beats_per_bar: 7,
       beat_unit: 8,
-      drill: null,
     });
   });
 
-  it('sends the drill’s key, and null for a record with none (one queued before Unit 33)', () => {
-    expect(freeSessionInsert('user-1', { ...record, drill: 'flam-tap' })).toMatchObject({
-      drill: 'flam-tap',
-    });
-    expect(freeSessionInsert('user-1', record).drill).toBeNull();
+  it('names a drill, and where its click ended, only on a drill’s row: no other write needs the column', () => {
+    const lastClick = { bpm: 120, beatsPerBar: 4, beatUnit: 4 };
+    const row = freeSessionInsert('user-1', { ...record, drill: 'flam-tap', lastClick });
+    expect(row).toMatchObject({ drill: 'flam-tap', last_click_bpm: 120 });
+    expect(row).not.toHaveProperty('practice_id');
+    expect(row).not.toHaveProperty('groove');
+    expect(freeSessionInsert('user-1', record)).not.toHaveProperty('drill');
+    expect(
+      freeSessionInsert('user-1', { ...record, practiceId: 'practice-1', lastClick }),
+    ).not.toHaveProperty('drill');
   });
 
   it('reads a row’s drill, and one cached before Unit 33 (no field at all) as none', () => {
@@ -65,13 +69,11 @@ describe('free_sessions columns', () => {
     );
     // Unit 33 adds `drill`, with a grant of its own.
     const drills = readFileSync(
-      join(process.cwd(), 'supabase', 'migrations', '20261231000000_free_session_drill.sql'),
+      join(process.cwd(), 'supabase', 'migrations', '20270101120000_free_session_drill.sql'),
       'utf8',
     );
-    const firstGrant = FREE_SESSION_INSERT_FIELDS.filter((field) => field !== 'drill');
-    expect(FREE_SESSION_INSERT_FIELDS).toContain('drill');
     expect(migration).toContain(
-      `grant insert (${firstGrant.join(', ')})\n  on public.free_sessions to authenticated;`,
+      `grant insert (${FREE_SESSION_INSERT_FIELDS.join(', ')})\n  on public.free_sessions to authenticated;`,
     );
     expect(drills).toContain('grant insert (drill) on public.free_sessions to authenticated;');
     // Read by its owner, written once, never changed or removed by a client.
@@ -89,7 +91,6 @@ describe('free_sessions columns', () => {
       bpm: 105,
       beats_per_bar: 7,
       beat_unit: 8,
-      drill: null,
     });
   });
 

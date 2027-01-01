@@ -10,7 +10,17 @@ import type { Meter } from './countIn';
 import type { LayoutChoice } from './layout';
 import type { MetronomeVoice } from './metronomeSounds';
 
+/** Whether this file can contribute a part, before the player's own mix. */
+export interface TrackPlayback {
+  percussion: boolean;
+  hasNotes: boolean;
+  /** Generated notes at a nonzero file volume, before mixer mutes. */
+  playable: boolean;
+}
+
 export type EngineEvents = {
+  /** Generated notes, before adding the metronome. Indexed by score track. */
+  trackPlayback: readonly TrackPlayback[];
   /** The score parsed. Fires once per load. */
   scoreLoaded: {
     barCount: number;
@@ -167,6 +177,8 @@ export interface WindowRect {
 }
 
 export interface EngineMount {
+  /** A backing guide is an excerpt from a collection. Its absolute bar and source tempo are private to the file. */
+  backingGuide?: boolean;
   /** Where the notation renders. */
   element: HTMLElement;
   /** The scroll container the cursor keeps in view. */

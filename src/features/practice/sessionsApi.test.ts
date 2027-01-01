@@ -420,7 +420,6 @@ describe('a free practice session (Unit 23)', () => {
     bpm: 105,
     beats_per_bar: 7,
     beat_unit: 8,
-    drill: null,
   };
 
   it('goes to free_sessions under its own id, leaving a row that already has it alone', async () => {

@@ -94,6 +94,7 @@ const done = loopRow(LOOP_C, {
 function serve(
   saved: ReturnType<typeof loopRow>[] = [older, newer, done],
   savedLinks: SongLinkRow[] = [],
+  selectedSong: Song = song,
 ) {
   loops = loopTable(saved);
   links = linkTable(savedLinks);
@@ -108,7 +109,7 @@ function serve(
     // "A recording was opened": the database answers with the time it kept.
     const played = opArgs(call, 'update')?.[0] as { last_played_at?: string } | undefined;
     if (played?.last_played_at) return ok({ last_played_at: played.last_played_at });
-    return ok(song);
+    return ok(selectedSong);
   });
 }
 
@@ -167,12 +168,24 @@ describe('SongOverviewPage', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(`/songs/${SONG}/loops/${LOOP_A}`);
   });
 
-  it('has New loop and Tab as links into the player', async () => {
+  it('explains why First listen is unavailable on a drumless chart and keeps the tab playable', async () => {
+    serve([], [], { ...song, drum_track_index: null });
+    renderOverview();
+    expect(await screen.findByRole('link', { name: 'New loop' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'First listen' })).toBeNull();
+    expect(screen.getByText(/First listen needs a drum track/)).toBeVisible();
+  });
+
+  it('has direct New loop, First listen and Tab links', async () => {
     serve();
     renderOverview();
     expect(await screen.findByRole('link', { name: 'New loop' })).toHaveAttribute(
       'href',
       `/songs/${SONG}/play?new=1`,
+    );
+    expect(screen.getByRole('link', { name: 'First listen' })).toHaveAttribute(
+      'href',
+      `/songs/${SONG}/play?listen=1`,
     );
     expect(screen.getByRole('link', { name: 'Tab' })).toHaveAttribute(
       'href',

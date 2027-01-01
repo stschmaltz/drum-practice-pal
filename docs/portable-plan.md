@@ -1,0 +1,74 @@
+# Write a coaching plan for PracticePal
+
+A version 1 plan is one UTF-8 JSON file. A coach can prepare it without signing in or knowing any account details. Start with the [example hour and 20-minute alternative](../tests/fixtures/plans/coaching-plan.json). For a plan with repeated named exercises, open Free practice and choose New to name each one before importing. Prepare any charts and loops you want to match. You can leave a match open. The imported instruction is still available.
+
+To try a plan without a library, save the following as `pulse.json`.
+
+```json
+{
+  "version": 1,
+  "routines": [
+    {
+      "name": "Hear the pulse",
+      "steps": [
+        {
+          "kind": "click",
+          "label": "Six eighths",
+          "beatsPerBar": 6,
+          "beatUnit": 8,
+          "minutes": 5,
+          "cue": "Accent the first and fourth clicks."
+        },
+        {
+          "kind": "groove",
+          "label": "Shuffle",
+          "grooveKey": "shuffle",
+          "cue": "Play through the turnaround. Where does the next one land?"
+        }
+      ]
+    }
+  ]
+}
+```
+
+## Match the music before playing
+
+Open **Songs → Routines → Import** or **Free practice → Routines → Import**, pick the file, then check the order, timings and cues. Select the routines you want. Match the materials to your own library. With a long plan, expand individual sessions to see their steps and jump to materials to match repeated items once. Check the source and bars when two titles are alike. Save makes new copies. You can leave a slot unmatched and replace or skip it later. A preview can be cancelled without saving.
+
+Reuse a `targetKey` such as `one-pedal` across a baseline and a retest. They may have different labels, cues and durations. Match that key once for the whole file. Each repeated step still has its own place in the routine. A cue like “Solo, use track 11” stays text. To match an item in the preview, give it a step.
+
+Use the same key only within one row of this table.
+
+| Material       | Kinds allowed together | What a match chooses                                                    |
+| -------------- | ---------------------- | ----------------------------------------------------------------------- |
+| Named practice | `click`, `groove`      | A practice name. The step keeps its own meter or backing.               |
+| Song           | `tab`, `first`         | A whole chart or the same chart for First listen.                       |
+| Saved loop     | `loop`                 | An existing loop. Any bar hints for that key must agree.                |
+| Recording      | `recording`            | An existing in-app recording. Any source hints for that key must agree. |
+
+Omit `targetKey` for a standalone click or public backing. An unkeyed song, loop or recording gets an independent match each time. Keys are case-sensitive, start with an ASCII letter and contain up to 64 letters, digits, hyphens or underscores.
+
+## Version 1 fields
+
+The root has exactly `version` (the number 1) and `routines` (an ordered array of 1–100 routines). Each routine has exactly `name` (1–120 characters, trimmed) and `steps` (an ordered array of 1–100 steps). Duplicate names and repeated steps are allowed. Omit unused optional fields. Unknown fields, nulls and numeric strings are invalid.
+
+Every step needs a `kind` and a nonblank `label` of up to 1,024 characters. Optional fields shared by all steps are `cue` (up to 500 characters of plain instructions), `minutes` (1–180 whole minutes, omitted for untimed) and `targetKey`. Only the following extra fields apply.
+
+| Kind        | Required extras                                                                                                                           | Optional extras                                                                                                                                           |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `click`     | `beatsPerBar` and `beatUnit` as numbers. Supported pairs are 2/4, 3/4, 4/4, 5/4, 6/8 and 7/8.                                             | `suggestedBpm` from 30 through 240 in whole clicks per minute.                                                                                            |
+| `groove`    | `grooveKey` uses the same spelling rules as a target key. Choose `rock`, `funk`, `shuffle`, `blues`, `pop`, `reggae`, `bossa` or `swing`. | None. A retired key stays unavailable.                                                                                                                    |
+| `tab`       | None                                                                                                                                      | None                                                                                                                                                      |
+| `first`     | None                                                                                                                                      | None                                                                                                                                                      |
+| `loop`      | None                                                                                                                                      | `startBar` and `endBar` together. Both are whole numbers from 1 through 1,000,000 inclusive, end at or after start. Hints help identify an existing loop. |
+| `recording` | None                                                                                                                                      | `source` of `original` or `drumless`.                                                                                                                     |
+
+Leave the suggestion out when the drummer will find an even tempo by ear. For a returning named click, the drummer's last played tempo wins. Each step keeps its explicit click meter. A backing uses its catalogue meter. The player owns song and loop speeds. A timer reaching zero leaves the drummer free to carry on.
+
+## Keep the file portable
+
+Import and export each allow at most 512 KiB (524,288 bytes), including whitespace. Text lengths count UTF-16 code units. Use ordinary Unicode text with no control characters other than tabs or line breaks. Keep account information, credentials, identifiers from a database, links, media and practice logs out of the file. The parser rejects extra fields and common link, token and UUID patterns. All text is displayed literally. Review your own wording before sharing because a name or cue can still identify someone.
+
+Use **Export** to download selected saved routines, including cached routines offline. Each export creates fresh file-local keys from the materials currently matched. An unresolved slot gets its own key. Another account makes its own matches. Bar hints assist the initial match and do not change the loop. The exported file includes any explicit click suggestion. It leaves out the actual tempo history, the position where you stopped and the account's IDs.
+
+A connection is needed to save. If saving stops partway, check the result and retry the remaining copies within that import. Starting a fresh import creates new copies. Errors for individual steps use positions starting at 1. The [conflicting key](../tests/fixtures/plans/conflicting-key.json) and [unsupported version](../tests/fixtures/plans/unsupported-version.json) examples should both be refused before saving.

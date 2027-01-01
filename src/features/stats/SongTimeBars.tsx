@@ -4,6 +4,7 @@ import { nameLinkClass } from '@/components/styles';
 import { OUTSIDE_NAME } from '@/features/outside/outsideForm';
 import { FREE_PRACTICE_NAME } from '@/features/practice/freeSessions';
 import { FREE_PRACTICE_PATH, songPath } from '@/lib/routes';
+import type { PracticeName } from './practiceDays';
 import { barShare, otherSongsLabel, songBarScale, timeBySong, timeRows } from './songTime';
 import { minutesLabel } from './statLabels';
 import type { StatsData } from './statsData';
@@ -18,10 +19,11 @@ import type { StatsRange } from './totals';
 export function SongTimeBars({
   sessions,
   loops,
+  practices,
   range,
   now,
-}: StatsData & { range: StatsRange; now: Date }) {
-  const time = timeBySong(sessions, loops, range, now);
+}: StatsData & { range: StatsRange; now: Date; practices: readonly PracticeName[] }) {
+  const time = timeBySong(sessions, loops, range, now, undefined, practices);
   // The longest named row's time (a song or Free practice), never Other's (17 QA issue 9).
   const scale = songBarScale(time);
   if (scale === 0) {
@@ -36,6 +38,18 @@ export function SongTimeBars({
               <Link to={songPath(row.songId)} title={row.title} className={nameLinkClass}>
                 <span className="truncate">{row.title}</span>
               </Link>
+            </SongTimeRow>
+          );
+        }
+        if (row.kind === 'practice') {
+          return (
+            <SongTimeRow
+              key={`practice-${row.id}`}
+              seconds={row.seconds}
+              scale={scale}
+              testId="practice-time"
+            >
+              <span className="inline-flex min-h-touch items-center wrap-anywhere">{row.name}</span>
             </SongTimeRow>
           );
         }

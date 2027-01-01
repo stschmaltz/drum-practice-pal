@@ -4,6 +4,18 @@ Read this before designing a feature, writing a unit into `docs/plan.md`, or bui
 
 Where each claim here comes from (Shane's words, something seen in use, published research, or an agent's guess), what the app sits beside, and the bets not yet tested are in `docs/product-evidence.md`. A claim with no evidence there is a guess, and is marked as one.
 
+## General purpose, built for Shane’s needs
+
+Start each proposal with a real decision Shane makes while practising. Name the friction and what would get easier to play, hear or compare. Then describe a second musician making the same decision with different material, time or equipment. Include one observable check for each person in the plan. A hypothetical example tests flexibility. It does not count as evidence of demand.
+
+For example, Shane needs to repeat a named exercise at a tempo he chooses. A player with three minutes and a pad should also be able to start a short exercise, leave the next one untimed and return to either without a chart, a coach or a calendar. Durations, dates, names, repertoire and cues belong to the player's material. Presets are shortcuts. Keep the simple path available to someone who has no plan.
+
+If the benefit disappears when the repertoire changes, try putting the detail in the plan or an editable example. If a new setting only serves an imagined use, leave it out. The design should make the original problem easier to solve.
+
+## The whole sitting
+
+Judge the path from opening the app to choosing a prepared session, playing, pausing, returning and deciding what to repeat. With a month of work loaded, can the drummer see what to press and what to play from the kit? Compare the view before and after, including what the screen makes the drummer read, decide, type or scroll past. Passing each feature in isolation left that question open for Shane on 2027-01-01.
+
 ## What the app is for
 
 **In one line:** the music stand that remembers. It holds the chart, gets the drummer playing in a few taps, keeps their place and their tempo, and shows that the practice is working.
@@ -14,7 +26,7 @@ Nobody gets better from an app. They get better from practice, so a feature earn
 
 - **Practice starts.** Nothing stands between sitting down and playing: few taps, no setup, where it was left. The sitting happens, and the dull parts (a warm-up, a slow loop) get done too.
 - **Practice is deliberate.** The drummer knows what this sitting is for: this loop, this rudiment, this tempo, rather than noodling.
-- **Practice is seen to work.** A tempo that rose over a fortnight, a streak held, a loop mastered: the reason to come back to something boring tomorrow.
+- **Practice is seen to work.** The player can compare like passages and decide what changed by ear. Tempo and time describe the work. Neither establishes improvement.
 - **Practice is fun.** The real song under the tab, a band to play over. Time on the instrument is what counts, and people stay where it is enjoyable.
 
 A feature that does none of them is decoration, whichever job below it claims.
@@ -23,16 +35,18 @@ Three questions go with that test, and a design answers each in writing:
 
 - **What can't it do?** The app can't hear the drummer. It knows what ran and for how long, never how well it was played. A click that ran for ten minutes is not timing that improved. Say the limit in the unit, and let nothing on screen claim more.
 - **What does it add?** Every phone has a metronome and a video player, and a tab site already slows and loops (What it sits beside, below). Say what this app's version gives that theirs doesn't (the time counts, it is where it was left, it follows the tab). If the answer is nothing, don't build it.
-- **What would really train the skill?** When a feature only accompanies practice (a click, a backing), name the nearest thing that would train it (a click that drops out, a tempo that climbs) and put it in the backlog as the next step, so the easy feature isn't mistaken for the useful one.
+- **What would really train the skill?** When a feature only accompanies practice (a click, a backing), name the nearest thing that would train it (a click that drops out for two bars) and put it in the backlog as the next step, so the easy feature isn't mistaken for the useful one.
 
 ## Who it is for
 
-One drummer first. Shane, 2026-12-06: "an intermediate drummer trying to streamline practice and track their progress to increase motivation."
+Shane is the first drummer we design for. In his words, 2026-12-06: "an intermediate drummer trying to streamline practice and track their progress to increase motivation."
 
 - They can already play. They are learning real songs, mostly from tabs, and working on technique between them
-- They practise alone, with no teacher in the room, 20 to 60 minutes at a time, several days a week rather than every day
+- They practise alone or rehearse with other musicians, 20 to 60 minutes at a time, several days a week rather than every day
 - They are at a kit or a practice pad, sticks in hand, with a phone on a stand, a tablet on a music stand or a laptop nearby. They did not sit down to manage data
 - They already use other things, and will keep using them: a tab site, YouTube, Spotify, a lesson platform
+
+Shane's next test (2026-12-31) is to learn at least ten covers in a year to his own standard while becoming someone who can walk into a jam, find a part by ear and help shape a song. He wants to plan with an AI drum instructor outside the app, line up the material before sitting down and use what he actually practised to shape the next month. His repertoire, current technique, influences and calendar belong to him. Anyone can bring their own material and goals. A portable plan, timed steps and a private summary are proposals to test against that need (bets 13, 14 and 16).
 
 What gets in their way is the four things above, turned round: setup before any sound, drifting to what they can already play, not knowing whether the work is working, and practice that feels like homework.
 
@@ -74,6 +88,8 @@ Name the job before the data model. The ones we know:
 5. **Keep a song.** Come back to a song they have down, without setup.
 6. **Pick up where they left off**, on whichever device is nearest.
 7. **Practise without a song.** Rudiments, a lesson's exercise, time, jamming over a groove: to a metronome or a backing, with what is being worked on named in a line so its tempo is remembered and its progress shows (Shane, 2026-12-06). Free practice is the one place for it, a zone that new kinds of practice with no song are added to, not a new page each.
+8. **Play by ear with a band.** Join a cover the others know, hear the changes and recover from a missed cue. When someone brings just a riff, try different feels and give the verse and chorus their own shape. Practise both alone with a backing, then with other musicians (Shane, 2026-12-31).
+9. **Run their own practice in blocks.** Bring a plan for the time available (Shane, 2026-12-31). Move from a warm-up to a loop, a whole song or a jam without setting each up again. The drummer can skip, repeat or stay with a block. A timer can guide the sitting. The usual practice rules decide what counts. Sessions can move. Refer to exercises by name and keep alternatives in the instructions.
 
 A feature that serves none of these needs a reason written beside it.
 
@@ -92,7 +108,7 @@ The app says what it saw happen, and counts less when in doubt, even where a big
 
 ### 2. The drummer's plan over the app's
 
-The drummer brings the music and decides what today is for. The app has no curriculum, no levels to unlock and no required order. It may suggest, and a suggestion is never the only door to anything.
+The drummer brings the music and decides what today is for. The app has no curriculum, no levels to unlock and no required order. It may suggest, and a suggestion is never the only door to anything. The player finds an even technique tempo and decides when to move it. A plan may suggest a first setting. The app never increases or decreases tempo on their behalf. A riff has its own tempo and a chart its own speed percentage. Neither takes a technique BPM.
 
 - **Gives up:** a guided path, which really does help someone who doesn't know what to practise. Lesson platforms and "coach" features are for that.
 - **Already decided by it:** playing along is never gated behind finished loops (the first draft of song links did that, and Shane threw it out); every piece of a song is optional; free practice never asks for a name ("Just practising", planned in Unit 24).
@@ -120,7 +136,7 @@ A screen used with sticks in hand has one main action, shows only the controls t
 
 ### 6. Evidence over encouragement
 
-The app motivates with true before-and-after facts, shown after the work and beside the work: a tempo that rose, a week kept, a loop mastered. It doesn't nag, remind or shame. A streak is shown while it stands and is not mourned when it breaks. Game dress (a ring, a flame, a trophy, a badge) is welcome on any number that would be worth showing plain, and on nothing else.
+The app shows what changed, including a lower working tempo or a loop the player marked finished. Only the drummer judges the playing, including any self-scores and comparisons of takes at the same tempo. It doesn't nag, remind or shame. A streak is shown while it stands and is not mourned when it breaks. Game dress (a ring, a flame, a trophy, a badge) is welcome on any number that would be worth showing plain, and on nothing else.
 
 - **Gives up:** notifications and reminders, which do bring people back, and praise.
 - **Already decided by it:** nothing pops up at a pause, and the song's overview sums the sitting up afterwards; the streak's flame is hidden at zero; progress is said, not judged ("100 → 112 BPM"); every graphic on Stats gained its numbers or went (Shane: "remove things that are just there for fluff"). Shane also wants "the whole thing to feel like a gamified app": the dress is wanted, as long as there is a fact under it.
@@ -130,7 +146,7 @@ The app motivates with true before-and-after facts, shown after the work and bes
 When the app chooses what to put in front of the drummer (what a screen opens on, what a list puts first, what it suggests), it is where they left off, and among equals the part still below full speed or left alone longest. The comfortable thing is never further away because of it.
 
 - **Gives up:** opening on whatever is most likely to be enjoyed.
-- **Already decided by it:** Stats names the loops not practised lately; a session counts at the speed most of it was played at; and, as planned in Unit 24, a practice reopens at the tempo that was worked at, not the one tried for ten seconds at the end.
+- **Already decided by it:** Stats names the loops not practised lately; a session counts at the speed most of it was played at; and, as planned in Unit 24, a named click reopens where the drummer finished playing.
 - **This one is a bet**, not yet tested in use (`docs/product-evidence.md`, bet 5). It rests on research into how good practisers practise and on an agent's reading of what an intermediate player avoids, not on anything Shane has said.
 
 ### When they collide
@@ -160,7 +176,7 @@ Shane's goal for the app includes "to increase motivation", so how it motivates 
 - **What feeds it,** one per test above:
   - Starts: taps from opening the app to sound, written into every unit. Two for carrying on is the aim; it is three today
   - Deliberate: parts worked in a week (loops and named practices with a session)
-  - Seen to work: parts whose most-played tempo rose over the last four weeks
+  - Seen to work: at a Human check, can the drummer use the history to choose a part to revisit and explain what they hear when they try it again?
   - Fun: minutes a week on whole songs, recordings and grooves
 - **What must never be traded for it:**
   - No recorded minute the drummer wouldn't recognise as practice. QA tries to fake one in every unit
@@ -181,7 +197,7 @@ On the screen:
 - **Typing is the slowest thing at a kit.** Wherever a tap will do, offer the tap: a suggestion, a recent choice, a sensible default. Typing stays possible and is never the only way. (Principle 3)
 - **What a press will do is on the page before the press.** The choice that decides what plays, or what the time is counted under, is in sight, not behind a menu. A screen used at the kit fits one window without scrolling, with its main action in reach. (Principle 5)
 - **A control is there only when it acts on something.** A switch that does nothing in this state, or whose only effect is silence that still counts as practice, is left off the screen until there is something for it to act on. (Principle 5)
-- **Bring back the work, not the last touch.** What a screen reopens with is what was practised (the tempo most of the last session was played at), not whatever was tried for ten seconds at the end. (Principle 7)
+- **Bring back the work.** A named click offers the final sounding setting from qualifying practice. An unplayed dial change or a plan suggestion never becomes history. Keep the most-played setting for Stats and the unnamed click. (Principles 1, 2 and 7)
 - **The numbers have to be true.** Minutes, streaks and tempos motivate only while they are believed. Record what the app saw happen, guard against what didn't (a click left running, time with nothing sounding), and when in doubt count less. The doubt is whether anything sounded, not whether the drummer was really playing along: time a guard has let through is theirs, whole. Try to make the feature record practice that never happened before calling it done. (Principle 1)
 - **Say progress, don't judge it.** "100 → 112 BPM" is a fact. Slower is sometimes the exercise, and a number that went down is written the same way as one that went up. (Principles 1 and 6)
 - **Don't invent chores.** The app records what it can see happen. A button whose only purpose is to tell the app what the user just did (log this, rate that, confirm the other), a goal to set, a field to fill in before playing: each needs evidence that the user wants it. When in doubt leave it out and ask. (Principle 4)

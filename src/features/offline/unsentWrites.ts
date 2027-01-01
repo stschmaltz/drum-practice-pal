@@ -20,12 +20,14 @@
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useIsMutating, type QueryClient } from '@tanstack/react-query';
+import { practiceKeys } from '@/features/freePractice/freePractices';
 import { songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
 import { outsideKeys } from '@/features/outside/outsideKeys';
 import { keepaliveSendsPending, subscribeKeepaliveSends } from '@/features/practice/keepaliveSends';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import { songLinkKeys } from '@/features/recordings/songLinkKeys';
+import { routineKeys } from '@/features/routines/savedRoutine';
 import { settingsKeys } from '@/features/settings/useSettings';
 import type { OutboxEntry } from './offlineDb';
 import { hasOutboxEntries, watchOutbox, watchOutboxEntries } from './outbox';
@@ -36,6 +38,8 @@ const unsentFilters = (userId: string) => [
   { mutationKey: sessionKeys.logs(userId) },
   { mutationKey: songKeys.writes(userId) },
   { mutationKey: settingsKeys.writes(userId) },
+  { mutationKey: practiceKeys.writes(userId) },
+  { mutationKey: routineKeys.writes(userId) },
   { mutationKey: songLinkKeys.writes(userId) },
   { mutationKey: songKeys.plays(userId) },
   { mutationKey: outsideKeys.writes(userId) },
@@ -100,6 +104,8 @@ function useOutboxHasEntries(userId: string): boolean {
 const unqueuedFilters = (userId: string) => [
   { mutationKey: songKeys.writes(userId) },
   { mutationKey: settingsKeys.writes(userId) },
+  { mutationKey: practiceKeys.writes(userId) },
+  { mutationKey: routineKeys.writes(userId) },
   { mutationKey: songLinkKeys.writes(userId) },
   { mutationKey: outsideKeys.writes(userId) },
 ];

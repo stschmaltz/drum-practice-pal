@@ -6,7 +6,7 @@ import { SILENT_UNCOUNTED_COPY } from '@/features/freePractice/freeSetting';
 import { clampBpm } from '@/features/freePractice/freeTempo';
 import { IDLE_PAUSED_COPY } from '@/features/freePractice/idleStop';
 import { VolumeAndSounds } from '@/features/freePractice/MetronomeParts';
-import { useClickControls } from '@/features/freePractice/useClickControls';
+import { useClickControls, useIdlePause } from '@/features/freePractice/useClickControls';
 import {
   FREE_PRACTICE_SHORTCUTS,
   FREE_PRACTICE_SHORTCUTS_NOTE,
@@ -49,7 +49,7 @@ import { useDrillPlayer } from './useDrillPlayer';
  * first bar, and a click left running stops itself), and what is recorded is
  * a free session with the drill's key on it, at the BPM the click was set to.
  *
- * It opens at the BPM most of its last session was played at, else its own
+ * It opens where its last session ended (`reopensAtBpm`), else at its own
  * starting BPM, shown straight from the sessions until the user sets one or
  * presses Play; from then on the screen keeps its own (`chosen`).
  */
@@ -76,11 +76,15 @@ export function DrillPanel({
     if (!player || !canChangeOptions(player, player.getSnapshot())) return;
     setChosen((current) => clampBpm(next(current ?? remembered)));
   };
-  const { togglePlay, tap, shortcuts, announcement, idlePaused, countsUntil } = useClickControls({
+  const { idlePaused, clearIdlePause, countsUntil } = useIdlePause(player);
+  const { togglePlay, tap, shortcuts, announcement } = useClickControls({
     player,
     bpm,
     changeBpm,
-    onStart: () => setChosen((current) => current ?? remembered),
+    onStart() {
+      setChosen((current) => current ?? remembered);
+      clearIdlePause();
+    },
   });
 
   const silent = isDrillSilent(snapshot);

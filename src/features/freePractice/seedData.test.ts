@@ -14,6 +14,7 @@ import {
   SESSION_MAX_DURATION_SECONDS,
 } from '@/lib/schema';
 import { offeredMeter } from './clickScore';
+import { practiceRows } from './freePractices';
 import { lastFreeSetting } from './freeSetting';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -47,12 +48,32 @@ describe('the seed’s free practice', () => {
     ).not.toBeNull();
   });
 
+  it('gives the other player two names, with a repeat at a different tempo and a distinct ending', () => {
+    const practices = seedUsers.find((user) => user.email === 'other@drumpal.test')!.freePractices!;
+    expect(practices.map((practice) => practice.name)).toEqual(['Double strokes', 'Paradiddles']);
+    const rows = seedFreeSessionRows(USER, practices[0]!.sessions, NOW, 'double-strokes');
+    expect(rows).toMatchObject([
+      { practice_id: 'double-strokes', bpm: 90, last_click_bpm: 90 },
+      {
+        practice_id: 'double-strokes',
+        bpm: 100,
+        last_click_bpm: 104,
+        last_click_beats_per_bar: 4,
+        last_click_beat_unit: 4,
+      },
+    ]);
+    expect(Date.parse(rows[1]!.started_at)).toBeGreaterThan(Date.parse(rows[0]!.started_at));
+  });
+
   it('sends the columns the app may insert, less the id the table makes', () => {
     const rows = seedFreeSessionRows(USER, demo.freeSessions!, NOW);
     expect(rows).toHaveLength(demo.freeSessions!.length);
     for (const row of rows) {
       expect(Object.keys(row).sort()).toEqual(
-        FREE_SESSION_INSERT_FIELDS.filter((field) => field !== 'id').sort(),
+        [
+          ...FREE_SESSION_INSERT_FIELDS.filter((field) => field !== 'id'),
+          ...(row.drill ? ['drill'] : []),
+        ].sort(),
       );
       expect(row.user_id).toBe(USER);
     }
@@ -74,7 +95,6 @@ describe('the seed’s free practice', () => {
         bpm: 104,
         beats_per_bar: 6,
         beat_unit: 8,
-        drill: null,
       },
     ]);
   });
@@ -128,7 +148,12 @@ describe('the seed’s free practice', () => {
     const rows = seedFreeSessionRows(USER, demo.freeSessions!, NOW).map((row) => ({
       ...row,
       kind: 'free' as const,
+      id: row.started_at,
     }));
-    expect(lastFreeSetting(rows)).toEqual({ bpm: 96, meter: { beatsPerBar: 6, beatUnit: 8 } });
+    // The drills after it in the list are not the page's.
+    expect(lastFreeSetting(practiceRows(rows, []))).toEqual({
+      bpm: 96,
+      meter: { beatsPerBar: 6, beatUnit: 8 },
+    });
   });
 });

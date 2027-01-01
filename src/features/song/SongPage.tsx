@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -8,8 +9,11 @@ import {
   type Ref,
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { SongRoutine } from '@/features/routines/SongRoutine';
+import { SongStripContext, useSongClock } from '@/features/routines/songClock';
 import { PageHeader } from '@/components/PageHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
+import { buttonClass } from '@/components/styles';
 import type { Song } from '@/features/library/songForm';
 import type { Loop } from '@/features/loops/loopForm';
 import { findLoopSpeed } from '@/features/loops/loopFocus';
@@ -43,7 +47,7 @@ import {
 import { useRecordingStatus } from '@/features/recordings/useRecordingPlayer';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { announcementText } from '@/lib/announcement';
-import { songPath } from '@/lib/routes';
+import { FIRST_LISTEN_PARAM, songPath } from '@/lib/routes';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import {
   fullBleedBarClass,
@@ -57,6 +61,9 @@ import { useHeightOf } from './useHeightOf';
 import { SongFileGate } from './SongFileGate';
 import { BackLink, SongGate } from './SongGate';
 import { useControlsFold } from './useControlsFold';
+import { listenGate } from './firstListen';
+import { FirstListenControls } from './FirstListenControls';
+import { useFirstListen } from './useFirstListen';
 import { useJamMode } from './useJamMode';
 import { RecordingBar } from './RecordingBar';
 import { useRecordingSession, type RecordingSession } from './useRecordingSession';
@@ -108,9 +115,23 @@ import {
  */
 export function SongPage() {
   const { id = '' } = useParams();
-  // Keyed by song: another song is another screen, so the session open on this one ends as
-  // the screen goes, as it does when the route is left.
-  return <SongGate songId={id}>{(song) => <SongScreen key={song.id} song={song} />}</SongGate>;
+  const [params] = useSearchParams();
+  const firstListen = params.get(FIRST_LISTEN_PARAM) === '1';
+  // A First listen visit needs its own player even when opening the same song.
+  // Leaving either visit ends its session and releases the temporary mix.
+  return (
+    <SongRoutine>
+      <SongGate songId={id}>
+        {(song) => (
+          <SongScreen
+            key={song.id + (firstListen ? '-listen' : '')}
+            song={song}
+            firstListen={firstListen}
+          />
+        )}
+      </SongGate>
+    </SongRoutine>
+  );
 }
 
 /**
@@ -119,6 +140,8 @@ export function SongPage() {
  * change in one render ("Play loop" on another loop) reach the tracker together.
  */
 interface TabPractice {
+  available: boolean;
+  inJamBar: boolean;
   player: PlayerService | null;
   status: PlayerStatus;
   speedRatio: number;
@@ -126,10 +149,17 @@ interface TabPractice {
 }
 
 /** No tab's player on the page: its file or settings still on their way, or failed. */
-const NO_TAB: TabPractice = { player: null, status: 'loading', speedRatio: 1, loop: null };
+const NO_TAB: TabPractice = {
+  available: false,
+  inJamBar: false,
+  player: null,
+  status: 'loading',
+  speedRatio: 1,
+  loop: null,
+};
 
-function SongScreen({ song }: { song: Song }) {
-  const sources = useSongSources(song.id);
+function SongScreen({ song, firstListen }: { song: Song; firstListen: boolean }) {
+  const sources = useSongSources(song.id, firstListen);
   const video = sources.choice.state === 'recording' ? sources.choice.video : null;
   const onRecording = sources.choice.state !== 'tab';
   const recording = useRecordingSession(onRecording, video?.link.barOneSeconds ?? null);
@@ -162,6 +192,22 @@ function SongScreen({ song }: { song: Song }) {
   );
   // A loop practised from the panel, and the whole song, are summed up on the song's overview.
   useSittingRecorder(song.id, practisedOn(tab.value.loop, wholeSong), tracker.sitting);
+  useSongClock({
+    material: song,
+    tracker,
+    player: tab.value.player,
+    video: recording.player,
+    current: practiceTargetOf(tab.value.loop?.id ?? null, wholeSong),
+    available: onRecording
+      ? !!video && videoStatus.status === 'ready'
+      : tab.value.available &&
+        !!tab.value.player &&
+        tab.value.status !== 'error' &&
+        tab.value.status !== 'loading',
+    inJamBar: !onRecording && tab.value.inJamBar,
+    running: onRecording ? videoStatus.playing : isRunning(tab.value.status),
+  });
+  if (sources.missing) return <p>This recording is unavailable. Retry, replace it or move on.</p>;
   return (
     <div className="flex flex-col gap-4">
       <BackLink to={songPath(song.id)}>{song.title}</BackLink>
@@ -185,6 +231,7 @@ function SongScreen({ song }: { song: Song }) {
             // also opens every song at 100%, whatever speed the last one was at.
             key={song.id}
             songId={song.id}
+            firstListen={firstListen}
             fileBytes={fileBytes}
             drumTrackIndex={song.drum_track_index}
             initialOptions={initialOptions}
@@ -211,10 +258,11 @@ function useLinkedLoopForm(
   snapshot: PlayerSnapshot,
   practice: LoopPractice,
   loops: readonly Loop[] | undefined,
+  firstListen: boolean,
 ): LoopFormOutcome | undefined {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [linked] = useState(() => linkedLoopFormOf(params));
+  const [linked] = useState(() => (firstListen ? null : linkedLoopFormOf(params)));
   const opened = useRef(false);
   const ready = canPickBars(snapshot);
   const { openEditor } = practice;
@@ -251,6 +299,7 @@ function useLinkedLoopForm(
 
 function SongPlayer({
   songId,
+  firstListen,
   fileBytes,
   drumTrackIndex,
   initialOptions,
@@ -259,6 +308,7 @@ function SongPlayer({
   onTabPractice,
 }: {
   songId: string;
+  firstListen: boolean;
   fileBytes: Uint8Array;
   drumTrackIndex: number | null;
   initialOptions: PlayerOptions;
@@ -283,47 +333,59 @@ function SongPlayer({
     // Under a recording the score is read by hand: lines down the page at every width.
     readAlong: onRecording,
   });
+  const listen = useFirstListen(firstListen, player);
+  const showControls = !onRecording && !listen.hidden;
   const stickyBarRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
+  const roomRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
-  const stickyBarHeight = useHeightOf(stickyBarRef);
-  const fold = useControlsFold(isRunning(snapshot.status));
+  const stickyBarHeight = useHeightOf(stickyBarRef, showControls);
+  const visibleTabRunning = showControls && isRunning(snapshot.status);
+  const fold = useControlsFold(visibleTabRunning);
   const focusWhenReady = useFocusWhenReady();
   const loopPanel = useLoopPanelOpen();
   const { setOpen: setLoopPanelOpen } = loopPanel;
   // The open sheet adds room at the page's end (below), which goes when it closes.
-  const sheetRoom = loopPanel.open && !onRecording;
+  const sheetRoom = loopPanel.open && showControls;
   const banner = useAppBannerLayout();
+  const strip = useContext(SongStripContext);
   // The controls fold and unfold above the score at Play and Pause: the score stays where it
   // is on screen, so a bar tapped just after a Pause is the bar that was under the finger.
   // What the window can't scroll back is held as room under the controls. Likewise when the
   // sheet's room goes from under the window (playback closes the sheet, 20.4a) and when the
   // app's banner comes above the song (20.7a): room at the page's end, the window where it was.
-  useStaysOnScreen(scrollRef, controlsRef, fold.folded, {
+  useStaysOnScreen(scrollRef, roomRef, fold.folded, {
     endRef: pageRef,
-    layout: `${sheetRoom ? 'sheet' : ''}|${banner}`,
+    layout: `${sheetRoom ? 'sheet' : ''}|${banner}|${strip ? 'step' : ''}`,
   });
   const loops = useLoops(songId);
   const followed = useVideoFollow(player, snapshot, recording);
   const followedBar = followed.bar;
   const practice = useLoopPractice(player, snapshot, loops.data, {
-    dragOpensForm: !onRecording,
+    dragOpensForm: showControls,
     // The bar the video is on takes the place of a loop's bars on the score.
     mark: followedBar === null ? null : { startBar: followedBar, endBar: followedBar },
   });
   // Under a recording the loop form is put away, unless one is still saving (hidden): until
   // it has closed, taps are its own.
   useTapSeeksVideo(player, recording, followed.barTimes, practice.editor === null);
-  useReportTabPractice(onTabPractice, player, snapshot, practice.activeLoop);
+  useReportTabPractice(
+    onTabPractice,
+    player,
+    snapshot,
+    practice.activeLoop,
+    !listen.hidden || listenGate(snapshot) !== 'unavailable',
+    showControls,
+  );
   // Every change of the playing loop's speed is saved as it is made (no "Save speed").
   useSaveLoopSpeed(songId, practice.activeLoop, snapshot.speedRatio);
-  const linkedForm = useLinkedLoopForm(songId, snapshot, practice, loops.data);
+  const linkedForm = useLinkedLoopForm(songId, snapshot, practice, loops.data, firstListen);
   const recordingSpace = useRecordingSpace(recording);
   const shortcuts = useSongShortcuts({
     player,
     practice,
     loops: loops.data,
-    off: onRecording,
+    off: !showControls,
     recordingSpace,
   });
   const pickingBars = practice.editor !== null;
@@ -339,14 +401,14 @@ function SongPlayer({
     player,
     { scrollRef, stickyBarRef, stickyControlsRef: controlsRef },
     {
-      seekOnTap: !pickingBars && !onRecording,
+      seekOnTap: !pickingBars && showControls,
       // The count-in counter sits over the score, so the score comes on screen for it too. Keyed on
       // the fold rather than on running, so Hide controls brings it back as well: the user had
       // scrolled up to that button, and in phone landscape kept still the score was off the window.
       // Picking bars waits for the panel to be open: the open sheet's room at the page's end is
       // what lets the window scroll the score up above it (16 QA issue 1: a form opened by
       // `?new=1` opens the sheet in the next render, and a scroll before that went nowhere).
-      scoreOnScreen: onRecording
+      scoreOnScreen: !showControls
         ? null
         : pickingBars && loopPanel.open
           ? 'picking-bars'
@@ -356,7 +418,7 @@ function SongPlayer({
       scoreCovered: sheetRoom,
       // Not the fold: with the controls shown again mid-song ("Show controls") a turn of the
       // phone still has to bring the bar being played, or the count-in number, back.
-      running: !onRecording && isRunning(snapshot.status),
+      running: visibleTabRunning,
     },
   );
   // A soundfont failure still leaves readable notation; these leave an empty white box.
@@ -365,6 +427,13 @@ function SongPlayer({
   const readoutTempo = practice.activeLoop
     ? (player?.tempoAtBar(practice.activeLoop.start_bar) ?? snapshot.barTempo)
     : snapshot.barTempo;
+
+  function replayWithDrums() {
+    if (!listen.replay()) return;
+    // Replay disappears on success. Keep Enter available to pause the count-in.
+    stickyBarRef.current?.querySelector('button')?.focus({ preventScroll: true });
+  }
+
   // The controls bar's slider gives way to the playing loop's own speed control: this shows it.
   const showLoopSpeed = () => {
     // Open already, nothing re-renders to run a hand-over: focus it now.
@@ -390,19 +459,23 @@ function SongPlayer({
       }`}
       style={{ '--jam-bar-height': `${stickyBarHeight}px` } as CSSProperties}
     >
-      {!onRecording && (
+      {listen.hidden && (
+        <FirstListenControls songId={songId} player={player} snapshot={snapshot} listen={listen}>
+          <JamReadout speedRatio={snapshot.speedRatio} tempo={readoutTempo} />
+        </FirstListenControls>
+      )}
+      {showControls && (
         <JamBar ref={stickyBarRef} player={player} snapshot={snapshot} tempo={readoutTempo} />
       )}
       {/* Folded while playing, the controls are a strip that sticks under the sticky bar. */}
       <div
         ref={controlsRef}
-        // No style prop: useStaysOnScreen writes the room it holds as this element's bottom margin.
-        data-testid="controls-slot"
+        data-testid="controls-strip"
         className={
           fold.folded ? `sticky top-(--jam-bar-height) -mt-3 ${fullBleedBarClass}` : undefined
         }
       >
-        {!onRecording && (
+        {showControls && (
           <PlayerControls
             player={player}
             snapshot={snapshot}
@@ -413,12 +486,26 @@ function SongPlayer({
           />
         )}
       </div>
-      {onRecording ? (
+      {/* A margin on the sticky strip itself limits how far it can stick. On short
+          scores it would slide over the cue. This spacer cancels its own flex gap. */}
+      <div ref={roomRef} data-testid="controls-slot" aria-hidden="true" className="-mt-3" />
+      {listen.hidden ? null : onRecording ? (
         // Where the tab's playback is says nothing about the video; a score that failed still does.
         snapshot.status === 'error' && <PlayerStatusLine snapshot={snapshot} />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <PlayerStatusLine snapshot={snapshot} />
+          {listen.replayBar !== null && !practice.activeLoop && !pickingBars && (
+            <button
+              ref={listen.replayButton}
+              type="button"
+              className={buttonClass}
+              disabled={snapshot.status !== 'ready'}
+              onClick={replayWithDrums}
+            >
+              Replay with drums
+            </button>
+          )}
           <ShortcutsButton onOpen={shortcuts.openHelp} />
         </div>
       )}
@@ -428,6 +515,7 @@ function SongPlayer({
         scoreRef={scoreRef}
         snapshot={snapshot}
         hidden={nothingToShow}
+        concealed={listen.hidden}
         // Under a video the tab's cursor would stand still and read as a playhead.
         readOnly={onRecording}
         // A lined-up video goes to the bar that is tapped.
@@ -438,19 +526,21 @@ function SongPlayer({
           down a line. The practice screen's finish prompt sits here for the same reason. */}
       <SessionNotice tracker={tracker} loops={loops.data} underScore />
       {/* Hidden on a recording, not unmounted: a loop save still on its way keeps its form. */}
-      <div hidden={onRecording} className="contents">
-        <LoopPanel
-          songId={songId}
-          player={player}
-          snapshot={snapshot}
-          practice={practice}
-          loops={loops}
-          open={loopPanel.open}
-          onOpenChange={setLoopPanelOpen}
-          bodyId={loopPanel.bodyId}
-          outcome={linkedForm}
-        />
-      </div>
+      {!listen.hidden && (
+        <div hidden={onRecording} className="contents">
+          <LoopPanel
+            songId={songId}
+            player={player}
+            snapshot={snapshot}
+            practice={practice}
+            loops={loops}
+            open={loopPanel.open}
+            onOpenChange={setLoopPanelOpen}
+            bodyId={loopPanel.bodyId}
+            outcome={linkedForm}
+          />
+        </div>
+      )}
       <ShortcutOverlay open={shortcuts.helpOpen} onClose={shortcuts.closeHelp} />
       {/* On the page from the start: a live region added with its text is often not read. */}
       <p role="status" className="sr-only" data-testid="shortcut-announcement">
@@ -480,17 +570,21 @@ function useReportTabPractice(
   player: PlayerService | null,
   { status, speedRatio }: PlayerSnapshot,
   loop: { id: string; name: string } | null,
+  available: boolean,
+  inJamBar: boolean,
 ) {
   const loopId = loop?.id ?? null;
   const loopName = loop?.name ?? '';
   useLayoutEffect(() => {
     report({
+      available,
+      inJamBar,
       player,
       status,
       speedRatio,
       loop: loopId === null ? null : { id: loopId, name: loopName },
     });
-  }, [report, player, status, speedRatio, loopId, loopName]);
+  }, [report, player, status, speedRatio, loopId, loopName, available, inJamBar]);
   useLayoutEffect(() => () => report(null), [report]);
 }
 
@@ -531,6 +625,7 @@ function JamBar({
     >
       <JamReadout speedRatio={snapshot.speedRatio} tempo={tempo} />
       <PlayPauseButton player={player} snapshot={snapshot} />
+      {useContext(SongStripContext)}
     </div>
   );
 }

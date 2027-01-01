@@ -972,7 +972,7 @@ test('a phone turned on its side during a count-in keeps the count-in number in 
   const numberInWindow = () =>
     page.evaluate(() => {
       const number = document.querySelector('[data-testid="count-in-beat"]');
-      const strip = document.querySelector('[data-testid="controls-slot"]');
+      const strip = document.querySelector('[data-testid="controls-strip"]');
       if (!number || !strip) return 'no count-in';
       const { top, bottom } = number.getBoundingClientRect();
       const middle = (top + bottom) / 2;

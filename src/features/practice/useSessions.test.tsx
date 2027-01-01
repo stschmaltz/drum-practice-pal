@@ -1,4 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react';
+import { practiceKeys } from '@/features/freePractice/freePractices';
 import { songKeys } from '@/features/library/useSongs';
 import { offlineGeneration } from '@/features/offline/offlineData';
 import { loopKeys } from '@/features/loops/loopKeys';
@@ -416,7 +417,6 @@ describe('a free practice session (Unit 23)', () => {
         bpm: 105,
         beats_per_bar: 7,
         beat_unit: 8,
-        drill: null,
       },
     ]);
     expect(invalidated(queryClient, allKey)).toBe(true);
@@ -432,6 +432,25 @@ describe('a free practice session (Unit 23)', () => {
     expect(invalidated(queryClient, practiceKey)).toBe(false);
     expect(invalidated(queryClient, historyKey)).toBe(false);
     expect(queryClient.getQueryData<PracticeSession[]>(historyKey)).toEqual([earlier]);
+  });
+
+  it('replay after a remote deletion keeps the time unnamed and refreshes the stale picker', async () => {
+    const client = freeClient();
+    const names = practiceKeys.list(USER);
+    client.setQueryData(names, [{ id: 'gone', name: 'Doubles' }]);
+    queryResult.mockResolvedValueOnce(fail('deleted', '23503')).mockResolvedValueOnce(ok(null));
+    expect(
+      await logSessionUnobserved(
+        client,
+        USER,
+        { ...freeRecord, practiceId: 'gone' },
+        offlineGeneration(),
+      ),
+    ).toBe(true);
+    const saved = client.getQueryData<AnySession[]>(allKey)?.at(-1);
+    expect(saved).toMatchObject({ id: freeRecord.id, duration_seconds: 754 });
+    expect(saved).not.toHaveProperty('practice_id', 'gone');
+    expect(invalidated(client, names)).toBe(true);
   });
 
   it('logs through the mutation to free_sessions', async () => {

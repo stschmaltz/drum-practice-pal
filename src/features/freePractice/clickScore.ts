@@ -1,11 +1,11 @@
 /**
  * The click score behind Free practice (Unit 23): what the metronome plays
  * over. alphaTab writes a metronome only into a score's MIDI, so the page
- * loads a score of rests and never shows it. Pure, and with relative imports
+ * loops hidden sections of rests when no backing is chosen. Pure, and with relative imports
  * only: `npm run click-score` (scripts/generate-click-score.ts) builds the
  * committed file from this module, and the page reads the same layout back.
  *
- * One score holds every meter, a section of bars each, and the page loops the
+ * One score holds every click meter, a section of bars each, and the page loops the
  * section of the meter chosen (`player.setRange`). So a change of meter is a
  * change of range, live like the speed, and never a new load: nothing stops,
  * and nothing has to be started again.
@@ -97,23 +97,4 @@ export function clickSectionOf(meter: FreeMeter): ClickSection | null {
 /** How many bars the whole score has. */
 export function clickScoreBarCount(): number {
   return clickSections().at(-1)?.endBar ?? 0;
-}
-
-/**
- * The score as alphaTex, for the generator: one silent percussion track, each
- * section opening with its meter and tempo, every bar a row of rests one
- * click long. Metadata arguments are wrapped in parentheses (AGENTS.md).
- */
-export function clickScoreTex(): string {
-  const lines = [
-    '\\title "Free practice click"',
-    '\\track "Click" \\instrument percussion \\clef neutral',
-  ];
-  for (const { meter, startBar, endBar, quarterTempo } of clickSections()) {
-    const rests = Array.from({ length: meter.beatsPerBar }, () => `r.${meter.beatUnit}`).join(' ');
-    const bars = Array.from({ length: endBar - startBar + 1 }, () => `${rests} |`);
-    lines.push(`\\ts (${meter.beatsPerBar} ${meter.beatUnit}) \\tempo ${quarterTempo}`);
-    lines.push(bars.join(' '));
-  }
-  return lines.join('\n');
 }

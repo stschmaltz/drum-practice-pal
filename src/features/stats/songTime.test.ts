@@ -65,6 +65,17 @@ describe('timeBySong', () => {
     expect(time.totalSeconds).toBe(1200);
   });
 
+  it.each(['week', 'month'] as const)('excludes tomorrow from the %s breakdown', (range) => {
+    const sessions = [
+      session('verse', at(2026, 11, 26, 23), 90),
+      session('fill', at(2026, 11, 27, 0), 200),
+      outsideStatsSession('2026-11-27', 3),
+    ];
+    const time = timeBySong(sessions, loops, range, now);
+    expect(time.totalSeconds).toBe(90);
+    expect(time.songs).toEqual([{ songId: 'x', title: 'Song x', seconds: 90 }]);
+  });
+
   it('counts only the chosen period, from midnight of its first day', () => {
     const sessions = [
       session('verse', new Date(2026, 10, 20, 0, 0), 100),
@@ -86,6 +97,7 @@ describe('timeBySong', () => {
   it('is empty with nothing practised in the period', () => {
     expect(timeBySong([session('verse', at(2026, 1, 1), 60)], loops, 'week', now)).toEqual({
       songs: [],
+      practices: [],
       other: null,
       free: null,
       outside: null,

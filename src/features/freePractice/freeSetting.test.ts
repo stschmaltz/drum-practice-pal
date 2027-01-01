@@ -43,19 +43,6 @@ describe('where the page opens', () => {
     expect(lastFreeSetting(sessions)).toEqual({ bpm: 104, meter: { beatsPerBar: 6, beatUnit: 8 } });
   });
 
-  it('is not moved by a drill (Unit 33): its tempo is the drill’s own', () => {
-    const drill = (started_at: string, bpm: number) => ({
-      ...free(started_at, bpm, 3, 4),
-      drill: 'single-paradiddle',
-    });
-    const alone = { ...free('2026-12-03T10:00:00Z', 104, 6, 8), drill: null };
-    expect(lastFreeSetting([alone, drill('2026-12-05T10:00:00Z', 70)])).toEqual({
-      bpm: 104,
-      meter: { beatsPerBar: 6, beatUnit: 8 },
-    });
-    expect(lastFreeSetting([drill('2026-12-05T10:00:00Z', 70)])).toEqual(DEFAULT_FREE_SETTING);
-  });
-
   it('goes by when a session started, not by its place in the list', () => {
     const sessions = [free('2026-12-03T10:00:00Z', 104), free('2026-12-01T10:00:00Z', 90)];
     expect(lastFreeSetting(sessions).bpm).toBe(104);

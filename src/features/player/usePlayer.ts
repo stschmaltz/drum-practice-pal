@@ -13,6 +13,7 @@ import { exerciseScale } from './scoreTheme';
 import { useLayout } from './useLayout';
 
 export interface UsePlayerOptions {
+  backingGuide?: boolean;
   /** The Guitar Pro file. Read once, on mount: key the component by song to load another. */
   fileBytes: Uint8Array;
   drumTrackIndex: number | null;
@@ -74,6 +75,7 @@ export function usePlayer({
   initialVisibleBars = null,
   readAlong = false,
   exercise = false,
+  backingGuide,
   createEngine = loadAlphaTabEngine,
 }: UsePlayerOptions) {
   const scoreRef = useRef<HTMLDivElement>(null);
@@ -85,6 +87,7 @@ export function usePlayer({
   // Mount-time inputs, read once by the effect below.
   const mountInputs = useRef({
     fileBytes,
+    backingGuide,
     drumTrackIndex,
     initialOptions,
     initialVisibleBars,
@@ -106,6 +109,7 @@ export function usePlayer({
       element,
       scrollElement,
       layout: firstLayout,
+      backingGuide: inputs.backingGuide,
       exercise: isExercise,
       ...(isExercise ? { scale: scaleForBox(scrollElement) } : {}),
     };

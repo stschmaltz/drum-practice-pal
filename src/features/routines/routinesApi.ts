@@ -1,0 +1,83 @@
+import { fetchAllPages, uniqueById } from '@/lib/fetchAllPages';
+import { supabase } from '@/lib/supabase';
+import { unwrap } from '@/lib/supabaseResult';
+import {
+  stepFromRow,
+  stepToRow,
+  validatePlan,
+  type RoutineIdentity,
+  type RoutineWrite,
+  type SavedRoutine,
+} from './savedRoutine';
+
+export const ROUTINES_SELECT =
+  'id,name,revision,routine_steps(id,position,kind,label,minutes,cue,practice_id,practice_required,groove_key,beats_per_bar,beat_unit,suggested_bpm,captured_bpm,song_id,loop_id,link_id,recording_kind,video_id)';
+
+export async function fetchRoutines(userId: string): Promise<SavedRoutine[] | null> {
+  try {
+    // Parent and (at most 100) children come from one database snapshot.
+    const rows = await fetchAllPages(async (from, to) =>
+      unwrap(
+        await supabase
+          .from('routines')
+          .select(ROUTINES_SELECT)
+          .eq('user_id', userId)
+          .order('created_at')
+          .order('id')
+          .range(from, to),
+        'routines',
+      ),
+    );
+    return uniqueById(rows).map(({ id, name, revision, routine_steps }) => ({
+      id,
+      name,
+      revision,
+      steps: routine_steps.sort((a, b) => a.position - b.position).map(stepFromRow),
+    }));
+  } catch (error) {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'code' in error &&
+      (error.code === '42P01' || error.code === 'PGRST205' || error.code === 'PGRST200')
+    )
+      return null;
+    throw error;
+  }
+}
+
+export function isConflict(error: unknown) {
+  return !!error && typeof error === 'object' && 'code' in error && error.code === '40001';
+}
+
+export async function saveRoutine(userId: string, write: RoutineWrite): Promise<SavedRoutine> {
+  const { id, name, steps } = write;
+  const invalid = validatePlan(name, steps);
+  if (invalid) throw new Error(invalid);
+  const revision = unwrap(
+    await supabase.rpc('save_routine', {
+      p_user_id: userId,
+      p_id: id,
+      p_name: name.trim(),
+      p_revision: write.revision,
+      p_write_id: write.writeId,
+      p_steps: steps.map(stepToRow),
+    }),
+    'routine revision',
+  );
+  return { id, name: name.trim(), revision, steps };
+}
+
+export async function deleteRoutine(userId: string, plan: RoutineIdentity) {
+  const removed = unwrap(
+    await supabase
+      .from('routines')
+      .delete()
+      .eq('user_id', userId)
+      .eq('id', plan.id)
+      .eq('revision', plan.revision)
+      .select('id'),
+    'deleted routine',
+  );
+  if (!removed.length) throw Object.assign(new Error('Routine changed'), { code: '40001' });
+}

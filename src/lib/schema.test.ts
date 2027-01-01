@@ -15,6 +15,8 @@ import {
   FREE_BEATS_PER_BAR_MAX,
   FREE_BPM_MAX,
   FREE_BPM_MIN,
+  FREE_PRACTICE_NAME_MAX_LENGTH,
+  GROOVE_KEY_MAX_LENGTH,
   SESSION_MAX_DURATION_SECONDS,
   OUTSIDE_MINUTES_MAX,
   OUTSIDE_MINUTES_MIN,
@@ -196,6 +198,18 @@ describe('matches the migrations', () => {
     );
   });
 
+  it('bounds named practices', () => {
+    expect(readMigration('20261231212225_free_practices.sql')).toContain(
+      `char_length(name) between 1 and ${FREE_PRACTICE_NAME_MAX_LENGTH}`,
+    );
+  });
+
+  it('bounds stored backing keys', () => {
+    expect(readMigration('20261231223338_free_session_groove.sql')).toContain(
+      `char_length(groove) between 1 and ${GROOVE_KEY_MAX_LENGTH}`,
+    );
+  });
+
   it('free sessions: duration, BPM and meter bounds', () => {
     const freeSessions = readMigration('20261206010000_free_sessions.sql');
     expect(freeSessions).toContain(
@@ -240,14 +254,14 @@ describe('matches the migrations', () => {
   });
 
   it('drills: the key’s length and shape, as the app checks a key from the address (Unit 33)', () => {
-    const drills = readMigration('20261231000000_free_session_drill.sql');
+    const drills = readMigration('20270101120000_free_session_drill.sql');
     expect(drills).toContain(
       `check (char_length(drill) <= ${DRILL_KEY_MAX_LENGTH} and drill ~ '${DRILL_KEY_PATTERN.source}')`,
     );
   });
 
   it('drills: the migration is additive, a nullable column and its insert grant and nothing else', () => {
-    const statements = statementsOf('20261231000000_free_session_drill.sql');
+    const statements = statementsOf('20270101120000_free_session_drill.sql');
     expect(statements).toHaveLength(2);
     expect(statements[0]).toMatch(
       /^alter table public\.free_sessions add column drill text constraint free_sessions_drill_key check \(/,

@@ -1,6 +1,8 @@
 import { Icon } from '@/components/icons';
 import { stepperEndClass, stepperStepClass } from '@/components/styles';
 import { TapToType } from '@/features/loops/PracticeSpeed';
+import { limitTempo } from './backing';
+import type { Groove } from './grooves/catalogue';
 import { BPM_FINE_STEP, BPM_STEP, parseBpm } from './freeTempo';
 
 /**
@@ -12,14 +14,18 @@ import { BPM_FINE_STEP, BPM_STEP, parseBpm } from './freeTempo';
  */
 export function BpmStepper({
   bpm,
+  groove,
   disabled,
   onChange,
 }: {
   bpm: number;
+  groove?: Groove;
   /** The page's gate for every change of the tempo; its keys go by the same one. */
   disabled: boolean;
   onChange: (next: (bpm: number) => number) => void;
 }) {
+  const atLowerBound = !!groove && limitTempo(bpm - BPM_FINE_STEP, groove) === bpm;
+  const atUpperBound = !!groove && limitTempo(bpm + BPM_FINE_STEP, groove) === bpm;
   const step = (delta: number) => onChange((current) => current + delta);
   return (
     <div
@@ -30,7 +36,7 @@ export function BpmStepper({
       <button
         type="button"
         className={stepperEndClass}
-        disabled={disabled}
+        disabled={disabled || atLowerBound}
         aria-label={`Slower by ${BPM_STEP} BPM`}
         onClick={() => step(-BPM_STEP)}
       >
@@ -41,7 +47,7 @@ export function BpmStepper({
         <button
           type="button"
           className={stepperStepClass}
-          disabled={disabled}
+          disabled={disabled || atLowerBound}
           aria-label={`Slower by ${BPM_FINE_STEP} BPM`}
           onClick={() => step(-BPM_FINE_STEP)}
         >
@@ -68,7 +74,7 @@ export function BpmStepper({
         <button
           type="button"
           className={stepperStepClass}
-          disabled={disabled}
+          disabled={disabled || atUpperBound}
           aria-label={`Faster by ${BPM_FINE_STEP} BPM`}
           onClick={() => step(BPM_FINE_STEP)}
         >
@@ -78,7 +84,7 @@ export function BpmStepper({
       <button
         type="button"
         className={stepperEndClass}
-        disabled={disabled}
+        disabled={disabled || atUpperBound}
         aria-label={`Faster by ${BPM_STEP} BPM`}
         onClick={() => step(BPM_STEP)}
       >

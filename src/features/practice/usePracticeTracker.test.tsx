@@ -149,6 +149,20 @@ afterEach(() => {
 });
 
 describe('logging on stop', () => {
+  it('times only the requested loop across a pedal detour, even for short intervals', () => {
+    const view = renderTracker();
+    const target = { kind: 'loop', loopId: 'loop-a' } as const;
+    view.playOn(7);
+    view.hook.rerender({ loopId: 'loop-b' });
+    view.seconds(10);
+    expect(view.tracker().eligibleMs(target)).toBe(7000);
+    view.hook.rerender({ loopId: 'loop-a' });
+    view.seconds(4);
+    view.pause();
+    expect(view.tracker().eligibleMs(target)).toBe(11000);
+    expect(view.tracker().eligibleMs()).toBe(21000);
+    expect(logged()).toEqual([]);
+  });
   it('a minute of loop practice is one session with its start, duration, speed and passes', async () => {
     const view = renderTracker();
     act(() => view.player.setSpeed(0.855556));
@@ -1581,6 +1595,42 @@ describe('the whole song (Unit 21)', () => {
     recording: { source: 'original', playing, buffering: false, rate },
   });
 
+  it('a mixed step waits through buffering, follows its own hidden video, and excludes every second on the tab', async () => {
+    const view = renderPlayScreen({ loopId: null, wholeSong: original(true) }, { strict: true });
+    const video = { kind: 'song', songId: TAB.songId, source: 'original' } as const;
+    const tab = { ...video, source: 'tab' } as const;
+    const elapsed = view.hook.result.current.eligibleMs;
+    view.seconds(4);
+    view.hook.rerender({
+      loopId: null,
+      wholeSong: {
+        songId: TAB.songId,
+        recording: { source: 'original', playing: false, buffering: true, rate: 1 },
+      },
+    });
+    view.seconds(45);
+    expect(elapsed(video)).toBe(4000);
+    setVisibility('hidden');
+    view.hook.rerender({ loopId: null, wholeSong: original(true) });
+    view.seconds(7);
+    setVisibility('visible');
+    expect(elapsed(video)).toBe(11000);
+    view.hook.rerender({ loopId: null, wholeSong: TAB });
+    view.play();
+    view.seconds(34);
+    expect(elapsed(video)).toBe(11000);
+    expect(elapsed(tab)).toBe(34000);
+    setVisibility('hidden');
+    view.seconds(90);
+    expect(elapsed(tab)).toBe(34000);
+    setVisibility('visible');
+    view.pause();
+    await settle();
+    expect(keptAlive()).toEqual([expect.objectContaining({ source: 'tab', duration_seconds: 34 })]);
+    expect(songLogged()).toEqual([]);
+    expect(logged()).toEqual([]);
+  });
+
   it('a minute of the tab with no loop set logs one tab session of the song', async () => {
     const view = renderPlayScreen({ loopId: null, wholeSong: TAB });
     view.play();
@@ -1797,15 +1847,21 @@ describe('free practice (Unit 23)', () => {
       ({
         click: now,
         silent = false,
+        groove,
+        practiceId,
         drill,
       }: {
         click: Click;
         silent?: boolean;
+        groove?: string;
+        practiceId?: string;
         drill?: string | null;
       }) =>
         usePracticeTracker(player, usePlayerSnapshot(player), null, null, {
           click: now,
+          groove,
           silent,
+          practiceId,
           drill,
           countsUntil,
         }),
@@ -1813,7 +1869,9 @@ describe('free practice (Unit 23)', () => {
         wrapper: wrapperFor(queryClient, signedInAs(USER)),
         initialProps: { click: initial, silent: silentAtFirst, drill: drillAtFirst } as {
           click: Click;
+          groove?: string;
           silent?: boolean;
+          practiceId?: string;
           drill?: string | null;
         },
         reactStrictMode: strict,
@@ -1836,6 +1894,171 @@ describe('free practice (Unit 23)', () => {
     return { engine, player, queryClient, hook, seconds, asleep, play, pause };
   }
 
+  describe('eligible time for a routine', () => {
+    it('never reaches zero from an unconfirmed tail or loses the first resumed seconds after Repeat', async () => {
+      const view = renderFree();
+      const { eligibleMs, startTimer } = view.hook.result.current;
+      view.play();
+      view.seconds(299);
+      view.asleep(2);
+      expect(eligibleMs()).toBe(299000);
+      const restart = startTimer();
+      view.asleep(10);
+      expect(eligibleMs() - restart).toBe(0);
+      view.seconds(3);
+      expect(eligibleMs() - restart).toBe(3000);
+      view.pause();
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 302 });
+    });
+
+    it('clips a short interval spanning Repeat while preserving the full saved session', async () => {
+      const view = renderFree();
+      const { eligibleMs, startTimer } = view.hook.result.current;
+      view.play();
+      view.seconds(30);
+      view.asleep(2);
+      const restart = startTimer();
+      view.asleep(1);
+      view.seconds(2);
+      expect(eligibleMs() - restart).toBe(3000);
+      view.asleep(1);
+      view.pause();
+      expect(eligibleMs() - restart).toBe(3000);
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 36 });
+    });
+
+    it('previews only a qualifying free session without splitting it or saving the preview', async () => {
+      const view = renderFree();
+      const { endingFreeSession, eligibleMs } = view.hook.result.current;
+      expect(endingFreeSession()).toBeNull();
+      view.hook.rerender({ click: click(100), practiceId: 'doubles' });
+      view.play();
+      view.seconds(29.875);
+      expect(endingFreeSession()).toBeNull();
+      view.hook.rerender({ click: click(136, 3, 4), practiceId: 'doubles' });
+      view.seconds(0.125);
+      const preview = endingFreeSession();
+      expect(preview).toMatchObject({
+        practice_id: 'doubles',
+        duration_seconds: 30,
+        bpm: 100,
+        last_click_bpm: 136,
+        last_click_beats_per_bar: 3,
+      });
+      expect(view.hook.result.current.endingFreeSession).toBe(endingFreeSession);
+      await settle();
+      expect(freeLogged()).toHaveLength(0);
+      view.seconds(5);
+      view.hook.rerender({ click: click(90), practiceId: 'singles' });
+      expect(endingFreeSession()).toBeNull();
+      view.seconds(1);
+      expect(eligibleMs()).toBe(36000);
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({
+        id: preview!.id,
+        duration_seconds: 35,
+        practice_id: 'doubles',
+        last_click_bpm: 136,
+      });
+    });
+
+    it('ignores tab sessions when previewing the free practice that could be saved', () => {
+      const view = renderTracker();
+      view.playOn(40);
+      expect(view.tracker().endingFreeSession()).toBeNull();
+    });
+
+    it('keeps exact milliseconds across short pauses, a muted minute and a logged stop without writing at a timer boundary', async () => {
+      const view = renderFree(click(120), { strict: true });
+      const elapsed = view.hook.result.current.eligibleMs;
+      expect(elapsed()).toBe(0);
+      view.play();
+      view.seconds(3.125);
+      view.pause();
+      view.seconds(60);
+      expect(elapsed()).toBe(3125);
+      view.play();
+      view.seconds(295.875);
+      view.hook.rerender({ click: click(120), silent: true });
+      view.seconds(60);
+      expect(elapsed()).toBe(299000);
+      view.hook.rerender({ click: click(130) });
+      view.seconds(1);
+      expect(elapsed()).toBe(300000);
+      await settle();
+      expect(freeLogged()).toHaveLength(0);
+      view.seconds(2.625);
+      view.pause();
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 303, bpm: 120 });
+      expect(view.hook.result.current.eligibleMs).toBe(elapsed);
+      expect(elapsed()).toBe(302625);
+      view.play();
+      view.seconds(1);
+      expect(elapsed()).toBe(303625);
+    });
+
+    it('includes discarded intervals across a target change and excludes hidden tab time', async () => {
+      const view = renderTracker();
+      const elapsed = view.tracker().eligibleMs;
+      view.playOn(4.25);
+      view.hook.rerender({ loopId: 'loop-b' });
+      view.seconds(3);
+      setVisibility('hidden');
+      view.seconds(80);
+      expect(elapsed()).toBe(7250);
+      setVisibility('visible');
+      view.seconds(2);
+      view.pause();
+      expect(elapsed()).toBe(9250);
+      await settle();
+      expect(logged()).toHaveLength(0);
+      expect(keptAlive()).toHaveLength(0);
+    });
+
+    it('uses the same proof and idle cutoffs even while the click runs in the background', () => {
+      const view = renderFree(click(100), { countsUntil: () => T0 + 20000 });
+      const elapsed = view.hook.result.current.eligibleMs;
+      act(() => {
+        view.player.setCountInBars(1);
+        view.player.play();
+      });
+      expect(view.player.getSnapshot().status).toBe('countingIn');
+      view.seconds(2);
+      act(() => view.engine.fire('stateChanged', { playing: true }));
+      view.asleep(1);
+      expect(elapsed()).toBe(0);
+      view.seconds(3);
+      expect(elapsed()).toBe(4000);
+      setVisibility('hidden');
+      view.asleep(10);
+      expect(elapsed()).toBe(4000);
+      view.seconds(7);
+      expect(elapsed()).toBe(8000);
+      view.pause();
+      expect(elapsed()).toBe(8000);
+    });
+  });
+
+  it('switches backing at the same BPM and counts only audible parts of the mix', async () => {
+    const view = renderFree();
+    view.hook.rerender({ click: click(120), groove: 'a' });
+    view.play();
+    view.seconds(20);
+    view.hook.rerender({ click: click(120), groove: 'b' });
+    view.seconds(15);
+    view.hook.rerender({ click: click(120), groove: 'b', silent: true });
+    view.seconds(50);
+    view.hook.rerender({ click: click(120), groove: 'b' });
+    view.seconds(10);
+    view.pause();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    expect(freeLogged()[0]).toMatchObject({ groove: 'b', duration_seconds: 45, bpm: 120 });
+  });
+
   it('a minute to the click is one free session, with its start, duration, BPM and meter', async () => {
     const view = renderFree(click(96, 6, 8));
     view.play();
@@ -1852,7 +2075,6 @@ describe('free practice (Unit 23)', () => {
         bpm: 96,
         beats_per_bar: 6,
         beat_unit: 8,
-        drill: null,
       },
     ]);
     // No loop's and no song's, and nothing went round supabase-js.
@@ -1877,8 +2099,9 @@ describe('free practice (Unit 23)', () => {
     expect(freeLogged()).toMatchObject([
       { drill: 'single-paradiddle', bpm: 92, duration_seconds: 40 },
       { drill: 'flam-tap', bpm: 70, duration_seconds: 45 },
-      { drill: null, bpm: 70, duration_seconds: 50 },
+      { bpm: 70, duration_seconds: 50 },
     ]);
+    expect(freeLogged()[2]).not.toHaveProperty('drill');
     expect(new Set(freeLogged().map((row) => row.id)).size).toBe(3);
   });
 
@@ -2074,9 +2297,47 @@ describe('free practice (Unit 23)', () => {
       bpm: 88,
       beats_per_bar: 5,
       beat_unit: 4,
-      drill: null,
     });
     await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]));
+  });
+
+  it('a drill’s session waits in the outbox while the server has no column for it, and is sent once it has', async () => {
+    const record = {
+      kind: 'free' as const,
+      id: 'drill-left',
+      startedAt: '2026-11-22T18:00:00.000Z',
+      durationSeconds: 300,
+      bpm: 88,
+      beatsPerBar: 4,
+      beatUnit: 4,
+      drill: 'flam-tap',
+      lastClick: click(96),
+    };
+    await offlineDb.outbox.put({
+      kind: 'session',
+      id: record.id,
+      userId: USER,
+      queuedAt: T0,
+      record,
+    });
+    let migrated = false;
+    const respond = queryResult.getMockImplementation()!;
+    queryResult.mockImplementation(async (call) =>
+      !migrated && call.table === 'free_sessions' && opArgs(call, 'upsert')
+        ? { data: null, error: { code: 'PGRST204', message: 'no drill column' } }
+        : respond(call),
+    );
+    const queryClient = testQueryClient();
+    renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(queryClient, signedInAs(USER)) });
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    await settle();
+    expect(await outboxEntries(USER)).toHaveLength(1);
+
+    migrated = true;
+    // The next try is a second later, in real time.
+    await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]), { timeout: 4000 });
+    expect(freeLogged().at(-1)).toMatchObject({ drill: 'flam-tap', last_click_bpm: 96 });
   });
 
   // 23 Test, round 2 (after the merge with Unit 22): one outbox, every kind of session in it.
@@ -2104,6 +2365,7 @@ describe('free practice (Unit 23)', () => {
         left({
           kind: 'free',
           id: 'free-left',
+          groove: 'archived-key',
           startedAt,
           durationSeconds: 300,
           bpm: 88,
@@ -2161,13 +2423,13 @@ describe('free practice (Unit 23)', () => {
       expect(sentTo('free_sessions')).toEqual([
         {
           id: 'free-left',
+          groove: 'archived-key',
           user_id: USER,
           started_at: '2026-11-22T18:00:00.000Z',
           duration_seconds: 300,
           bpm: 88,
           beats_per_bar: 5,
           beat_unit: 4,
-          drill: null,
         },
       ]);
       expect(sentTo('song_sessions')).toEqual([

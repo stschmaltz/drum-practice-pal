@@ -690,7 +690,7 @@ describe('a session the server ended, on a device whose storage cannot be read',
       expect(fakeSupabase.auth.signOut).not.toHaveBeenCalled();
       expect(where()).toBe('/');
       // The copy says to sign in again, and nothing in it does that.
-      expect(within(screen.getByRole('main')).queryByRole('link')).not.toBeInTheDocument();
+      expect(within(await songsError()).queryByRole('link')).not.toBeInTheDocument();
 
       // The way on: the nav's own Sign out, which is not behind the refused reads.
       fireEvent.click(screen.getAllByRole('button', { name: 'Sign out' })[0]!);

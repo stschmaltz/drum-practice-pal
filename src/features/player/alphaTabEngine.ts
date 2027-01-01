@@ -13,7 +13,13 @@ import { barMeters } from './countIn';
 import type { BarTicks } from './barTicks';
 import { createEmitter, type Emitter } from './emitter';
 import type { LayoutChoice } from './layout';
-import type { EngineEvents, EngineMount, PlayerEngine, WindowRect } from './playerEngine';
+import type {
+  EngineEvents,
+  EngineMount,
+  PlayerEngine,
+  TrackPlayback,
+  WindowRect,
+} from './playerEngine';
 import {
   buzzBounces,
   hasOrnaments,
@@ -40,7 +46,7 @@ import {
 } from './metronomeSounds';
 
 /** Engine events the engine raises itself rather than forwarding from alphaTab. */
-type TapEvents = Pick<EngineEvents, 'barTapped' | 'barsDragged'>;
+type LocalEvents = Pick<EngineEvents, 'barTapped' | 'barsDragged' | 'trackPlayback'>;
 
 /** A pointer that went down on the score and hasn't been released yet. */
 interface Press {
@@ -60,19 +66,30 @@ export function createAlphaTabEngine({
   element,
   scrollElement,
   layout,
+  backingGuide,
   exercise = false,
   scale = NOTATION_SCALE,
 }: EngineMount): PlayerEngine {
   // destroy() aborts it, so leaving mid-load stops the download and never feeds a destroyed api.
   const soundFontDownload = new AbortController();
   // alphaTab's own click handling is off (below), so taps are hit-tested in watchScorePointer.
-  const taps = createEmitter<TapEvents>();
+  const local = createEmitter<LocalEvents>();
   /** Paper left on show over the playing line: an exercise's own margin, or its line sits on the box's edge. */
   const paperAbove = exercise ? EXERCISE_PADDING[1] : 0;
   const api = new alphaTab.AlphaTabApi(element, {
     // Without this, production builds look for fonts next to the lazy chunk
     // (/assets/font/) and nothing renders. The Vite plugin copies them to public/font.
     core: { fontDirectory: '/font/' },
+    // The collection's bar 766 is the first bar to the player. Its written quarter
+    // tempo can also differ from the actual click, especially on a 12/8 backing.
+    ...(backingGuide && {
+      notation: {
+        elements: new Map([
+          [alphaTab.NotationElement.BarNumber, false],
+          [alphaTab.NotationElement.EffectTempo, false],
+        ]),
+      },
+    }),
     // Colours and size from the design tokens (scoreTheme.ts).
     display: {
       layoutMode: toLayoutMode(layout),
@@ -121,7 +138,7 @@ export function createAlphaTabEngine({
   // Read afresh each time: the bounds change with every layout, and are null until the first.
   const staffSystems = () => api.boundsLookup?.staffSystems ?? [];
   const stopKeepingLeadIn = keepLeadInOnShow(scrollElement, staffSystems);
-  const stopWatchingPointer = watchScorePointer(element, scrollElement, staffSystems, taps);
+  const stopWatchingPointer = watchScorePointer(element, scrollElement, staffSystems, local);
   const highlight = createHighlightLayer(element, staffSystems);
   // Bounds change with every layout (resize, page or horizontal). alphaTab
   // renders lazily, so the layer is also redrawn as each part of the score
@@ -131,6 +148,8 @@ export function createAlphaTabEngine({
   // Before the metronome writes, so it sees the cymbals' channel as taken.
   let cymbalChannel: number | null = null;
   api.midiLoad.on((file) => {
+    // Inspect the original channels before moving cymbals or adding click notes.
+    if (api.score) local.emit('trackPlayback', trackPlaybackFor(api.score, file));
     cymbalChannel = liftCymbals(file);
   });
   const ornaments = exercise ? createOrnaments(api) : null;
@@ -204,7 +223,7 @@ export function createAlphaTabEngine({
 
   return {
     on(event, handler) {
-      subscribe(api, taps, metronome.hidesPlayback, leadInTicks, event, handler);
+      subscribe(api, local, metronome.hidesPlayback, leadInTicks, event, handler);
     },
 
     loadScore(bytes, trackIndexes) {
@@ -346,7 +365,7 @@ export function createAlphaTabEngine({
       stopKeepingLeadIn();
       stopWatchingPointer();
       highlight.remove();
-      taps.clear();
+      local.clear();
       soundFontDownload.abort();
       api.destroy();
     },
@@ -364,7 +383,7 @@ function watchScorePointer(
   element: HTMLElement,
   scrollElement: HTMLElement,
   staffSystems: StaffSystems,
-  taps: Emitter<TapEvents>,
+  taps: Emitter<LocalEvents>,
 ): () => void {
   /** The bar under a point in the window, or null outside every bar. */
   const barIndexAt = (point: PointerPoint): number | null => {
@@ -624,7 +643,7 @@ function barRectInWindow(
 
 function subscribe<K extends keyof EngineEvents>(
   api: alphaTab.AlphaTabApi,
-  taps: Emitter<TapEvents>,
+  local: Emitter<LocalEvents>,
   hidesPlayback: (event: { playing: boolean } | null) => boolean,
   leadInTicks: () => number,
   event: K,
@@ -675,13 +694,39 @@ function subscribe<K extends keyof EngineEvents>(
     case 'error':
       api.error.on((error) => emit({ error }));
       return;
+    case 'trackPlayback':
     case 'barTapped':
-      taps.on('barTapped', emit);
-      return;
     case 'barsDragged':
-      taps.on('barsDragged', emit);
+      local.on(event, emit);
       return;
   }
+}
+
+/**
+ * A named track can contain only rests. alphaTab merges parts into one MIDI
+ * track but each note keeps its score track index. Check the generated notes,
+ * so a part skipped by the playback order cannot stand in for a backing.
+ */
+export function trackPlaybackFor(
+  score: alphaTab.model.Score,
+  file: alphaTab.midi.MidiFile,
+): TrackPlayback[] {
+  const sounding = new Set<number>();
+  for (const track of file.tracks) {
+    for (const event of track.events) {
+      if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0)
+        sounding.add(event.track);
+    }
+  }
+  // alphaTab 1.9 writes file volume to MIDI controller 7 but ignores file mute and solo.
+  // The player's own track switches are applied separately by listenGate.
+  return score.tracks.map(({ index, playbackInfo, staves }) => ({
+    percussion:
+      playbackInfo.primaryChannel === PERCUSSION_CHANNEL ||
+      staves.some((staff) => staff.isPercussion),
+    hasNotes: sounding.has(index),
+    playable: sounding.has(index) && playbackInfo.volume > 0,
+  }));
 }
 
 /** alphaTab's tick cache as BarTicks, in play order. */

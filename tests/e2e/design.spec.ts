@@ -590,9 +590,16 @@ test('opening the metronome’s sounds on free practice moves neither Play nor t
     only(before, [...above, ...FREE_ROWS]),
   );
   expect(open.sounds.top, 'its own row stayed put').toBe(before.sounds.top);
-  // The page grew downward by what opened, and scrolled to its end the last field is clear.
-  expect((await pageOverflow(page)).down).toBeGreaterThan(0);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  // The tablet can fit the fields below the controls without scrolling. On
+  // shorter screens the page must scroll far enough to reach the last field.
+  const bounds = (await fields.boundingBox())!;
+  expect(bounds.y).toBeGreaterThanOrEqual(open.sounds.top);
+  if (bounds.y + bounds.height > (await visibleBottom(page))) {
+    expect((await pageOverflow(page)).down).toBeGreaterThan(0);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  } else {
+    await expect(fields).toBeInViewport({ ratio: 1 });
+  }
   const last = (await fields.boundingBox())!;
   expect(last.y + last.height, 'the fields end above the tab bar').toBeLessThanOrEqual(
     await visibleBottom(page),

@@ -14,6 +14,7 @@ import {
   trackerPhase,
   loopTarget,
   recordingPhase,
+  recordOnExit,
   recordTarget,
   sameTarget,
   targetKey,
@@ -88,6 +89,21 @@ const playing = (bpm = 120) =>
 describe('SESSION_MIN_PLAY_SECONDS', () => {
   it('is the 30 seconds of the plan', () => {
     expect(SESSION_MIN_PLAY_SECONDS).toBe(30);
+  });
+});
+
+describe('reading the session a routine would leave', () => {
+  it('applies the proof cutoff and minimum before rounding without banking the preview', () => {
+    const t = tracking({ minPlaySeconds: 4 });
+    t.at(0, { ...playing(110), target: freeTarget('doubles') });
+    t.sounds(0, 3.9);
+    const open = t.state()!;
+    expect(recordOnExit(open, T0 + 20 * SECOND, 4)).toBeNull();
+    expect(recordOnExit(open, T0 + 4 * SECOND)).toBeNull();
+    const preview = recordOnExit(open, T0 + 4 * SECOND, 4);
+    expect(preview).toMatchObject({ durationSeconds: 4, lastClick: click(110) });
+    expect(open.playedMs).toBe(0);
+    expect(t.at(4, { target: null })).toEqual(preview);
   });
 });
 
@@ -915,12 +931,14 @@ describe('targets', () => {
   });
 
   it('free practice on a drill is that drill’s own target, apart from the metronome alone (Unit 33)', () => {
-    expect(sameTarget(freeTarget('flam-tap'), freeTarget('flam-tap'))).toBe(true);
-    expect(sameTarget(freeTarget('flam-tap'), freeTarget('flam-accent'))).toBe(false);
-    expect(sameTarget(freeTarget('flam-tap'), freeTarget())).toBe(false);
-    expect(sameTarget(freeTarget(null), freeTarget())).toBe(true);
+    expect(sameTarget(freeTarget(null, 'flam-tap'), freeTarget(null, 'flam-tap'))).toBe(true);
+    expect(sameTarget(freeTarget(null, 'flam-tap'), freeTarget(null, 'flam-accent'))).toBe(false);
+    expect(sameTarget(freeTarget(null, 'flam-tap'), freeTarget())).toBe(false);
+    expect(sameTarget(freeTarget(null, null), freeTarget())).toBe(true);
     expect(targetKey(freeTarget())).toBe('free');
-    expect(targetKey(freeTarget('flam-tap'))).toBe('free:flam-tap');
+    expect(targetKey(freeTarget(null, 'flam-tap'))).toBe('free:drill:flam-tap');
+    // A practice whose id happened to be a drill's key is still another thing.
+    expect(sameTarget(freeTarget('flam-tap'), freeTarget(null, 'flam-tap'))).toBe(false);
   });
 
   it('a record says what it was practice of', () => {
@@ -1448,8 +1466,8 @@ describe('free practice (Unit 23)', () => {
 });
 
 describe('drills (Unit 33)', () => {
-  const PARADIDDLE = freeTarget('single-paradiddle');
-  const FLAMS = freeTarget('flam-tap');
+  const PARADIDDLE = freeTarget(null, 'single-paradiddle');
+  const FLAMS = freeTarget(null, 'flam-tap');
 
   it('a minute on a drill is one free session with the drill’s key', () => {
     const t = tracking();
@@ -1466,8 +1484,39 @@ describe('drills (Unit 33)', () => {
       beatsPerBar: 4,
       beatUnit: 4,
       drill: 'single-paradiddle',
+      lastClick: { bpm: 92, beatsPerBar: 4, beatUnit: 4 },
     });
     expect(record && recordTarget(record)).toEqual(PARADIDDLE);
+  });
+
+  it('a drill takes no practice’s name and no backing, whatever it is given', () => {
+    expect(freeTarget('practice-1', 'flam-tap')).toEqual({ kind: 'free', drill: 'flam-tap' });
+    const t = tracking();
+    t.at(0, { ...playing(92), target: freeTarget('practice-1', 'flam-tap'), groove: 'rock' });
+    t.sounds(0, 60);
+    const record = t.at(60, { phase: 'stopped' });
+    expect(record).toMatchObject({ drill: 'flam-tap' });
+    expect(record).not.toHaveProperty('practiceId');
+    expect(record).not.toHaveProperty('groove');
+  });
+
+  it('keeps the BPM most of it was played at, and the last one that sounded', () => {
+    const t = tracking();
+    t.at(0, { ...playing(92), target: PARADIDDLE });
+    t.sounds(0, 40);
+    t.at(40, { click: click(104) });
+    t.sounds(40, 60);
+    // Set, and never heard: it is not where the drill ended.
+    t.at(60, { phase: 'stopped', click: click(140) });
+    expect(t.ended).toMatchObject([{ bpm: 92, lastClick: { bpm: 104 } }]);
+  });
+
+  it('is never given a practice’s name in place: naming is for practice with no name and no drill', () => {
+    const t = tracking();
+    t.at(0, { ...playing(92), target: PARADIDDLE });
+    t.sounds(0, 60);
+    const ended = t.at(60, { target: freeTarget('practice-1'), naming: true });
+    expect(ended).toMatchObject({ drill: 'single-paradiddle', durationSeconds: 60 });
   });
 
   it('with no drill the record has no mark of one, as records queued by earlier builds', () => {

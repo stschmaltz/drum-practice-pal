@@ -92,9 +92,9 @@ describe('drills (Unit 33)', () => {
 
   it('a drill is free practice of that drill, under the same phase, click and proof of sound', () => {
     const free = { click, drill: 'flam-tap' };
-    expect(practiceTargetOf(null, null, free)).toEqual(freeTarget('flam-tap'));
+    expect(practiceTargetOf(null, null, free)).toEqual(freeTarget(null, 'flam-tap'));
     expect(feed({ free, status: 'playing', pageHidden: true })).toMatchObject({
-      target: freeTarget('flam-tap'),
+      target: freeTarget(null, 'flam-tap'),
       phase: 'sounding',
       click,
       needsProof: true,
