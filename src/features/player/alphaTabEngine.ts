@@ -901,9 +901,15 @@ export function writeMetronome(file: alphaTab.midi.MidiFile, voice: MetronomeVoi
     new midi.ProgramChangeEvent(0, 0, channel, 0),
   );
   for (const note of metronomeNotes(beats, voice)) {
-    target.addEvent(new midi.NoteOnEvent(0, note.tick, channel, note.key, note.velocity));
-    target.addEvent(new midi.NoteOffEvent(0, note.offTick, channel, note.key, 0));
+    target.events.push(
+      new midi.NoteOnEvent(0, note.tick, channel, note.key, note.velocity),
+      new midi.NoteOffEvent(0, note.offTick, channel, note.key, 0),
+    );
   }
+  // One stable sort gives addEvent's own order (after what is already at a tick).
+  // addEvent walks back through the song for every note, and a sound changed while
+  // playing is silent for as long as this takes.
+  target.events.sort((a, b) => a.tick - b.tick);
   return channel;
 }
 
