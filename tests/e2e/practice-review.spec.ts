@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { expect, signIn, test } from './auth';
 import { addFreeSession, freeSessionCount } from './practicePage';
@@ -34,8 +35,32 @@ test('review opens an earlier named practice without starting a session', async 
   const preview = page.getByLabel('Summary to copy');
   await expect(preview).toHaveValue(/Exercise 1 · Click · 4\/4 · 8 min · 88 BPM/);
   await expect(preview).not.toHaveValue(/Left hand/);
-  await page.getByLabel('Include names and titles').check();
+  // Capture exactly what would leave the browser without touching the system clipboard.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text: string) => {
+          document.documentElement.dataset.copied = text;
+        },
+      },
+      configurable: true,
+    });
+  });
+  const copied = () => page.evaluate(() => document.documentElement.dataset.copied);
+  const copy = page.getByRole('button', { name: 'Copy summary' });
+  const names = page.getByLabel('Include names and titles');
+  await expect(preview).not.toHaveValue(/incomplete/);
+  expect(await copied()).toBeUndefined();
+  await copy.click();
+  expect(await copied()).toBe(await preview.inputValue());
+  await names.check();
   await expect(preview).toHaveValue(/Left hand doubles/);
+  expect(await copied()).not.toContain(name);
+  await copy.click();
+  expect(await copied()).toBe(await preview.inputValue());
+  await period.getByText('Week', { exact: true }).click();
+  await expect(names).not.toBeChecked();
+  await expect(preview).not.toHaveValue(/Left hand/);
   await page.getByRole('link', { name }).click();
   await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute(
     'aria-pressed',

@@ -92,3 +92,15 @@ it('counts deleted and anonymous time without attributing a tempo or exporting p
     ),
   ).not.toContain('example');
 });
+
+it('never compares two backings for the same exercise and meter', () => {
+  const sessions = [
+    free(0, 80, { groove: 'a' }),
+    free(1, 95, { groove: 'b' }),
+    free(2, 84, { groove: 'a' }),
+  ];
+  const review = practiceReview({ sessions, loops: [] }, names, 'week', now);
+  const preview = summaryText(review, false);
+  expect(preview).toContain('Exercise 1 · Backing 1 · 4/4 · 16 min · 80 → 84 BPM');
+  expect(preview).toContain('Exercise 1 · Backing 2 · 4/4 · 8 min · 95 BPM');
+});

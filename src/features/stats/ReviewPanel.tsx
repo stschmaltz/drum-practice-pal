@@ -107,7 +107,7 @@ export function PracticeReview({
               <li>What should stay in next month's plan?</li>
             </ul>
           </div>
-          <Preview review={review} notice={notice} />
+          <Preview key={review.dates} review={review} notice={notice} />
         </>
       )}
     </>

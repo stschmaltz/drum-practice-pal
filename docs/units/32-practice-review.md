@@ -24,3 +24,13 @@
 ### Manual verification
 
 Compare Week and Month across a local month boundary with Stats, including outside time. Open All time, choose Month, visit a loop and return. Inspect aliases, enable names and compare the copied lines. Disable clipboard access and check selection. Go offline with cached history, then replay a save and confirm the totals refresh once. Repeat with an empty account. The human check remains whether the review changes next month's choice.
+
+## Test
+
+- `StatsPage.test.tsx` switches accounts during a pending copy, tries a second press, and rejects the first write after opening an identical preview. It also simulates late replay by changing the server response on reconnect, reads it twice and checks the resulting minutes against Stats.
+- `practiceReview.test.ts` separates two backings for the same exercise and meter. `practice-review.spec.ts` captures clipboard requests inside the browser, compares the anonymous and named text to the displayed preview and checks consent after switching from Month to Week. The real local account still has two sessions after opening the linked exercise.
+- Each new test failed with the corresponding safeguard absent or the clipboard payload changed. The browser flow passed on phone, tablet and desktop. `npm run check` passed with 8,702 tests passing and two skipped.
+
+### Bugs found
+
+- A Week review left open across New Year updated the dates, minutes and speeds but kept names enabled. `ReviewPanel.tsx` now keys the preview by the displayed dates so the next rolling period starts private.

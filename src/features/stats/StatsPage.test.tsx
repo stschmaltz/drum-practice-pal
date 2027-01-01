@@ -1,19 +1,20 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import {
   persistQueryClientRestore,
   persistQueryClientSave,
 } from '@tanstack/react-query-persist-client';
 import { persistOptions, restoredCacheIsStale } from '@/features/offline/queryPersister';
-import { Route } from 'react-router';
+import { MemoryRouter, Route } from 'react-router';
+import { AuthContext } from '@/lib/auth';
 import { opArgs, queryResult, resetFakeSupabase, type FakeResult } from '@/test/fakeSupabase';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import { loopRow } from '@/test/loopTable';
 import { expectLocked, expectUnlocked } from '@/test/locked';
 import { inBrowserLocale } from '@/test/browserLocale';
 import { inTimeZone } from '@/test/timeZone';
-import { renderRoutes, settle, testQueryClient } from '@/test/render';
+import { renderRoutes, settle, signedInAs, testQueryClient } from '@/test/render';
 import { BADGES, badgeProgress } from './badges';
 import { BadgeSection } from './BadgeSection';
 import { forgetDateFormats, shortDate } from './dateLabels';
@@ -162,6 +163,81 @@ describe('StatsPage', () => {
     } finally {
       write.mockRestore();
     }
+  });
+
+  it('clears review consent across accounts and ignores the earlier clipboard rejection', async () => {
+    serve();
+    const client = testQueryClient();
+    const page = (owner: string) => (
+      <QueryClientProvider client={client}>
+        <AuthContext value={signedInAs(owner)}>
+          <MemoryRouter initialEntries={['/stats']}>
+            <StatsPage />
+          </MemoryRouter>
+        </AuthContext>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page('first'));
+    const user = userEvent.setup();
+    const open = () => screen.findByRole('button', { name: 'Review' });
+    const optIn = () => screen.getByLabelText('Include names and titles');
+    const summary = () => screen.getByLabelText<HTMLTextAreaElement>('Summary to copy');
+    const button = () => screen.getByRole('button', { name: 'Copy summary' });
+    let refuse!: (reason: Error) => void;
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockReturnValue(
+      new Promise<void>((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    try {
+      await user.click(await open());
+      await user.click(optIn());
+      expect(summary().value).toContain('Groove 120');
+      await user.click(button());
+      expect(button()).toBeDisabled();
+      await user.click(button());
+      expect(write).toHaveBeenCalledOnce();
+
+      // Identical practice data makes the account change the only possible reset signal.
+      rerender(page('second'));
+      const reviewButton = await open();
+      expect(screen.queryByLabelText('Summary to copy')).not.toBeInTheDocument();
+      await user.click(reviewButton);
+      expect(optIn()).not.toBeChecked();
+      expect(summary().value).not.toContain('Groove 120');
+      await user.click(optIn());
+      expect(summary().value).toBe(write.mock.calls[0]?.[0]);
+      await act(async () => refuse(new Error('denied')));
+      await settle();
+      expect(button()).toBeEnabled();
+      expect(screen.queryByText(/copy it manually/)).not.toBeInTheDocument();
+      expect(summary()).not.toHaveFocus();
+      expect(write).toHaveBeenCalledOnce();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('replaces a partial review after offline replay and counts a repeated response only once', async () => {
+    const served = { sessions: [today], loops };
+    serve(served);
+    const { user, readAgain } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+    const preview = () => screen.getByLabelText<HTMLTextAreaElement>('Summary to copy').value;
+    act(() => onlineManager.setOnline(false));
+    expect(preview()).toContain('Offline. Saved history may be incomplete.');
+    expect(preview()).toContain('1 day practised · 10 min');
+    served.sessions.push(yesterday);
+    act(() => onlineManager.setOnline(true));
+    await readAgain();
+    await waitFor(() => expect(preview()).toContain('2 days practised · 15 min'));
+    await readAgain();
+    await settle();
+    expect(preview()).not.toMatch(/incomplete|Offline/);
+    expect(preview()).toContain('Saved loops · 15 min');
+    expect(preview()).toContain('Loop 1 · Song 1 · 15 min · 80% → 70%');
+    await user.click(screen.getByRole('button', { name: 'Close review' }));
+    expect(text('total-time')).toBe('15 min');
   });
 
   it('sums the week, then the month and all time, keeping the choice in the URL', async () => {
@@ -1834,6 +1910,27 @@ describe('StatsPage, copy and locale', () => {
     });
     afterEach(() => {
       vi.useRealTimers();
+    });
+
+    it('leaves names out of the new rolling review when midnight changes the period', async () => {
+      vi.setSystemTime(new Date(2026, 11, 31, 23, 50));
+      serve({
+        sessions: [session(daysAgo(6), 360, 0.8), session(daysAgo(0), 300, 0.7)],
+        loops: [activeGroove],
+      });
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: 'Review' }));
+      const field = () => screen.getByLabelText<HTMLTextAreaElement>('Summary to copy').value;
+      await user.click(screen.getByLabelText('Include names and titles'));
+      expect(field()).toContain('2026-12-25 to 2026-12-31');
+      expect(field()).toContain('Groove 120 · Groove · 11 min · 80% → 70%');
+
+      vi.setSystemTime(new Date(2027, 0, 1, 0, 1));
+      lookAgain();
+      expect(field()).toContain('2026-12-26 to 2027-01-01');
+      expect(field()).toContain('1 day practised · 5 min');
+      expect(field()).not.toContain('Groove');
+      expect(screen.getByLabelText('Include names and titles')).not.toBeChecked();
     });
 
     it('moves "today" on when the page is looked at again the next day, and ends a streak the day after', async () => {
