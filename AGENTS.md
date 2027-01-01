@@ -10,7 +10,7 @@ Drum Practice Pal: a tab-first drum practice PWA. Users upload Guitar Pro files,
 
 Read these when the task needs them, not as background:
 
-- `docs/plan.md`: the plan and units. It is long: `grep -n "^##" docs/plan.md`, then read your unit's section
+- `docs/plan.md`: the plan and units. It is long: `grep -n "^##" docs/plan.md`, then read your unit's section. Before logging an issue, grep its Accepted section: what is there is known and stays
 - `docs/product-evidence.md`: what the product's claims rest on, and the bets
 - `docs/review-checklist.md`: the defect classes reviews keep finding
 - `docs/release.md`: releasing, hosted database and auth
