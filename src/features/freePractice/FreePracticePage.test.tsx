@@ -2135,7 +2135,8 @@ describe('with the sound gone while the player says it plays (23 Test round 2)',
 
     await waitFor(() => expect(logged()).toHaveLength(1));
     expect(logged()[0]).toMatchObject({ duration_seconds: 40, bpm: 120 });
-  });
+    // 70 real presses take most of the default 5 s on an idle machine.
+  }, 20_000);
 
   it('the tempo stepped, the meter changed and the volume turned down and up, each a few seconds apart, with nothing reported: none of it is counted', async () => {
     const { user, play, pause, seconds } = await openPage();
