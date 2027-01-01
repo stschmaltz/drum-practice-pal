@@ -35,3 +35,19 @@
 ### Verification
 
 Both regressions failed on the Build branch. The recording test also failed with video identity omitted. With account-change cleanup disabled, returning to the first account resurrected a partially saved batch. The new browser case proves a same-tab reload still offers a retry, switching accounts clears that offer, signing back in leaves the confirmed copy alone and no third write is sent. All 15 portable-plan browser cases passed across the three sizes.
+
+## QA
+
+At 390×844, 820×1180 and 1440×900, the 15 portable-plan cases passed. [Screenshots](30-shots/) cover preview, matching, save progress and export.
+
+- **1. Pass.** Exported the hour and short practice offline and opened the file with another account. Fresh 90 BPM suggestions kept their own 6/8 and 4/4 meters. At each size, prepared a synthetic 16-session month with 80 blocks. Used the same multitrack fixture under 12 different chart IDs, four saved riffs, one unmatched solo slot and 32 occurrences of one named practice. Verified the ordered labels in the export, no internal IDs or technique tempos, literal solo advice and successful reimport preview. A separate phone context skipped ahead to Session 16, played the named retest and reached its chart and riff without looking anything up.
+- **2. Pass.** Invalid JSON, unsupported version or kind, conflicting keys, 181 minutes and over 512 KiB left the database untouched. The bad step was identified. A fresh file displayed markup literally.
+- **3. Pass.** Cancellation wrote nothing. A lost acknowledgement followed by reload retried only the outstanding copy. Running its matched loop yielded one session under the right loop ID. Switching accounts abandoned an interrupted batch.
+
+**Minor issue.** Cache Songs, add another chart elsewhere, then import and immediately match a First listen item. The chooser showed only the old list even after 31 seconds. Closing and reopening the chooser then showed the new chart. Reproduced at all three sizes. See [the phone chooser](30-shots/phone-fresh-chart.png).
+
+### Does it do its job?
+
+Practice starts in four taps from Songs through Free practice, Routines, the prepared session and Play. A missing loop adds Skip. Without a library, a standalone click still takes two taps from Songs. Matching before playing keeps the cue, meter and actual material together across devices, which the phone metronome alone cannot do. It cannot supply missing music or judge the playing. Preview, import, export, short play below threshold and advancing without playing recorded nothing. A seven-minute click at zero volume stayed at 7:00 past a shortened save threshold and produced no row.
+
+**Human check for Shane.** Is matching a week quicker than entering it by hand? Can you play through it without looking up a track at the kit?
