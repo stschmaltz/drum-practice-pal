@@ -951,7 +951,7 @@ Known, real and not worth fixing now. Don't raise these again unless the "revisi
 - **13.27b** After a turn or resize a paused loop's bars can be off screen. Revisit if seen at the kit.
 - **13.33a** On the Tab page the score slides to the bar on the downbeat. Revisit if it gets in the way.
 - **13.33b** On the Tab page in page layout, a loop in the last lines of the song sits under the count-in number (08 QA fix round 1, N3). Tab page only; whether the number covers the bars on the practice screen is in the same row. Revisit if that check says it does.
-- **SV.1** A file with two percussion tracks has both on the drum channel (alphaTab puts every percussion track on channel 9), and alphaTab's track mute is a channel mute, so muting the second one (track mixer, Drums only) mutes the drum track too, the last mute sent deciding (song volume Review; older than the slider, from Unit 07's mixer). Found on 2027-01-01 to be common: 20 of 64 Songsterr exports have two or more percussion tracks (`percussion-first.gp` is the fixture), so this is due a fix: keep one mute per channel as `applyTrackVolumes` keeps one level.
+- **SV.2** In a song with two percussion tracks that both change to the same kit on the same beat after the start, the second keeps the kit it had: alphaTab writes a program once per channel, so the second change is never in the MIDI that `splitPercussion` divides (Copilot on #88). None of the 95 percussion tracks in 64 real exports changes kit mid-song, and the part still plays. Revisit if a real file does it; the changes would then be read from the score, at every repeat.
 
 **The score stays put**
 

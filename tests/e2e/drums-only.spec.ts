@@ -37,6 +37,8 @@ const TRANSPORT_COMMANDS = [
 interface SynthLog {
   /** Channel to muted, per synth worker in the order they appeared; a new player is a new worker. */
   synths: Record<number, boolean>[];
+  /** Channel to its last mix volume on the newest synth worker. */
+  volumes: Record<number, number>;
   /** Every command sent to the newest synth worker, in order. */
   commands: string[];
 }
@@ -51,12 +53,17 @@ type SynthWindow = Window & { __synthLog: SynthLog };
  */
 async function recordSynthMessages(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const log: SynthLog = { synths: [], commands: [] };
+    const log: SynthLog = { synths: [], volumes: {}, commands: [] };
     (window as unknown as SynthWindow).__synthLog = log;
     const mutesByWorker = new WeakMap<Worker, Record<number, boolean>>();
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
-      const message = args[0] as { cmd?: unknown; channel?: number; mute?: boolean } | null;
+      const message = args[0] as {
+        cmd?: unknown;
+        channel?: number;
+        mute?: boolean;
+        volume?: number;
+      } | null;
       const cmd = typeof message?.cmd === 'string' ? message.cmd : '';
       // The render worker gets alphaTab.* messages; only the synth's matter here.
       if (cmd.startsWith('alphaSynth.')) {
@@ -66,10 +73,14 @@ async function recordSynthMessages(page: Page): Promise<void> {
           mutesByWorker.set(this, mutes);
           log.synths.push(mutes);
           log.commands = [];
+          log.volumes = {};
         }
         log.commands.push(cmd);
         if (cmd === 'alphaSynth.setChannelMute' && typeof message?.channel === 'number') {
           mutes[message.channel] = message.mute === true;
+        }
+        if (cmd === 'alphaSynth.setChannelVolume' && typeof message?.channel === 'number') {
+          log.volumes[message.channel] = message.volume ?? NaN;
         }
         if (cmd === 'alphaSynth.resetChannelStates') {
           for (const channel of Object.keys(mutes)) delete mutes[Number(channel)];
@@ -243,6 +254,39 @@ test('a song that is only drums plays on with drums only on', async ({ user, pag
   expect(await transportCommands(page)).toBe(transportBefore);
   await expect(playButton(page)).toHaveText('Pause');
   await expect.poll(() => barNumber(page), { timeout: 10_000 }).toBeGreaterThan(barBefore);
+});
+
+// Two percussion tracks: a tambourine, which keeps the drum channel, then the kit.
+test('with a tambourine in the song too, drums only leaves the kit alone sounding, and mute drums the tambourine', async ({
+  user,
+  page,
+}) => {
+  await recordSynthMessages(page);
+  await openFixture(page, user, 'percussion-first', 'Percussion First');
+  const volumes = () =>
+    page.evaluate(() => ({ ...(window as unknown as SynthWindow).__synthLog.volumes }));
+  // The kit's channel is the other one at the drum boost's level.
+  const before = await volumes();
+  const boosted = Object.keys(before)
+    .map(Number)
+    .filter((channel) => channel !== DRUM_CHANNEL && before[channel] === before[DRUM_CHANNEL]);
+  expect(before[DRUM_CHANNEL]).toBeGreaterThan(0);
+  expect(boosted).toHaveLength(1);
+  const kit = boosted[0]!;
+
+  await drumsOnlyButton(page).click();
+  await expect(drumsOnlyButton(page)).toHaveAttribute('aria-pressed', 'true');
+  expect(await volumes()).toEqual({ ...before, [DRUM_CHANNEL]: 0 });
+
+  await muteDrumsButton(page).click();
+  await expect(drumsOnlyButton(page)).toHaveAttribute('aria-pressed', 'false');
+  expect(await volumes()).toEqual({ ...before, [kit]: 0 });
+
+  await muteDrumsButton(page).click();
+  await expect(muteDrumsButton(page)).toHaveAttribute('aria-pressed', 'false');
+  expect(await volumes()).toEqual(before);
+  // No channel is muted in the synth, which would silence both.
+  expect(await mutedChannels(page)).toEqual([]);
 });
 
 // Unit 16, Shane's first try: the track mixer mutes one track on its own, live.
