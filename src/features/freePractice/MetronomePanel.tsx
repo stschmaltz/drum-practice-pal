@@ -110,7 +110,7 @@ export function MetronomePanel({
   });
 
   const routine = useRoutine({
-    initialEditing: openRoutines,
+    openRoutines,
     player,
     tracker,
     currentPracticeId: active?.id ?? null,

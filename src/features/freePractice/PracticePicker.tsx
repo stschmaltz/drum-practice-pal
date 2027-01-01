@@ -123,7 +123,7 @@ export function PracticePicker({ list, active, choose, routines }: Props) {
     <div ref={region} role="group" aria-label="Working on" className="min-w-0 text-sm">
       <div className="flex flex-wrap items-center gap-1 short:gap-0.5 short:[&>button]:min-w-touch short:[&>button]:text-xs">
         {routines && (
-          <div className="contents tall:flex tall:w-full tall:gap-2 tall:mb-2 short:[&>button]:min-w-touch short:[&>button]:text-xs">
+          <div className="contents tall:flex tall:w-full tall:gap-2 tall:max-md:mb-2 short:[&>button]:min-w-touch short:[&>button]:text-xs">
             {routines}
           </div>
         )}

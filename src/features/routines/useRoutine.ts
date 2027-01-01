@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
 import { useIsMutating } from '@tanstack/react-query';
 import { useOnline } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
@@ -21,7 +22,7 @@ import { useRoutineVisit } from './visit';
 import { resolveStep, type PreparedStep, type RoutineStep } from './routine';
 
 interface Inputs {
-  initialEditing?: boolean;
+  openRoutines?: boolean;
   player: PlayerService | null;
   tracker: PracticeTracker;
   currentPracticeId: string | null;
@@ -60,7 +61,7 @@ function withPracticeNames(draft: readonly RoutineStep[], list: readonly FreePra
 
 /** Changing steps stops playback. Repeating a timed step only resets its clock. */
 export function useRoutine({
-  initialEditing = false,
+  openRoutines = false,
   player,
   tracker,
   currentPracticeId,
@@ -87,7 +88,9 @@ export function useRoutine({
   const [riff, setRiff] = useState<RoutineWrite | null>(null);
   const steps =
     riff?.steps ?? activePlan?.steps ?? (editor ? draft : withPracticeNames(draft, list));
-  const [editing, setEditing] = useState(initialEditing);
+  const { key } = useLocation();
+  const [entryKey, setEntryKey] = useState(key);
+  const [editing, setEditing] = useState(openRoutines);
   const [run, setRun] = useState<RoutineRun | null>(null);
   // Losing the target invalidates preparation until an explicit Retry or replacement,
   // even if a later refetch brings the practice back.
@@ -108,6 +111,13 @@ export function useRoutine({
   // Opening the library unmounts the picker that attaches a new name to the sounding session.
   const savingPractice = useIsMutating({ mutationKey: practiceKeys.writes(id) }) > 0;
   const saving = savingPractice || library.busy;
+
+  // Songs → Routines and the Free practice tab share /practice. Apply a new
+  // history entry once, leaving this player's queue, draft and local toggles intact.
+  if (key !== entryKey && (!saving || run)) {
+    setEntryKey(key);
+    if (!run) setEditing(openRoutines);
+  }
 
   useLayoutEffect(() => {
     const update = () => setPosition(positionFor(id));
