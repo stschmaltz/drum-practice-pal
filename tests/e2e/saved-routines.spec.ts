@@ -1,0 +1,370 @@
+/// <reference lib="dom" />
+import type { Page } from '@playwright/test';
+import { createAdminClient } from '../../scripts/supabase-admin.ts';
+import { createE2eUser, deleteE2eUser, expect, signIn, test } from './auth';
+import { persistedCacheHolds } from './deviceCache';
+import { FREE_PRACTICE_PATH, openFreePractice } from './freePracticePage';
+import { playButton, uploadFixture } from './playerPage';
+import {
+  addLoops,
+  freeSessionCount,
+  freeSessionsOf,
+  loopsOf,
+  navLink,
+  sessionsOf,
+  shortSessions,
+  songSessionsOf,
+} from './practicePage';
+
+const admin = createAdminClient();
+const draft = (page: Page) => page.getByRole('region', { name: 'Routine draft' });
+const saved = (page: Page) => page.getByRole('region', { name: 'Saved routines' });
+const current = (page: Page) => page.getByRole('region', { name: 'Current step' });
+const nameField = (page: Page) => page.getByRole('textbox', { name: 'Routine name' });
+const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+const savedButton = (page: Page, name: string) =>
+  saved(page).getByRole('button', { name, exact: true });
+const cues = (page: Page) => draft(page).getByLabel('Instruction (optional)');
+
+async function saveAs(page: Page, name: string) {
+  await expect(nameField(page)).toHaveValue(/\S/);
+  await nameField(page).fill(name);
+  await press(page, 'Save routine');
+  await expect(savedButton(page, name)).toBeVisible();
+}
+
+async function savePair(page: Page, name: string) {
+  await press(page, 'Routines');
+  await press(page, 'Add current');
+  await draft(page).getByText('5 min', { exact: true }).click();
+  await cues(page).fill('Play even doubles');
+  await draft(page).getByRole('button', { name: 'Duplicate', exact: true }).click();
+  await cues(page).last().fill('Accent every fourth stroke');
+  await press(page, 'Save');
+  await saveAs(page, name);
+}
+
+async function pausedAt(page: Page, cue: string) {
+  await expect(current(page).getByText(cue, { exact: true })).toBeVisible();
+  await expect(current(page).getByRole('timer')).toHaveText('5:00');
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await expect(playButton(page)).toHaveText('Play');
+}
+
+test('the saved order follows the account, but the playing position stays on this device', async ({
+  page,
+  browser,
+  user,
+}) => {
+  test.setTimeout(90_000);
+  await openFreePractice(page, user);
+  await savePair(page, 'Morning pairs');
+  await expect(saved(page)).toContainText('2 steps');
+  await expect(saved(page)).toContainText('10 min');
+  await savedButton(page, 'Morning pairs').click();
+  await pausedAt(page, 'Play even doubles');
+  await press(page, 'Next');
+  await pausedAt(page, 'Accent every fourth stroke');
+  await press(page, 'Play');
+  await expect(current(page).getByRole('timer')).toHaveText(/4:5[0-8]/, { timeout: 10_000 });
+  await press(page, 'Pause');
+  await page.reload();
+  await press(page, 'Resume');
+  await pausedAt(page, 'Accent every fourth stroke');
+
+  const second = await browser.newContext();
+  try {
+    const other = await second.newPage();
+    await openFreePractice(other, user);
+    await press(other, 'Routines');
+    await expect(savedButton(other, 'Morning pairs')).toBeVisible();
+    await press(other, 'Close');
+    await expect(other.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+    await press(other, 'Routines');
+    await savedButton(other, 'Morning pairs').click();
+    await pausedAt(other, 'Play even doubles');
+    await press(other, 'Next');
+    await pausedAt(other, 'Accent every fourth stroke');
+    await press(other, 'End');
+    await press(other, 'Routines');
+    await savedButton(other, 'Edit').click();
+    await draft(other).getByRole('button', { name: 'Move up' }).last().click();
+    await saveAs(other, 'Accents first');
+  } finally {
+    await second.close();
+  }
+
+  await page.reload();
+  await expect(page.getByText(/This routine changed/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+  await press(page, 'Routines');
+  await savedButton(page, 'Accents first').click();
+  await pausedAt(page, 'Accent every fourth stroke');
+  await expect(current(page).getByRole('heading')).toHaveText(/^1\/2/);
+  await press(page, 'Next');
+  await pausedAt(page, 'Play even doubles');
+  await page.reload();
+  await press(page, 'Start over');
+  await pausedAt(page, 'Accent every fourth stroke');
+  await press(page, 'End');
+  await page.reload();
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+  expect(await freeSessionsOf(user)).toEqual([]);
+});
+
+test('a stale edit keeps the draft and can be saved as a separate routine', async ({
+  page,
+  browser,
+  user,
+}) => {
+  test.setTimeout(90_000);
+  await openFreePractice(page, user);
+  await savePair(page, 'Common starting point');
+  await savedButton(page, 'Edit').click();
+  await cues(page).first().fill('Local cue');
+
+  const second = await browser.newContext();
+  try {
+    const other = await second.newPage();
+    await openFreePractice(other, user);
+    await press(other, 'Routines');
+    await savedButton(other, 'Edit').click();
+    await cues(other).first().fill('Remote cue');
+    await saveAs(other, 'Remote version');
+  } finally {
+    await second.close();
+  }
+  await press(page, 'Save routine');
+  await expect(page.getByRole('button', { name: 'Reload routine' })).toBeVisible();
+  await expect(cues(page).first()).toHaveValue('Local cue');
+  await press(page, 'Save a copy');
+  await saveAs(page, 'Local version');
+  await page.reload();
+  await press(page, 'Routines');
+  await savedButton(page, 'Remote version').click();
+  await pausedAt(page, 'Remote cue');
+  await press(page, 'End');
+  await press(page, 'Routines');
+  await savedButton(page, 'Local version').click();
+  await pausedAt(page, 'Local cue');
+  await press(page, 'End');
+  expect(await freeSessionsOf(user)).toEqual([]);
+});
+
+test('a deleted loop remains an unplayable slot, and deleting the plan keeps music and practice', async ({
+  page,
+  user,
+}) => {
+  test.setTimeout(90_000);
+  await shortSessions(page, 2);
+  await signIn(page, user);
+  await uploadFixture(page, 'multi-track', 'Multi Track');
+  await addLoops(user, [
+    { name: 'Intro', firstBar: 1, lastBar: 2 },
+    { name: 'Bridge', firstBar: 5, lastBar: 6 },
+  ]);
+  await navLink(page, 'Free practice').click();
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await press(page, 'Routines');
+  await press(page, 'Add song');
+  await page
+    .getByRole('region', { name: 'Choose a song' })
+    .getByRole('button', { name: /^Multi Track/ })
+    .click();
+  await page
+    .getByRole('region', { name: 'Choose a source' })
+    .getByRole('button', { name: /^Intro / })
+    .click();
+  await cues(page).fill('Keep the pickup');
+  await press(page, 'Add current');
+  await draft(page).getByText('5 min', { exact: true }).last().click();
+  await cues(page).last().fill('Finish on the click');
+  await press(page, 'Save');
+  await saveAs(page, 'Transitions');
+  await expect(saved(page)).toContainText(/untimed/i);
+  await savedButton(page, 'Transitions').click();
+  await expect(current(page)).toContainText('Keep the pickup');
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await navLink(page, 'Songs').click();
+  const { error } = await admin
+    .from('loops')
+    .delete()
+    .eq('user_id', user.id)
+    .eq('name', 'Intro')
+    .select('id')
+    .single();
+  if (error) throw error;
+  await page.goto(FREE_PRACTICE_PATH);
+  await press(page, 'Resume');
+  await expect(current(page)).toContainText('Intro');
+  await expect(current(page)).toContainText('Keep the pickup');
+  await expect(current(page).getByRole('button', { name: 'Replace' })).toBeEnabled();
+  await expect(
+    page.getByRole('button', { name: 'Play', exact: true, disabled: false }),
+  ).toHaveCount(0);
+  await press(page, 'Skip');
+  await pausedAt(page, 'Finish on the click');
+  expect(await sessionsOf(user)).toEqual([]);
+  expect(await freeSessionsOf(user)).toEqual([]);
+  expect(await songSessionsOf(user)).toEqual([]);
+
+  await press(page, 'Play');
+  await expect(current(page).getByRole('timer')).toHaveText(/4:5[0-6]/, { timeout: 10_000 });
+  await press(page, 'End');
+  await freeSessionCount(user).toBe(1);
+  const played = await freeSessionsOf(user);
+  const loops = await loopsOf(user);
+  expect(loops.map((row) => row.name)).toEqual(['Bridge']);
+  await press(page, 'Routines');
+  await savedButton(page, 'Delete').click();
+  await expect(saved(page)).toContainText('Transitions');
+  await press(page, 'Delete routine');
+  await expect(savedButton(page, 'Transitions')).toHaveCount(0);
+  await page.reload();
+  await press(page, 'Routines');
+  await expect(savedButton(page, 'Transitions')).toHaveCount(0);
+  const result = await admin.from('routines').select('id').eq('user_id', user.id);
+  if (result.error) throw result.error;
+  expect(result.data).toEqual([]);
+  expect(await freeSessionsOf(user)).toEqual(played);
+  expect(await loopsOf(user)).toEqual(loops);
+});
+
+test('the same browser never offers another account’s plans or restores a signed-out position', async ({
+  page,
+  user,
+}) => {
+  test.setTimeout(90_000);
+  const signOut = async () => {
+    await navLink(page, 'Settings').click();
+    await page.getByRole('main').getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.waitForURL(/\/login/);
+  };
+
+  await openFreePractice(page, user);
+  await savePair(page, 'First account');
+  await savedButton(page, 'First account').click();
+  await press(page, 'Next');
+  await pausedAt(page, 'Accent every fourth stroke');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  await signOut();
+
+  const second = await createE2eUser('routine-switch');
+  try {
+    await openFreePractice(page, second);
+    await savePair(page, 'Second account');
+    await expect(saved(page)).not.toContainText('First account');
+    await press(page, 'Close');
+    await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+    await signOut();
+
+    await openFreePractice(page, user);
+    await press(page, 'Routines');
+    await expect(savedButton(page, 'First account')).toBeVisible();
+    await expect(saved(page)).not.toContainText('Second account');
+    await press(page, 'Close');
+    await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+  } finally {
+    await deleteE2eUser(second);
+  }
+});
+
+test.describe('cached routine', () => {
+  test.use({ serviceWorkers: 'allow' });
+  test('offline restart restores a paused step and permits playback without permitting remote edits', async ({
+    page,
+    context,
+    user,
+  }) => {
+    test.setTimeout(90_000);
+    await openFreePractice(page, user);
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+      .toBe(true);
+    await savePair(page, 'Cached warm-up');
+    await persistedCacheHolds(page, 'Cached warm-up');
+    await savedButton(page, 'Cached warm-up').click();
+    await press(page, 'Next');
+    await pausedAt(page, 'Accent every fourth stroke');
+    await context.setOffline(true);
+    try {
+      await page.reload();
+      await expect(page.getByTestId('app-banner')).toContainText("You're offline");
+      await press(page, 'Resume');
+      await pausedAt(page, 'Accent every fourth stroke');
+      await press(page, 'Play');
+      await expect(current(page).getByRole('timer')).toHaveText(/4:5[0-9]/, { timeout: 10_000 });
+      await press(page, 'End');
+      await press(page, 'Routines');
+      await expect(savedButton(page, 'Cached warm-up')).toBeEnabled();
+      await expect(savedButton(page, 'Edit')).toBeDisabled();
+      await expect(savedButton(page, 'Delete')).toBeDisabled();
+    } finally {
+      await context.setOffline(false);
+    }
+    await expect(savedButton(page, 'Edit')).toBeEnabled();
+    expect(await freeSessionsOf(user)).toEqual([]);
+  });
+});
+
+test('a lost save response reuses the same identities, while Duplicate creates a separate plan', async ({
+  page,
+  user,
+}) => {
+  test.setTimeout(90_000);
+  await openFreePractice(page, user);
+  await press(page, 'Routines');
+  await press(page, 'Add current');
+  await draft(page).getByText('5 min', { exact: true }).click();
+  await cues(page).fill('Keep my original');
+  await press(page, 'Save');
+  await nameField(page).fill('Only once');
+
+  const writes: unknown[] = [];
+  await page.route('**/rest/v1/rpc/save_routine*', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    writes.push(route.request().postDataJSON());
+    if (writes.length > 1) return route.continue();
+    // Let the database commit the write, then drop its acknowledgement.
+    const committed = await route.fetch();
+    expect(committed.ok()).toBe(true);
+    await route.abort('failed');
+  });
+  await press(page, 'Save routine');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(cues(page)).toHaveValue('Keep my original');
+  await press(page, 'Save routine');
+  await expect(nameField(page)).toHaveCount(0);
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual(writes[0]);
+  await expect(savedButton(page, 'Only once')).toHaveCount(1);
+
+  await savedButton(page, 'Duplicate').click();
+  await expect(cues(page)).toHaveValue('Keep my original');
+  await cues(page).fill('A separate copy');
+  await saveAs(page, 'A second plan');
+  await page.reload();
+  await press(page, 'Routines');
+  await savedButton(page, 'Only once').click();
+  await pausedAt(page, 'Keep my original');
+  await press(page, 'End');
+  await press(page, 'Routines');
+  await savedButton(page, 'A second plan').click();
+  await pausedAt(page, 'A separate copy');
+  const { data, error } = await admin
+    .from('routines')
+    .select('name,revision')
+    .eq('user_id', user.id)
+    .order('name');
+  if (error) throw error;
+  expect(data).toEqual([
+    { name: 'A second plan', revision: 1 },
+    { name: 'Only once', revision: 1 },
+  ]);
+});
