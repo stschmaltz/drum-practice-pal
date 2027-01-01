@@ -130,7 +130,7 @@ test.describe('cached exercise', () => {
       await press('Routines');
       await page
         .getByRole('region', { name: 'Saved routines' })
-        .getByRole('button', { name: title })
+        .getByRole('button', { name: title, exact: true })
         .click();
       await expect(page.getByText(/Kick on 1 and 3/)).toBeVisible();
       await press('Play');
@@ -199,7 +199,7 @@ test('a lost save allows feel changes, keeps the closed draft and retries as one
   await expect(instruction).toHaveValue('Leave my click draft alone');
   const saved = page
     .getByRole('region', { name: 'Saved routines' })
-    .getByRole('button', { name: title });
+    .getByRole('button', { name: title, exact: true });
   await expect(saved).toHaveCount(1);
   expect(writes).toHaveLength(2);
   await saved.click();
