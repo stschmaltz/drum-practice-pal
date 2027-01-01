@@ -12,3 +12,4 @@
 - The score's colours are `scoreTheme.ts` and the `.jam-score` rules. `NOTATION_SCALE` stays 1 until hit-testing, highlight and scroll divide by it.
 - The icons come from `src/components/brandMark.ts` and the tokens: rerun `npm run icons` after a change to either.
 - **e2e:** a new screen or state gets `expectWellDrawn` and `expectFocusRings` in `tests/e2e/design.spec.ts`.
+- A menu that can be the last thing on a page, not in the loop sheet, takes `aboveTabBar`, or it opens behind a phone's tab bar.

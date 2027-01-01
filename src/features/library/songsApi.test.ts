@@ -130,6 +130,35 @@ describe('uploadSong', () => {
     expect(storageResult).not.toHaveBeenCalled();
   });
 
+  it('says a .zip is one, and to unzip it, rather than that a tab is damaged', async () => {
+    parseScore.mockReturnValue({ ok: false, reason: 'parse-error' });
+    await expect(uploadSong(USER, gpFile('songs.zip'))).rejects.toThrow(
+      /Unzip it and pick the files inside/,
+    );
+    await expect(uploadSong(USER, gpFile('song.gp'))).rejects.toThrow(/may be damaged/);
+    // A zip of a hundred tabs is over the limit for one: still a zip, told by its first bytes.
+    const huge = gpFile('songs.zip');
+    Object.defineProperty(huge, 'size', { value: GP_FILE_MAX_BYTES + 1 });
+    const read = vi.spyOn(huge, 'arrayBuffer');
+    await expect(uploadSong(USER, huge)).rejects.toThrow(/Unzip it/);
+    expect(read).not.toHaveBeenCalled();
+    expect(queryResult).not.toHaveBeenCalled();
+  });
+
+  it('takes a real .gp that something saved as .zip', async () => {
+    answerQueries(ok(null), ok(savedRow));
+    expect((await uploadSong(USER, gpFile('song.zip'))).kind).toBe('uploaded');
+  });
+
+  it('a file the device can’t read is refused as that, creating nothing', async () => {
+    const file = gpFile();
+    vi.spyOn(file, 'arrayBuffer').mockRejectedValue(new DOMException('gone', 'NotReadableError'));
+    const upload = uploadSong(USER, file);
+    await expect(upload).rejects.toBeInstanceOf(SongFileError);
+    await expect(upload).rejects.toThrow(/couldn't be read from this device/);
+    expect(queryResult).not.toHaveBeenCalled();
+  });
+
   it('returns the existing song for a duplicate, uploading nothing', async () => {
     answerQueries(ok(savedRow));
     expect(await uploadSong(USER, gpFile())).toEqual({ kind: 'duplicate', song: savedRow });

@@ -10,7 +10,7 @@ import { GP_FILE_MAX_BYTES, GP_FILES_BUCKET, songFilePath } from '@/lib/schema';
 import { sha256Hex } from '@/lib/sha256';
 import { supabase } from '@/lib/supabase';
 import { throwIfError, unwrap } from '@/lib/supabaseResult';
-import { checkSongFile, SONG_FILE_MESSAGES } from './songFile';
+import { checkSongFile, isZipArchive, SONG_FILE_MESSAGES } from './songFile';
 import {
   LIBRARY_SELECT,
   SONG_SELECT,
@@ -181,16 +181,32 @@ function uploadedSong(song: Song): UploadResult {
 /** The file's bytes and score metadata, or a SongFileError for a file the app refuses. */
 async function readSongFile(file: File): Promise<{ bytes: Uint8Array; metadata: SongMetadata }> {
   // Before reading: a phone would otherwise load a picked video into memory just to refuse it.
-  if (file.size > GP_FILE_MAX_BYTES) throw new SongFileError(SONG_FILE_MESSAGES['too-large']);
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (file.size > GP_FILE_MAX_BYTES) {
+    const zip = isZipArchive(file.name, await readFromDevice(file.slice(0, 4)));
+    throw new SongFileError(SONG_FILE_MESSAGES[zip ? 'zip' : 'too-large']);
+  }
+  const bytes = await readFromDevice(file);
   const check = checkSongFile(file.name, bytes);
   if (!check.ok) throw new SongFileError(SONG_FILE_MESSAGES[check.problem]);
 
   // Lazy, so alphaTab isn't in the main bundle.
   const { parseScore } = await import('./parseScore');
   const parsed = parseScore(bytes, file.name);
-  if (!parsed.ok) throw new SongFileError(SONG_FILE_MESSAGES.unreadable);
+  if (!parsed.ok) {
+    throw new SongFileError(
+      SONG_FILE_MESSAGES[isZipArchive(file.name, bytes) ? 'zip' : 'unreadable'],
+    );
+  }
   return { bytes, metadata: parsed.metadata };
+}
+
+/** Moved or changed since it was picked, or in a phone's cloud and not coming down: the file's own failure. */
+async function readFromDevice(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
+  try {
+    return new Uint8Array(await blob.arrayBuffer());
+  } catch (error) {
+    throw new SongFileError(SONG_FILE_MESSAGES.notReadHere, { cause: error });
+  }
 }
 
 /**

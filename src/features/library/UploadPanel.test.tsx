@@ -191,7 +191,6 @@ describe('UploadPanel', () => {
     await user.upload(picker(), gpFile());
 
     expect(await screen.findByText('Uploading groove.gp…')).toBeInTheDocument();
-    expect(picker()).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     upload.resolve(ok({}));
 
@@ -244,37 +243,6 @@ describe('UploadPanel', () => {
     expect(highlighted()).toBe(false);
   });
 
-  it('takes no drop and shows no highlight while an upload is running', async () => {
-    const upload = deferred();
-    storageResult.mockReturnValueOnce(upload.promise);
-    serve({});
-    const user = renderPanel();
-    await user.upload(picker(), gpFile('first.gp'));
-    expect(await screen.findByText('Uploading first.gp…')).toBeInTheDocument();
-
-    const zone = screen.getByTestId('drop-zone');
-    fireEvent.dragOver(zone, fileDrag);
-    expect(zone.classList.contains('border-brand')).toBe(false);
-    fireEvent.drop(zone, { dataTransfer: { files: [gpFile('second.gp')] } });
-    expect(screen.getByText('Uploading first.gp…')).toBeInTheDocument();
-
-    upload.resolve(ok({}));
-    expect(await screen.findByText('Added “Groove”.')).toBeInTheDocument();
-    expect(storageMethods()).toEqual(['upload']);
-    expect(inserts()).toHaveLength(1);
-  });
-
-  it('refuses several dropped files at once, uploading none', async () => {
-    serve({});
-    renderPanel();
-    fireEvent.drop(screen.getByTestId('drop-zone'), {
-      dataTransfer: { files: [gpFile('a.gp'), gpFile('b.gp')] },
-    });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Drop one file at a time.');
-    await waitFor(() => expect(queryResult).not.toHaveBeenCalled());
-    expect(storageResult).not.toHaveBeenCalled();
-  });
-
   it('lets the same file be picked again after a refusal', async () => {
     serve({});
     const user = renderPanel();
@@ -312,7 +280,6 @@ describe('UploadPanel when the save’s answer is lost', () => {
     await waitFor(() => expect(queryResult.mock.calls.some(([call]) => isLookUp(call))).toBe(true));
     expect(screen.getByText('Saving groove.gp…')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-    expect(picker()).toBeDisabled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     lookUp.resolve(ok(row()));
@@ -407,6 +374,10 @@ describe('UploadPanel offline', () => {
 
     // The drop zone is a second way in, and must ask the same question.
     fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [gpFile()] } });
+    // Said, not only ignored.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "Couldn't upload groove.gp: there was no connection.",
+    );
     await settle();
     expect(storageMethods()).toEqual([]);
     expect(queryResult).not.toHaveBeenCalled();
@@ -446,7 +417,7 @@ describe('UploadPanel once the library has songs (compact)', () => {
     // "Upload" on screen; the rest is for screen readers.
     expect(label?.querySelector('.sr-only')).toHaveTextContent('a Guitar Pro file');
     expect(screen.queryByText(/or drop one here/)).not.toBeInTheDocument();
-    expect(screen.getByText(/drop a Guitar Pro file anywhere here/)).toBeInTheDocument();
+    expect(screen.getByText(/drop Guitar Pro files anywhere here/)).toBeInTheDocument();
   });
 
   it('takes a file dropped anywhere over the library, the list included', async () => {
@@ -489,6 +460,10 @@ describe('UploadPanel once the library has songs (compact)', () => {
     fireEvent.dragOver(list, fileDrag);
     expect(screen.queryByText('Drop the file to upload it')).not.toBeInTheDocument();
     fireEvent.drop(list, { dataTransfer: { files: [gpFile()] } });
+    // Said, not only ignored.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "Couldn't upload groove.gp: there was no connection.",
+    );
     await settle();
     expect(storageMethods()).toEqual([]);
     expect(queryResult).not.toHaveBeenCalled();
@@ -498,7 +473,7 @@ describe('UploadPanel once the library has songs (compact)', () => {
     expect(await screen.findByText('Added “Groove”.')).toBeInTheDocument();
   });
 
-  it('while an upload runs, the list takes no drop and draws no outline', async () => {
+  it('while an upload runs, the list is outlined and a drop on it joins the upload', async () => {
     const upload = deferred();
     storageResult.mockReturnValueOnce(upload.promise);
     serve({});
@@ -508,14 +483,13 @@ describe('UploadPanel once the library has songs (compact)', () => {
 
     const list = screen.getByRole('list', { name: 'Songs' });
     fireEvent.dragOver(list, fileDrag);
-    expect(screen.queryByText('Drop the file to upload it')).not.toBeInTheDocument();
+    expect(screen.getByText('Drop the file to upload it')).toBeInTheDocument();
     fireEvent.drop(list, { dataTransfer: { files: [gpFile('second.gp')] } });
-    expect(screen.getByText('Uploading first.gp…')).toBeInTheDocument();
+    expect(screen.getByTestId('upload-progress')).toHaveTextContent('Uploading 1 of 2');
 
     upload.resolve(ok({}));
-    expect(await screen.findByText('Added “Groove”.')).toBeInTheDocument();
-    expect(storageMethods()).toEqual(['upload']);
-    expect(inserts()).toHaveLength(1);
+    expect(await screen.findByTestId('upload-report')).toHaveTextContent('2 added');
+    expect(inserts()).toHaveLength(2);
   });
 
   // 12 Review (after UX pass): a song card's link, or selected text, dragged a little across
@@ -529,15 +503,13 @@ describe('UploadPanel once the library has songs (compact)', () => {
     expect(screen.getByText('Drop the file to upload it')).toBeInTheDocument();
   });
 
-  it('a drop clears the outline, and several files dropped on the list are refused', async () => {
-    serve({});
+  it('a drop clears the outline, which counts the files where the browser says how many', () => {
     renderCompact();
     const list = screen.getByRole('list', { name: 'Songs' });
-    fireEvent.dragOver(list, fileDrag);
-    fireEvent.drop(list, { dataTransfer: { files: [gpFile('a.gp'), gpFile('b.gp')] } });
-    expect(screen.queryByText('Drop the file to upload it')).not.toBeInTheDocument();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Drop one file at a time.');
-    await settle();
-    expect(storageResult).not.toHaveBeenCalled();
+    const item = { kind: 'file' };
+    fireEvent.dragOver(list, { dataTransfer: { types: ['Files'], items: [item, item] } });
+    expect(screen.getByText('Drop the files to upload them')).toBeInTheDocument();
+    fireEvent.drop(list, { dataTransfer: { files: [] } });
+    expect(screen.queryByText('Drop the files to upload them')).not.toBeInTheDocument();
   });
 });

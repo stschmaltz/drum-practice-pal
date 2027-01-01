@@ -13,6 +13,8 @@ export type GuitarProFormat = 'gp7' | 'gpx' | 'gp3-5';
 export type DetectedFormat = GuitarProFormat | 'midi' | 'unknown';
 
 export type SongFileProblem = 'empty' | 'too-large' | 'midi' | 'not-guitar-pro';
+/** Refusals that aren't told from the file's bytes alone. */
+type OtherRefusal = 'unreadable' | 'folder' | 'zip' | 'notReadHere';
 
 export type SongFileCheck =
   { ok: true; format: GuitarProFormat } | { ok: false; problem: SongFileProblem };
@@ -36,6 +38,15 @@ export function detectFormat(bytes: Uint8Array): DetectedFormat {
   return 'unknown';
 }
 
+/**
+ * Whether a file is a zip archive by its name and its signature. Not enough
+ * to refuse it: a real .gp is a zip inside, and one can have been saved under
+ * the other name, so this only says what a file that isn't a tab is.
+ */
+export function isZipArchive(fileName: string, bytes: Uint8Array): boolean {
+  return /\.zip$/i.test(fileName) && detectFormat(bytes) === 'gp7';
+}
+
 const MIDI_EXTENSION = /\.(mid|midi)$/i;
 
 export function checkSongFile(fileName: string, bytes: Uint8Array): SongFileCheck {
@@ -48,7 +59,7 @@ export function checkSongFile(fileName: string, bytes: Uint8Array): SongFileChec
 }
 
 /** Fixed copy per problem; the file name is the only user text shown next to it. */
-export const SONG_FILE_MESSAGES: Record<SongFileProblem | 'unreadable', string> = {
+export const SONG_FILE_MESSAGES: Record<SongFileProblem | OtherRefusal, string> = {
   empty: 'That file is empty.',
   'too-large': `That file is over ${GP_FILE_MAX_BYTES / 1024 / 1024} MB, which is bigger than any Guitar Pro tab should be.`,
   midi: "MIDI files aren't supported. In Songsterr, export the song as Guitar Pro (.gp) instead and upload that file.",
@@ -56,6 +67,10 @@ export const SONG_FILE_MESSAGES: Record<SongFileProblem | 'unreadable', string> 
     "That isn't a Guitar Pro file. Upload a .gp, .gpx, .gp5, .gp4 or .gp3 file, such as Songsterr's Guitar Pro export.",
   unreadable:
     "That file looks like Guitar Pro but couldn't be read. It may be damaged; try exporting it again.",
+  zip: "That's a .zip. Unzip it and pick the files inside.",
+  notReadHere:
+    "That file couldn't be read from this device. It may have been moved, or not be downloaded yet. Check it's there, then pick it again.",
+  folder: "That's a folder. Open it and pick the files inside.",
 };
 
 /** The name without its extension, for songs whose file has no title. */

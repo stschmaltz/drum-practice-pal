@@ -13,3 +13,10 @@
 - Song lists (`src/features/lists/`) are a name and some songs, chosen with `?list=`, and every change is online only. Read apart from the songs, so the page works without them. Their two tables are read flat and joined in `joinLists`: songs embedded in a list would stop at the server's row limit in silence.
 - A form of ticks over a saved set holds only the ticks that differ (`Ticks`, `tickChanges`), so what another device changed meanwhile shows and survives the save. Tests use `src/test/listTable.ts`.
 - User text can be one unbroken word of the longest length allowed. See `wrap-anywhere` in `visual-design.md`.
+
+## Several files at once
+
+- Files picked together are one run (`uploadRun.ts`, pure), kept outside the page (`uploadRunStore.ts`) and uploaded one after another (`driveUploadRun.ts`). Files picked or dropped meanwhile join its end, and one that can't is listed with the reason: nothing the user hands over disappears.
+- The run is one mutation from first file to last, so Sign out waits for it and the list is read again once. Between two files it asks again whether the device is online and still signed in as the same user.
+- One file's own failure stops no other. What would fail every file after it does: Cancel, offline, a sign-in that has run out, `FAILURES_IN_A_ROW` refusals by the server. The rest are said as not tried.
+- Progress stays out of every live region. One region says the start, every tenth file and the ending.

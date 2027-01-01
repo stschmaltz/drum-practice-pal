@@ -12,8 +12,8 @@ import {
   fetchSongs,
   updateSong,
   uploadSong,
-  type UploadOptions,
 } from './songsApi';
+import type { UploadOne } from './driveUploadRun';
 import { revertSongEdit, type LibrarySong, type Song, type SongEdit } from './songForm';
 
 /** Keyed by user id, so switching accounts never shows the previous user's cache. */
@@ -106,27 +106,39 @@ export function useSongFile(songId: string) {
   });
 }
 
-export interface UploadInput extends UploadOptions {
-  file: File;
-}
-
-/** Not optimistic: there's no row to show until the file has been read and stored. */
-export function useUploadSong() {
+/**
+ * A run of uploads as one write: `mutate(work)` hands the work a function that
+ * uploads one file, and the write is pending until the work is over, so
+ * whatever waits for unsent writes (Sign out) waits between two files too.
+ * Each song goes into the list as it is saved; the list is read again once,
+ * at the end, not after each of sixty files. Not optimistic: there's no row
+ * to show until a file has been read and stored.
+ */
+export function useUploadSongs() {
   const user = useSignedInUser();
   const queryClient = useQueryClient();
   const queryKey = songKeys.forUser(user.id);
+
+  const upload: UploadOne = async (file, options) => {
+    const result = await uploadSong(user.id, file, options);
+    if (result.kind === 'uploaded') {
+      // A read already on its way (picking a file can bring one on, by the focus it gives
+      // back) may be from before this song, and the next is only at the end of the run.
+      if (queryClient.getQueryData(queryKey) !== undefined) {
+        await queryClient.cancelQueries({ queryKey, exact: true });
+      }
+      queryClient.setQueryData<LibrarySong[]>(queryKey, (songs) =>
+        songs ? [result.song, ...songs.filter((song) => song.id !== result.song.id)] : songs,
+      );
+    }
+    return result;
+  };
 
   return useMutation({
     mutationKey: songKeys.writes(user.id),
     // Online only (the control is off offline), so a dropped connection fails it rather than pausing it.
     networkMode: 'always',
-    mutationFn: ({ file, ...options }: UploadInput) => uploadSong(user.id, file, options),
-    onSuccess: (result) => {
-      if (result.kind !== 'uploaded') return;
-      queryClient.setQueryData<LibrarySong[]>(queryKey, (songs) =>
-        songs ? [result.song, ...songs.filter((song) => song.id !== result.song.id)] : songs,
-      );
-    },
+    mutationFn: (work: (upload: UploadOne) => Promise<void>) => work(upload),
     onSettled: () => invalidateWhenIdle(queryClient, user.id),
   });
 }

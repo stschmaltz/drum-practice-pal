@@ -33,6 +33,10 @@ export const NO_DRUM_TRACK_NOTE =
 
 export const FIRST_LISTEN_DRUM_NOTE = 'First listen needs a drum track.';
 
+/** The second half of the note above, for several files at once (`drumlessNote` in uploadRun.ts). */
+export const NO_DRUM_TRACK_MEANS =
+  'The other parts and the metronome will play, with nothing to mute or read along with.';
+
 export type MetadataResult =
   | { ok: true; metadata: SongMetadata }
   | { ok: false; reason: 'no-bars' | 'no-tracks' | 'bad-tempo' };

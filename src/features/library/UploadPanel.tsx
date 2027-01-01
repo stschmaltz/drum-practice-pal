@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { OfflineNote } from '@/components/OfflineNote';
@@ -11,29 +11,34 @@ import {
   primaryButtonClass,
   primaryLabelOffClass,
 } from '@/components/styles';
-import { failureCopy } from '@/lib/errorCopy';
-import { isOnline, useOnline } from '@/lib/network';
+import { useOnline } from '@/lib/network';
 import { songPath } from '@/lib/routes';
 import { GUITAR_PRO_EXTENSIONS } from './songFile';
 import { NO_DRUM_TRACK_NOTE } from './songMetadata';
-import { SongFileError, type UploadResult, type UploadStep } from './songsApi';
+import type { UploadStep } from './songsApi';
 import { UPLOAD_PICKER_ATTRIBUTES, UPLOAD_SECTION_ATTRIBUTES } from './uploadPicker';
-import { useUploadSong } from './useSongs';
-
-const STEP_LABELS: Record<UploadStep, string> = {
-  reading: 'Reading',
-  checking: 'Checking',
-  uploading: 'Uploading',
-  saving: 'Saving',
-};
+import {
+  NOT_TRIED_BECAUSE,
+  runAnnouncement,
+  type FileState,
+  type PickedFile,
+  type RunFile,
+} from './uploadRun';
+import { UploadRunReport } from './UploadRunReport';
+import { STEP_LABELS } from './uploadSteps';
+import { useFocusKeptInRun } from './useFocusKeptInRun';
+import { useUploadRun } from './useUploadRun';
 
 /**
- * Picker and drop zone for one Guitar Pro file at a time. The picker has no
- * `accept` filter: iOS greys out extensions it has no type for, such as .gp,
- * so the file's content is checked instead (songFile.ts). Leaving the page
- * doesn't cancel: the upload finishes and the song shows up in the list.
- * Offline both are off: an upload can't wait for the connection (the file
- * would have to be held, and the duplicate check needs the server).
+ * Picker and drop zone for Guitar Pro files, one or many: several go up one
+ * after another (uploadRun.ts). The picker has no `accept` filter: iOS greys
+ * out extensions it has no type for, such as .gp, so each file's content is
+ * checked instead (songFile.ts). Leaving the page doesn't cancel: the upload
+ * carries on, the songs show up in the list, and how it is going, or went, is
+ * here on the way back.
+ * More can be picked or dropped while some go up: they join the end.
+ * Offline the picker is off, and a drop is only listed as not uploaded: an
+ * upload can't wait for the connection (the duplicate check needs the server).
  *
  * `compact` unless the library is known to be empty (12 UX pass; while the
  * songs load too, 20 batch 8): the big drop box gives way to an "Upload"
@@ -49,55 +54,39 @@ export function UploadPanel({
   /** What the panel wraps: in compact mode the whole of it takes a dropped file. */
   children?: ReactNode;
 }) {
-  const upload = useUploadSong();
+  const { run, add, cancel, retry, dismiss } = useUploadRun();
+  const { root, ...focusWatch } = useFocusKeptInRun(run);
   const online = useOnline();
-  const blocked = upload.isPending || !online;
-  const [step, setStep] = useState<UploadStep>('reading');
-  const [dragging, setDragging] = useState(false);
-  const [dropError, setDropError] = useState<string | null>(null);
-  const controller = useRef<AbortController | null>(null);
+  /** How many files are being dragged over the zone. */
+  const [dragging, setDragging] = useState(0);
   useIgnoreStrayFileDrops();
-
-  const start = (file: File) => {
-    if (!isOnline()) return;
-    setDropError(null);
-    controller.current = new AbortController();
-    setStep('reading');
-    upload.mutate({ file, signal: controller.current.signal, onStep: setStep });
-  };
 
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
-    setDragging(false);
-    if (upload.isPending || !isOnline()) return;
-    const files = event.dataTransfer.files;
-    const [file] = files;
-    if (!file) return;
-    if (files.length > 1) {
-      upload.reset();
-      setDropError('Drop one file at a time.');
-      return;
-    }
-    start(file);
+    setDragging(0);
+    add(droppedFiles(event));
   };
 
   const onDragOver = (event: DragEvent) => {
     // Without preventDefault the browser opens the dropped file instead.
     event.preventDefault();
-    // Only for a file: a song card's link or selected text dragged across the list is no upload.
-    if (!blocked && carriesFiles(event)) setDragging(true);
+    // Only for files: a song card's link or selected text dragged across the list is no upload.
+    if (online && carriesFiles(event)) setDragging(draggedCount(event));
   };
 
-  const fileName = upload.variables?.file.name;
+  // One file has its own lines, as it always had; several share a report.
+  const single = run?.files.length === 1 ? run.files[0] : undefined;
   const dropHandlers = {
     onDragOver,
     onDragLeave: (event: DragEvent<HTMLElement>) => {
       // Moving over the button or text inside the zone also fires dragleave.
-      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(0);
     },
     onDrop,
   };
-  const picker = <FilePicker compact={compact} disabled={blocked} onPick={start} />;
+  // In the same place of either layout, so it stays one input as the first song of a run
+  // changes the layout: replaced under an open file dialog, it would never say what was picked.
+  const picker = <FilePicker compact={compact} disabled={!online} onPick={add} />;
 
   return (
     <div
@@ -115,20 +104,20 @@ export function UploadPanel({
         {compact ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {picker}
-            <p className="text-sm text-ink-muted">or drop a Guitar Pro file anywhere here.</p>
+            <p className="text-sm text-ink-muted">or drop Guitar Pro files anywhere here.</p>
           </div>
         ) : (
           <div
             data-testid="drop-zone"
             {...dropHandlers}
             className={`flex flex-col items-start gap-3 rounded-card border-2 border-dashed p-5 transition-colors duration-150 sm:flex-row sm:items-center ${
-              dragging ? 'border-brand bg-brand-soft' : 'border-line-strong bg-surface'
+              dragging > 0 ? 'border-brand bg-brand-soft' : 'border-line-strong bg-surface'
             }`}
           >
             {picker}
             <p className="text-sm text-ink-muted">
-              or drop one here. {GUITAR_PRO_EXTENSIONS.join(', ')} files, such as Songsterr's Guitar
-              Pro export.
+              or drop one here. Several at once is fine: {GUITAR_PRO_EXTENSIONS.join(', ')} files,
+              such as Songsterr's Guitar Pro export.
             </p>
           </div>
         )}
@@ -136,21 +125,27 @@ export function UploadPanel({
         {!online && (
           <OfflineNote>You're offline. Songs can be uploaded once you're back online.</OfflineNote>
         )}
-        <div aria-live="polite" className="flex flex-col gap-2">
-          {upload.isPending && (
-            <UploadProgress
-              step={step}
-              fileName={fileName}
-              onCancel={() => controller.current?.abort()}
+        <div ref={root} {...focusWatch} className="contents">
+          <div aria-live="polite" className="flex flex-col gap-2">
+            {single && <SingleUpload file={single} onCancel={cancel} />}
+          </div>
+          {run && !single && (
+            <UploadRunReport
+              run={run}
+              online={online}
+              onCancel={cancel}
+              onRetry={retry}
+              onDismiss={dismiss}
             />
           )}
-          {upload.isSuccess && <UploadOutcome result={upload.data} />}
-          {upload.isError && <UploadFailure error={upload.error} fileName={fileName} />}
-          {dropError && <ErrorAlert>{dropError}</ErrorAlert>}
         </div>
+        {/* Mounted, empty, from the start: only a change of its words is read. */}
+        <p role="status" className="sr-only" data-testid="upload-announcement">
+          {runAnnouncement(run)}
+        </p>
       </section>
       {children}
-      {compact && dragging && (
+      {compact && dragging > 0 && (
         // Over the whole library while a file is dragged across it; never in the drop's way.
         <div
           aria-hidden="true"
@@ -158,7 +153,7 @@ export function UploadPanel({
         >
           <span className="flex items-center gap-2">
             <Icon name="upload" />
-            Drop the file to upload it
+            {dragging > 1 ? 'Drop the files to upload them' : 'Drop the file to upload it'}
           </span>
         </div>
       )}
@@ -178,7 +173,7 @@ function FilePicker({
 }: {
   compact: boolean;
   disabled: boolean;
-  onPick: (file: File) => void;
+  onPick: (picked: PickedFile[]) => void;
 }) {
   return (
     <label
@@ -195,29 +190,55 @@ function FilePicker({
       )}
       <input
         type="file"
+        multiple
         {...UPLOAD_PICKER_ATTRIBUTES}
         className="sr-only"
         disabled={disabled}
         onChange={(event) => {
-          const file = event.target.files?.[0];
-          // Cleared so picking the same file again still fires a change.
+          // Taken out first: clearing the input empties its list of files.
+          const files = Array.from(event.target.files ?? []);
+          // Cleared so picking the same files again still fires a change.
           event.target.value = '';
-          if (file) onPick(file);
+          onPick(files.map((file) => ({ file, folder: false })));
         }}
       />
     </label>
   );
 }
 
-/**
- * A file dropped just outside the zone would otherwise replace the app with
- * the browser's view of that file.
- */
 /** Whether a drag holds files. The files themselves can only be read on the drop. */
 function carriesFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files');
 }
 
+/** How many files a drag holds, where the browser says before the drop; otherwise one. */
+function draggedCount(event: DragEvent): number {
+  const items = Array.from(event.dataTransfer.items ?? []);
+  return Math.max(items.filter((item) => item.kind === 'file').length, 1);
+}
+
+/**
+ * The files of a drop, a folder among them marked as one: it comes as a file
+ * whose bytes can't be read. By name, which nothing else in the same drop has:
+ * what is dragged together lies together.
+ */
+function droppedFiles(event: DragEvent): PickedFile[] {
+  const folders = new Set(
+    Array.from(event.dataTransfer.items ?? []).flatMap((item) => {
+      const entry = item.webkitGetAsEntry?.();
+      return entry?.isDirectory ? [entry.name] : [];
+    }),
+  );
+  return Array.from(event.dataTransfer.files).map((file) => ({
+    file,
+    folder: folders.has(file.name),
+  }));
+}
+
+/**
+ * A file dropped just outside the zone would otherwise replace the app with
+ * the browser's view of that file.
+ */
 function useIgnoreStrayFileDrops() {
   useEffect(() => {
     const ignore = (event: Event) => event.preventDefault();
@@ -230,13 +251,51 @@ function useIgnoreStrayFileDrops() {
   }, []);
 }
 
+/** One file picked or dropped by itself: its step, then how it ended. */
+function SingleUpload({ file, onCancel }: { file: RunFile; onCancel: () => void }) {
+  const { name } = file.file;
+  const { state } = file;
+  switch (state.kind) {
+    case 'queued':
+    case 'uploading':
+      return (
+        <UploadProgress
+          step={state.kind === 'uploading' ? state.step : 'reading'}
+          fileName={name}
+          onCancel={onCancel}
+        />
+      );
+    case 'added':
+    case 'duplicate':
+      return <UploadOutcome outcome={state} />;
+    case 'cancelled':
+      return (
+        <p role="status" className="text-ink-soft">
+          Upload cancelled. Nothing was saved.
+        </p>
+      );
+    case 'failed':
+      return (
+        <ErrorAlert>
+          Couldn't {state.why === 'file' ? 'add' : 'upload'} {name}. {state.copy}
+        </ErrorAlert>
+      );
+    case 'notTried':
+      return (
+        <ErrorAlert>
+          Couldn't upload {name}: {NOT_TRIED_BECAUSE[state.reason]}
+        </ErrorAlert>
+      );
+  }
+}
+
 function UploadProgress({
   step,
   fileName,
   onCancel,
 }: {
   step: UploadStep;
-  fileName: string | undefined;
+  fileName: string;
   onCancel: () => void;
 }) {
   return (
@@ -246,7 +305,7 @@ function UploadProgress({
       </p>
       {/* The insert can't be cancelled safely, so the button goes once it starts. */}
       {step !== 'saving' && (
-        <button type="button" className={buttonClass} onClick={onCancel}>
+        <button type="button" className={buttonClass} onClick={onCancel} data-run-focus="single">
           Cancel
         </button>
       )}
@@ -254,9 +313,13 @@ function UploadProgress({
   );
 }
 
-function UploadOutcome({ result }: { result: UploadResult }) {
-  const { song } = result;
-  if (result.kind === 'duplicate') {
+function UploadOutcome({
+  outcome,
+}: {
+  outcome: Extract<FileState, { kind: 'added' | 'duplicate' }>;
+}) {
+  const { song } = outcome;
+  if (outcome.kind === 'duplicate') {
     return (
       <div role="status" className="flex flex-col items-start gap-1">
         <p className="text-warning">
@@ -276,23 +339,5 @@ function UploadOutcome({ result }: { result: UploadResult }) {
         Open “{song.title}”
       </Link>
     </div>
-  );
-}
-
-function UploadFailure({ error, fileName }: { error: Error; fileName: string | undefined }) {
-  if (error.name === 'AbortError') {
-    return (
-      <p role="status" className="text-ink-soft">
-        Upload cancelled. Nothing was saved.
-      </p>
-    );
-  }
-  const name = fileName ?? 'that file';
-  return (
-    <ErrorAlert>
-      {error instanceof SongFileError
-        ? `Couldn't add ${name}. ${error.message}`
-        : `Couldn't upload ${name}. ${failureCopy(error)}`}
-    </ErrorAlert>
   );
 }
