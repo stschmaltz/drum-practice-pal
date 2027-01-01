@@ -35,6 +35,55 @@ test('start from an empty library, jump, repeat and change feels at the chosen t
   await expect(page.getByRole('button', { name: title })).toBeFocused();
 });
 
+test('arrow keys keep choosing feels until focus moves to the step heading', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await page.getByRole('button', { name: title }).click();
+  const step = page.getByRole('region', { name: 'Current step' });
+  const picker = step.getByLabel('Feel');
+  await picker.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(picker).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(picker).toHaveValue('2');
+  await expect(bpm(page)).toHaveText('96');
+  await step.getByRole('button', { name: 'Previous' }).click();
+  await expect(step.getByRole('heading')).toBeFocused();
+  await step.getByRole('button', { name: 'Next' }).click();
+  await expect(step.getByRole('heading')).toBeFocused();
+});
+
+test('a cold start opens the chosen feel paused once the backing is available', async ({
+  page,
+  user,
+}) => {
+  let release!: () => void;
+  const check = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/rest/v1/free_sessions?*', async (route) => {
+    await check;
+    await route.continue();
+  });
+  const step = page.getByRole('region', { name: 'Current step' });
+  try {
+    await openFreePractice(page, user);
+    await page.getByRole('button', { name: title }).click();
+    await expect(step).toContainText('Checking backing');
+    await expect(playButton(page)).toBeDisabled();
+    await step.getByLabel('Feel').selectOption({ label: 'Return' });
+  } finally {
+    release();
+  }
+  await expect(playButton(page)).toBeEnabled();
+  await expect(playButton(page)).toHaveText('Play');
+  await expect(step).toContainText('Lift the chorus');
+  await expect(bpm(page)).toHaveText('96');
+  await expect(muteDrumsButton(page)).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('compare the click alone, full silence and the band alone', async ({ page, user }) => {
   await openFreePractice(page, user);
   await page.getByRole('button', { name: title }).click();

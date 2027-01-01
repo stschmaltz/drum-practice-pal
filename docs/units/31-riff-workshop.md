@@ -79,3 +79,11 @@ Riff, timed routines and Free practice layout passed 34 browser cases with 14 de
 ### QA follow-up on the offline picker
 
 Reproduced the CI layout failure at 844 by 390 with Verdana and 0.5 px of letter spacing. The starter grew to three lines and pushed New onto another row. Short windows now use smaller labels with at least 44 px per button and less padding around Offline. The original one-row and session notice checks passed, as did the added 1 px spacing check for alignment, touch width and unclipped labels.
+
+## Build (fixes) after Copilot review
+
+- PR 78 comment 5115039966. `RoutineRunner` keeps focus on Feel when that select changes the pass. Arrow keys continue choosing passes at the same BPM. Next and Previous still focus the new heading.
+- PR 78 comment 5115039985. `useSessions` exposes an unknown capability separately from confirmed absence. `MetronomePanel` distinguishes a pending read. `useRoutine` prepares only the starter pass still waiting when the check finishes.
+- **Async windows and inputs.** While checking, Play stays blocked. A feel change replaces the waiting pass. Click only prepares an independent click. End discards the run. A late result cannot override either action. Success opens the selected backing paused with its guide muted. A failed or negative check leaves the explicit fallback available. The existing account-scoped read handles cancellation.
+- Four new cases in `FreePracticePage.test.tsx` failed before the changes and passed afterward. `riff.spec.ts` covers repeated native arrows, heading focus and a delayed first sessions request. Riff, timed routines and Free practice layout passed 40 browser cases with 14 device-specific skips.
+- `npm run check` passed 8,689 tests with two skips.

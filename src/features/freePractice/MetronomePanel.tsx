@@ -69,7 +69,8 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
   const selectedId = selection ? selection.id : rows[0]?.practice_id;
   const active = list.find((p) => p.id === selectedId) ?? null;
   const history = active ? rows.filter((row) => row.practice_id === active.id) : [];
-  const ready = useGroovesReady();
+  const support = useGroovesReady();
+  const ready = support === true;
   const remembered = active
     ? resumeSetting(history, ready)
     : lastFreeSetting(rows.filter((row) => !row.groove).slice(0, 1));
@@ -105,6 +106,7 @@ export function MetronomePanel({ initialOptions }: { initialOptions: PlayerOptio
     list,
     rows,
     ready,
+    checkingBacking: support === undefined && sessions.isFetching,
     apply(id, next) {
       taps.current = [];
       setSelection({ id, naming: false });

@@ -27,6 +27,7 @@ interface Inputs {
   list: readonly FreePractice[];
   rows: readonly FreeSession[];
   ready: boolean;
+  checkingBacking: boolean;
   apply: (practiceId: string | null, setting: PracticeSetting) => void;
 }
 
@@ -34,6 +35,7 @@ export interface RoutineRun {
   index: number;
   step: RoutineStep;
   prepared: PreparedStep | null;
+  waitingForBacking: boolean;
   startMs: number;
   restart: number;
 }
@@ -63,6 +65,7 @@ export function useRoutine({
   list,
   rows,
   ready,
+  checkingBacking,
   apply,
 }: Inputs) {
   const navigation = useRoutineVisit();
@@ -194,12 +197,19 @@ export function useRoutine({
     setEditing(false);
     setRun({
       index,
-      step: owner || editor ? step : { ...step, label: practice?.name ?? step.label },
+      step: owner || editor || riff ? step : { ...step, label: practice?.name ?? step.label },
       prepared,
+      waitingForBacking: !!step.grooveKey && checkingBacking,
       startMs,
       restart: 0,
     });
   }
+
+  // Resolve only the pass still waiting. End clears the run, and Click only
+  // replaces it with a prepared step that no longer needs the backing.
+  useLayoutEffect(() => {
+    if (riff && run?.waitingForBacking && !checkingBacking) enter(run.index, run.step);
+  });
 
   // Arriving from a song is a fresh entry. Resolve the click from current history,
   // including the preceding free session if its save is still in flight.

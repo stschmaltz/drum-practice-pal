@@ -66,14 +66,12 @@ export function useAllSessions() {
 
 // Even an empty history proves the server accepts the column. Persist that
 // fact beside the history so an offline start needs no separate schema probe.
-export function useGroovesReady(): boolean {
+export function useGroovesReady(): boolean | undefined {
   const user = useSignedInUser();
-  return (
-    useQuery<boolean>({
-      queryKey: sessionKeys.grooves(user.id),
-      queryFn: skipToken,
-    }).data === true
-  );
+  return useQuery<boolean>({
+    queryKey: sessionKeys.grooves(user.id),
+    queryFn: skipToken,
+  }).data;
 }
 
 /**

@@ -45,7 +45,8 @@ export function RoutineRunner({
   const practiceLabel = name ?? (prepared ? 'Just practising' : step.label);
   // Timed steps reset only the timer. The untimed starter restarts the pass paused.
   const repeat = riff ? () => routine.enter(index, step) : routine.repeat;
-  const heading = useStepHeading(step, controls);
+  const keepFeelFocus = useRef(false);
+  const heading = useStepHeading(step, controls, keepFeelFocus);
   return (
     <section aria-label="Current step" className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}>
       <div className="flex items-start justify-between gap-2">
@@ -57,7 +58,7 @@ export function RoutineRunner({
           {index + 1}/{steps.length} · {riff ? step.label : practiceLabel}
           {step.grooveKey && ' · ' + grooveLabel(step.grooveKey)}
         </h2>
-        {riff && <FeelPicker routine={routine} index={index} />}
+        {riff && <FeelPicker routine={routine} index={index} keepFocus={keepFeelFocus} />}
         {!riff && prepared && (
           <StepTime
             key={step.id + ':' + run.restart}
@@ -129,13 +130,24 @@ export function RoutineRunner({
   );
 }
 
-function FeelPicker({ routine, index }: { routine: Routine; index: number }) {
+function FeelPicker({
+  routine,
+  index,
+  keepFocus,
+}: {
+  routine: Routine;
+  index: number;
+  keepFocus: RefObject<boolean>;
+}) {
   return (
     <select
       className={`${inputClass} w-auto! py-0!`}
       aria-label="Feel"
       value={index}
-      onChange={(e) => routine.enter(Number(e.currentTarget.value))}
+      onChange={(e) => {
+        keepFocus.current = true;
+        routine.enter(Number(e.currentTarget.value));
+      }}
     >
       {routine.steps.map((pass, i) => (
         <option key={pass.id} value={i}>
@@ -178,12 +190,20 @@ function SaveRiff({ plan, routine }: { plan: RoutineWrite; routine: Routine }) {
   );
 }
 
-function useStepHeading(step: RoutineRun['step'], controls: Props['controls']) {
+function useStepHeading(
+  step: RoutineRun['step'],
+  controls: Props['controls'],
+  keepFeelFocus: RefObject<boolean>,
+) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
+    if (keepFeelFocus.current) {
+      keepFeelFocus.current = false;
+      return;
+    }
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [step]);
+  }, [step, keepFeelFocus]);
 
   // A long cue can push Play under the fixed tabs when a banner arrives or the phone
   // rotates. Move only the covered part into view, leaving the cue and clock together.
@@ -286,7 +306,8 @@ function StepRecovery({
   }
 
   // A later read may have restored the target since entry failed.
-  if (!step.grooveKey || (ready && grooveFor(step.grooveKey))) {
+  const checking = routine.riff && run.waitingForBacking;
+  if (!checking && (!step.grooveKey || (ready && grooveFor(step.grooveKey)))) {
     return (
       <button type="button" className={buttonClass} onClick={() => routine.enter(index, step)}>
         Retry
@@ -296,7 +317,7 @@ function StepRecovery({
 
   return (
     <>
-      <p>This backing is unavailable.</p>
+      {checking ? <p role="status">Checking backing…</p> : <p>This backing is unavailable.</p>}
       {ready && (
         <select
           aria-label="Choose backing"

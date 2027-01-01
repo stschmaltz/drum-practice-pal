@@ -3316,6 +3316,44 @@ describe('Timed routines', () => {
     expect(bpm()).toHaveTextContent('91');
   });
 
+  it('keeps keyboard focus on Feel after a selection', async () => {
+    await openPage();
+    show('One riff, three feels');
+    const picker = screen.getByLabelText('Feel');
+    picker.focus();
+    fireEvent.change(picker, { target: { value: '1' } });
+    expect(picker).toHaveFocus();
+  });
+
+  it.each(['Return', 'End', 'Click only'])(
+    'handles a late backing check after choosing %s',
+    async (choice) => {
+      const respond = queryResult.getMockImplementation()!;
+      let finish!: (result: FakeResult) => void;
+      const pending = new Promise<FakeResult>((resolve) => {
+        finish = resolve;
+      });
+      queryResult.mockImplementation((call) =>
+        call.table === 'free_sessions' ? pending : respond(call),
+      );
+      const { engine, queryClient } = await openPage();
+      show('One riff, three feels');
+      expect(screen.getByText('Checking backing…')).toBeVisible();
+      expect(playButton()).toBeDisabled();
+      fireEvent.change(screen.getByLabelText('Feel'), { target: { value: '3' } });
+      if (choice !== 'Return') show(choice);
+      finish(ok([]));
+      await waitFor(() => expect(queryClient.getQueryData(sessionKeys.grooves(USER))).toBe(true));
+      await waitFor(() => expect(playButton()).toBeEnabled());
+      await settle();
+      expect(engine.play).not.toHaveBeenCalled();
+      if (choice === 'End') expect(step('One riff, three feels')).toBeVisible();
+      else expect(screen.getByText(/Lift the chorus/)).toBeVisible();
+      if (choice === 'Return') expect(bpm()).toHaveTextContent('96');
+      else expect(screen.queryByRole('button', { name: 'Mute drums' })).not.toBeInTheDocument();
+    },
+  );
+
   it('offers the click when the exercise backing is unavailable', async () => {
     const { queryClient } = await openPage();
     queryClient.setQueryData(sessionKeys.grooves(USER), false);
