@@ -30,7 +30,8 @@ export interface JamModeOptions {
   scoreOnScreen: ScoreOnScreen;
   /**
    * Something lies over the score and takes room on the page while it does
-   * (the Tab page's open loop sheet). When it goes while the score is
+   * (the Tab page's open loop sheet; a routine's step above a loop, until it
+   * joins the sticky band). When it goes while the score is
    * `playing`, the score is brought on screen once more: the page under the
    * window has just changed, and whatever kept the score where it was through
    * that (`useStaysOnScreen`) may have broken off the scroll that was bringing
@@ -111,9 +112,12 @@ function useScoreOnScreen(refs: JamModeRefs, when: ScoreOnScreen, covered: boole
     // At once, not animated: a second smooth scroll asked for just after the first was ended
     // doesn't run at all (Chromium with a touch screen, a tablet's page at its end). And in
     // the next frame, when the step the first was making has landed, so it isn't added on.
-    const frame = requestAnimationFrame(() =>
-      bringScoreOnScreen({ scrollRef, stickyBarRef, stickyControlsRef }, 'nearest', 'instant'),
-    );
+    const frame = requestAnimationFrame(() => {
+      // The first may still be on its way to a place measured before the change. Where the
+      // score is already clear the scroll below moves nothing, so it wouldn't end it.
+      window.scrollTo({ top: window.scrollY, behavior: 'instant' });
+      bringScoreOnScreen({ scrollRef, stickyBarRef, stickyControlsRef }, 'nearest', 'instant');
+    });
     return () => cancelAnimationFrame(frame);
   }, [covered, playing, scrollRef, stickyBarRef, stickyControlsRef]);
 }

@@ -63,24 +63,28 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
   }, [online, id, position, query.data, query.isError, checking, saved, forgetPosition]);
   if (!position || routine.waitingForPlans) return null;
   if (routine.editing && query.isLoadingError) return null;
-  if (online && query.isError && !routine.usingCachedPlans)
-    return (
-      <LoadErrorAlert compact onRetry={() => void query.refetch()}>
-        Couldn’t check the saved routine.
-      </LoadErrorAlert>
-    );
-  if (!saved) return null;
+  const refused = online && query.isError && !routine.usingCachedPlans && (
+    <LoadErrorAlert compact onRetry={() => void query.refetch()}>
+      Couldn’t check the saved routine.
+    </LoadErrorAlert>
+  );
+  if (!saved) return refused || null;
   const index = resumeIndex(saved, position);
   if (index === null)
     return (
-      <p className="text-sm">
-        This routine changed.{' '}
-        {routine.editing ? 'Choose a routine below.' : 'Open Routines for the updated list.'}
-      </p>
+      <>
+        {refused}
+        <p className="text-sm">
+          This routine changed.{' '}
+          {routine.editing ? 'Choose a routine below.' : 'Open Routines for the updated list.'}
+        </p>
+      </>
     );
   return (
     <div className={`${cardClass} flex flex-wrap items-center gap-2 p-3 text-sm`}>
       <div className="mr-auto min-w-0 basis-full grow wrap-anywhere sm:basis-48">
+        {/* A refused check leaves the copy here playable, as a hung one and the list do. */}
+        {refused}
         {!routine.editing && routine.usingCachedPlans && <CachedPlansNotice />}
         <p className="text-base font-semibold">{saved.name}</p>
         <p className="text-ink-soft">
@@ -375,7 +379,9 @@ export function RoutineLibrary({
         <ErrorAlert>
           {failure.conflict
             ? `“${failure.name}” changed. Check the updated list before trying to ${failure.kind} it again.`
-            : `Couldn’t confirm the ${failure.kind === 'save' ? 'save' : 'deletion'} of “${failure.name}”. Check the list before trying again.`}
+            : failure.targetGone
+              ? `“${failure.name}” wasn’t saved. A song, loop, recording or practice in it was deleted or changed. Remove that step and save again.`
+              : `Couldn’t confirm the ${failure.kind === 'save' ? 'save' : 'deletion'} of “${failure.name}”. Check the list before trying again.`}
         </ErrorAlert>
         <button
           type="button"

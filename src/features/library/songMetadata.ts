@@ -5,16 +5,16 @@
  */
 import { barStartTempos } from '@/features/player/tempo';
 import { SONG_TEMPO_MAX, SONG_TEXT_MAX_LENGTH } from '@/lib/schema';
+import { drumTrackIndexOf, type DrumTrackScore } from './drumTrack';
 import { titleFromFileName } from './songFile';
 
-export interface ScoreLike {
+export interface ScoreLike extends DrumTrackScore {
   title: string;
   artist: string;
   tempo: number;
   masterBars: readonly {
     tempoAutomations: readonly { value: number; ratioPosition: number }[];
   }[];
-  tracks: readonly { staves: readonly { isPercussion: boolean }[] }[];
 }
 
 export interface SongMetadata {
@@ -49,11 +49,6 @@ export function cleanSongText(text: string): string {
  */
 export function tempoAtFirstBar(score: ScoreLike): number {
   return barStartTempos(score)[0] ?? score.tempo;
-}
-
-export function drumTrackIndexOf(score: ScoreLike): number | null {
-  const index = score.tracks.findIndex((track) => track.staves.some((staff) => staff.isPercussion));
-  return index === -1 ? null : index;
 }
 
 export function extractSongMetadata(score: ScoreLike, fileName: string): MetadataResult {

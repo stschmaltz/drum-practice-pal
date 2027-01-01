@@ -110,3 +110,13 @@ The second review found three more interruptions. A player failure now stays vis
 The local 70-tap simulation sometimes exceeded the Windows test timeout while synthesizing a full pointer sequence for every click. The test now sends all 70 clicks on its existing simulated clock. It retains the original tempo and time-credit assertions and timeout.
 
 The last 18 browser cases passed at all three sizes, including a held server request through Resume, the eventual reply and Page Down and Page Up on a long instruction over a song. The tablet can now fit the expanded sound settings without scrolling. The previous check required overflow even when every field was visible. The revised test checks full visibility in that case, still requires scrolling when a field is below the visible area and checks that Play and BPM stay put. All three sizes passed.
+
+## Review before release
+
+Imported a full month on a laptop-sized window and played a weekday and a weekend session at 390 × 844, with one session left half way and one cover without material.
+
+- **Major, fixed.** Starting a loop whose instruction was several lines long left up to 99 px of the notation behind the sticky band on a phone. The step joins the band a render after Play, so the scroll that began with Play was headed for a place measured without it (`useJamMode.ts`, `LoopPracticePage.tsx`). `loop-step.spec.ts` failed on the phone before the fix and passes at all three sizes.
+- **Minor, fixed.** A refused check of the saved routines hid Resume, though the same cached copy could be started from the list (`RoutineLibrary.tsx`). Resume now stays beside the error, as it does when the check hangs.
+- **Docs, fixed.** `docs/release.md` listed none of the three migrations. The product evidence table is in date order and its audit no longer cites a removed backlog line.
+
+**Questions for Shane.** A saved step with no material can only be replaced for one pass. Linking it for good means adding a new step and retyping its label, minutes and instruction. Recommended next: “Match” on an unavailable step in the editor, and the same choice offered when Replace is used. A block away from the player (listening back, talking to the band) has no kind of its own. As a click, its clock moves only while the click sounds. The choices are a cue-only step with no clock, a cue-only step with a wall clock that never counts as practice, or leaving it as an untimed click. Recommended: the wall clock that records nothing.

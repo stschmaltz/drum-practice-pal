@@ -14,7 +14,7 @@ import {
   type RoutineWrite,
   type SavedRoutine,
 } from './savedRoutine';
-import { deleteRoutine, fetchRoutines, isConflict, saveRoutine } from './routinesApi';
+import { deleteRoutine, fetchRoutines, isConflict, isTargetGone, saveRoutine } from './routinesApi';
 
 type Edit = { kind: 'delete'; plan: RoutineIdentity } | { kind: 'save'; plan: RoutineWrite };
 
@@ -30,7 +30,14 @@ export function useSavedRoutines(enabled: boolean) {
     filters: { mutationKey, status: 'error' },
     select: ({ state }) => {
       const { kind, plan } = state.variables as Edit;
-      return { kind, id: plan.id, name: plan.name, conflict: isConflict(state.error) };
+      const { error } = state;
+      return {
+        kind,
+        id: plan.id,
+        name: plan.name,
+        conflict: isConflict(error),
+        targetGone: isTargetGone(error),
+      };
     },
   });
   function dismissFailure(planId: string) {

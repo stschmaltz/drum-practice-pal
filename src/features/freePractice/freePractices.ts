@@ -1,6 +1,8 @@
 import { drillKeyOf, type FreeSession } from '@/features/practice/freeSessions';
 import type { AnySession } from '@/features/practice/songSessions';
-import { isFreePractice } from '@/features/stats/sessionDay';
+import type { DayKey } from '@/features/stats/days';
+import { practiceDays } from '@/features/stats/practiceDays';
+import { isFreePractice, sessionDay } from '@/features/stats/sessionDay';
 import type { Database } from '@/lib/database.types';
 import { uniqueById } from '@/lib/fetchAllPages';
 import { FREE_PRACTICE_NAME_MAX_LENGTH } from '@/lib/schema';
@@ -49,6 +51,37 @@ export function practiceRows(
     .sort(
       (a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || b.id.localeCompare(a.id),
     );
+}
+
+/**
+ * The click each day's last session of one practice ended on, for the days
+ * where that isn't the click most of the day was played to: an edge found by
+ * stepping up and dropping back can be the shorter part of its day, and is the
+ * tempo looked for weeks later. Left out where the last session kept no ending
+ * (an older row): an earlier session's would not be how the day ended.
+ */
+export function dayEndings(rows: readonly FreeSession[]): Map<DayKey, string> {
+  const endings = new Map<DayKey, string>();
+  for (const { day, bpm } of practiceDays(rows)) {
+    const sessions = practiceRows(
+      rows.filter((row) => row.duration_seconds > 0 && sessionDay(row) === day),
+      [],
+    );
+    const last = sessions[0];
+    // Mostly to a backing: its last click is one played before the band, not the ending.
+    if (last?.last_click_bpm == null || last.groove) continue;
+    const meter = `${last.last_click_beats_per_bar}/${last.last_click_beat_unit}`;
+    let inMeter = 0;
+    let inOthers = 0;
+    for (const row of sessions) {
+      if (`${row.beats_per_bar}/${row.beat_unit}` === meter) inMeter += row.duration_seconds;
+      else inOthers += row.duration_seconds;
+    }
+    const otherMeter = inOthers >= inMeter;
+    if (last.last_click_bpm === bpm && !otherMeter) continue;
+    endings.set(day, `${last.last_click_bpm} BPM${otherMeter ? ` in ${meter}` : ''}`);
+  }
+  return endings;
 }
 
 export function recentPractices(list: readonly FreePractice[], sessions: readonly FreeSession[]) {

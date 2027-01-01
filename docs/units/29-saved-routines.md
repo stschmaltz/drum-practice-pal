@@ -100,3 +100,21 @@ Both regressions failed on phone before the fixes. The saved, mixed and timed ro
 - During a write the account lock remains in force. Navigation detaches the editor, and the cache carries the outcome until dismissal, retry on that plan, cache expiry or sign-out. The notice adds no persistent storage. A mounted stale draft still offers Reload routine and Save a copy.
 - The phone regressions in `saved-routines.spec.ts` failed on the original build for the first resume read, late save and late delete. Recheck by refusing a read before any plans load, then retry and resume paused. Leave during either write, refuse it and return. Dismiss the notice and return again. The hook test checks another account cannot see or dismiss it and a successful retry leaves other failures visible.
 - All 39 saved-routine browser cases passed on phone, tablet and desktop. `npm run check` passed with 8,637 tests and two skips.
+
+## Review (2027-01-01 pass)
+
+**Inventory.** As in Review above. This pass took each piece through the checklist again, with the migration and a dead or hanging connection first.
+
+**Fixed**
+
+- **A stale save could hang for good.** `save_routine` raised 40001. PostgREST before 16 treats that as transient and retries the transaction without end (its changelog, #3673). The local stack runs 16.5, so no test showed it, and the hosted version is not known here. It raises `PT409` now, which PostgREST answers as a 409. The client still takes 40001 as a conflict, because the shared local database holds the earlier function until this migration is applied again there.
+- **A failed refresh hid Resume though the plan was on the device.** With a connection that reports online and drops requests, the alert took Resume's place. `ResumeRoutine` shows the alert only when the plan isn't cached. A refresh that hangs is bounded higher in the stack (#80).
+- **A save that can never succeed said "Couldn't confirm".** When a practice, loop or song in the draft is deleted on another device, or a recording's link now points somewhere other than YouTube, the database refuses the save every time. The message now says it wasn't saved, why, and to remove that step.
+- `docs/release.md` has this migration's rows.
+
+**Verification.** The two browser cases and the unit cases failed first. `PT409` was checked by running the edited function in a transaction that was rolled back. The database tests now expect `PT409`, so on a local stack migrated earlier they fail until the function is applied again. CI builds the database afresh.
+
+**Questions for Shane**
+
+- _A routine edited on another device loses the place in it._ Built: any edit, a fixed typo included, drops Resume for the updated list. Recommended instead: resume at the same step when that step is still in the plan, since steps keep their IDs through an edit.
+- _Saved routines reach a phone only once Routines has been opened there with a connection._ Recommended: read them whenever Free practice opens, so a plan made on the laptop is on the phone before the kit.

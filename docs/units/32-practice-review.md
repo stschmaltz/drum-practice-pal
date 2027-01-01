@@ -72,3 +72,8 @@ No issues found. Shane's human check for Bet 16 is to use the review to choose o
 ## Return to an exercise from Review · #80
 
 Each named exercise row now opens the meter and backing the drummer chose. The player looks up the latest actual tempo for that setup, including a session’s audible ending click. A retired backing falls back to a click. Opening the page stays silent. A newer 4/4 session used to displace a chosen 3/4 or swing row. Component regressions reproduced both cases. The Playwright case in practice-review.spec.ts starts from a 3/4 row at 88 BPM with a newer 4/4 session at 115 BPM. The final reflection asks what to keep practising for any review period.
+
+## Review after #79
+
+- A review link chose its exercise again on every reload and on Back, over whatever had been practised since, because the browser keeps navigation state. `FreePracticePage.tsx` now clears it once read. Covered by `FreePracticePage.test.tsx` ("uses a review link once…") and the reload at the end of `practice-review.spec.ts`.
+- Totals, sources, per-setup times and first and last speeds were worked out again with separate arithmetic over 1,500 generated reviews in five time zones (midnight, 1 January, clock changes, ties, deleted loops and practices). All agreed.

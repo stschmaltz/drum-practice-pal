@@ -11,6 +11,7 @@ import {
   smallHeadingClass,
   cardClass,
 } from '@/components/styles';
+import { failureCopy } from '@/lib/errorCopy';
 import { isOnline, useOnline } from '@/lib/network';
 import { pointerIsFine } from '@/lib/pointer';
 import { randomUuid } from '@/lib/randomUuid';
@@ -19,6 +20,8 @@ import { matchingPractice, practiceName, type FreePractice } from './freePractic
 import { useEditPractice } from './useFreePractices';
 
 type Panel = 'new' | 'rename' | 'delete' | 'all';
+/** A label that fits can report a pixel more than its box (rounding); a hidden line is some 17 px. */
+const CLIP_TOLERANCE_PX = 4;
 const suggestions = [
   'Single strokes',
   'Double strokes',
@@ -307,9 +310,9 @@ export function PracticePicker({ list, active, choose, routines }: Props) {
           </button>
         </div>
       )}
-      {write.isError && (
+      {write.failure && (
         <ErrorAlert>
-          Couldn't save this change. Try again.
+          Couldn't save this change. {failureCopy(write.failure)}
           {!panel && (
             <button type="button" className={quietButtonClass} onClick={close}>
               Dismiss
@@ -348,7 +351,9 @@ function usePracticeRow(list: FreePractice[], active: FreePractice | null, panel
     if (!box || typeof ResizeObserver === 'undefined') return;
     const labels = Array.from(box.querySelectorAll<HTMLElement>('[data-practice-label]'));
     const measure = () => {
-      const clipped = labels.filter((label) => label.scrollHeight > label.clientHeight);
+      const clipped = labels.filter(
+        (label) => label.scrollHeight > label.clientHeight + CLIP_TOLERANCE_PX,
+      );
       setClipping(
         clipped.some((label) => label.dataset.practiceLabel === active?.id)
           ? 'active'

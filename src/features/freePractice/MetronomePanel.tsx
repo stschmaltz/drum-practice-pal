@@ -298,8 +298,9 @@ export function MetronomePanel({
             />
             {blocked ? null : groove ? (
               <p className="text-center text-sm text-ink-soft">
-                {groove.name} · {groove.bars} bars · {beatUnit === 8 ? 'Eighth' : 'Quarter'} note
-                click
+                {/* A step's cue can ask for another part than the one drawn, as the riff's feels do. */}
+                {run ? `Chart: ${groove.name}’s own drums` : groove.name} · {groove.bars} bars
+                {!run && ` · ${beatUnit === 8 ? 'Eighth' : 'Quarter'} note click`}
               </p>
             ) : (
               <div className="relative w-full">

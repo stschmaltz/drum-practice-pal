@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import { buttonClass, cardClass, ghostButtonClass, sectionHeadingClass } from '@/components/styles';
 import { COUNT_IN_BARS_LABELS } from '@/features/player/countInLabels';
@@ -28,6 +28,8 @@ export function FirstListenControls({
   children: ReactNode;
 }) {
   const gate = listenGate(snapshot);
+  // The same step of a routine goes on in the normal tab.
+  const { state } = useLocation();
   const transport = useRef<HTMLDivElement>(null);
   const focusWhenReady = useFocusWhenReady();
 
@@ -91,7 +93,7 @@ export function FirstListenControls({
       )}
       <div className="flex flex-wrap gap-2">
         {gate !== 'ready' && (
-          <Link to={songPlayPath(songId)} replace className={buttonClass}>
+          <Link to={songPlayPath(songId)} state={state} replace className={buttonClass}>
             Open normal tab
           </Link>
         )}

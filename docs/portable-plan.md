@@ -35,7 +35,9 @@ To try a plan without a library, save the following as `pulse.json`.
 
 Open **Songs → Routines → Import** or **Free practice → Routines → Import**, pick the file, then check the order, timings and cues. Select the routines you want. Match the materials to your own library. With a long plan, expand individual sessions to see their steps and jump to materials to match repeated items once. Check the source and bars when two titles are alike. Save makes new copies. You can leave a slot unmatched and replace or skip it later. A preview can be cancelled without saving.
 
-Reuse a `targetKey` such as `one-pedal` across a baseline and a retest. They may have different labels, cues and durations. Match that key once for the whole file. Each repeated step still has its own place in the routine. A cue like “Solo, use track 11” stays text. To match an item in the preview, give it a step.
+Reuse a `targetKey` such as `paradiddles` wherever an exercise comes back. Each step may have a different label, cue and duration. Match that key once for the whole file. Each repeated step still has its own place in the routine. A cue like “No band? Use the spare chart” stays text. To match an item in the preview, give it a step.
+
+**A baseline and its retest need a key of their own.** A matched click opens at the last tempo played under that practice, so a retest that shares the everyday key opens at the newest tempo and the baseline's is gone from the step. Make the baseline a short step of its own with a key such as `paradiddles-baseline`, use that key again only for the retest, and match it to its own named practice. Ask for at least 30 seconds of play, since a shorter go is not kept, and for no tempo change during that step.
 
 Use the same key only within one row of this table.
 
@@ -63,7 +65,7 @@ Every step needs a `kind` and a nonblank `label` of up to 1,024 characters. Opti
 | `loop`      | None                                                                                                                                      | `startBar` and `endBar` together. Both are whole numbers from 1 through 1,000,000 inclusive, end at or after start. Hints help identify an existing loop. |
 | `recording` | None                                                                                                                                      | `source` of `original` or `drumless`.                                                                                                                     |
 
-Leave the suggestion out when the drummer will find an even tempo by ear. For a returning named click, the drummer's last played tempo wins. Each step keeps its explicit click meter. A backing uses its catalogue meter. The player owns song and loop speeds. A timer reaching zero leaves the drummer free to carry on.
+Leave the suggestion out when the drummer will find an even tempo by ear. For a returning named click, the drummer's last played tempo wins over any suggestion. Each step keeps its explicit click meter. A backing uses its catalogue meter. The player owns song and loop speeds. A timer reaching zero leaves the drummer free to carry on.
 
 ## Keep the file portable
 
