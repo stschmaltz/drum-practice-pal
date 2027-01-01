@@ -12,6 +12,9 @@ import { startKeepaliveSend } from './keepaliveSends';
 import { logSessionOnExit } from './sessionsApi';
 import {
   countRepeat,
+  type PracticeTarget,
+  targetKey,
+  sameTarget,
   observe,
   playedMsAt,
   proveSounding,
@@ -115,6 +118,8 @@ export function usePracticeTracker(
 
   const tracker = useRef<TrackerState>(null);
   const confirmedMs = useRef(0);
+  // A pedal can leave the requested loop and later return, even within one player.
+  const playedByTarget = useRef(new Map<string, number>());
   const timerStartedAt = useRef(-Infinity);
   const [lastLogged, setLastLogged] = useState<TrackedRecord | null>(null);
   const [unsaved, setUnsaved] = useState<TrackedRecord[]>([]);
@@ -276,7 +281,10 @@ export function usePracticeTracker(
       // through the stop, even if the resulting session is too short to save.
       const previous = tracker.current;
       if (previous && previous.target.kind !== 'free' && previous.id !== step.state?.id) {
-        confirmedMs.current += playedMsAt(previous, now);
+        const elapsed = playedMsAt(previous, now);
+        confirmedMs.current += elapsed;
+        const key = targetKey(previous.target);
+        playedByTarget.current.set(key, (playedByTarget.current.get(key) ?? 0) + elapsed);
       }
       tracker.current = step.state;
       // What is really open, also as the page is left: a page that comes back from the
@@ -442,13 +450,16 @@ export function usePracticeTracker(
   );
 
   /** Read the countdown's total without borrowing time a later stall could retract. */
-  const eligibleMs = useCallback(() => {
-    const session = tracker.current;
-    return (
-      confirmedMs.current +
-      (session && session.target.kind !== 'free' ? playedMsAt(session, trackerNow()) : 0)
-    );
-  }, [trackerNow]);
+  const eligibleMs = useCallback(
+    (only?: PracticeTarget) => {
+      const session = tracker.current;
+      const prior = only ? (playedByTarget.current.get(targetKey(only)) ?? 0) : confirmedMs.current;
+      if (!session || session.target.kind === 'free' || (only && !sameTarget(session.target, only)))
+        return prior;
+      return prior + playedMsAt(session, trackerNow());
+    },
+    [trackerNow],
+  );
 
   /** Mark the next step's baseline without splitting or changing the open session. */
   const startTimer = useCallback(() => {

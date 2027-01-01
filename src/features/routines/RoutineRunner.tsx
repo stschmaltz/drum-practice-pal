@@ -214,7 +214,11 @@ function StepRecovery({
 }
 
 /** The interval only redraws the clock. The tracker owns eligibility and the quiet end has no action. */
-function StepTime({ run, eligibleMs, running }: Pick<Props, 'run' | 'eligibleMs' | 'running'>) {
+export function StepTime({
+  run,
+  eligibleMs,
+  running,
+}: Pick<Props, 'eligibleMs' | 'running'> & { run: Pick<RoutineRun, 'step' | 'startMs'> }) {
   const { minutes } = run.step;
   const [label, setLabel] = useState(() => timerLabel(minutes, 0));
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { RoutineRoutes } from '@/features/routines/RoutineRoutes';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { FullPageMessage } from '@/components/FullPageMessage';
@@ -65,9 +66,11 @@ export function App() {
         <Route index element={<LibraryPage />} />
         <Route path="library" element={<LibraryRedirect />} />
         <Route path="songs/:id" element={<SongOverviewPage />} />
-        <Route path="songs/:id/play" element={withPlayer(<SongPage />)} />
-        <Route path="songs/:id/loops/:loopId" element={withPlayer(<LoopPracticePage />)} />
-        <Route path="practice" element={withPlayer(<FreePracticePage />)} />
+        <Route element={<RoutineRoutes />}>
+          <Route path="songs/:id/play" element={withPlayer(<SongPage />)} />
+          <Route path="songs/:id/loops/:loopId" element={withPlayer(<LoopPracticePage />)} />
+          <Route path="practice" element={withPlayer(<FreePracticePage />)} />
+        </Route>
         <Route path="stats" element={<StatsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />

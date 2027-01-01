@@ -9,7 +9,11 @@ import { recallSetting } from '@/features/freePractice/freePractices';
 import { DEFAULT_FREE_SETTING } from '@/features/freePractice/freeSetting';
 import type { FreeSession } from '@/features/practice/freeSessions';
 
+import type { SongTarget } from './songStep';
+
 export interface RoutineStep {
+  /** Song playback owns its speed. Free settings never apply to a song target. */
+  song?: SongTarget;
   /** Identifies this occurrence, even when several steps share their target. */
   id: string;
   practiceId: string | null;

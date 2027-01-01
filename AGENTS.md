@@ -361,10 +361,11 @@ From 23 QA fix round 1. Any other screen that must be one window copies this: `f
 - A client waiting for schema keeps the old unnamed path. Check specifically for missing schema, never treat denied access as absence. Keep legacy writes valid and test both orders locally.
 - The picker comes before the metronome status rows. The tighter gaps and beat number in `freeLayout.ts` and `src/index.css` keep the unnamed click in one window. Expanded choices and history may scroll.
 
-### Timed routines (Unit 27)
+### Timed routines (Units 27 and 28)
 
-- `useRoutine` owns the visit-only draft and run inside the signed-in user's metronome. A step ID identifies one occurrence. Its practice ID and backing key resolve independently on entry. `resolveStep` keeps the chosen click meter and reads actual click history ahead of a suggestion. Include the tracker's qualifying `endingFreeSession()` and pending rows when advancing before a save completes.
+- `useRoutine` owns the draft and free steps on the metronome. `RoutineRoutes` carries the visit between player routes under the signed-in account. Keep only its random transition token in route state. Preserve that state on pedal and source detours. Ordinary navigation or a reload ends the visit. A step ID identifies one occurrence. Its practice ID and backing key resolve independently on entry. `resolveStep` keeps the chosen click meter and reads actual click history ahead of a suggestion. Include the tracker's qualifying `endingFreeSession()` and pending rows when advancing before a save completes.
 - `stopForStep()` cancels pending starts and rewinds before switching the setup. Only Play releases the hold. The runner reads `eligibleMs()` from the tracker, including short discarded sessions and the current interval. Its redraw interval never advances playback, writes practice or switches steps. Repeat only changes the baseline.
+- `songStep.ts` maps each song target to a route and practice target. Check the chosen recording kind, link ID and video ID before showing a frame. Song, loop and link hooks take `verify` for a fresh check on entry, respecting existing mutation locks and offline caches. `SongRoutine` keeps recovery above the player gates. `useSongClock` reads `eligibleMs(target)` to exclude pedal and source detours without changing what the tracker saves. A new occurrence remounts its player paused, including another occurrence of the same target.
 
 ## Keyboard shortcuts and focus (from Unit 10)
 

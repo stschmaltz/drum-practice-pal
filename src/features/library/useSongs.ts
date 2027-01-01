@@ -67,11 +67,12 @@ export function useSongs() {
 }
 
 /** One song's row, for the song page. Null data means no such song. */
-export function useSong(songId: string, { enabled = true } = {}) {
+export function useSong(songId: string, { enabled = true, verify = false } = {}) {
   const user = useSignedInUser();
   return useQuery({
     queryKey: songKeys.detail(user.id, songId),
     queryFn: () => fetchSong(user.id, songId),
+    ...(verify && { staleTime: 0 }),
     enabled,
   });
 }

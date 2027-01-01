@@ -149,6 +149,20 @@ afterEach(() => {
 });
 
 describe('logging on stop', () => {
+  it('times only the requested loop across a pedal detour, even for short intervals', () => {
+    const view = renderTracker();
+    const target = { kind: 'loop', loopId: 'loop-a' } as const;
+    view.playOn(7);
+    view.hook.rerender({ loopId: 'loop-b' });
+    view.seconds(10);
+    expect(view.tracker().eligibleMs(target)).toBe(7000);
+    view.hook.rerender({ loopId: 'loop-a' });
+    view.seconds(4);
+    view.pause();
+    expect(view.tracker().eligibleMs(target)).toBe(11000);
+    expect(view.tracker().eligibleMs()).toBe(21000);
+    expect(logged()).toEqual([]);
+  });
   it('a minute of loop practice is one session with its start, duration, speed and passes', async () => {
     const view = renderTracker();
     act(() => view.player.setSpeed(0.855556));

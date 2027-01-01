@@ -7,6 +7,7 @@ import { linkClass } from '@/components/styles';
 import type { Song } from '@/features/library/songForm';
 import { useSong } from '@/features/library/useSongs';
 import { waitsForNetwork } from '@/lib/network';
+import { useRoutineVisit } from '@/features/routines/visit';
 import { isUuid } from '@/lib/randomUuid';
 import { SONGS_PATH } from '@/lib/routes';
 
@@ -24,7 +25,10 @@ export function SongGate({
   children: (song: Song) => ReactNode;
 }) {
   const validId = isUuid(songId);
-  const song = useSong(songId, { enabled: validId });
+  const verify = !!useRoutineVisit()?.visit;
+  const song = useSong(songId, { enabled: validId, verify });
+  if (verify && song.isFetching && !song.isFetchedAfterMount)
+    return <LoadingLine>Checking songâ€¦</LoadingLine>;
 
   if (!validId || song.data === null) return <SongNotFound />;
   if (waitsForNetwork(song)) {

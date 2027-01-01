@@ -1,0 +1,32 @@
+# Unit 28 — Bring songs and loops into routines
+
+## Build
+
+### Walk-through before coding
+
+- On day one with a song, open Free practice, Routines, Add song, the song, Whole tab, Start and Play. No prior session, saved name or loop required. Opening a song independently still works.
+- Without a loop, a whole tab or First listen takes the same number of taps. Without any songs, Add current still works. There is no setup checklist.
+- Offline, skip an unavailable recording and play an already cached loop. Its usual write waits for reconnect. The queue itself is in memory for this visit.
+
+The drummer's plan decides when to advance. Zero is a cue and playback continues. Honest numbers mean a pedal detour logs practice against the loop actually played while the planned step's timer waits. No queue action declares a loop finished or infers accuracy.
+
+### Changes and decisions
+
+- `RoutineDraft`, `SongStepPicker`, `songStep.ts` and `routine.ts` keep each occurrence's cue, minutes and ID. Song choices use owned rows and existing route helpers. A recording requires the chosen source, row ID and video ID even if another recording now occupies its slot.
+- `App.tsx`, `RoutineRoutes`, `visit.ts` and `useRoutine` carry the visit across the metronome, song and loop screens. Only a random token goes into browser history. Independent navigation, account change and reload end the visit. End returns to the metronome with the draft. A replacement is for the current run and leaves the draft alone.
+- `SongRoutine` wraps both song pages outside the availability gates. `SongGate`, `useSongs`, `useLoops`, `useSongLinks` and `useSongSources` check the current target at entry. The existing players own tempo, controls, pedals and Finish. Recordings never silently switch to the tab.
+- `RoutineRunner` shares the timer with the two song pages through `songClock.ts`. `usePracticeTracker` keeps elapsed time per target, including short play that never qualifies for a save. Existing session rules, offline writes and recall remain in charge. No schema or new logging path. `AGENTS.md` records the ownership rules.
+
+### Async windows and inputs
+
+- While the list or source reads are pending, Cancel, changing songs or closing the picker removes the old choices. Whole tab needs no loop or recording read. On entry a fresh read checks online rows, respecting pending writes. Cached files and loops still work offline.
+- During file, player or video startup, Retry opens a fresh occurrence. Replace offers a different explicit source. Skip, Previous or End discard the outgoing route. The next occurrence gets a new player even at the same URL. No new player inherits a pending start. Ordinary navigation discards the visit.
+- During play, pause, visibility changes, buffering and count-in use existing tracker observations. Pedals or picking a different part change the logged target. Only the planned target advances its timer. Repeat resets the baseline. A timer redraw cannot advance, stop or write.
+- A free practice save may outlast the transition. Entry combines qualifying departing and waiting rows with normal history by ID. A late write cannot start or retune the next player. Offline reconnect uses the usual outbox.
+
+### Verification and limits
+
+- `npm run check` passed with 8,607 tests passing and 2 skipped. Five mixed journeys passed on phone, tablet and desktop (15/15). The offline journey reloads after service worker readiness before building the queue so the page has a controller.
+- Regression tests cover picker identity, routing, recording replacement and a loop detour. The tracker regression first counted 17 seconds instead of 7. Browser tests in `mixed-routines.spec.ts` first failed at the absent Add song button and later caught a deleted loop inside the cache freshness window.
+- Manually try a named click, the same saved loop twice at different cues, Whole tab, First listen, an in-app recording and the click again. Change speed, use both loop pedals, leave one step playing past zero, and check that every destination waits for Play. Delete a target elsewhere before entry and try recovery. With the offline app controlling the page, skip an unavailable video, play cached bars and reconnect.
+- Browser automation uses a controlled recording player. Real equipment, real provider availability and the value of an hour-long mixed practice remain human checks. Saved routines and resume belong to Unit 29.

@@ -11,6 +11,7 @@ import {
   type FreePractice,
 } from '@/features/freePractice/freePractices';
 import type { PracticeSetting } from '@/features/freePractice/backing';
+import { useRoutineVisit } from './visit';
 import { resolveStep, type PreparedStep, type RoutineStep } from './routine';
 
 interface Inputs {
@@ -43,7 +44,9 @@ export function useRoutine({
   ready,
   apply,
 }: Inputs) {
-  const [draft, setSteps] = useState<readonly RoutineStep[]>([]);
+  const navigation = useRoutineVisit();
+  const visit = navigation?.visit;
+  const [draft, setSteps] = useState<readonly RoutineStep[]>(visit?.steps ?? []);
   // A second device may rename a target while the draft or next cue is visible.
   const steps = draft.map((step) => {
     const practice = list.find((p) => p.id === step.practiceId);
@@ -88,6 +91,12 @@ export function useRoutine({
     const ending = tracker.endingFreeSession();
     const pending = tracker.waiting.filter(isFreeSessionRecord).map(freeSessionFromRecord);
     if (ending) pending.push(ending);
+    pending.push(...(visit?.pending ?? []));
+    if (step.song) {
+      player?.stopForStep();
+      navigation?.move({ steps, index, replacement, pending });
+      return;
+    }
     const history = practiceRows([...rows], pending);
     const practice = list.find((p) => p.id === step.practiceId);
     const prepared =
@@ -108,6 +117,15 @@ export function useRoutine({
       restart: 0,
     });
   }
+
+  // Arriving from a song is a fresh entry. Resolve the click from current history,
+  // including the preceding free session if its save is still in flight.
+  const arrived = useRef(false);
+  useLayoutEffect(() => {
+    if (arrived.current || saving || !visit || visit.index === null) return;
+    arrived.current = true;
+    enter(visit.index);
+  });
 
   function repeat() {
     if (!run?.prepared || run.step.minutes === null) return;

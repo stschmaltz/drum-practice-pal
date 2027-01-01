@@ -8,6 +8,9 @@ import {
   type Ref,
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { SongRoutine } from '@/features/routines/SongRoutine';
+import { useSongClock } from '@/features/routines/songClock';
+import { useOnline } from '@/lib/network';
 import { PageHeader } from '@/components/PageHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { buttonClass } from '@/components/styles';
@@ -58,6 +61,7 @@ import { useHeightOf } from './useHeightOf';
 import { SongFileGate } from './SongFileGate';
 import { BackLink, SongGate } from './SongGate';
 import { useControlsFold } from './useControlsFold';
+import { listenGate } from './firstListen';
 import { FirstListenControls } from './FirstListenControls';
 import { useFirstListen } from './useFirstListen';
 import { useJamMode } from './useJamMode';
@@ -116,15 +120,17 @@ export function SongPage() {
   // A First listen visit needs its own player even when opening the same song.
   // Leaving either visit ends its session and releases the temporary mix.
   return (
-    <SongGate songId={id}>
-      {(song) => (
-        <SongScreen
-          key={song.id + (firstListen ? '-listen' : '')}
-          song={song}
-          firstListen={firstListen}
-        />
-      )}
-    </SongGate>
+    <SongRoutine>
+      <SongGate songId={id}>
+        {(song) => (
+          <SongScreen
+            key={song.id + (firstListen ? '-listen' : '')}
+            song={song}
+            firstListen={firstListen}
+          />
+        )}
+      </SongGate>
+    </SongRoutine>
   );
 }
 
@@ -134,6 +140,7 @@ export function SongPage() {
  * change in one render ("Play loop" on another loop) reach the tracker together.
  */
 interface TabPractice {
+  available: boolean;
   player: PlayerService | null;
   status: PlayerStatus;
   speedRatio: number;
@@ -141,10 +148,17 @@ interface TabPractice {
 }
 
 /** No tab's player on the page: its file or settings still on their way, or failed. */
-const NO_TAB: TabPractice = { player: null, status: 'loading', speedRatio: 1, loop: null };
+const NO_TAB: TabPractice = {
+  available: false,
+  player: null,
+  status: 'loading',
+  speedRatio: 1,
+  loop: null,
+};
 
 function SongScreen({ song, firstListen }: { song: Song; firstListen: boolean }) {
   const sources = useSongSources(song.id, firstListen);
+  const online = useOnline();
   const video = sources.choice.state === 'recording' ? sources.choice.video : null;
   const onRecording = sources.choice.state !== 'tab';
   const recording = useRecordingSession(onRecording, video?.link.barOneSeconds ?? null);
@@ -177,6 +191,22 @@ function SongScreen({ song, firstListen }: { song: Song; firstListen: boolean })
   );
   // A loop practised from the panel, and the whole song, are summed up on the song's overview.
   useSittingRecorder(song.id, practisedOn(tab.value.loop, wholeSong), tracker.sitting);
+  useSongClock({
+    tracker,
+    player: tab.value.player,
+    video: recording.player,
+    current: practiceTargetOf(tab.value.loop?.id ?? null, wholeSong),
+    available: onRecording
+      ? !!video &&
+        videoStatus.status !== 'unavailable' &&
+        (online || videoStatus.status === 'ready')
+      : tab.value.available &&
+        !!tab.value.player &&
+        tab.value.status !== 'error' &&
+        tab.value.status !== 'loading',
+    running: onRecording ? videoStatus.playing : isRunning(tab.value.status),
+  });
+  if (sources.missing) return <p>This recording is unavailable. Retry, replace it or move on.</p>;
   return (
     <div className="flex flex-col gap-4">
       <BackLink to={songPath(song.id)}>{song.title}</BackLink>
@@ -336,7 +366,13 @@ function SongPlayer({
   // Under a recording the loop form is put away, unless one is still saving (hidden): until
   // it has closed, taps are its own.
   useTapSeeksVideo(player, recording, followed.barTimes, practice.editor === null);
-  useReportTabPractice(onTabPractice, player, snapshot, practice.activeLoop);
+  useReportTabPractice(
+    onTabPractice,
+    player,
+    snapshot,
+    practice.activeLoop,
+    !listen.hidden || listenGate(snapshot) !== 'unavailable',
+  );
   // Every change of the playing loop's speed is saved as it is made (no "Save speed").
   useSaveLoopSpeed(songId, practice.activeLoop, snapshot.speedRatio);
   const linkedForm = useLinkedLoopForm(songId, snapshot, practice, loops.data, firstListen);
@@ -528,17 +564,19 @@ function useReportTabPractice(
   player: PlayerService | null,
   { status, speedRatio }: PlayerSnapshot,
   loop: { id: string; name: string } | null,
+  available: boolean,
 ) {
   const loopId = loop?.id ?? null;
   const loopName = loop?.name ?? '';
   useLayoutEffect(() => {
     report({
+      available,
       player,
       status,
       speedRatio,
       loop: loopId === null ? null : { id: loopId, name: loopName },
     });
-  }, [report, player, status, speedRatio, loopId, loopName]);
+  }, [report, player, status, speedRatio, loopId, loopName, available]);
   useLayoutEffect(() => () => report(null), [report]);
 }
 

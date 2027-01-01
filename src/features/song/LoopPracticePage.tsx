@@ -6,7 +6,10 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { SongRoutine } from '@/features/routines/SongRoutine';
+import { useSongClock } from '@/features/routines/songClock';
+import { practiceTargetOf } from '@/features/practice/trackerFeed';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { PageHeader } from '@/components/PageHeader';
 import { LoadingLine } from '@/components/StatusMessages';
@@ -67,6 +70,7 @@ import {
 import { useHeightOf } from './useHeightOf';
 import { lookUpPracticeLoop } from './practiceLoop';
 import { barsAroundLoop } from './practiceView';
+import { useRoutineVisit } from '@/features/routines/visit';
 import { SongFileGate } from './SongFileGate';
 import { BackLink, OfflineMessage, SongGate } from './SongGate';
 import { useJamMode } from './useJamMode';
@@ -96,12 +100,17 @@ import { useSongShortcuts } from './useSongShortcuts';
 export function LoopPracticePage() {
   const { id = '', loopId = '' } = useParams();
   return (
-    <SongGate songId={id}>{(song) => <PracticeScreen song={song} loopId={loopId} />}</SongGate>
+    <SongRoutine>
+      <SongGate songId={id}>{(song) => <PracticeScreen song={song} loopId={loopId} />}</SongGate>
+    </SongRoutine>
   );
 }
 
 function PracticeScreen({ song, loopId }: { song: Song; loopId: string }) {
-  const loops = useLoops(song.id);
+  const verify = !!useRoutineVisit()?.visit;
+  const loops = useLoops(song.id, { verify });
+  if (verify && loops.isFetching && !loops.isFetchedAfterMount)
+    return <LoadingLine>Checking loopâ€¦</LoadingLine>;
   const lookup = lookUpPracticeLoop(loops, loopId);
 
   const back = <BackLink to={songPath(song.id)}>{song.title}</BackLink>;
@@ -183,10 +192,11 @@ function useEverySecond(on: boolean): void {
  */
 function useUrlFollowsLoop(songId: string, routeLoopId: string, activeLoopId: string | null) {
   const navigate = useNavigate();
+  const { state } = useLocation();
   useEffect(() => {
     if (activeLoopId === null || activeLoopId === routeLoopId) return;
-    void navigate(loopPracticePath(songId, activeLoopId), { replace: true });
-  }, [navigate, songId, routeLoopId, activeLoopId]);
+    void navigate(loopPracticePath(songId, activeLoopId), { replace: true, state });
+  }, [navigate, songId, routeLoopId, activeLoopId, state]);
 }
 
 /** Around the practice screen's Play/Pause, for the focus hand-overs that land on it. */
@@ -309,6 +319,13 @@ function PracticePlayer({
       scoreOnScreen: wholeSong ? 'picking-bars' : running ? 'playing' : null,
     },
   );
+  useSongClock({
+    tracker,
+    player,
+    current: practiceTargetOf(practice.activeLoop?.id ?? null, null),
+    available: loopOpen && snapshot.status !== 'error',
+    running,
+  });
   useEverySecond(running);
   const [declinedFinish, setDeclinedFinish] = useState<string | null>(null);
   const focusWhenReady = useFocusWhenReady();
