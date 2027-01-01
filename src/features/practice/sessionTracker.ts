@@ -3,7 +3,7 @@
  * function takes the tracker's state and the time, and returns the next state
  * plus the session that ended, if one did. usePracticeTracker.ts feeds it.
  *
- * The rules (docs/plan.md, Units 09, 21 and 23):
+ * The rules (docs/agents/practice.md and free-practice.md):
  * - What is practised is a loop, the whole song from one source (the tab
  *   with no loop set, or a YouTube recording playing in the app), or free
  *   practice to the metronome with no song: a `PracticeTarget`. Only time it
