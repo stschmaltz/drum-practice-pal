@@ -786,7 +786,7 @@ Shane, 2026-11-28, while practising: "I also want the ability to control the glo
 
 **Carried forward**
 
-None left (21 Review): the shared drum channel's mute is Accepted (SV.1, under Playback and the score), and the slider by ear is the "Song volume" row of Open human checks; its e2e now runs at every size (`player.spec.ts`, "the song volume opens at 100%…").
+None left (21 Review): the shared drum channel's mute was fixed on 2027-01-01 (each percussion track has a channel of its own, `splitPercussion`), and the slider by ear is the "Song volume" row of Open human checks; its e2e now runs at every size (`player.spec.ts`, "the song volume opens at 100%…").
 
 ### 21 Practice time for the whole song
 
@@ -1283,7 +1283,6 @@ Real, known, and not worth fixing now, written down so nobody raises them again 
 - **13.27b** After a rotation or a resize across 768 px the picked bars or the paused loop can be outside the score box (08 QA fix round 1, N5). alphaTab's own re-layout brought it back every time QA tried, but for one press inside about 150 ms, and the practice screen draws the loop's bars alone. Revisit if it is seen at the kit after batch 3's rotation fix (13.29).
 - **13.33a** On the Tab page a count-in leaves its bar where it is when the bar is already on show, and alphaTab slides it to the start of the box on the downbeat, up to 453 px on a tablet (08 QA fix round 1, N2). Tab page only: the practice screen draws the loop's bars alone. It is in the "Count-in on screen" row of Open human checks; revisit if the slide gets in the way there.
 - **13.33b** On the Tab page in page layout, a loop in the last lines of the song sits under the count-in number (08 QA fix round 1, N3). Tab page only; whether the number covers the bars on the practice screen is in the same row. Revisit if that check says it does.
-- **SV.1** A file with two percussion tracks has both on the drum channel (alphaTab puts every percussion track on channel 9), and alphaTab's track mute is a channel mute, so muting the second one (track mixer, Drums only) mutes the drum track too, the last mute sent deciding (song volume Review; older than the slider, from Unit 07's mixer). Found on 2027-01-01 to be common: 20 of 64 Songsterr exports have two or more percussion tracks (`percussion-first.gp` is the fixture), so this is due a fix: keep one mute per channel as `applyTrackVolumes` keeps one level.
 
 **The score stays put** (from Unit 20, batch 3; evidence in `docs/units/20-loose-ends.md`, Batch 3. 20.3a and 20.3b are D11's built option, and go if Shane picks another)
 
