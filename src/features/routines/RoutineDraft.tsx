@@ -14,7 +14,7 @@ import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickSco
 import { randomUuid } from '@/lib/randomUuid';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import { SongStepPicker } from './SongStepPicker';
-import { MAX_CUE } from './savedRoutine';
+import { MAX_CUE, MAX_MINUTES } from './savedRoutine';
 import type { RoutineStep } from './routine';
 
 type Setup = Omit<RoutineStep, 'id'>;
@@ -28,10 +28,20 @@ interface Props {
   saveControls?: ReactNode;
 }
 
-const durations = [
+const quickDurations = [
   ...[5, 10, 15, 20].map((value) => ({ value, label: value + ' min' })),
   { value: 0, label: 'Untimed' },
 ];
+
+const otherMinutes = Array.from({ length: MAX_MINUTES }, (_, i) => i + 1).filter(
+  (minutes) => !quickDurations.some(({ value }) => value === minutes),
+);
+// Reuse the minute options across steps and while the drummer types an instruction.
+const otherOptions = otherMinutes.map((minutes) => (
+  <option key={minutes} value={minutes}>
+    {minutes} min
+  </option>
+));
 
 function setupLabel(step: Setup) {
   if (step.unavailable) return step.label + ' · Unavailable';
@@ -217,18 +227,7 @@ function StepFields({
   const bpm = step.suggestedBpm ?? currentBpm ?? step.capturedBpm ?? null;
   return (
     <>
-      <SegmentedControl
-        label="Duration"
-        options={
-          step.minutes && !durations.some(({ value }) => value === step.minutes)
-            ? [{ value: step.minutes, label: step.minutes + ' min' }, ...durations]
-            : durations
-        }
-        value={step.minutes ?? 0}
-        className="flex-wrap text-sm"
-        optionClassName="min-w-touch px-0! last:min-w-16"
-        onChange={(minutes) => update({ minutes: minutes || null })}
-      />
+      <Duration minutes={step.minutes} onChange={(minutes) => update({ minutes })} />
       {!step.song && !step.unavailable && !step.grooveKey && bpm !== null && (
         <label className="flex min-h-touch cursor-pointer items-center gap-2 text-ink-soft">
           <input
@@ -255,5 +254,42 @@ function StepFields({
         onChange={(event) => update({ cue: event.currentTarget.value })}
       />
     </>
+  );
+}
+
+function Duration({
+  minutes,
+  onChange,
+}: {
+  minutes: number | null;
+  onChange: (minutes: number | null) => void;
+}) {
+  const custom = minutes !== null && otherMinutes.includes(minutes);
+  return (
+    <div className="flex flex-wrap gap-1">
+      {/* Leave room for four touch targets, Untimed and the track padding before wrapping. */}
+      <SegmentedControl
+        label="Duration"
+        options={quickDurations}
+        value={minutes ?? 0}
+        className="min-w-0 grow basis-[15.625rem] flex-wrap gap-0! sm:gap-1!"
+        optionClassName="min-w-touch flex-auto! px-0! text-xs! last:min-w-16 sm:text-sm!"
+        onChange={(value) => onChange(value || null)}
+      />
+      <select
+        aria-label="Other duration in minutes"
+        className={`${inputClass} px-1! text-xs! sm:text-sm! ${custom ? 'bg-selected! ring-2 ring-selected-line ring-inset' : ''}`}
+        value={custom ? minutes : ''}
+        onChange={(event) => {
+          const selected = Number(event.currentTarget.value);
+          if (otherMinutes.includes(selected)) onChange(selected);
+        }}
+      >
+        <option value="" disabled>
+          Other
+        </option>
+        {otherOptions}
+      </select>
+    </div>
   );
 }

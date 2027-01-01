@@ -90,6 +90,28 @@ it('preserves occurrence IDs, cues and duration through repeat, reorder and remo
   expect(button('Start')).toBeDisabled();
 });
 
+it('can pick a custom duration again after a preset or Untimed', async () => {
+  const { user, steps, update } = setup();
+  update({ ...click, minutes: 3 });
+  await user.click(button('Add current'));
+  const other = row(0).getByRole('combobox', { name: 'Other duration in minutes' });
+  expect(other).toHaveValue('3');
+  expect(row(0).queryByRole('radio', { checked: true })).toBeNull();
+  await user.click(row(0).getByText('5 min'));
+  expect(other).toHaveValue('');
+  expect(steps()[0]?.minutes).toBe(5);
+  await user.selectOptions(other, '3');
+  expect(steps()[0]?.minutes).toBe(3);
+  await user.click(row(0).getByText('Untimed'));
+  expect(other).toHaveValue('');
+  expect(steps()[0]?.minutes).toBeNull();
+  await user.selectOptions(other, '1');
+  expect(steps()[0]?.minutes).toBe(1);
+  await user.selectOptions(other, '180');
+  expect(steps()[0]?.minutes).toBe(180);
+  expect(row(0).queryByRole('radio', { checked: true })).toBeNull();
+});
+
 it('keeps a suggestion separate from a new dial value and never offers a BPM for grooves', async () => {
   const { user, steps, update } = setup();
   await user.click(button('Add current'));
