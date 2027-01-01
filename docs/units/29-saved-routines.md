@@ -65,3 +65,7 @@ Yes. From Songs, the plain click takes two taps, a saved plan takes four and Res
 The phone regression first failed on the original list. Two identically named plans with the same opening cue and different second cues gave no way to distinguish the buttons. `routineHints` in `savedRoutine.ts` finds a step whose label or instruction identifies each plan within its name group. When no single step distinguishes it, the first step and its plan's position in the group appear together. Unique names keep their existing summary.
 
 `RoutineLibrary` shows the hint in the list and delete confirmation, and connects it to each action for screen readers. A refreshed list recalculates hints. Deletion still checks the selected ID and revision. No new asynchronous work. Pure tests cover differing cues, labels and identical copies. The browser regression deletes the second copy and verifies the first still opens at its original cues.
+
+## QA recheck
+
+**PASS.** On phone, tablet and desktop I saved two Daily warm-ups of equal length with different first cues. After reloading, each cue was visible beside its own plan and in the corresponding confirmation. I cancelled deletion of one, deleted the other, then opened the remaining plan. Its original cue appeared paused and no time was recorded. See [phone](29-shots/phone-distinct.png), [tablet](29-shots/tablet-distinct.png) and [desktop](29-shots/desktop-distinct.png). The minor issue is resolved. The kit check remains open.
