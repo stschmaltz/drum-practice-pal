@@ -20,7 +20,7 @@ interface Props {
 const choiceClass = `${buttonClass} min-w-0 text-left wrap-anywhere`;
 
 export function SongStepPicker({ onPick, onCancel, required }: Props) {
-  const songs = useSongs();
+  const songs = useSongs({ verify: !!required });
   const [query, setQuery] = useState('');
   const [songId, select] = useState<string | null>(null);
   const song = songs.data?.find((row) => row.id === songId);

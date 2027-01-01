@@ -11,6 +11,7 @@ import { queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
 import { spotifyLink, videoLink, VIDEO_ID } from '@/test/linkTable';
 import { loopRow } from '@/test/loopTable';
 import { settle, testQueryClient, wrapperFor } from '@/test/render';
+import { SongStepPicker } from './SongStepPicker';
 import { RoutineDraft } from './RoutineDraft';
 import type { RoutineStep } from './routine';
 
@@ -30,6 +31,61 @@ const other = { ...song, id: 'song-b', artist: 'Band Bravo', drum_track_index: n
 const songs = songKeys.forUser('user-1');
 const sourceKey = loopKeys.forSong('user-1', song.id);
 const linksKey = songLinkKeys.forSong('user-1', song.id);
+
+function openMatch(client = testQueryClient()) {
+  client.setQueryDefaults([], { staleTime: Infinity });
+  client.setQueryData(songs, [song]);
+  render(<SongStepPicker required={{ kind: 'first' }} onPick={vi.fn()} onCancel={vi.fn()} />, {
+    wrapper: wrapperFor(client),
+  });
+}
+
+it('includes a chart added on another device just before matching a plan', async () => {
+  queryResult.mockResolvedValue({
+    data: [
+      { ...song, loops: [] },
+      { ...other, loops: [] },
+    ],
+    error: null,
+  });
+  openMatch();
+  expect(await screen.findByRole('button', { name: 'Night · Band Bravo' })).toBeVisible();
+});
+
+it('keeps cached charts available when matching offline', async () => {
+  onlineManager.setOnline(false);
+  openMatch();
+  expect(await screen.findByRole('button', { name: 'Night · Band Alpha' })).toBeVisible();
+  await settle();
+  expect(queryResult).not.toHaveBeenCalled();
+});
+
+it.each([songKeys.plays, songKeys.writes])(
+  'keeps optimistic song data during a pending write (%#)',
+  async (key) => {
+    const client = testQueryClient();
+    let finish!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const write = client
+      .getMutationCache()
+      .build(client, {
+        mutationKey: key('user-1'),
+        mutationFn: () => waiting,
+      })
+      .execute(undefined);
+    try {
+      openMatch(client);
+      expect(await screen.findByRole('button', { name: 'Night · Band Alpha' })).toBeVisible();
+      await settle();
+      expect(queryResult).not.toHaveBeenCalled();
+    } finally {
+      finish();
+      await write;
+    }
+  },
+);
 
 function openDraft() {
   const client = testQueryClient();

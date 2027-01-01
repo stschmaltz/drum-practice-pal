@@ -51,3 +51,7 @@ At 390×844, 820×1180 and 1440×900, the 15 portable-plan cases passed. [Screen
 Practice starts in four taps from Songs through Free practice, Routines, the prepared session and Play. A missing loop adds Skip. Without a library, a standalone click still takes two taps from Songs. Matching before playing keeps the cue, meter and actual material together across devices, which the phone metronome alone cannot do. It cannot supply missing music or judge the playing. Preview, import, export, short play below threshold and advancing without playing recorded nothing. A seven-minute click at zero volume stayed at 7:00 past a shortened save threshold and produced no row.
 
 **Human check for Shane.** Is matching a week quicker than entering it by hand? Can you play through it without looking up a track at the kit?
+
+## Build (fixes)
+
+QA found that a recent cache could hide a chart added on another device. The regression test failed against a fresh cached list. Import matching now asks `useSongs` for a background refresh each time `SongStepPicker` opens. Other pickers retain their normal cache policy. While offline or during a pending song edit or play update, cached choices stay available. Cancelling leaves no binding for a later response to change. The picker and song hook suites passed all 27 tests.
