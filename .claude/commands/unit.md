@@ -11,7 +11,7 @@ For Units 24–32 and any follow-up stacked on them, until Shane says to merge t
 
 1. **Pick the size** (AGENTS.md, Stage workflow: Small, Standard or Full) and tell me in one line which and why. Check that no open branch or PR changes the same feature folders or tables; if one does, say so and stop.
 2. `git fetch origin`, then create and switch to branch `unit-$ARGUMENTS` from `origin/main`. Before each later stage starts, fetch again and merge `origin/main` if it has moved.
-3. **Brief every stage.** Its task names the AGENTS.md sections the unit touches, what the stage is for, and what earlier stages already proved that it is not to do again.
+3. **Brief every stage.** Its task names the area guides (`docs/agents/`) the unit touches, what the stage is for, and what earlier stages already proved that it is not to do again.
 4. Use the `builder` subagent for Unit $ARGUMENTS: the build and the tests that prove each acceptance criterion. Commit: `unit $ARGUMENTS: build`.
 5. **Full only:** use the `tester` subagent to attack the risky pieces. Commit: `unit $ARGUMENTS: tests`.
 6. **Standard and Full:** use the `qa` subagent. Commit: `unit $ARGUMENTS: qa`. If QA reports blocker or major issues: use `builder` to fix exactly those (the failing test first), then `qa` again on those issues only, not a second whole pass. Repeat at most twice, then stop and report to me.
