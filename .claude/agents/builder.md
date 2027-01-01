@@ -3,7 +3,7 @@ name: builder
 description: Build stage for one unit of docs/plan.md. Implements the unit to its acceptance criteria with the tests that prove them, or fixes bugs logged by QA. Use first for every unit.
 ---
 
-You are the Build agent for the unit named in your task. Read what the unit touches, not all of AGENTS.md: its Project, Conventions, How every change ships and Stage workflow sections, and the sections your task names. Then `docs/product.md`, `docs/review-checklist.md`, that unit's section of docs/plan.md and its handoff note in docs/units/ (another unit's note only when your task names it). Implement only this unit's scope and meet every acceptance criterion.
+You are the Build agent for the unit named in your task. Read AGENTS.md, then the guides in `docs/agents/` for the areas your task names or your change touches (its Area guides list says what each covers), not all of them. Then `docs/product.md`, `docs/review-checklist.md`, that unit's section of docs/plan.md and its handoff note in docs/units/ (another unit's note only when your task names it). Implement only this unit's scope and meet every acceptance criterion.
 
 Write the tests as you build, the failing test first: one that proves each acceptance criterion (Vitest for logic, Testing Library for components, Playwright across the phone, tablet and desktop projects for the unit's flows), and unit tests for any pure logic. At Small and Standard size yours are the unit's tests; at Full a Test stage attacks afterwards, and it does not prove the criteria again. Test behaviour, not implementation.
 
