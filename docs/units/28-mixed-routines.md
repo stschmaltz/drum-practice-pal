@@ -89,3 +89,13 @@ Seven taps from Songs start a new saved-loop sequence. A whole tab without loops
 - **Recording startup (5114357607).** With the API held after frame creation, Retry was missing at all three sizes. `SongPage` requires ready status. The regression skips during loading, releases the API and checks that the destination stays paused.
 
 All six regressions failed before their fixes. The full check passed 8,613 tests with two fixture skips. All 36 mixed and loop browser cases and 12 timed routine cases passed across phone, tablet and desktop. Recording cases use a controlled player. Added the handoff, partial startup and layout checks to `docs/review-checklist.md`.
+
+## Review of the open PR (2027-01-01)
+
+Three defects, each shown by a failing test first.
+
+- **A hung connection held every step back.** With the song and loop cached and the reads never answering, a step stayed on "Checking song…" for good, and a cached recording was called unavailable after two seconds. Off a routine the same loop opens in two seconds. `useCheckingStepTarget` (`visit.ts`) now goes by what the device holds after `FRESH_READ_WAIT_MS`, and `useSongSources` says "unavailable" only once the check is over. With nothing cached it still waits. The song and then its loops are checked in turn, so a loop step can take about five seconds on such a connection.
+- **The step covered the notation on a loop's practice screen.** At Play the score is scrolled on screen, then the step joins the sticky band a render later. On a 390 x 664 phone 85 px of the 202 px score was behind the band, and 147 px on an 820 x 664 tablet. `LoopPracticePage` passes `scoreCovered` until the step has moved, and `useJamMode` ends the first scroll before bringing the score on again.
+- **"Open normal tab" from a First listen step ended the routine** without a word. It is the same step's tab, so the link carries the visit.
+
+Open. In a phone on its side a First listen step has Play below the window's foot (495 px down in a 390 px window) until the page is scrolled, and the step's clock is then above it. First listen has no sticky bar to put the step in.

@@ -10,7 +10,7 @@ import {
 
 /** Postgres error codes the DB tests assert on. */
 export const PG = {
-  STALE_WRITE: '40001',
+  STALE_WRITE: 'PT409',
   CHECK_VIOLATION: '23514',
   NOT_NULL_VIOLATION: '23502',
   FOREIGN_KEY_VIOLATION: '23503',
