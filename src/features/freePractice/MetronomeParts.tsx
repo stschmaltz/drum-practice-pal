@@ -145,6 +145,7 @@ export function PracticeScore({
  * from the start and filled later, so a screen reader hears each line, once.
  */
 export function StatusRows({
+  workspace,
   className,
   today,
   uncounted,
@@ -153,6 +154,7 @@ export function StatusRows({
   tracker,
   announcement,
 }: {
+  workspace: boolean;
   className: string;
   /** "Today: 12 min of free practice"; null before any is logged today. */
   today: string | null;
@@ -169,12 +171,15 @@ export function StatusRows({
     ? "All sound is off. This time isn't counted."
     : SILENT_UNCOUNTED_COPY;
   return (
-    <div className={`${statusRowsClass} ${className}`} data-testid="free-status">
-      <div className="min-h-0 short:whitespace-nowrap">
+    <div
+      className={workspace ? 'text-sm' : `${statusRowsClass} ${className}`}
+      data-testid="free-status"
+    >
+      <div className={workspace ? undefined : 'min-h-0 short:whitespace-nowrap'}>
         <p role="status" className="text-ink-soft" data-testid="free-uncounted">
           {uncounted && silenceNotice}
         </p>
-        <p className="text-ink-muted" hidden={uncounted} data-testid="free-today">
+        <p className="text-ink-muted" hidden={workspace || uncounted} data-testid="free-today">
           {today}
         </p>
       </div>

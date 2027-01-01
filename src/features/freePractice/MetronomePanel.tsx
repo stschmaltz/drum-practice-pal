@@ -260,34 +260,53 @@ export function MetronomePanel({
         aria-label={editing ? 'Routine workspace' : 'Metronome'}
         className={metronomeLayout({ editing, hasRun: !!run })}
       >
-        <div className="short:col-start-1 short:row-start-1 xl:tall:row-span-4">
-          {run && (
-            <RoutineRunner
-              routine={routine}
-              controls={controls}
-              run={run}
-              eligibleMs={tracker.eligibleMs}
-              ready={ready}
-              bpm={bpm}
-              name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
-              running={running}
-            />
-          )}
-          {!run && !editing && (
-            <>
-              {practices.data ? (
-                <PracticePicker
-                  list={list}
-                  active={active}
-                  choose={choose}
-                  routines={routineButtons}
-                />
-              ) : (
-                routineButtons
-              )}
-              <ResumeRoutine routine={routine} />
-            </>
-          )}
+        <div className={editing ? undefined : 'contents'}>
+          <div className="short:col-start-1 short:row-start-1 xl:tall:row-span-4">
+            {run && (
+              <RoutineRunner
+                routine={routine}
+                controls={controls}
+                run={run}
+                eligibleMs={tracker.eligibleMs}
+                ready={ready}
+                bpm={bpm}
+                name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
+                running={running}
+              />
+            )}
+            {!run && !editing && (
+              <>
+                {practices.data ? (
+                  <PracticePicker
+                    list={list}
+                    active={active}
+                    choose={choose}
+                    routines={routineButtons}
+                  />
+                ) : (
+                  routineButtons
+                )}
+                <ResumeRoutine routine={routine} />
+              </>
+            )}
+            {practices.isLoadingError && (
+              <LoadErrorAlert compact onRetry={() => void practices.refetch()}>
+                Couldn't load practices.
+              </LoadErrorAlert>
+            )}
+          </div>
+          {/* Playback can still end and save while the routine library is open. */}
+          <StatusRows
+            workspace={editing}
+            className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none tall:grid-rows-[auto_auto_auto]! xl:tall:col-start-2 xl:tall:row-start-4' : ''}`}
+            today={today}
+            uncounted={uncounted}
+            withBand={!!groove}
+            idlePaused={idlePaused && !running}
+            tracker={tracker}
+            announcement={announcement}
+          />
+
           {editing && (
             <RoutineLibrary
               header={<RoutineHeader routine={routine} headingRef={heading} />}
@@ -303,25 +322,9 @@ export function MetronomePanel({
               }}
             />
           )}
-          {practices.isLoadingError && (
-            <LoadErrorAlert compact onRetry={() => void practices.refetch()}>
-              Couldn't load practices.
-            </LoadErrorAlert>
-          )}
         </div>
         {/* Retain the score refs across preparation without exposing a second set of controls. */}
         <div hidden={editing} className={editing ? undefined : 'contents'}>
-          {/* At the top: the controls below stay in reach (freeLayout.ts). */}
-          <StatusRows
-            className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none tall:grid-rows-[auto_auto_auto]! xl:tall:col-start-2 xl:tall:row-start-4' : ''}`}
-            today={today}
-            uncounted={uncounted}
-            withBand={!!groove}
-            idlePaused={idlePaused && !running}
-            tracker={tracker}
-            announcement={announcement}
-          />
-
           {/* What the window has to spare goes above the beat, so it and the controls under it sit
           at the window's foot: the app's banner, when it comes, takes its room from here. */}
           <div

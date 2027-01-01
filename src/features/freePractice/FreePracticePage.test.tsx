@@ -792,22 +792,30 @@ describe('what is recorded', () => {
 describe('left running', () => {
   beforeEach(fakeIdleTimers);
 
-  it('untouched for an hour, it pauses itself, says so, and the session ends there', async () => {
-    const { engine, play, answer } = await openPage();
-    await play();
-    expect(idleLine()).toHaveTextContent('');
+  it.each([false, true])(
+    'an hour unattended pauses playback, explains why and ends the session (routines open %s)',
+    async (browsing) => {
+      const { engine, user, play, answer } = await openPage();
+      await play();
+      if (browsing) {
+        await user.click(step('Routines'));
+        expect(screen.getByRole('region', { name: 'Routine workspace' })).toBeVisible();
+      }
+      expect(idleLine()).toHaveTextContent('');
 
-    minutes(59);
-    expect(engine.stop).not.toHaveBeenCalled();
-    minutes(1);
-    expect(engine.stop).toHaveBeenCalledTimes(1);
-    answer(false);
+      minutes(59);
+      expect(engine.stop).not.toHaveBeenCalled();
+      minutes(1);
+      expect(engine.stop).toHaveBeenCalledTimes(1);
+      answer(false);
 
-    expect(idleLine()).toHaveTextContent(IDLE_PAUSED_COPY);
-    expect(idleLine()).toHaveAttribute('role', 'status');
-    await waitFor(() => expect(logged()).toHaveLength(1));
-    expect(logged()[0]).toMatchObject({ duration_seconds: 3600 });
-  });
+      expect(idleLine()).toBeVisible();
+      expect(idleLine()).toHaveTextContent(IDLE_PAUSED_COPY);
+      expect(idleLine()).toHaveAttribute('role', 'status');
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({ duration_seconds: 3600 });
+    },
+  );
 
   it('any press while it plays starts the hour again', async () => {
     const { engine, user, play } = await openPage();
@@ -1859,33 +1867,41 @@ describe('while something else is going on', () => {
     expect(engine.setSpeed.mock.calls.length).toBe(speedCalls);
   });
 
-  it('a session the server refuses is said, and Try again sends that one session again', async () => {
-    let refuse = true;
-    queryResult.mockImplementation(async (call: QueryCall) => {
-      if (call.table === 'user_settings') return ok(settingsRow);
-      if (call.table === 'free_sessions' && opArgs(call, 'upsert') && refuse) {
-        return { data: null, error: { message: 'new row violates a check', code: '23514' } };
+  it.each([false, true])(
+    'a refused session shows Try again and resends only that session (routines open %s)',
+    async (browsing) => {
+      let refuse = true;
+      queryResult.mockImplementation(async (call: QueryCall) => {
+        if (call.table === 'user_settings') return ok(settingsRow);
+        if (call.table === 'free_sessions' && opArgs(call, 'upsert') && refuse) {
+          return { data: null, error: { message: 'new row violates a check', code: '23514' } };
+        }
+        return ok([]);
+      });
+      const { user, play, pause, seconds } = await openPage();
+      await play();
+      seconds(60);
+      if (browsing) {
+        await user.click(step('Routines'));
+        expect(screen.getByRole('region', { name: 'Routine workspace' })).toBeVisible();
       }
-      return ok([]);
-    });
-    const { user, play, pause, seconds } = await openPage();
-    await play();
-    seconds(60);
-    await pause();
+      await pause();
 
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent("Couldn't save your last practice session.");
-    // The server's own words are never shown.
-    expect(alert).not.toHaveTextContent('violates');
-    const refused = logged();
-    expect(refused).toHaveLength(1);
+      const alert = await screen.findByRole('alert');
+      expect(alert).toBeVisible();
+      expect(alert).toHaveTextContent("Couldn't save your last practice session.");
+      // The server's own words are never shown.
+      expect(alert).not.toHaveTextContent('violates');
+      const refused = logged();
+      expect(refused).toHaveLength(1);
 
-    refuse = false;
-    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(logged()).toHaveLength(2);
-    expect(logged()[1]).toEqual(refused[0]);
-  });
+      refuse = false;
+      await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(logged()).toHaveLength(2);
+      expect(logged()[1]).toEqual(refused[0]);
+    },
+  );
 
   it('a second session ending while the first is still being sent: both are logged, each once', async () => {
     let answerFirst: () => void = () => {};
