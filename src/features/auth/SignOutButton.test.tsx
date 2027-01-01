@@ -871,7 +871,8 @@ describe('Sign out anyway, where it is and what is said', () => {
       offlineDb.outbox.put({ ...speed, id: 'done', changes: { status: 'finished' } }),
     );
     await within(question()).findByText('1 loop marked finished');
-    expect(scrolled()).toEqual([question()]);
+    // The scroll is an effect, which can run after the line is drawn.
+    await waitFor(() => expect(scrolled()).toEqual([question()]));
 
     scrolledIntoView.mockClear();
     (document.activeElement as HTMLElement).blur();
