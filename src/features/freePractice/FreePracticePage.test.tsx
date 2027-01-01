@@ -18,7 +18,15 @@ import {
   type QueryCall,
 } from '@/test/fakeSupabase';
 import { FakePlayerEngine } from '@/test/fakePlayerEngine';
-import { renderRoutes, settle, testQueryClient, signedInAs, wrapperFor } from '@/test/render';
+import {
+  historyBack,
+  historyForward,
+  renderRoutes,
+  settle,
+  testQueryClient,
+  signedInAs,
+  wrapperFor,
+} from '@/test/render';
 import { clickSectionOf, clickSections, type FreeMeter } from './clickScore';
 import { GROOVES } from './grooves/catalogue';
 import { grooveRange } from './backing';
@@ -2193,7 +2201,8 @@ describe('with the sound gone while the player says it plays (23 Test round 2)',
 
     await waitFor(() => expect(logged()).toHaveLength(1));
     expect(logged()[0]).toMatchObject({ duration_seconds: 40, bpm: 120 });
-  });
+    // 70 real presses take most of the default 5 s on an idle machine.
+  }, 20_000);
 
   it('the tempo stepped, the meter changed and the volume turned down and up, each a few seconds apart, with nothing reported: none of it is counted', async () => {
     const { user, play, pause, seconds } = await openPage();
@@ -2525,7 +2534,9 @@ describe('named practice interleavings', () => {
       queryClient.unmount();
     }
     await waitFor(() => expect(step('New')).toHaveAttribute('aria-disabled', 'false'));
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save this change");
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't save this change. The server refused it.",
+    );
     await user.click(step('Dismiss'));
     await settle();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -2848,7 +2859,7 @@ describe('Working on', () => {
     );
     expect(bpm()).toHaveTextContent('140');
     await user.click(step('History'));
-    expect(screen.getByText(/9 min · 100 BPM/)).toBeVisible();
+    expect(screen.getByText('9 min · 100 BPM · ended at 130 BPM')).toBeVisible();
   });
   it('switches named sessions without stopping, never remembers an unplayed dial', async () => {
     const a = freeRow({
@@ -2925,6 +2936,34 @@ describe('switching backing without replacing the player', () => {
     expect(engine.loadScore).toHaveBeenCalledTimes(1);
   });
 
+  it('uses a review link once, so going back to the page picks up the latest practice', async () => {
+    const now = Date.now();
+    serve({
+      practices: [practice, { id: 'two', name: 'Flams' }],
+      free: [
+        freeRow({ practice_id: 'one', bpm: 90, started_at: new Date(now - 60_000).toISOString() }),
+        freeRow({
+          id: 'newer',
+          practice_id: 'two',
+          bpm: 105,
+          started_at: new Date(now).toISOString(),
+        }),
+      ],
+    });
+    renderRoutes(
+      <>
+        <Route path="/practice" element={<FreePracticePage />} />
+        <Route path="/" element={<p>Elsewhere</p>} />
+      </>,
+      { before: ['/'], path: { pathname: '/practice', state: { reviewPractice: 'one' } } },
+    );
+    await waitFor(() => expect(bpm()).toHaveTextContent('90'));
+    historyBack();
+    await screen.findByText('Elsewhere');
+    historyForward();
+    await waitFor(() => expect(bpm()).toHaveTextContent('105'));
+  });
+
   it('preserves a current click when returning from a band before the session ends', async () => {
     serve({ practices: [practice], free: [freeRow({ practice_id: 'one', bpm: 90 })] });
     const { user, play, pause, seconds } = await openPage();
@@ -2933,7 +2972,7 @@ describe('switching backing without replacing the player', () => {
     await play();
     seconds(12);
     await user.selectOptions(backing(), 'blues');
-    expect(bpm()).toHaveTextContent('60');
+    expect(bpm()).toHaveTextContent('180');
     expect(meterRadio('12/8')).toBeDisabled();
     seconds(25);
     await user.selectOptions(backing(), '');
@@ -2944,7 +2983,7 @@ describe('switching backing without replacing the player', () => {
     await waitFor(() => expect(logged()).toHaveLength(1));
     expect(logged()[0]).toMatchObject({
       groove: 'blues',
-      bpm: 60,
+      bpm: 180,
       beats_per_bar: 12,
       beat_unit: 8,
       last_click_bpm: 95,
@@ -2984,8 +3023,8 @@ describe('switching backing without replacing the player', () => {
   it('disables exactly the steps that cannot change a backing tempo', async () => {
     const { user } = await openPage();
     await user.selectOptions(backing(), 'blues');
-    for (let i = 0; i < 6; i++) await user.click(step('Slower by 5 BPM'));
-    expect(bpm()).toHaveTextContent('30');
+    for (let i = 0; i < 27; i++) await user.click(step('Slower by 5 BPM'));
+    expect(bpm()).toHaveTextContent('45');
     expect(step('Slower by 5 BPM')).toBeDisabled();
     expect(step('Slower by 1 BPM')).toBeDisabled();
     await user.click(step('Faster by 1 BPM'));
@@ -3446,6 +3485,13 @@ describe('Timed routines', () => {
     expect(logged()[1]).toMatchObject({ groove: 'funk', bpm: 91, duration_seconds: 39 });
     expect(logged()[1]?.practice_id).toBeFalsy();
     expect(bpm()).toHaveTextContent('91');
+  });
+
+  it('says whose drums the chart shows, since no feel has that part', async () => {
+    await openPage();
+    show('One riff, three feels');
+    expect(screen.getByText(/Kick on 1 and 3/)).toBeVisible();
+    expect(screen.getByText('Chart: Funk in E’s own drums · 8 bars')).toBeVisible();
   });
 
   it('keeps keyboard focus on Feel after a selection', async () => {

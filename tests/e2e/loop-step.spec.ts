@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import type { Page } from '@playwright/test';
 import { expect, signIn, test, type E2eUser } from './auth';
 import {
@@ -11,7 +12,11 @@ import {
 } from './playerPage';
 import { addLoops, navLink } from './practicePage';
 
-async function prepareLoop(page: Page, user: E2eUser, cue = 'Play even strokes') {
+async function prepareLoop(
+  page: Page,
+  user: E2eUser,
+  { cue = 'Play even strokes', source = /^Intro / as string | RegExp } = {},
+) {
   await signIn(page, user);
   await uploadFixture(page, 'multi-track', 'Multi Track');
   await addLoops(user, [{ name: 'Intro', firstBar: 1, lastBar: 2 }]);
@@ -21,7 +26,7 @@ async function prepareLoop(page: Page, user: E2eUser, cue = 'Play even strokes')
   await press('Routines');
   await press('Add song');
   await press(/^Multi Track/);
-  await press(/^Intro /);
+  await press(source);
   const step = page.getByRole('region', { name: 'Routine draft' }).getByRole('listitem');
   await step.getByText('5 min', { exact: true }).click();
   await step.getByLabel('Instruction (optional)').fill(cue);
@@ -77,7 +82,7 @@ test('starting a loop leaves its notation clear of the step in the sticky band',
 }) => {
   // Long enough to push the score past a phone's tab bar, so Play has to scroll.
   const cue = 'Play even strokes. ' + 'Keep the hi-hat steady through the change. '.repeat(6);
-  const current = await prepareLoop(page, user, cue);
+  const current = await prepareLoop(page, user, { cue });
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
   // Twice: the step leaves the band at a pause and joins it again at the next Play.
@@ -94,3 +99,38 @@ test('starting a loop leaves its notation clear of the step in the sticky band',
     await expect(playButton(page)).toHaveText('Play');
   }
 });
+
+for (const source of ['Intro', 'Whole tab'] as const) {
+  test(`Play leaves the notation clear of the step in the sticky bar: ${source}`, async ({
+    page,
+    user,
+  }) => {
+    const current = await prepareLoop(page, user, {
+      source: source === 'Intro' ? /^Intro / : source,
+    });
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    const width = page.viewportSize()!.width;
+    for (const size of [
+      { width, height: 664 },
+      { width: Math.max(844, width), height: 390 },
+    ]) {
+      await page.setViewportSize(size);
+      await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+      await playButton(page).click();
+      await expect(current.getByRole('timer')).toHaveText(/4:5\d/, { timeout: 10_000 });
+      await windowScrollSettled(page);
+      const hidden = await page.evaluate(() => {
+        const bottom = (id: string) =>
+          document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().bottom ?? 0;
+        const score = document.querySelector('.jam-score')!.getBoundingClientRect();
+        return (
+          Math.max(bottom('practice-bar'), bottom('jam-bar'), bottom('controls-slot')) - score.top
+        );
+      });
+      expect(hidden, `${size.width} x ${size.height}`).toBeLessThanOrEqual(0);
+      await playButton(page).click();
+      await expect(playButton(page)).toHaveText('Play');
+      await current.getByRole('button', { name: 'Repeat' }).click();
+    }
+  });
+}

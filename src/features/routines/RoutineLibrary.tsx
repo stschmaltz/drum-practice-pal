@@ -379,7 +379,9 @@ export function RoutineLibrary({
         <ErrorAlert>
           {failure.conflict
             ? `“${failure.name}” changed. Check the updated list before trying to ${failure.kind} it again.`
-            : `Couldn’t confirm the ${failure.kind === 'save' ? 'save' : 'deletion'} of “${failure.name}”. Check the list before trying again.`}
+            : failure.targetGone
+              ? `“${failure.name}” wasn’t saved. A song, loop, recording or practice in it was deleted or changed. Remove that step and save again.`
+              : `Couldn’t confirm the ${failure.kind === 'save' ? 'save' : 'deletion'} of “${failure.name}”. Check the list before trying again.`}
         </ErrorAlert>
         <button
           type="button"

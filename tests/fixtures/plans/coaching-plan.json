@@ -2,48 +2,48 @@
   "version": 1,
   "routines": [
     {
-      "name": "Find the groove",
+      "name": "Sample hour",
       "steps": [
         {
           "kind": "click",
-          "targetKey": "doubles",
-          "label": "Even doubles",
+          "targetKey": "paradiddles",
+          "label": "Paradiddles",
           "beatsPerBar": 4,
           "beatUnit": 4,
-          "minutes": 5,
-          "cue": "Alternate one bar of singles and one of doubles. Listen for the second tap."
+          "minutes": 10,
+          "cue": "Move the accents around the toms. Are the soft notes still even?"
         },
         {
           "kind": "click",
-          "targetKey": "one-pedal",
-          "label": "Three on one pedal",
+          "targetKey": "triplet-fills",
+          "label": "Triplet fills",
           "beatsPerBar": 4,
           "beatUnit": 4,
-          "minutes": 10,
-          "cue": "Ride eighths. Start with one kick, then add the second and third sixteenths."
+          "minutes": 5,
+          "cue": "Play the fill in the last bar of four. Keep counting through it."
         },
         {
           "kind": "first",
-          "targetKey": "track-1",
-          "label": "Track 1 · rock",
+          "targetKey": "new-chart",
+          "label": "A chart you have never played",
           "minutes": 10,
-          "cue": "Join after two bars. Reveal after the change. What signalled the chorus?"
+          "cue": "Listen for the form, then add the simplest groove that fits."
         },
         {
           "kind": "loop",
-          "targetKey": "bridge",
-          "label": "Bridge transition",
-          "startBar": 15,
-          "endBar": 21,
-          "minutes": 20,
-          "cue": "Slow down the transition. Include two bars either side. Check the first kick after the fill."
-        },
-        {
-          "kind": "loop",
-          "targetKey": "riff-b",
-          "label": "Riff B · medium",
+          "targetKey": "chorus-entry",
+          "label": "Into the chorus",
+          "startBar": 9,
+          "endBar": 12,
           "minutes": 15,
-          "cue": "Try rock, funk and disco. Go back to the best fit and cue the ending."
+          "cue": "Lower the speed until the cymbal and bass drum land together."
+        },
+        {
+          "kind": "loop",
+          "targetKey": "verse",
+          "label": "Verse groove",
+          "minutes": 20,
+          "cue": "Leave out every fill. Add one back where the phrase asks for it."
         }
       ]
     },
@@ -52,28 +52,28 @@
       "steps": [
         {
           "kind": "click",
-          "targetKey": "doubles",
-          "label": "Even doubles",
+          "targetKey": "paradiddles",
+          "label": "Paradiddles",
           "beatsPerBar": 4,
           "beatUnit": 4,
           "minutes": 5,
-          "cue": "Alternate one bar of singles and one of doubles. Listen for the second tap."
+          "cue": "Move the accents around the toms. Are the soft notes still even?"
         },
         {
           "kind": "loop",
-          "targetKey": "bridge",
-          "label": "Bridge transition",
-          "startBar": 15,
-          "endBar": 21,
+          "targetKey": "chorus-entry",
+          "label": "Into the chorus",
+          "startBar": 9,
+          "endBar": 12,
           "minutes": 10,
-          "cue": "Play through the bridge once more."
+          "cue": "Keep going for eight bars after it."
         },
         {
           "kind": "first",
-          "targetKey": "track-1",
-          "label": "Track 1 · rock",
+          "targetKey": "new-chart",
+          "label": "A chart you have never played",
           "minutes": 5,
-          "cue": "Join after two bars. Reveal after the change. What signalled the chorus?"
+          "cue": "Listen for the form, then add the simplest groove that fits."
         }
       ]
     }

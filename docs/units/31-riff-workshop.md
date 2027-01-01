@@ -87,3 +87,8 @@ Reproduced the CI layout failure at 844 by 390 with Verdana and 0.5 px of letter
 - **Async windows and inputs.** While checking, Play stays blocked. A feel change replaces the waiting pass. Click only prepares an independent click. End discards the run. A late result cannot override either action. Success opens the selected backing paused with its guide muted. A failed or negative check leaves the explicit fallback available. The existing account-scoped read handles cancellation.
 - Four new cases in `FreePracticePage.test.tsx` failed before the changes and passed afterward. `riff.spec.ts` covers repeated native arrows, heading focus and a delayed first sessions request. Riff, timed routines and Free practice layout passed 40 browser cases with 14 device-specific skips.
 - `npm run check` passed 8,689 tests with two skips.
+
+## Review of the open PR (2027-01-01)
+
+- **The chart contradicted the cue. Fixed.** Every pass draws the drums of Funk in E, which match none of the cues, Funk's included (its second kick in beat 3 is on the e, with no quiet snare). Rock said kick on 1 and 3 above a funk chart with nothing to say why. While a step runs, the line under the chart in `MetronomePanel` now reads "Chart: Funk in E’s own drums · 8 bars". `FreePracticePage.test.tsx`, "says whose drums the chart shows…", failed before it. The same drums sound when the guide is unmuted.
+- Nothing in the app counts eight bars or signals a change of feel. Next stops the band. To change without stopping, stay on one pass and listen for the backing's closing run.

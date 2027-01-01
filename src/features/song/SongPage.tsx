@@ -430,7 +430,7 @@ function SongPlayer({
 
   function replayWithDrums() {
     if (!listen.replay()) return;
-    // Replay disappears on success. Keep Enter available to pause the count-in.
+    // Replay is off while it plays. Keep Enter available to pause the count-in.
     stickyBarRef.current?.querySelector('button')?.focus({ preventScroll: true });
   }
 
@@ -495,16 +495,22 @@ function SongPlayer({
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <PlayerStatusLine snapshot={snapshot} />
-          {listen.replayBar !== null && !practice.activeLoop && !pickingBars && (
-            <button
-              ref={listen.replayButton}
-              type="button"
-              className={buttonClass}
-              disabled={snapshot.status !== 'ready'}
-              onClick={replayWithDrums}
-            >
-              Replay with drums
-            </button>
+          {listen.leadIn !== null && !practice.activeLoop && !pickingBars && (
+            <div className="flex flex-col items-end gap-1">
+              <button
+                ref={listen.replayButton}
+                type="button"
+                className={buttonClass}
+                aria-describedby="replay-lead-in"
+                disabled={snapshot.status !== 'ready'}
+                onClick={replayWithDrums}
+              >
+                Replay with drums
+              </button>
+              <p id="replay-lead-in" className="text-sm text-ink-muted">
+                {listen.leadIn}
+              </p>
+            </div>
           )}
           <ShortcutsButton onOpen={shortcuts.openHelp} />
         </div>

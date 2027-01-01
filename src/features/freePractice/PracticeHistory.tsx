@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { quietButtonClass, cardClass } from '@/components/styles';
+import { dayEndings } from './freePractices';
 import type { FreeSession } from '@/features/practice/freeSessions';
 import { durationLabel, practiceDateLabel } from '@/features/practice/sessions';
 import { practiceDays } from '@/features/stats/practiceDays';
@@ -12,10 +13,13 @@ export function PracticeHistory({ rows }: { rows: FreeSession[] }) {
   const [all, setAll] = useState(false);
   const today = useToday();
   const last = rows[0];
-  if (!last) return null;
+  // The line's room is there before the line: the first session of a new name is logged as
+  // Pause is pressed, just when a hand is on its way to the tempo's steps above.
+  if (!last) return <div className="min-h-touch shrink-0" />;
   const days = open ? practiceDays(rows).reverse() : [];
+  const endings = open ? dayEndings(rows) : null;
   return (
-    <div className="text-sm">
+    <div className="min-h-touch text-sm">
       <div className="flex items-center justify-center gap-1">
         <p className="text-ink-soft">
           Last time: {last.bpm} BPM · {durationLabel(last.duration_seconds)} ·{' '}
@@ -43,8 +47,9 @@ export function PracticeHistory({ rows }: { rows: FreeSession[] }) {
             {days.slice(0, all ? undefined : 10).map((day) => (
               <li key={day.day} className="flex justify-between gap-2 py-1">
                 <span>{practiceDateLabel(dateOfDayKey(day.day).toISOString(), today)}</span>
-                <span>
+                <span className="text-right">
                   {durationLabel(day.seconds)} · {day.bpm} BPM
+                  {endings?.has(day.day) && ` · ended at ${endings.get(day.day)}`}
                 </span>
               </li>
             ))}

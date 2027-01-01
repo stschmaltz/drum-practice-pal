@@ -46,7 +46,7 @@ Shane is the first drummer we design for. In his words, 2026-12-06: "an intermed
 - They are at a kit or a practice pad, sticks in hand, with a phone on a stand, a tablet on a music stand or a laptop nearby. They did not sit down to manage data
 - They already use other things, and will keep using them: a tab site, YouTube, Spotify, a lesson platform
 
-Shane's next test (2026-12-31) is to learn at least ten covers in a year to his own standard while becoming someone who can walk into a jam, find a part by ear and help shape a song. He wants to plan with an AI drum instructor outside the app, line up the material before sitting down and use what he actually practised to shape the next month. His repertoire, current technique, influences and calendar belong to him. Anyone can bring their own material and goals. A portable plan, timed steps and a private summary are proposals to test against that need (bets 13, 14 and 16).
+Shane's next test (2026-12-31) is to learn more covers to his own standard while becoming someone who can walk into a jam, find a part by ear and help shape a song. He wants to plan with an AI drum instructor outside the app, line up the material before sitting down and use what he actually practised to shape the next month. His repertoire, current technique, influences and calendar belong to him. Anyone can bring their own material and goals. A portable plan, timed steps and a private summary are proposals to test against that need (bets 13, 14 and 16).
 
 What gets in their way is the four things above, turned round: setup before any sound, drifting to what they can already play, not knowing whether the work is working, and practice that feels like homework.
 

@@ -111,5 +111,11 @@ test('review opens the chosen meter of an earlier named practice without startin
   await expect(bpm(page)).toHaveText('88');
   await expect(meterGroup(page).getByRole('radio', { name: '3/4' })).toBeChecked();
   await expect(playButton(page)).toHaveText('Play');
+  // The link is used once. A reload opens on the latest session, which has no name.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Just practising' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await freeSessionCount(user).toBe(3);
 });
