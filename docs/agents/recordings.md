@@ -1,10 +1,10 @@
 # Recordings
 
-Links on a song (Original, Drumless, others). YouTube plays inside the app; Spotify and the rest open outside it and are never timed.
+Links on a song (Original, Drumless, others). A YouTube link saved as the Original or Drumless plays inside the app. Every other link, a YouTube one among the others included, opens outside it and is never timed.
 
 ## Links
 
-- Every link opened or embedded comes out of `parseSongLink` (`songLinks.ts`), saved rows included. Never build an `href` or a frame's `src` from a row's `url`. It takes https only and refuses sign-in parts and look-alike hosts. A new provider is an enum value, a branch there and rows in its test table.
+- Every link opened or embedded comes out of `parseSongLink` (`songLinks.ts`), saved rows included. Never build an `href` or a frame's `src` from a row's `url`. What it returns is always https: it also reads `spotify:track:` and an address pasted without its scheme (among other words, only YouTube's or Spotify's own), and refuses `http:`, sign-in parts and look-alike hosts. A new provider is an enum value, a branch there and rows in its test table.
 - Every way out draws `LinkOut`, and every opening asks `canOpenRecording()`.
 - `songs.last_played_at` is a queued write, and the database keeps the later time. Prefer that kind of rule to ordering writes on the client.
 
