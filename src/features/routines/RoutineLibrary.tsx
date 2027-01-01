@@ -21,11 +21,11 @@ import { RoutineDraft } from './RoutineDraft';
 import {
   resumeIndex,
   validatePlan,
+  writeFor,
   planSummary,
   routineHints,
   MAX_ROUTINE_NAME,
   type SavedRoutine,
-  type RoutineWrite,
 } from './savedRoutine';
 import { isConflict } from './routinesApi';
 import { clearPosition } from './routinePosition';
@@ -96,16 +96,6 @@ function copyOf(plan: SavedRoutine): SavedRoutine {
     revision: 0,
     steps: plan.steps.map((step) => ({ ...step, id: randomUuid() })),
   };
-}
-
-// A lost response can leave a committed save. Retry the same draft with the original write ID.
-function writeFor(draft: SavedRoutine, previous: RoutineWrite | null): RoutineWrite {
-  const unchanged =
-    previous &&
-    previous.id === draft.id &&
-    previous.name === draft.name &&
-    JSON.stringify(previous.steps) === JSON.stringify(draft.steps);
-  return { ...draft, writeId: unchanged ? previous.writeId : randomUuid() };
 }
 
 export function RoutineLibrary({ routine, current }: Props & { current: Omit<RoutineStep, 'id'> }) {
