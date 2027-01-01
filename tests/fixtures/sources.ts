@@ -159,4 +159,25 @@ export const fixtures: FixtureSource[] = [
       playOrder: [1, 2, 3, 4, 3, 4, 5, 6, 7, 8],
     },
   },
+  {
+    // A tambourine before the kit, with more notes than it, as full-band exports often have.
+    name: 'percussion-first',
+    tex: [
+      '\\title "Percussion First"',
+      '\\artist "Fixture"',
+      '\\tempo 120',
+      '\\track "Tambourine" \\instrument percussion \\clef neutral \\articulation defaults',
+      repeat(`${repeat('TambourineHit.16', 16)} |`, 4),
+      DRUM_HEADER,
+      repeat(ROCK_BAR_44, 4),
+    ].join('\n'),
+    expected: {
+      title: 'Percussion First',
+      barCount: 4,
+      tempoAtBar1: 120,
+      trackCount: 2,
+      drumTrackIndex: 1,
+      timeSignature: [4, 4],
+    },
+  },
 ];

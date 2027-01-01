@@ -1,0 +1,33 @@
+# Free practice
+
+`/practice`, practice with no song. Each tool is a panel of its own on the page (`src/features/freePractice/`), and the metronome is the first.
+
+## The click
+
+- alphaTab writes a metronome only into a score's MIDI, so the page plays a hidden score of rests with a section per meter, looping the chosen one. A change of meter is a change of range, never a load. `npm run click-score` rebuilds `click.gp` from `clickScore.ts`.
+- **A BPM here is clicks a minute**, one click per beat of the meter (an eighth in 6/8). It is the one BPM the app stores. Use `ratioOfBpm`, never `bpmAtSpeed(barTempo, …)`.
+- The hidden score still needs a real width, or alphaTab waits for ever.
+- Play is start and stop: the next one begins on beat one.
+- The page opens at the last session's BPM and meter, and a read that lands late never moves a setting the user has touched.
+- Play time is banked by whole BPM and meter, not by percent: 105 and 106 BPM are both 88% of the score.
+
+## What it must not record
+
+Time here counts with the page hidden, so the clock alone can't be trusted:
+
+- **Proof of sound.** A stretch counts only while the synth reports samples played, and a silence over `SOUND_PROOF_GAP_MS` is a gap. A position marked `seek` is a move, not proof. Every other reader that means "this is sounding" leaves `seek` out too.
+- **Silence.** At volume 0 nothing counts, and the page says so.
+- **Left running.** An hour with no press pauses it (`useIdleStop`), and a press made after the hour is up gives nothing back. The hour itself is logged whole (Shane: "be user first").
+
+The proof rests on alphaTab posting positions from its audio worklet, never from a timer. Read that again after an upgrade, and run `free-practice.spec.ts`.
+
+## Layout
+
+- The page is one window with nothing to scroll (`fillsWindow`): spare height above the beat, the controls at the window's foot, Play and the BPM in reach. Accepted exceptions: it may scroll in windows smaller than `freeLayout.ts` lists, where Play and the BPM come first, and offline where the banner finds no spare height.
+- Every line it can say has its row from the first render. What opens (the metronome's sounds) is last in the column and grows downward.
+- A phone's browser with its bars showing is about 390 x 664; measure there as well as at 390 x 844.
+
+## Tests
+
+- Time in a component test passes through `engine.runFor(ms)`, which reports sound as the synth does. Moving the clock alone means the machine slept.
+- e2e steps and instruments are in `tests/e2e/freePracticePage.ts`. Nothing can really hide a page in Playwright, so a background tab is a check by hand.
