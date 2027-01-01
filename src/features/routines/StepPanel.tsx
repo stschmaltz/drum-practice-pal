@@ -90,9 +90,10 @@ function Instruction({ cue, compact }: { cue: string; compact: boolean }) {
       element.removeEventListener('scroll', measure);
     };
   }, [cue]);
+  // Six lines on a tall phone: a seventh takes the clock off the top once the offline banner is up.
   const size = compact
     ? 'max-h-[2lh] font-semibold'
-    : 'max-h-[4lh] text-base leading-snug tall:max-h-[7lh] tall:text-lg tall:leading-snug short:max-h-[3lh]';
+    : 'max-h-[4lh] text-base leading-snug tall:max-h-[6lh] tall:text-lg tall:leading-snug short:max-h-[3lh]';
   return (
     <div className="relative min-w-0">
       <p

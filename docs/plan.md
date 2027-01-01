@@ -30,7 +30,7 @@ What the app does today is in the README; what it is for is in `docs/product.md`
 
 ## Data model
 
-The following tables are owned by `user_id` with row-level security (`song_sessions` from Unit 21, `outside_practice` from Unit 22, `free_sessions` from Unit 23, `free_practices` from Unit 24; `song_links` from Unit 14 is described in its unit). Files live in Storage at `gp-files/{user_id}/{song_id}.gp`.
+The following tables are owned by `user_id` with row-level security (`song_sessions` from Unit 21, `outside_practice` from Unit 22, `free_sessions` from Unit 23, `free_practices` from Unit 24, `song_lists` and `song_list_items` from After 23; `song_links` from Unit 14 is described in its unit). Files live in Storage at `gp-files/{user_id}/{song_id}.gp`.
 
 **songs**
 
@@ -122,6 +122,14 @@ The following tables are owned by `user_id` with row-level security (`song_sessi
 - `routines` holds the owner, client-generated ID, display name, revision and timestamps. `routine_steps` holds an ordered list with stable step IDs, one position per routine, target kind, optional minute budget, cue, label and optional suggested settings. A starting BPM is a suggestion for a click only. A repeated target is a separate step.
 - Use owner-qualified foreign keys to the routine and any saved target. Validate that a loop or recording belongs to the selected song. Removing a routine may cascade only to its steps. Removing a reference leaves a repairable step. No cascade into practice history. Enforce ownership, least-privilege grants, constrained kinds and bounds on the server as well as the client.
 - The active position lives on the device. A routine describes intent. It has no duration in Stats, completion record or session table. Portable plans in 30 contain no private IDs.
+
+**song_lists** and **song_list_items** (After 23: songs grouped under a name the drummer chooses)
+
+| Field                             | Type | Notes                                                                                 |
+| --------------------------------- | ---- | ------------------------------------------------------------------------------------- |
+| song_lists: id, user_id           | uuid | PK made by the client; FK auth.users                                                  |
+| name                              | text | 1 to 60 characters, trimmed; unique per user, case ignored                            |
+| song_list_items: list_id, song_id | uuid | PK together, each with `user_id`, so neither can be another user's; cascade from both |
 
 **user_settings**
 
@@ -300,6 +308,38 @@ Shane, 2027-01-01, with 66 songs in the app: "since we have so many songs now, w
 **Carried forward**
 
 None yet.
+
+### After 23: song lists
+
+Shane, 2027-01-01, of grouping by band or genre: "I don't want to build something too rigid though so let's be clever about what it would look like." Shown the design and its smaller options, he chose "Build the lists". Notes: `docs/units/songs-list.md`. Size Full (two tables).
+
+**Goal:** songs can be grouped under any name the drummer likes ("Band set", "Want to learn", "Funk"), one tap from the songs.
+
+**What it does for a drummer, and what it can't.** Practice is deliberate: "what's for the band this week" is a tap, not a search of sixty songs. The app can't fill a list or know when one is out of date.
+
+**Scope**
+
+- A list is a name and some songs. A song is in any number of lists, or none. No genre field, no folders, nothing asked at upload
+- On Songs, under the heading: All, each list by name, "New list". A tap shows only that list's songs, in the same sections, orders and search (`?list=`). With no lists there is only "New list"
+- "New list", and "Edit list" in the chosen list's More menu, open an editor in place of the songs: the name (three to tap for a new one), a search, and a tick box on every song by artist, with one on the artist for all of theirs on show. Save stays in the window. Only Save saves: Enter in a field leaves it
+- A song's More menu has "Lists" once there is a list, to tick it in and out
+- "Delete list" asks first, and keeps the songs
+- Online only, every change; choosing a list works offline
+- **Data:** `song_lists` and `song_list_items` (Data model), additive. They are read apart from the songs, so the Songs list still shows when that read fails
+
+**Walk-throughs** (from Songs): a first list of three songs: New list (1), "Band set" (2), three ticks, Save (6). A song for tonight's rehearsal: Band set (1), the song (2). Never makes one: one quiet button.
+
+**Acceptance:** a list made on one device is on another; it holds each song once; a save pressed again after a lost or half-done answer makes one list, whole; what another device changed while the editor was open is kept; deleting a list leaves its songs, and deleting a song takes it out of its lists; no user can read, fill or change another's.
+
+**Decided by the agent:** alphabetical, not in an order to drag; a list's name once per user, case ignored; after Save, the list is on show; no songs are needed to save one. Uploading while a list is on show doesn't add the song to it, though the proposal said so: open PR 70 rewrites the upload, and the two would collide.
+
+**Bet** (`docs/product-evidence.md`, bet 18): that someone with sixty songs keeps two or three lists up.
+
+**Human check:** in a month, which lists are there, and has any changed since the day it was made?
+
+**Carried forward**
+
+- From this build: a song uploaded while a list is on show lands in the library only. To reach it: choose a list, upload a file; it isn't in the list. Once PR 70 has merged, its upload run can add each song to the list on show
 
 ### Running the practice roadmap
 
@@ -1078,7 +1118,7 @@ Known, real and not worth fixing now. Don't raise these again unless the "revisi
 - A click that drops out in Free practice (two bars on, two bars silent) lets the drummer hear whether they kept time. Shane chooses every tempo change (2026-12-31).
 - More Free practice tools: a lesson link or video on a practice, repeating work/rest intervals and a rudiment chart. The single step timer and practice routines moved to Units 27–30.
 - ~~Stats: speed over time, weekly practice time, streaks~~ (shipped in Units 16 and 17)
-- Setlists built on jam mode. Lists of songs the drummer names come first, proposed in `docs/units/songs-list.md`; a setlist is one of those with an order
+- Setlists built on jam mode: a song list (After 23) with an order
 - An audio file (MP3) as a song's recording, beside its YouTube links: offline, no adverts, any speed. For a drummer who owns the files; the comparison is in Unit 33. Worth designing when Shane has files he would use, or when adverts, refused videos or no connection spoil the shuffle
 - Grooves played by real drummers, to read and copy: Google's Groove MIDI Dataset, CC BY 4.0 (credit needed), 503 beats and 647 fills in 18 styles, drums only, none of them famous. A script would convert a chosen few to a readable part. PDMX, some 250,000 MuseScore scores offered as public domain in MusicXML, which alphaTab reads, may hold whole-band ones; whether it has drum kit parts worth playing was not checked, and each score's licence would need checking
 - Full track mixer: volumes, and saving per song (per-track mute and Mute all shipped in Unit 16)

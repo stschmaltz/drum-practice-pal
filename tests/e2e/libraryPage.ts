@@ -6,7 +6,7 @@ import type { E2eUser } from './auth';
 export async function chooseSongAction(
   page: Page,
   title: string,
-  action: 'Edit' | 'Delete',
+  action: 'Edit' | 'Lists' | 'Delete',
 ): Promise<void> {
   await page.getByRole('button', { name: `More actions for ${title}` }).click();
   await page.getByRole('menuitem', { name: action }).click();

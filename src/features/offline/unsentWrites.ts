@@ -2,7 +2,7 @@
  * Whether the user has writes the server hasn't answered yet: loop edits and
  * creates and deletes (one mutation key), practice session logs, those sent
  * with `keepalive` from a hidden page included (keepaliveSends.ts), song
- * uploads, edits and deletes, a settings save, a save of a song's links, a
+ * uploads, edits and deletes, a settings save, a save of a song's links or of a list, a
  * "recording opened" time (Unit 14), and every entry in the outbox,
  * which is shared by the user's tabs on this device. Signing out empties the
  * device, the outbox with it, and ends this tab's session mid-request, so it
@@ -22,6 +22,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useIsMutating, type QueryClient } from '@tanstack/react-query';
 import { practiceKeys } from '@/features/freePractice/freePractices';
 import { songKeys } from '@/features/library/useSongs';
+import { listKeys } from '@/features/lists/listKeys';
 import { loopKeys } from '@/features/loops/loopKeys';
 import { outsideKeys } from '@/features/outside/outsideKeys';
 import { keepaliveSendsPending, subscribeKeepaliveSends } from '@/features/practice/keepaliveSends';
@@ -43,6 +44,7 @@ const unsentFilters = (userId: string) => [
   { mutationKey: songLinkKeys.writes(userId) },
   { mutationKey: songKeys.plays(userId) },
   { mutationKey: outsideKeys.writes(userId) },
+  { mutationKey: listKeys.writes(userId) },
 ];
 
 /** Whether a mutation's key is one of the user's writes above (TanStack's prefix match). */
@@ -108,6 +110,7 @@ const unqueuedFilters = (userId: string) => [
   { mutationKey: routineKeys.writes(userId) },
   { mutationKey: songLinkKeys.writes(userId) },
   { mutationKey: outsideKeys.writes(userId) },
+  { mutationKey: listKeys.writes(userId) },
 ];
 
 function isUnqueuedWriteKey(key: readonly unknown[] | undefined, userId: string): boolean {

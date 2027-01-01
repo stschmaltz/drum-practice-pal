@@ -32,16 +32,19 @@ import {
   type SongEdit,
   type SongEditErrors,
 } from './songForm';
+import type { NamedList } from '@/features/lists/listForm';
+import { SongListsForm } from '@/features/lists/SongListsForm';
 import { masteryFraction, masteryLine, type Mastery } from '@/features/loops/mastery';
 import { NO_DRUM_TRACK_NOTE } from './songMetadata';
 import { useDeleteSong, useUpdateSong } from './useSongs';
 
-type Mode = 'view' | 'edit' | 'confirm-delete';
+type Mode = 'view' | 'edit' | 'lists' | 'confirm-delete';
 
 export function SongListItem({
   song,
   mastery,
   showArtist = true,
+  lists = [],
   onEditingChange,
   onEditClosed,
   onDeletePressed,
@@ -51,6 +54,8 @@ export function SongListItem({
   mastery: Mastery | null;
   /** False under a heading that already names the artist. */
   showArtist?: boolean;
+  /** The user's lists, to put the song in; with none, its menu says nothing about them. */
+  lists?: readonly NamedList[];
   /**
    * The edit form closed (saved or cancelled). A saved rename can take the song
    * out of the list's search, and its Edit button with it, so the list hands
@@ -63,7 +68,7 @@ export function SongListItem({
    */
   onDeletePressed?: (songId: string) => void;
   /**
-   * Told when the edit form opens and closes (or the item unmounts), so the
+   * Told when the edit form, or the song's lists, opens and closes (or the item unmounts), so the
    * list can keep showing a song whose optimistic rename no longer matches
    * the search. Pass a stable function.
    */
@@ -76,7 +81,12 @@ export function SongListItem({
     setMode('view');
     focusWhenReady(() => findItemControl(song.id, control));
   };
-  const editing = mode === 'edit';
+  const editing = mode === 'edit' || mode === 'lists';
+  const closeForm = () => {
+    if (!onEditClosed) return backTo('edit');
+    setMode('view');
+    onEditClosed(song.id);
+  };
 
   useEffect(() => {
     if (!editing || !onEditingChange) return;
@@ -92,15 +102,10 @@ export function SongListItem({
       className="relative flex flex-col gap-2 py-3 transition-colors duration-150 hover:bg-surface"
       {...itemAttributes(song.id)}
     >
-      {editing ? (
-        <EditSongForm
-          song={song}
-          onDone={() => {
-            if (!onEditClosed) return backTo('edit');
-            setMode('view');
-            onEditClosed(song.id);
-          }}
-        />
+      {mode === 'edit' ? (
+        <EditSongForm song={song} onDone={closeForm} />
+      ) : mode === 'lists' ? (
+        <SongListsForm songId={song.id} title={song.title} lists={lists} onDone={closeForm} />
       ) : (
         <div className="flex items-start gap-2">
           <SongSummary song={song} mastery={mastery} showArtist={showArtist} />
@@ -111,9 +116,20 @@ export function SongListItem({
             <div className="relative z-10 shrink-0">
               <OverflowMenu
                 name={song.title}
+                aboveTabBar
                 buttonAttributes={itemMenuAttributes(song.id)}
                 items={[
                   { id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => setMode('edit') },
+                  ...(lists.length > 0
+                    ? [
+                        {
+                          id: 'lists',
+                          label: 'Lists',
+                          icon: 'library' as const,
+                          onSelect: () => setMode('lists'),
+                        },
+                      ]
+                    : []),
                   {
                     id: 'delete',
                     label: 'Delete',

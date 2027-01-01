@@ -394,6 +394,65 @@ export type Database = {
           },
         ];
       };
+      song_list_items: {
+        Row: {
+          created_at: string;
+          list_id: string;
+          song_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          list_id: string;
+          song_id: string;
+          user_id?: string;
+        };
+        Update: {
+          created_at?: string;
+          list_id?: string;
+          song_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'song_list_items_list_fkey';
+            columns: ['list_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'song_lists';
+            referencedColumns: ['id', 'user_id'];
+          },
+          {
+            foreignKeyName: 'song_list_items_song_fkey';
+            columns: ['song_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'songs';
+            referencedColumns: ['id', 'user_id'];
+          },
+        ];
+      };
+      song_lists: {
+        Row: {
+          created_at: string;
+          id: string;
+          name: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          name: string;
+          user_id?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          name?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       song_sessions: {
         Row: {
           created_at: string;

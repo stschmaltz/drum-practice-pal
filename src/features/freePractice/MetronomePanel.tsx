@@ -251,7 +251,7 @@ export function MetronomePanel({
       key="status"
       workspace={editing}
       inStep={!!run}
-      className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none tall:grid-rows-[auto_auto_auto]! xl:tall:col-start-2 xl:tall:row-start-4' : ''}`}
+      className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none tall:grid-rows-[auto_auto_auto]! xl:tall:col-start-2 xl:tall:row-start-3' : ''}`}
       today={today}
       uncounted={uncounted}
       withBand={!!groove}
@@ -400,7 +400,7 @@ export function MetronomePanel({
         <div hidden={editing} className={editing ? undefined : 'contents'}>
           {!blocked && (
             <VolumeAndSounds
-              className="order-4 short:col-span-2 short:row-start-4 short:order-none xl:tall:col-start-2 xl:tall:row-start-3"
+              className="order-4 short:col-span-2 short:row-start-4 short:order-none xl:tall:col-start-2 xl:tall:row-start-4"
               player={player}
               snapshot={snapshot}
               disabled={optionsOff}

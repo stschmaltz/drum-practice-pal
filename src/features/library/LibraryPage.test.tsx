@@ -69,8 +69,9 @@ const listRows = (songs: LibrarySong[]) =>
 function serveLibrary(songs: LibrarySong[]) {
   let current = songs;
   queryResult.mockImplementation(async (call): Promise<FakeResult> => {
-    // The mastery rings' loops, the streak's sessions and the routines: none.
-    if (['loops', 'practice_sessions', 'routines'].includes(call.table)) {
+    // The mastery rings' loops, the streak's sessions, the routines and the song lists: none.
+    const none = ['loops', 'practice_sessions', 'routines', 'song_lists', 'song_list_items'];
+    if (none.includes(call.table)) {
       return { data: [], error: null };
     }
     const id = call.ops.find((op) => op.method === 'eq' && op.args[0] === 'id')?.args[1];
