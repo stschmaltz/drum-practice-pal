@@ -24,26 +24,22 @@ afterEach(async () => {
   await offlineDb.outbox.clear();
 });
 
-// jsdom's Blob has no arrayBuffer(), which the upload flow reads files with.
-if (typeof Blob !== 'undefined' && !('arrayBuffer' in Blob.prototype)) {
-  Object.defineProperty(Blob.prototype, 'arrayBuffer', {
-    value(this: Blob) {
-      return new Promise<ArrayBuffer>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as ArrayBuffer);
-        reader.onerror = () => reject(reader.error ?? new Error('FileReader failed'));
-        reader.readAsArrayBuffer(this);
-      });
-    },
-  });
-}
-
 // Per-device preferences (the single-key shortcuts switch) live in localStorage, which
 // jsdom keeps for the whole file: start every test from a device that has saved nothing.
 // Node-environment files have no window, and nothing of theirs to clear.
 afterEach(() => {
   if (typeof window !== 'undefined') window.localStorage.clear();
 });
+
+// dom-accessibility-api trims each inline child's text, so `More<span> actions</span>` is named
+// "Moreactions", which no browser does. It puts a space around a child that isn't inline, as
+// `sr-only` and flex children aren't in the app, whose CSS the tests don't load.
+if (typeof document !== 'undefined') {
+  const style = document.createElement('style');
+  // An author rule beats the browser's own `[hidden]`: a hidden span stays hidden.
+  style.textContent = 'span:not([hidden]) { display: inline-block }';
+  document.head.append(style);
+}
 
 // jsdom's window.scrollTo only reports that it isn't implemented. The song page ends a smooth
 // scroll with it at every fold (useStaysOnScreen); a test that cares spies on it.
