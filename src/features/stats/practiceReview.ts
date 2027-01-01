@@ -1,4 +1,4 @@
-import { grooveLabel } from '@/features/freePractice/backing';
+import { grooveLabel, practiceSetupKey } from '@/features/freePractice/backing';
 import { songSourceName } from '@/features/practice/songSessions';
 import { isPortableText } from '@/lib/portableText';
 import { FREE_PRACTICE_PATH, loopPracticePath, songPath } from '@/lib/routes';
@@ -59,7 +59,7 @@ function groupBySetup(
   const groups = new Map<string, FreeStatsSession[]>();
   for (const row of sessions) {
     if (row.kind !== 'free' || !row.practice_id || !practiceNames.has(row.practice_id)) continue;
-    const key = JSON.stringify([row.practice_id, row.beats_per_bar, row.beat_unit, row.groove]);
+    const key = practiceSetupKey(row);
     const group = groups.get(key) ?? [];
     group.push(row);
     groups.set(key, group);

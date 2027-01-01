@@ -7,6 +7,7 @@ import type { BarTicks } from '@/features/player/barTicks';
 import type { Meter } from '@/features/player/countIn';
 import type { EngineMount } from '@/features/player/playerEngine';
 import { VisitContext, type RoutineVisit } from '@/features/routines/visit';
+import { PracticeReview } from '@/features/stats/ReviewPanel';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import type { Settings } from '@/features/settings/settingsForm';
 import {
@@ -2576,6 +2577,70 @@ describe('named practice interleavings', () => {
       'false',
     );
   });
+});
+
+describe('returning from a practice review', () => {
+  it.each([
+    { link: /Fills.*Click.*3\/4/, tempo: 88, backing: '' },
+    { link: /Fills.*Jazz swing/, tempo: 142, backing: 'swing' },
+  ])(
+    'reopens the chosen setup paused from $link despite a newer 4/4 click',
+    async ({ link, tempo, backing }) => {
+      const practices = [{ id: 'a', name: 'Fills' }];
+      const free = [
+        freeRow({ id: '1', practice_id: 'a', beats_per_bar: 3, beat_unit: 4, bpm: 88 }),
+        freeRow({
+          id: '2',
+          practice_id: 'a',
+          beats_per_bar: 4,
+          beat_unit: 4,
+          groove: 'swing',
+          bpm: 142,
+        }),
+        freeRow({
+          id: '3',
+          practice_id: 'a',
+          beats_per_bar: 4,
+          beat_unit: 4,
+          bpm: 115,
+          started_at: new Date(T0).toISOString(),
+        }),
+      ];
+      serve({ practices, free });
+      const sessions = free.map((row) => ({ ...row, kind: 'free' as const }));
+      renderRoutes(
+        <>
+          <Route
+            path="/"
+            element={
+              <PracticeReview
+                userId={USER}
+                data={{ sessions, loops: [] }}
+                names={practices}
+                range="week"
+                now={new Date(T0)}
+                incomplete={false}
+              />
+            }
+          />
+          <Route path="/practice" element={<FreePracticePage />} />
+        </>,
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('link', { name: link }));
+      await waitFor(() => expect(engines[0]?.loadScore).toHaveBeenCalled());
+      const engine = engines[0]!;
+      act(() => engine.finishLoading(loadedScore));
+      await waitFor(() => expect(step('Fills')).toHaveAttribute('aria-pressed', 'true'));
+      await waitFor(() => expect(playButton()).toBeEnabled());
+      expect(bpm()).toHaveTextContent(String(tempo));
+      expect(screen.getByRole('combobox', { name: 'Backing' })).toHaveValue(backing);
+      if (!backing) expect(meterRadio('3/4')).toBeChecked();
+      await settle();
+      expect(engine.play).not.toHaveBeenCalled();
+      expect(logged()).toEqual([]);
+    },
+  );
 });
 
 describe('Working on', () => {

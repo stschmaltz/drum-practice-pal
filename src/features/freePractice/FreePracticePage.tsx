@@ -43,7 +43,13 @@ function AccountPractice() {
     typeof state === 'object' &&
     'reviewPractice' in state &&
     typeof state.reviewPractice === 'string'
-      ? state.reviewPractice
+      ? {
+          id: state.reviewPractice,
+          setup:
+            'reviewSetup' in state && typeof state.reviewSetup === 'string'
+              ? state.reviewSetup
+              : undefined,
+        }
       : undefined,
   );
   // Settings are waited for only before the player first opens. Opened offline on the

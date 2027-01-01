@@ -64,7 +64,7 @@ export function MetronomePanel({
   openRoutines,
 }: {
   initialOptions: PlayerOptions;
-  reviewPractice?: string;
+  reviewPractice?: { id: string; setup?: string };
   openRoutines?: boolean;
 }) {
   const online = useOnline();
@@ -77,13 +77,13 @@ export function MetronomePanel({
   const rows = practiceRows(sessions.data, carried ? queued.concat(carried) : queued);
   const list = recentPractices(practices.data ?? [], rows);
   const [selection, setSelection] = useState<{ id: string | null; naming: boolean } | null>(null);
-  const selectedId = selection ? selection.id : (reviewPractice ?? rows[0]?.practice_id);
+  const selectedId = selection ? selection.id : (reviewPractice?.id ?? rows[0]?.practice_id);
   const active = list.find((p) => p.id === selectedId) ?? null;
   const history = active ? rows.filter((row) => row.practice_id === active.id) : [];
   const support = useGroovesReady();
   const ready = support === true;
   const remembered = active
-    ? resumeSetting(history, ready)
+    ? resumeSetting(history, ready, reviewPractice?.setup)
     : lastFreeSetting(rows.filter((row) => !row.groove).slice(0, 1));
   const [chosen, setChosen] = useState<PracticeSetting | null>(null);
   const setting: PracticeSetting = chosen ?? remembered;

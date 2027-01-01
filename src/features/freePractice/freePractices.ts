@@ -60,19 +60,23 @@ export function recentPractices(list: readonly FreePractice[], sessions: readonl
   );
 }
 
-export function recallSetting(row: FreeSession): FreeSetting {
-  // A legacy or incomplete ending must fall back as a whole to the working setting.
+// A partial ending from a legacy session cannot supply a missing meter or BPM.
+export function endingClick(row: FreeSession) {
   const {
     last_click_bpm: bpm,
-    last_click_beats_per_bar: beatsPerBar,
-    last_click_beat_unit: beatUnit,
+    last_click_beats_per_bar: beats_per_bar,
+    last_click_beat_unit: beat_unit,
   } = row;
-  const hasEnding = bpm != null && beatsPerBar != null && beatUnit != null;
-  const meter = hasEnding
-    ? { beatsPerBar, beatUnit }
-    : { beatsPerBar: row.beats_per_bar, beatUnit: row.beat_unit };
+  return bpm != null && beats_per_bar != null && beat_unit != null
+    ? { practice_id: row.practice_id, bpm, beats_per_bar, beat_unit }
+    : null;
+}
+
+export function recallSetting(row: FreeSession): FreeSetting {
+  const click = endingClick(row) ?? row;
+  const meter = { beatsPerBar: click.beats_per_bar, beatUnit: click.beat_unit };
   return {
-    bpm: clampBpm(hasEnding ? bpm : row.bpm),
+    bpm: clampBpm(click.bpm),
     meter: offeredMeter(meter) ?? DEFAULT_FREE_METER,
   };
 }

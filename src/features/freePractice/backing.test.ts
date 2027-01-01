@@ -9,6 +9,7 @@ import {
   grooveLabel,
   limitTempo,
   practiceIsSilent,
+  practiceSetupKey,
   resumeSetting,
 } from './backing';
 
@@ -57,6 +58,31 @@ describe('backing tempo and recall', () => {
     expect(backingSetting(blues, history)).toEqual({ bpm: 112, meter: blues.meter, groove: blues });
     expect(backingSetting(blues, []).bpm).toBe(60);
     expect(resumeSetting(history, false)).toEqual(clickSetting(history));
+  });
+  it('resumes the latest matching click without crossing meters or taking the band tempo', () => {
+    const four = row(null, 102);
+    const three = { ...row(null, 88), beats_per_bar: 3 };
+    const history = [
+      { ...four, last_click_bpm: 85, last_click_beats_per_bar: 3, last_click_beat_unit: 4 },
+      three,
+    ];
+    expect(resumeSetting(history, true, practiceSetupKey(four))).toEqual({
+      bpm: 102,
+      meter: { beatsPerBar: 4, beatUnit: 4 },
+    });
+    expect(resumeSetting(history, true, practiceSetupKey(three))).toEqual({
+      bpm: 85,
+      meter: { beatsPerBar: 3, beatUnit: 4 },
+    });
+    const mixed = [{ ...history[0]!, groove: 'rock' }, three];
+    expect(resumeSetting(mixed, true, practiceSetupKey(three)).bpm).toBe(85);
+    expect(resumeSetting(mixed, false, practiceSetupKey(mixed[0]!)).bpm).toBe(85);
+    expect(resumeSetting(mixed, true, 'gone')).toEqual(resumeSetting(mixed, true));
+  });
+  it('keeps a retired review backing on the safe click, even with a different band played recently', () => {
+    const retired = row('retired', 185);
+    const history = [row('rock', 120), retired, row(null, 92)];
+    expect(resumeSetting(history, true, practiceSetupKey(retired))).toEqual(clickSetting(history));
   });
   it('uses a safe click for a retired key, never its band tempo', () => {
     expect(grooveLabel('missing')).toBe('A groove no longer in the app');

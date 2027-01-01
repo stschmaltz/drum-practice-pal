@@ -83,7 +83,7 @@ export function PracticeReview({
             <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-soft">
               <li>Which change could I now play cold?</li>
               <li>Which part fell apart?</li>
-              <li>What should stay in next month's plan?</li>
+              <li>What should I keep practising?</li>
             </ul>
             <Link
               className={buttonClass + ' mt-4'}
@@ -132,7 +132,7 @@ function PlayedTargets({ review }: { review: Review }) {
                   }
                   aria-label={[name, alias, details].filter(Boolean).join(' · ')}
                   to={to}
-                  state={practiceId ? { reviewPractice: practiceId } : undefined}
+                  state={practiceId ? { reviewPractice: practiceId, reviewSetup: key } : undefined}
                 >
                   {label}
                   <Icon name="chevronDown" className="size-5 -rotate-90 text-brand" />
