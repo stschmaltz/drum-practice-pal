@@ -33,6 +33,14 @@ export interface RoutineRun {
   restart: number;
 }
 
+/** A new step can start before the previous click enters the outbox or finishes saving. */
+function pendingFreeSessions(tracker: PracticeTracker, carried: readonly FreeSession[] = []) {
+  const ending = tracker.endingFreeSession();
+  const pending = tracker.waiting.filter(isFreeSessionRecord).map(freeSessionFromRecord);
+  if (ending) pending.push(ending);
+  return pending.concat(carried);
+}
+
 /** Every transition except Repeat stops the outgoing source before changing the controls. */
 export function useRoutine({
   player,
@@ -87,11 +95,7 @@ export function useRoutine({
   function enter(index: number, replacement?: RoutineStep) {
     const step = replacement ?? steps[index];
     if (!step || saving) return;
-    // The last setting can be in the tracker, mutation queue or database on two quick presses.
-    const ending = tracker.endingFreeSession();
-    const pending = tracker.waiting.filter(isFreeSessionRecord).map(freeSessionFromRecord);
-    if (ending) pending.push(ending);
-    pending.push(...(visit?.pending ?? []));
+    const pending = pendingFreeSessions(tracker, visit?.pending);
     if (step.song) {
       player?.stopForStep();
       navigation?.move({ steps, index, replacement, pending });

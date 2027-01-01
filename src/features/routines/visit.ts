@@ -18,11 +18,21 @@ interface Navigation {
 
 export const VisitContext = createContext<Navigation | null>(null);
 
+/** A cached target can change before its turn. Wait for the entry read, but keep
+ * a playing step mounted during later refetches and use cached rows offline. */
+export function checkingStepTarget(query: { isFetching: boolean; isFetchedAfterMount: boolean }) {
+  return query.isFetching && !query.isFetchedAfterMount;
+}
+
 export function useRoutineVisit() {
   return useContext(VisitContext);
 }
 
-export function selectedStep(visit: RoutineVisit | null) {
+export function usePlannedSong() {
+  return selectedStep(useRoutineVisit()?.visit)?.song;
+}
+
+export function selectedStep(visit: RoutineVisit | null | undefined) {
   if (!visit || visit.index === null) return null;
   return visit.replacement ?? visit.steps[visit.index] ?? null;
 }

@@ -3,6 +3,7 @@ import { buttonClass, cardClass, focusRing, quietButtonClass } from '@/component
 import { StepTime } from './RoutineRunner';
 import { SongStepPicker } from './SongStepPicker';
 import { SongClockContext, SongStripContext, type SongClock } from './songClock';
+import type { RoutineStep } from './routine';
 import { selectedStep, useRoutineVisit } from './visit';
 
 const noTime = () => 0;
@@ -11,9 +12,9 @@ const noTime = () => 0;
 export function SongRoutine({ children }: { children: ReactNode }) {
   const navigation = useRoutineVisit();
   const visit = navigation?.visit;
-  const step = selectedStep(visit ?? null);
+  const step = selectedStep(visit);
   const [clock, attach] = useState<SongClock | null>(null);
-  const [startMs, reset] = useState(0);
+  const [startMs, setStartMs] = useState(0);
   const [replacing, setReplacing] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -25,10 +26,10 @@ export function SongRoutine({ children }: { children: ReactNode }) {
   const { index, steps } = visit;
   const next = steps[index + 1];
 
-  function move(to: number | null, replacement?: typeof step) {
+  function move(to: number | null, replacement?: RoutineStep) {
     if (!navigation || !visit) return;
     clock?.stop();
-    navigation.move({ ...visit, index: to, replacement: replacement ?? undefined });
+    navigation.move({ ...visit, index: to, replacement });
   }
 
   // While the tab scrolls into view, move this same step into the player's sticky bar.
@@ -96,7 +97,7 @@ export function SongRoutine({ children }: { children: ReactNode }) {
           <button
             type="button"
             className={quietButtonClass}
-            onClick={() => reset(clock.eligibleMs())}
+            onClick={() => setStartMs(clock.eligibleMs())}
           >
             Repeat
           </button>

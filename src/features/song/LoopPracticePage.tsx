@@ -6,9 +6,6 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { SongRoutine } from '@/features/routines/SongRoutine';
-import { useSongClock } from '@/features/routines/songClock';
-import { practiceTargetOf } from '@/features/practice/trackerFeed';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
 import { PageHeader } from '@/components/PageHeader';
@@ -51,8 +48,12 @@ import {
 import { usePlayer } from '@/features/player/usePlayer';
 import { useAppBannerLayout } from '@/features/offline/useAppBannerLayout';
 import { repeatsLabel } from '@/features/practice/sessions';
+import { practiceTargetOf } from '@/features/practice/trackerFeed';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { loopPractised, useSittingRecorder } from '@/features/practice/useVisitSittings';
+import { SongRoutine } from '@/features/routines/SongRoutine';
+import { useSongClock } from '@/features/routines/songClock';
+import { checkingStepTarget, useRoutineVisit } from '@/features/routines/visit';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { clockLabel } from '@/features/stats/statLabels';
 import { useOnline, waitsForNetwork } from '@/lib/network';
@@ -70,7 +71,6 @@ import {
 import { useHeightOf } from './useHeightOf';
 import { lookUpPracticeLoop } from './practiceLoop';
 import { barsAroundLoop } from './practiceView';
-import { useRoutineVisit } from '@/features/routines/visit';
 import { SongFileGate } from './SongFileGate';
 import { BackLink, OfflineMessage, SongGate } from './SongGate';
 import { useJamMode } from './useJamMode';
@@ -109,8 +109,7 @@ export function LoopPracticePage() {
 function PracticeScreen({ song, loopId }: { song: Song; loopId: string }) {
   const verify = !!useRoutineVisit()?.visit;
   const loops = useLoops(song.id, { verify });
-  if (verify && loops.isFetching && !loops.isFetchedAfterMount)
-    return <LoadingLine>Checking loop…</LoadingLine>;
+  if (verify && checkingStepTarget(loops)) return <LoadingLine>Checking loop…</LoadingLine>;
   const lookup = lookUpPracticeLoop(loops, loopId);
 
   const back = <BackLink to={songPath(song.id)}>{song.title}</BackLink>;

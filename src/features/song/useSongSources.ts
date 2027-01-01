@@ -1,6 +1,4 @@
-import { matchesRecording } from '@/features/routines/songStep';
 import { useCallback, useEffect, useRef } from 'react';
-import { selectedStep, useRoutineVisit } from '@/features/routines/visit';
 import { useLocation, useSearchParams } from 'react-router';
 import { useMarkSongPlayed } from '@/features/library/songPlayed';
 import {
@@ -12,6 +10,8 @@ import {
   type SourceChoice,
 } from '@/features/recordings/songLinks';
 import { useSongLinks, useUsableLinks } from '@/features/recordings/useSongLinks';
+import { matchesRecording } from '@/features/routines/songStep';
+import { checkingStepTarget, usePlannedSong } from '@/features/routines/visit';
 import { useOnline } from '@/lib/network';
 import { SOURCE_PARAM } from '@/lib/routes';
 import { linkedLoopFormOf } from './linkedLoopForm';
@@ -31,7 +31,7 @@ const TAB_OPTION: { value: PlaySource; label: string } = { value: 'tab', label: 
  */
 export function useSongSources(songId: string, firstListen = false) {
   const { state } = useLocation();
-  const target = selectedStep(useRoutineVisit()?.visit ?? null)?.song;
+  const target = usePlannedSong();
   const required = target?.kind === 'recording' ? target : null;
   const [params, setParams] = useSearchParams();
   const links = useSongLinks(songId, { verify: !!required });
@@ -65,11 +65,9 @@ export function useSongSources(songId: string, firstListen = false) {
   // must never fall through to that video or to the tab underneath it.
   const missing =
     required &&
-    !(
-      (!links.isFetching || links.isFetchedAfterMount) &&
-      found.state === 'recording' &&
-      matchesRecording(required, found.video.source, found.video.link)
-    );
+    (checkingStepTarget(links) ||
+      found.state !== 'recording' ||
+      !matchesRecording(required, found.video.source, found.video.link));
   const choice: SourceChoice = missing ? { state: 'waiting', source: required.kindName } : found;
   const videos = tabOnly || required ? [] : videoSources(usable ?? [], window.location.origin);
   const shown = sourceShown(choice);

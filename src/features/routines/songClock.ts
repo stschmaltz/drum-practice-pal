@@ -3,7 +3,7 @@ import type { PlayerService } from '@/features/player/PlayerService';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
 import type { RecordingPlayer } from '@/features/recordings/recordingPlayer';
 import { sameTarget, type PracticeTarget } from '@/features/practice/sessionTracker';
-import { selectedStep, useRoutineVisit } from './visit';
+import { usePlannedSong } from './visit';
 import { practiceFor } from './songStep';
 
 export interface SongClock {
@@ -38,7 +38,7 @@ export function useSongClock({
   inJamBar?: boolean;
 }) {
   const attach = useContext(SongClockContext);
-  const song = selectedStep(useRoutineVisit()?.visit ?? null)?.song;
+  const song = usePlannedSong();
   const onTarget = !!song && sameTarget(practiceFor(song), current);
   const { eligibleMs } = tracker;
   useLayoutEffect(() => {
