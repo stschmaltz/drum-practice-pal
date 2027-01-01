@@ -4,7 +4,7 @@
  * beside the loops' practice. Nothing is logged and nothing asks what was
  * played.
  *
- * A queued write (AGENTS.md, PWA and offline): offline it waits, a dropped
+ * A queued write (docs/agents/offline.md): offline it waits, a dropped
  * request is tried again, a refused token is refreshed, and until the server
  * has answered it is kept in the outbox for the next start. Safe to send
  * twice, late or out of order: the database keeps the later time
