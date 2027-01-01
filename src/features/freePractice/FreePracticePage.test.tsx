@@ -1477,6 +1477,25 @@ describe('what is never recorded', () => {
     expect(logged()[0]).toMatchObject({ duration_seconds: 40 });
   });
 
+  it('explains a player failure while browsing routines and after closing them', async () => {
+    const { engine, user, play } = await openPage();
+    await play();
+    await user.click(step('Routines'));
+    const workspace = screen.getByRole('region', { name: 'Routine workspace' });
+    expect(step('Pause')).toBeVisible();
+
+    act(() => engine.fire('error', { error: new Error('the audio device went away') }));
+    const alert = within(workspace).getByRole('alert');
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("The metronome couldn't start.");
+    expect(alert).not.toHaveTextContent('audio device');
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+
+    await user.click(step('Close'));
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(playButton()).toBeDisabled();
+  });
+
   it('a player that fails 20 seconds in logs nothing, then or later', async () => {
     const { engine, user, play, seconds, leave } = await openPage();
     await play();
@@ -2155,14 +2174,16 @@ describe('with the sound gone while the player says it plays (23 Test round 2)',
   });
 
   it('the tempo tapped for a minute with the sound gone since the sleep: every tap sets the tempo, and none of them is practice', async () => {
-    const { user, play, pause, seconds } = await openPage();
+    const { play, pause, seconds } = await openPage();
     await play();
     seconds(40);
     // Asleep, then awake with the sound taken; the drummer taps along to find out why it is quiet.
     unheard(30 * 60);
     const tempos = new Set<string>();
+    // The simulated clock sets the tap cadence. Avoid 70 real pointer delays on Windows.
+    const tapButton = step('Tap tempo');
     for (let tap = 0; tap < 70; tap++) {
-      await user.click(step('Tap tempo'));
+      fireEvent.click(tapButton);
       tempos.add(bpm().textContent ?? '');
       unheard(tap % 2 === 0 ? 0.4 : 0.6);
     }

@@ -238,6 +238,9 @@ export function MetronomePanel({
   // Said where today's line is while it applies: the beat display runs, and nothing is counted.
   const uncounted = snapshot.status === 'playing' && silent;
 
+  const playerError = snapshot.status === 'error' && snapshot.error && (
+    <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
+  );
   const routineButtons = <RoutineButtons routine={routine} />;
   return (
     <>
@@ -295,7 +298,8 @@ export function MetronomePanel({
               </LoadErrorAlert>
             )}
           </div>
-          {/* Playback can still end and save while the routine library is open. */}
+          {/* Playback can still fail or end and save while the routine library is open. */}
+          {editing && playerError}
           <StatusRows
             workspace={editing}
             className={`short:col-span-2 short:row-start-5 ${run ? 'order-3 short:order-none tall:grid-rows-[auto_auto_auto]! xl:tall:col-start-2 xl:tall:row-start-4' : ''}`}
@@ -330,9 +334,7 @@ export function MetronomePanel({
           <div
             className={`flex min-w-0 flex-1 flex-col items-center justify-end gap-2 short:col-start-1 short:row-start-2 ${run ? 'order-2 short:order-none tall:justify-center xl:tall:col-start-2 xl:tall:row-start-1' : ''}`}
           >
-            {snapshot.status === 'error' && snapshot.error && (
-              <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
-            )}
+            {!editing && playerError}
             <PracticeScore
               scrollRef={scrollRef}
               scoreRef={scoreRef}
