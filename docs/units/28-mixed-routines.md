@@ -46,3 +46,18 @@ QA found the tab's automatic scroll left the cue, clock and Next above the windo
 - `SongRoutine.tsx`, `songClock.ts` and `SongPage.tsx` put the same step panel in the existing measured sticky bar while the tab plays. The compact row shows up to two lines of cue. Pause returns to the full instructions. Concealed First listen and recording detours keep the ordinary panel because neither has that bar.
 - `mixed-routines.spec.ts` checks the cue, timer, Next and Pause before the browser can scroll to click anything. It checks the centre of each for overlap. This journey and Repeat during playback passed at all three sizes (6/6).
 - The player still owns scrolling and the tracker still owns elapsed time. Switching the presentation doesn't enqueue an action. Repeat updates the baseline, and Next still stops playback and opens the next step paused.
+
+## QA
+
+**PASS after one fix.** Chromium at 390?844, 820?1180 and 1440?900. The 21 mixed browser cases and 21 additional QA cases passed. Screenshots are in [28-shots](28-shots/). The long trial ran against a persistent local preview after an earlier preview stopped mid-trial. Finish was tested via the full-speed prompt on the loop player.
+
+- **Selection and identity passed.** The picker handled an empty library, a punctuation search with no results, and a tab without saved loops or links. Repeated Intro steps kept distinct cues. A deleted loop offered recovery. A changed video stayed unavailable until the original was restored. Late responses never started another source.
+- **Controls and routing passed.** A named click returned at 125 BPM after a 70% loop changed to 75%, a whole tab at 100% and First listen. PageDown and PageUp changed loops and paused the planned timer only while away. The full-speed prompt finished only the chosen loop. Double Next on a playing loop advanced one step. Previous and End left playback paused. Independent navigation cleared the visit.
+- **Clock and time passed.** At each size a standalone loop and its timed counterpart each logged 33 seconds at 70% under the same loop ID. Resuming through the five-minute cue kept playback running. No row appeared at zero. Next banked the remainder, leaving 336?337 seconds total including the standalone trial. Stats showed five minutes for both the song and total, with no extra free or whole-song rows. Hiding a tab stopped the clock, leaving only four seconds saved. Skipping an offline recording let the cached loop play and reconnect saved it once.
+- **Major, fixed and rechecked.** Start a timed Whole tab step and press Play. The automatic scroll moved the timer 292, 386 and 506 pixels above the phone, tablet and desktop screens respectively. Compare each `tab-running` image with `tab-verified`. The updated sticky bar keeps the countdown, instruction, Next and Pause visible during play. Concealed First listen retained the clock, as did playback after Reveal.
+
+### Does it do its job?
+
+Seven taps from Songs start a new saved-loop sequence. A whole tab without loops takes the same seven. With no library, five start the current click. Next and Play take two taps during the run. The queue makes a mixed sitting deliberate by preparing the exact bars, tempo and instructions together. A phone timer alone leaves the drummer to find each part again. Recorded playback matched the actual target and tells us nothing about how well the part was played.
+
+**Human check for Shane.** Try a mixed hour at the kit. Can you reach the next part without searching or interrupting a good take? Try physical pedals and a real recording provider. QA used keyboard pedal inputs and a controlled player.
