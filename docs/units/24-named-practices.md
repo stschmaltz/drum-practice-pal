@@ -16,7 +16,7 @@
 
 ### Decisions for Shane
 
-- A tie within a session goes to the last played setting as before. A tie between daily BPM totals goes to the slower BPM, like loop history. Recency uses session start, including after replay.
+- A tie within a session goes to the last played setting as before. A tie between daily BPM totals goes to the slower BPM, like loop history. A day's row in History also says where that day's last session ended when it isn't that BPM (added 2027-01-01, so an old baseline can be found again). Stats keeps the most-played BPM alone. Recency uses session start, including after replay.
 - Naming with New while the unnamed click sounds carries the open session. Choosing an existing name directly switches targets. A practice with no history keeps the current controls.
 - Keep editing online. The click works during a save. Long lists, forms and expanded history may scroll. The beat number and spacing leave room for the row on smaller screens.
 
@@ -106,4 +106,6 @@ The regressions reproduced before the fixes. Tests cover tied sessions in either
 - Round trips and lost answers, `freePracticesApi.ts`. A name saved with its answer lost, then corrected and saved again, met its own id and failed on every press. The row now takes the corrected name.
 - Ignored errors, `PracticePicker.tsx`. A refused, signed-out or dropped edit all read "Try again". It now says which, through `failureCopy`.
 
-**Left open.** With a name chosen, a 390 x 664 browser window and a 1440 x 900 laptop scroll by some lines, with Play and the BPM in the window first. History lists the BPM most of each day was played at, not where a session ended, though both are stored. Naming works on a click that is playing: after Pause the minutes are already logged without a name.
+**Left open.** With a name chosen, a 390 x 664 browser window and a 1440 x 900 laptop scroll by some lines, with Play and the BPM in the window first. Naming works on a click that is playing: after Pause the minutes are already logged without a name.
+
+**Added: where a day ended.** An edge found by stepping up and dropping back can be the shorter part of its day, so its row showed another BPM and the settled one was nowhere. `dayEndings` (`freePractices.ts`) gives each day's last session's last sounding click when it differs from the day's working BPM or from the meter most of the day was in. It reads only the stored ending, and says nothing when that session has none. Once a session can hold a backing (Unit 25), a last session played to one must be left out here as "Last time" leaves it out.

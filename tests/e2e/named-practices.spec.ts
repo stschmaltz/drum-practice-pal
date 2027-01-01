@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { test, expect } from './auth';
 import {
   bpm,
@@ -165,5 +166,51 @@ test('the first Pause of a new name moves no control, and a name that fits on tw
   await page.waitForTimeout(2000);
   await stopClick(page);
   await expect(page.getByText(/^Last time:/)).toBeVisible();
+  expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(before, FREE_CONTROLS));
+});
+
+test('History says where a day ended, on one line of a phone, and closing it puts every control back', async ({
+  page,
+  user,
+}) => {
+  const admin = createAdminClient();
+  const practice = await admin
+    .from('free_practices')
+    .insert({ user_id: user.id, name: 'One-pedal baseline' })
+    .select('id')
+    .single();
+  if (practice.error) throw practice.error;
+  // Two weeks ago: most of it on the way up at 85, settled at 105.
+  const at = (daysAgo: number, bpm: number, ending: number | null) => ({
+    user_id: user.id,
+    practice_id: practice.data.id,
+    started_at: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+    duration_seconds: 720,
+    bpm,
+    beats_per_bar: 4,
+    beat_unit: 4,
+    last_click_bpm: ending,
+    last_click_beats_per_bar: ending && 4,
+    last_click_beat_unit: ending && 4,
+  });
+  const added = await admin
+    .from('free_sessions')
+    .insert([at(14, 85, 105), at(3, 110, 110), at(2, 112, null)]);
+  if (added.error) throw added.error;
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openFreePractice(page, user);
+  await expect(page.getByText(/^Last time:/)).toBeVisible();
+  const before = await placedParts(page);
+  await page.getByRole('button', { name: 'History' }).click();
+  const rows = page.getByRole('listitem').filter({ hasText: '12 min' });
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText('12 min · 112 BPM');
+  await expect(rows.filter({ hasText: 'ended at' })).toHaveCount(1);
+  await expect(rows.nth(2)).toContainText('12 min · 85 BPM · ended at 105 BPM');
+  const heights = await rows.evaluateAll((items) => items.map((li) => li.clientHeight));
+  expect(new Set(heights).size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.getByRole('button', { name: 'History' }).click();
   expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(before, FREE_CONTROLS));
 });

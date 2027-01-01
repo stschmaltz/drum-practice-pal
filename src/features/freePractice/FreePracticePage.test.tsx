@@ -2726,7 +2726,7 @@ describe('Working on', () => {
     );
     expect(bpm()).toHaveTextContent('140');
     await user.click(step('History'));
-    expect(screen.getByText(/9 min · 100 BPM/)).toBeVisible();
+    expect(screen.getByText('9 min · 100 BPM · ended at 130 BPM')).toBeVisible();
   });
   it('switches named sessions without stopping, never remembers an unplayed dial', async () => {
     const a = freeRow({
