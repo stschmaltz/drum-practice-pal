@@ -7,12 +7,15 @@ import { useAuth, useSignedInUser } from '@/lib/auth';
 import { isOnline } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
 import { sessionMinPlaySeconds } from './debugPractice';
+import { freeSessionFromRecord } from './freeSessions';
 import { startKeepaliveSend } from './keepaliveSends';
 import { logSessionOnExit } from './sessionsApi';
 import {
   countRepeat,
   observe,
+  playedMsAt,
   proveSounding,
+  recordOnExit,
   type TrackedRecord,
   type TrackerState,
 } from './sessionTracker';
@@ -111,6 +114,7 @@ export function usePracticeTracker(
   const { mutateAsync: logSession } = useLogSession();
 
   const tracker = useRef<TrackerState>(null);
+  const closedMs = useRef(0);
   const [lastLogged, setLastLogged] = useState<TrackedRecord | null>(null);
   const [unsaved, setUnsaved] = useState<TrackedRecord[]>([]);
   // Sent through the mutation and not answered yet: offline, these are waiting for the connection.
@@ -267,6 +271,12 @@ export function usePracticeTracker(
         { ...feed, now, target: leaving ? null : feed.target },
         { newId: randomUuid, minPlaySeconds: sessionMinPlaySeconds() },
       );
+      // A timer includes short sessions that were discarded and fractional
+      // seconds that were rounded for storage. Naming in place keeps the id.
+      const previous = tracker.current;
+      if (previous && previous.id !== step.state?.id) {
+        closedMs.current += playedMsAt(previous, now);
+      }
       tracker.current = step.state;
       // What is really open, also as the page is left: a page that comes back from the
       // back/forward cache carries its sitting on, though its session ended.
@@ -418,7 +428,23 @@ export function usePracticeTracker(
     [],
   );
 
+  /** Elapsed practice since mount, including every target, under the same sound and idle gates. */
+  const eligibleMs = useCallback(() => {
+    const session = tracker.current;
+    return closedMs.current + (session ? playedMsAt(session, trackerNow()) : 0);
+  }, [trackerNow]);
+
+  /** Recall on a step change needn't wait for the departing practice's write. */
+  const endingFreeSession = useCallback(() => {
+    const session = tracker.current;
+    if (session?.target.kind !== 'free') return null;
+    const record = recordOnExit(session, trackerNow(), sessionMinPlaySeconds());
+    return record?.kind === 'free' ? freeSessionFromRecord(record) : null;
+  }, [trackerNow]);
+
   return {
+    eligibleMs,
+    endingFreeSession,
     lastLogged,
     unsaved,
     waiting,

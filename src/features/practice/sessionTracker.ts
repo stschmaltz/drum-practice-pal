@@ -443,6 +443,15 @@ function recordIfLongEnough(session: OpenSession, minPlayMs: number): TrackedRec
   return session.playedMs >= minPlayMs ? recordOf(session) : null;
 }
 
+/** What leaving this target now would log. A routine may read it before the save starts. */
+export function recordOnExit(
+  session: OpenSession,
+  now: number,
+  minPlaySeconds = SESSION_MIN_PLAY_SECONDS,
+): TrackedRecord | null {
+  return recordIfLongEnough(withStretchBanked(session, now), minPlaySeconds * 1000);
+}
+
 /** A session opens the moment what is practised sounds; with nothing practised, or before that moment, there is none. */
 function sessionOpenedBy(input: TrackerInput, newId: () => string): TrackerState {
   if (input.target === null || input.phase !== 'sounding') return null;
@@ -527,7 +536,7 @@ export function observe(
   if (state && !sameTarget(state.target, input.target)) {
     // Left the loop or the source. Only its own speeds count, never the input's:
     // "Play loop" on another loop sets that loop's saved speed in the same step.
-    const ended = recordIfLongEnough(withStretchBanked(state, input.now), minPlayMs);
+    const ended = recordOnExit(state, input.now, minPlaySeconds);
     return { state: sessionOpenedBy(input, newId), ended };
   }
   if (!state) return { state: sessionOpenedBy(input, newId), ended: null };

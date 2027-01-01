@@ -1792,15 +1792,18 @@ describe('free practice (Unit 23)', () => {
         click: now,
         silent = false,
         groove,
+        practiceId,
       }: {
         click: Click;
         silent?: boolean;
         groove?: string;
+        practiceId?: string;
       }) =>
         usePracticeTracker(player, usePlayerSnapshot(player), null, null, {
           click: now,
           groove,
           silent,
+          practiceId,
           countsUntil,
         }),
       {
@@ -1809,6 +1812,7 @@ describe('free practice (Unit 23)', () => {
           click: Click;
           groove?: string;
           silent?: boolean;
+          practiceId?: string;
         },
         reactStrictMode: strict,
       },
@@ -1829,6 +1833,120 @@ describe('free practice (Unit 23)', () => {
       });
     return { engine, player, queryClient, hook, seconds, asleep, play, pause };
   }
+
+  describe('eligible time for a routine', () => {
+    it('previews only a qualifying free session without splitting it or saving the preview', async () => {
+      const view = renderFree();
+      const { endingFreeSession, eligibleMs } = view.hook.result.current;
+      expect(endingFreeSession()).toBeNull();
+      view.hook.rerender({ click: click(100), practiceId: 'doubles' });
+      view.play();
+      view.seconds(29.875);
+      expect(endingFreeSession()).toBeNull();
+      view.hook.rerender({ click: click(136, 3, 4), practiceId: 'doubles' });
+      view.seconds(0.125);
+      const preview = endingFreeSession();
+      expect(preview).toMatchObject({
+        practice_id: 'doubles',
+        duration_seconds: 30,
+        bpm: 100,
+        last_click_bpm: 136,
+        last_click_beats_per_bar: 3,
+      });
+      expect(view.hook.result.current.endingFreeSession).toBe(endingFreeSession);
+      await settle();
+      expect(freeLogged()).toHaveLength(0);
+      view.seconds(5);
+      view.hook.rerender({ click: click(90), practiceId: 'singles' });
+      expect(endingFreeSession()).toBeNull();
+      view.seconds(1);
+      expect(eligibleMs()).toBe(36000);
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({
+        id: preview!.id,
+        duration_seconds: 35,
+        practice_id: 'doubles',
+        last_click_bpm: 136,
+      });
+    });
+
+    it('ignores tab sessions when previewing the free practice that could be saved', () => {
+      const view = renderTracker();
+      view.playOn(40);
+      expect(view.tracker().endingFreeSession()).toBeNull();
+    });
+
+    it('keeps exact milliseconds across short pauses, a muted minute and a logged stop without writing at a timer boundary', async () => {
+      const view = renderFree(click(120), { strict: true });
+      const elapsed = view.hook.result.current.eligibleMs;
+      expect(elapsed()).toBe(0);
+      view.play();
+      view.seconds(3.125);
+      view.pause();
+      view.seconds(60);
+      expect(elapsed()).toBe(3125);
+      view.play();
+      view.seconds(295.875);
+      view.hook.rerender({ click: click(120), silent: true });
+      view.seconds(60);
+      expect(elapsed()).toBe(299000);
+      view.hook.rerender({ click: click(130) });
+      view.seconds(1);
+      expect(elapsed()).toBe(300000);
+      await settle();
+      expect(freeLogged()).toHaveLength(0);
+      view.seconds(2.625);
+      view.pause();
+      await waitFor(() => expect(freeLogged()).toHaveLength(1));
+      expect(freeLogged()[0]).toMatchObject({ duration_seconds: 303, bpm: 120 });
+      expect(view.hook.result.current.eligibleMs).toBe(elapsed);
+      expect(elapsed()).toBe(302625);
+      view.play();
+      view.seconds(1);
+      expect(elapsed()).toBe(303625);
+    });
+
+    it('includes discarded intervals across a target change and excludes hidden tab time', async () => {
+      const view = renderTracker();
+      const elapsed = view.tracker().eligibleMs;
+      view.playOn(4.25);
+      view.hook.rerender({ loopId: 'loop-b' });
+      view.seconds(3);
+      setVisibility('hidden');
+      view.seconds(80);
+      expect(elapsed()).toBe(7250);
+      setVisibility('visible');
+      view.seconds(2);
+      view.pause();
+      expect(elapsed()).toBe(9250);
+      await settle();
+      expect(logged()).toHaveLength(0);
+      expect(keptAlive()).toHaveLength(0);
+    });
+
+    it('uses the same proof and idle cutoffs even while the click runs in the background', () => {
+      const view = renderFree(click(100), { countsUntil: () => T0 + 20000 });
+      const elapsed = view.hook.result.current.eligibleMs;
+      act(() => {
+        view.player.setCountInBars(1);
+        view.player.play();
+      });
+      expect(view.player.getSnapshot().status).toBe('countingIn');
+      view.seconds(2);
+      act(() => view.engine.fire('stateChanged', { playing: true }));
+      view.asleep(1);
+      expect(elapsed()).toBe(0);
+      view.seconds(3);
+      expect(elapsed()).toBe(4000);
+      setVisibility('hidden');
+      view.asleep(10);
+      expect(elapsed()).toBe(4000);
+      view.seconds(7);
+      expect(elapsed()).toBe(8000);
+      view.pause();
+      expect(elapsed()).toBe(8000);
+    });
+  });
 
   it('switches backing at the same BPM and counts only audible parts of the mix', async () => {
     const view = renderFree();

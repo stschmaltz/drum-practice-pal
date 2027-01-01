@@ -14,6 +14,7 @@ import {
   trackerPhase,
   loopTarget,
   recordingPhase,
+  recordOnExit,
   recordTarget,
   sameTarget,
   targetKey,
@@ -88,6 +89,21 @@ const playing = (bpm = 120) =>
 describe('SESSION_MIN_PLAY_SECONDS', () => {
   it('is the 30 seconds of the plan', () => {
     expect(SESSION_MIN_PLAY_SECONDS).toBe(30);
+  });
+});
+
+describe('reading the session a routine would leave', () => {
+  it('applies the proof cutoff and minimum before rounding without banking the preview', () => {
+    const t = tracking({ minPlaySeconds: 4 });
+    t.at(0, { ...playing(110), target: freeTarget('doubles') });
+    t.sounds(0, 3.9);
+    const open = t.state()!;
+    expect(recordOnExit(open, T0 + 20 * SECOND, 4)).toBeNull();
+    expect(recordOnExit(open, T0 + 4 * SECOND)).toBeNull();
+    const preview = recordOnExit(open, T0 + 4 * SECOND, 4);
+    expect(preview).toMatchObject({ durationSeconds: 4, lastClick: click(110) });
+    expect(open.playedMs).toBe(0);
+    expect(t.at(4, { target: null })).toEqual(preview);
   });
 });
 
