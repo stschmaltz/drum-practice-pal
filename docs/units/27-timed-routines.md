@@ -41,3 +41,19 @@ The clock and cue put the drummer's plan beside the beat. A phrase can finish af
 - If an unavailable practice came back while the drummer was deciding what to do, a click step claimed it needed a backing. Retry now prepares the original step when its target becomes available again. It waits for the drummer to press Play.
 
 Both cases failed before the fixes. All nine timed-routine browser checks passed. The physical check of the visual end cue remains open.
+
+## QA
+
+Ran Chromium on 390x844, 820x1180 and 1440x900 with separate throwaway local accounts. See [draft, playback and issue screenshots](27-shots/).
+
+1. **Timing and navigation.** Tested a five-minute Double strokes click at 125 BPM followed by ten minutes of straight rock. Pass at each project size. Pause held 0:01 for two seconds. Play continued 10 seconds beyond Time up. Only the 299-second row from Pause was saved. The resumed stretch stayed under 30 seconds. Next landed paused at 10:00. A burst of 12 Next presses across four steps with a delayed sessions read landed on the final funk groove at 96 BPM, paused. No session was saved.
+2. **Draft and recall.** Pass. Without a song, link, loop or name, a blank draft allowed ordinary practice. Offline, two copies of the click kept distinct instructions when moved and removed. A long string of markup stayed literal and wrapped. The name's played 125 BPM took precedence on return while the draft still suggested 120. Reload cleared the draft.
+3. **Accounting.** Pass. Each device saved 37 seconds for manual play and 37 for the matching routine with a short pause and a full muted minute. A hidden silent click left five minutes on the timer and no row. A hidden sounding click stopped at a shortened 4.5-second idle limit and saved four or five seconds. The longer overrun comparison is in Test above.
+
+**Major issue.** At 320x568 or 375x553, start a five-minute click with a long practice name and three or more lines of instructions. Duplicate it before starting so Next wraps. Go offline. The banner pushes the center of Play under the fixed navigation. A viewport-only test misses the overlap. Starting offline already scrolled the heading into place. Ordinary portrait and 844x390 landscape were clear.
+
+### Does it do its job?
+
+From Free practice a fresh timed click takes five taps through Routines, Add current, 5 min, Start and Play. The next prepared sound takes Next and Play. The ordinary click still takes one. The cue, tempo source and next sound make the block deliberate without needing a separate timer. Silence and skipped steps gave no credit. Playback alone says nothing about even strokes.
+
+**Human check for Shane.** Play a warm-up with sticks in hand. Is the quiet visual cue enough to notice the end while finishing a phrase?
