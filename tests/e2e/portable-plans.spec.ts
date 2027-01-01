@@ -1,0 +1,306 @@
+﻿import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
+import { createAdminClient } from '../../scripts/supabase-admin.ts';
+import { createE2eUser, deleteE2eUser, expect, signIn, test, type E2eUser } from './auth';
+import { bpm, openFreePractice } from './freePracticePage';
+import { playButton, uploadFixture } from './playerPage';
+import {
+  addLoops,
+  freeSessionsOf,
+  loopsOf,
+  navLink,
+  sessionCount,
+  sessionsOf,
+  shortSessions,
+  songSessionsOf,
+} from './practicePage';
+
+const admin = createAdminClient();
+const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+const saved = (page: Page) => page.getByRole('region', { name: 'Saved routines' });
+const step = (page: Page) => page.getByRole('region', { name: 'Current step' });
+const click = { kind: 'click', label: 'Even hands', minutes: 5, beatsPerBar: 4, beatUnit: 4 };
+const firstCue = 'Solo, use track 11. If both are solid, run both from memory.';
+const meters = {
+  version: 1,
+  routines: [
+    {
+      name: 'Two meters',
+      steps: [
+        { ...click, beatsPerBar: 6, beatUnit: 8, suggestedBpm: 90, cue: firstCue },
+        { ...click, suggestedBpm: 90, cue: 'Compare the pulses.' },
+      ],
+    },
+  ],
+};
+
+async function choosePlan(page: Page, plan: unknown) {
+  await page.getByLabel('Import', { exact: true }).setInputFiles({
+    name: 'coach.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(typeof plan === 'string' ? plan : JSON.stringify(plan)),
+  });
+}
+
+async function routineNames(user: E2eUser) {
+  const { data, error } = await admin
+    .from('routines')
+    .select('name,revision')
+    .eq('user_id', user.id)
+    .order('name');
+  if (error) throw error;
+  return data;
+}
+
+test('a preview can be cancelled and both fresh clicks retain their own meter when reopened', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await press(page, 'Routines');
+  await choosePlan(page, meters);
+  await expect(page.getByText(firstCue, { exact: true })).toBeVisible();
+  await press(page, 'Cancel');
+  await expect(page.getByText(firstCue, { exact: true })).toHaveCount(0);
+  expect(await routineNames(user)).toEqual([]);
+
+  await choosePlan(page, meters);
+  await press(page, 'Save selected');
+  await press(page, 'Done');
+  await page.reload();
+  await press(page, 'Routines');
+  await saved(page).getByRole('button', { name: 'Two meters' }).click();
+  await expect(step(page)).toContainText('6/8');
+  await expect(step(page)).toContainText(firstCue);
+  await expect(bpm(page)).toHaveText('90');
+  await press(page, 'Next');
+  await expect(step(page)).toContainText('4/4');
+  await expect(bpm(page)).toHaveText('90');
+  await expect(step(page)).toContainText('Compare the pulses.');
+  await press(page, 'End');
+  expect(await freeSessionsOf(user)).toEqual([]);
+});
+
+test('one match binds repeated loops and a lost second response retries only the unfinished write', async ({
+  page,
+  user,
+}) => {
+  test.setTimeout(90_000);
+  await shortSessions(page, 2);
+  await signIn(page, user);
+  await uploadFixture(page, 'multi-track', 'Multi Track');
+  await addLoops(user, [
+    { name: 'Intro', firstBar: 1, lastBar: 2 },
+    { name: 'Bridge', firstBar: 5, lastBar: 6 },
+  ]);
+  const bridge = (await loopsOf(user)).find((row) => row.name === 'Bridge')!;
+  await navLink(page, 'Free practice').click();
+  await press(page, 'Routines');
+  const loop = {
+    kind: 'loop',
+    label: 'Pick a transition',
+    minutes: 5,
+    startBar: 5,
+    endBar: 6,
+    targetKey: 'bridge',
+  };
+  const plans = {
+    version: 1,
+    routines: [
+      { name: 'First pass', steps: [{ ...loop, cue: 'Go slowly.' }] },
+      {
+        name: 'Retest',
+        steps: [{ ...loop, label: 'Same change', cue: 'Listen for the downbeat.' }],
+      },
+      { name: 'Optional', steps: [click] },
+    ],
+  };
+  const writes: unknown[] = [];
+  await page.route('**/rest/v1/rpc/save_routine*', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    writes.push(route.request().postDataJSON());
+    if (writes.length !== 2) return route.continue();
+    // The second write committed. Only its acknowledgement failed to arrive.
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await route.abort('failed');
+  });
+  await choosePlan(page, plans);
+  await page.getByRole('checkbox', { name: /Optional/ }).uncheck();
+  await press(page, 'Match bridge');
+  await page
+    .getByRole('region', { name: 'Choose a song' })
+    .getByRole('button', { name: /^Multi Track/ })
+    .click();
+  const choices = page.getByRole('region', { name: 'Choose a source' });
+  await expect(choices.getByRole('button', { name: /Intro.*Bars 1 to 2/ })).toBeVisible();
+  await expect(choices.getByRole('button', { name: /Whole tab|First listen/ })).toHaveCount(0);
+  await choices.getByRole('button', { name: /Bridge.*Bars 5 to 6/ }).click();
+  await expect(choices).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await press(page, 'Save selected');
+  await expect(page.getByRole('button', { name: 'Retry remaining' })).toBeEnabled();
+  expect(writes).toHaveLength(2);
+  await page.reload();
+  await press(page, 'Routines');
+  await expect(page.getByText(/First pass.*Saved/)).toBeVisible();
+  await expect(page.getByText(/Retest.*Unconfirmed/)).toBeVisible();
+  await press(page, 'Retry remaining');
+  await press(page, 'Done');
+  expect(writes).toHaveLength(3);
+  expect(writes[1]).toEqual(writes[2]);
+  expect(await routineNames(user)).toEqual([
+    { name: 'First pass', revision: 1 },
+    { name: 'Retest', revision: 1 },
+  ]);
+  const { data, error } = await admin
+    .from('routine_steps')
+    .select('loop_id,cue')
+    .eq('user_id', user.id)
+    .order('cue');
+  if (error) throw error;
+  expect(data).toEqual([
+    { loop_id: bridge.id, cue: 'Go slowly.' },
+    { loop_id: bridge.id, cue: 'Listen for the downbeat.' },
+  ]);
+  await choosePlan(page, plans);
+  await expect(page.getByText(/already|same name|conflict/i).first()).toBeVisible();
+  await press(page, 'Cancel');
+  expect(writes).toHaveLength(3);
+  await saved(page).getByRole('button', { name: 'Retest' }).click();
+  await expect(step(page)).toContainText('Listen for the downbeat.');
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await expect(playButton(page)).toHaveText('Play');
+  expect(await sessionsOf(user)).toEqual([]);
+  expect(await songSessionsOf(user)).toEqual([]);
+  expect(await freeSessionsOf(user)).toEqual([]);
+  await playButton(page).click();
+  await expect(step(page).getByRole('timer')).toHaveText(/4:5[0-6]/, { timeout: 10_000 });
+  await press(page, 'End');
+  await sessionCount(user).toBe(1);
+  expect((await sessionsOf(user))[0]?.loop_id).toBe(bridge.id);
+});
+
+test('a bad step refuses the whole file before any save and leaves a fresh pick available', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await press(page, 'Routines');
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/rpc/save_routine') && req.method() === 'POST') writes.push(req.url());
+  });
+  await choosePlan(page, {
+    version: 1,
+    routines: [
+      ...meters.routines,
+      { name: 'Bad', steps: [click, { ...click, kind: 'invalid-private-value' }] },
+    ],
+  });
+  await expect(page.getByRole('alert')).toContainText(/Routine 2, step 2/);
+  await expect(page.getByText('invalid-private-value')).toHaveCount(0);
+  await choosePlan(page, await readFile('tests/fixtures/plans/unsupported-version.json', 'utf8'));
+  await expect(page.getByRole('alert')).toContainText('version 1');
+  await choosePlan(page, await readFile('tests/fixtures/plans/conflicting-key.json', 'utf8'));
+  await expect(page.getByRole('alert')).toContainText(/Routine 1, step 2.*conflicting/);
+  await choosePlan(page, {
+    version: 1,
+    routines: [{ name: 'Invalid length', steps: [{ ...click, minutes: 181 }] }],
+  });
+  await expect(page.getByRole('alert')).toContainText(/Routine 1, step 1.*180/);
+  await choosePlan(page, '{');
+  await expect(page.getByRole('alert')).toContainText(/JSON/);
+  await choosePlan(page, ' '.repeat(512 * 1024) + '{}');
+  await expect(page.getByRole('alert')).toContainText(/512/);
+  const literal = '<strong>Solo</strong>, use track 11.';
+  await choosePlan(page, {
+    version: 1,
+    routines: [{ name: 'Recovered', steps: [{ ...click, cue: literal }] }],
+  });
+  await expect(page.getByText(literal, { exact: true })).toBeVisible();
+  await press(page, 'Cancel');
+  expect(writes).toEqual([]);
+  expect(await routineNames(user)).toEqual([]);
+});
+
+test('export the hour and short session offline, preview in a new account and leave missing materials open', async ({
+  page,
+  context,
+  browser,
+  user,
+}) => {
+  test.setTimeout(90000);
+  await openFreePractice(page, user);
+  await press(page, 'New');
+  await press(page, 'Double strokes');
+  await expect(page.getByRole('button', { name: 'Double strokes', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await press(page, 'Routines');
+  await choosePlan(page, await readFile('tests/fixtures/plans/coaching-plan.json', 'utf8'));
+  await press(page, 'Match doubles');
+  await page
+    .getByRole('region', { name: 'Match practice' })
+    .getByRole('button', { name: 'Double strokes' })
+    .click();
+  await press(page, 'Save selected');
+  await press(page, 'Done');
+  await expect(saved(page)).toContainText('60 min');
+  await expect(saved(page)).toContainText('20 min');
+
+  await context.setOffline(true);
+  let json: string;
+  try {
+    await expect(page.getByTestId('app-banner')).toContainText("You're offline");
+    await press(page, 'Export');
+    await page.getByRole('checkbox', { name: /Find the groove/ }).check();
+    await page.getByRole('checkbox', { name: /Short session/ }).check();
+    const download = page.waitForEvent('download');
+    await press(page, 'Download JSON');
+    json = await readFile(await (await download).path(), 'utf8');
+    expect(json).not.toContain(user.id);
+    expect(json).not.toMatch(
+      /[0-9a-f]{8}-[0-9a-f]{4}-|https?:|suggestedBpm|capturedBpm|practiceId|writeId/,
+    );
+    const exported = JSON.parse(json);
+    expect(exported).toMatchObject({
+      version: 1,
+      routines: [{ name: 'Find the groove' }, { name: 'Short session' }],
+    });
+    const sharedPractice = exported.routines[0].steps[0].targetKey;
+    expect(sharedPractice).toEqual(expect.any(String));
+    expect(exported.routines[1].steps[0].targetKey).toBe(sharedPractice);
+    await press(page, 'Cancel');
+    await choosePlan(page, json);
+    await expect(page.getByRole('checkbox', { name: /Find the groove/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save selected' })).toBeDisabled();
+    await press(page, 'Cancel');
+  } finally {
+    await context.setOffline(false);
+  }
+  const second = await createE2eUser('coach-copy');
+  try {
+    const otherContext = await browser.newContext();
+    try {
+      const other = await otherContext.newPage();
+      await openFreePractice(other, second);
+      await press(other, 'Routines');
+      await choosePlan(other, json);
+      await press(other, 'Save selected');
+      await press(other, 'Done');
+      await saved(other).getByRole('button', { name: 'Short session' }).click();
+      await expect(step(other)).toContainText('Even doubles');
+      await expect(step(other).getByRole('button', { name: 'Skip' })).toBeEnabled();
+      await expect(
+        other.getByRole('button', { name: 'Play', disabled: false, exact: true }),
+      ).toHaveCount(0);
+      expect(await freeSessionsOf(second)).toEqual([]);
+    } finally {
+      await otherContext.close();
+    }
+  } finally {
+    await deleteE2eUser(second);
+  }
+});
