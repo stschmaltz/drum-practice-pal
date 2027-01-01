@@ -730,7 +730,7 @@ test('saving a draft whose practice was deleted elsewhere says to remove that st
   await page.reload();
   await page.getByRole('button', { name: 'Doubles', exact: true }).click();
   await savePair(page, 'Hands');
-  await savedButton(page, 'Edit').click();
+  await chooseAction(page, 'Edit');
   await cues(page).first().fill('Softer');
   const gone = await admin.from('free_practices').delete().eq('user_id', user.id).select('id');
   if (gone.error) throw gone.error;
