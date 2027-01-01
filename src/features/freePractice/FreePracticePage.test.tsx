@@ -17,7 +17,15 @@ import {
   type QueryCall,
 } from '@/test/fakeSupabase';
 import { FakePlayerEngine } from '@/test/fakePlayerEngine';
-import { renderRoutes, settle, testQueryClient, signedInAs, wrapperFor } from '@/test/render';
+import {
+  historyBack,
+  historyForward,
+  renderRoutes,
+  settle,
+  testQueryClient,
+  signedInAs,
+  wrapperFor,
+} from '@/test/render';
 import { clickSectionOf, clickSections, type FreeMeter } from './clickScore';
 import { GROOVES } from './grooves/catalogue';
 import { grooveRange } from './backing';
@@ -2819,6 +2827,34 @@ describe('switching backing without replacing the player', () => {
     });
     expect(engine.play).toHaveBeenCalledTimes(1);
     expect(engine.loadScore).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a review link once, so going back to the page picks up the latest practice', async () => {
+    const now = Date.now();
+    serve({
+      practices: [practice, { id: 'two', name: 'Flams' }],
+      free: [
+        freeRow({ practice_id: 'one', bpm: 90, started_at: new Date(now - 60_000).toISOString() }),
+        freeRow({
+          id: 'newer',
+          practice_id: 'two',
+          bpm: 105,
+          started_at: new Date(now).toISOString(),
+        }),
+      ],
+    });
+    renderRoutes(
+      <>
+        <Route path="/practice" element={<FreePracticePage />} />
+        <Route path="/" element={<p>Elsewhere</p>} />
+      </>,
+      { before: ['/'], path: { pathname: '/practice', state: { reviewPractice: 'one' } } },
+    );
+    await waitFor(() => expect(bpm()).toHaveTextContent('90'));
+    historyBack();
+    await screen.findByText('Elsewhere');
+    historyForward();
+    await waitFor(() => expect(bpm()).toHaveTextContent('105'));
   });
 
   it('preserves a current click when returning from a band before the session ends', async () => {

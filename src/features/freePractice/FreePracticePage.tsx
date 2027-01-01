@@ -1,5 +1,5 @@
-import { useLocation } from 'react-router';
-import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { useEffect, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { LoadingLine } from '@/components/StatusMessages';
 import { warningNoteClass } from '@/components/styles';
@@ -44,6 +44,12 @@ function AccountPractice() {
       ? state.reviewPractice
       : undefined,
   );
+  // The browser keeps navigation state through a reload and Back. Left there, the
+  // reviewed exercise would be chosen again over the one practised since.
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (reviewPractice) void navigate('.', { replace: true, state: null });
+  }, [reviewPractice, navigate]);
   // Settings are waited for only before the player first opens. Opened offline on the
   // defaults, the settings read that starts on reconnect (pending, now fetching) must
   // not take the click off the page (checklist: a wait that comes back after the start).

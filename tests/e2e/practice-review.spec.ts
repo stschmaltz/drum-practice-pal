@@ -93,5 +93,11 @@ test('review opens an earlier named practice without starting a session', async 
     'aria-pressed',
     'true',
   );
+  // The link is used once. A reload opens on the latest session, which has no name.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Just practising' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await freeSessionCount(user).toBe(2);
 });

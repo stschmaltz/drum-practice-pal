@@ -68,3 +68,8 @@ No issues found. Shane's human check for Bet 16 is to use the review to choose o
 - Stable keys keep target links focused across time and tempo updates. Link names include the alias and details to distinguish identical titles, sources and meters. Keys stay out of the summary.
 - **Async windows and inputs.** A sync or edit that changes preview text invalidates pending feedback even if the original text comes back. It keeps the field and button mounted. A late denial still announces failure for the current request, but moving focus cancels automatic selection. The system clipboard write itself can finish after navigation.
 - **Verify.** Focus a link during replay. Check its details in the screen reader links list. Copy by keyboard, toggle offline, then reconnect with the textarea focused. Deny a copy after tabbing away. Check tomorrow's entries are absent until midnight and compare the saved-duration note in the screen and clipboard.
+
+## Review after #79
+
+- A review link chose its exercise again on every reload and on Back, over whatever had been practised since, because the browser keeps navigation state. `FreePracticePage.tsx` now clears it once read. Covered by `FreePracticePage.test.tsx` ("uses a review link once…") and the reload at the end of `practice-review.spec.ts`.
+- Totals, sources, per-setup times and first and last speeds were worked out again with separate arithmetic over 1,500 generated reviews in five time zones (midnight, 1 January, clock changes, ties, deleted loops and practices). All agreed.
