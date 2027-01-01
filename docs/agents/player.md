@@ -20,11 +20,12 @@
 ## Sound
 
 - **Tracks:** drums sit above the file's level (`DRUM_TRACK_GAIN`), and cymbals have a channel of their own (`CYMBAL_GAIN`) because they are far quieter than the snare in the kit. Both are tuned by ear. Channel volumes are forgotten with each new MIDI, and alphaTab resets them just after `playerReady`, so they are sent again after both.
+- **Two or more percussion tracks** (a third of real exports) share one channel in alphaTab, so `splitPercussion` gives each its own, with its own cymbals. They are muted by volume in `applyTrackVolumes`, never by alphaTab's mute, which reaches a whole channel. Mute drums mutes the kit's track alone. Test a change to the drums with `percussion-first.gp` as well as a song with one drum track.
 - Mute drums and Drums only exclude each other: turning one on turns the other off. Mute all lies over them and the mixer without changing any. Send a mute only through `applyTrackMute`. Song volume is every channel but the metronome's, never `api.masterVolume`.
 - **Metronome:** alphaTab's own is one fixed note, so the app writes its own notes into the MIDI on a free channel (`writeMetronome`). Changing its sound rebuilds the MIDI and carries on playing, hiding that stop from the service. A new sound is an enum value, a key and a label.
 - **Count-in:** `countIn.ts` is the timing, `countInRunner.ts` plays it on its own AudioContext clock. Timers only wake it; never time audio off `setTimeout`. `PLAY_START_LEAD_SECONDS` is tuned by ear.
 - A pause or stop must win over events already on their way from alphaTab's worker. Every `engine.play()` goes through `startEngine()`, and code that starts playback from an engine event checks `haltRequested`.
-- Two soundfonts load in order: Sonivox, then MuseScore's drum kit over it (`npm run drum-kit` rebuilds that). After an alphaTab upgrade run `alphaTabEngine.metronome.test.ts` and `alphaTabEngine.cymbals.test.ts`, which render real audio.
+- Two soundfonts load in order: Sonivox, then MuseScore's drum kit over it (`npm run drum-kit` rebuilds that). After an alphaTab upgrade run `alphaTabEngine.metronome.test.ts`, `alphaTabEngine.cymbals.test.ts` and `alphaTabEngine.percussion.test.ts`, which render real audio.
 
 ## The score on screen
 

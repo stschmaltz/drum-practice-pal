@@ -31,6 +31,7 @@ interface StubApi {
 
 const DRUM_CHANNEL = 9;
 const CRASH = 57;
+const TAMBOURINE = 54;
 
 const stub = vi.hoisted(() => {
   const drumChannel = 9;
@@ -80,6 +81,8 @@ vi.mock('@coderline/alphatab', () => {
   }
   class NoteOnEvent extends MidiEvent {}
   class NoteOffEvent extends MidiEvent {}
+  class ProgramChangeEvent extends MidiEvent {}
+  class ControlChangeEvent extends MidiEvent {}
   class AlphaTabMetronomeEvent {}
   const api = class AlphaTabApi {
     boundsLookup = null;
@@ -155,8 +158,8 @@ vi.mock('@coderline/alphatab', () => {
       AlphaTabMetronomeEvent,
       NoteOnEvent,
       NoteOffEvent,
-      ProgramChangeEvent: MidiEvent,
-      ControlChangeEvent: MidiEvent,
+      ProgramChangeEvent,
+      ControlChangeEvent,
       ControllerType: { BankSelectCoarse: 0, BankSelectFine: 32 },
     },
   };
@@ -171,7 +174,11 @@ const METRONOME_VOLUME = 0.8;
 const METRONOME_GAIN = metronomeChannelGain(METRONOME_VOLUME);
 const BAND_CHANNELS = [0, 1, 2, 3];
 
-/** A MIDI as alphaTab hands it over: the three tracks' channels in use, and a crash to lift. */
+/**
+ * A MIDI as alphaTab hands it over: the band's channels in use, the kit with a
+ * crash to lift, and the second percussion track's notes beside it. Each drum
+ * note carries its track, as alphaTab's do.
+ */
 function midiFile() {
   const { NoteOnEvent } = alphaTab.midi as unknown as {
     NoteOnEvent: new (
@@ -184,8 +191,11 @@ function midiFile() {
   };
   const events: unknown[] = [
     ...BAND_CHANNELS.map((channel) => new NoteOnEvent(0, 0, channel, 40, 100)),
-    new NoteOnEvent(0, 0, DRUM_CHANNEL, 38, 100),
-    new NoteOnEvent(0, 0, DRUM_CHANNEL, CRASH, 100),
+    new NoteOnEvent(DRUMS.index, 0, DRUM_CHANNEL, 38, 100),
+    new NoteOnEvent(DRUMS.index, 0, DRUM_CHANNEL, CRASH, 100),
+    ...(stub.withPercussion || stub.percussionFirst
+      ? [new NoteOnEvent(stub.percussion.index, 0, DRUM_CHANNEL, TAMBOURINE, 100)]
+      : []),
   ];
   const track = { events, addEvent: (event: unknown) => events.push(event) };
   return { tracks: [track] };
@@ -295,36 +305,67 @@ describe('the song volume in the engine', () => {
     expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
   });
 
-  it('keeps the drum boost when another track shares the drum channel', async () => {
-    // Copilot, PR 47: a channel has one volume, so the second percussion track's own
-    // level (1, nothing asked of it) must not be written over the drum track's boost.
-    const { engine, cymbalChannel, volumeOf } = await setup({ withPercussion: true });
-    expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN);
+  describe.each([
+    ['after', { withPercussion: true }],
+    ['before', { percussionFirst: true }],
+  ])('with a tambourine %s the kit', (_, order) => {
+    /** The levels the kit, its cymbals and the tambourine sound at, whichever channels they have. */
+    async function percussion() {
+      const view = await setup(order);
+      expect(view.api.score.tracks.map((track) => track.index)).toEqual([0, 1, 2, 3]);
+      const { engine, api, cymbalChannel, metronomeChannel, volumeOf } = view;
+      // The first percussion track in the song keeps the drum channel, the other has one of its own.
+      const other = [...api.channelVolumes.keys()].filter(
+        (channel) => ![DRUM_CHANNEL, cymbalChannel, metronomeChannel].includes(channel),
+      );
+      expect(other).toHaveLength(1);
+      const kitFirst = DRUMS.index < stub.percussion.index;
+      const [kit, tambourine] = kitFirst ? [DRUM_CHANNEL, other[0]!] : [other[0]!, DRUM_CHANNEL];
+      const levels = () => {
+        // The synth's own mute reaches a whole channel, so it is never used here.
+        expect([...api.mutedChannels]).toEqual([]);
+        return [volumeOf(kit), volumeOf(cymbalChannel), volumeOf(tambourine)];
+      };
+      return { engine, api, ready: view.ready, levels };
+    }
+    const FULL = [DRUM_GAIN, DRUM_GAIN * CYMBAL_GAIN, DRUM_GAIN];
 
-    engine.setSongVolume(0.5);
-    expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN * 0.5);
-    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN * 0.5);
+    it('both are lifted over the band, and follow the song volume', async () => {
+      const { engine, levels } = await percussion();
+      expect(levels()).toEqual(FULL);
+      engine.setSongVolume(0.5);
+      expect(levels()).toEqual(FULL.map((level) => level * 0.5));
+      engine.setSongVolume(1);
+      expect(levels()).toEqual(FULL);
+    });
 
-    engine.setSongVolume(1);
-    expect(volumeOf(DRUM_CHANNEL)).toBe(DRUM_GAIN);
-    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
-    for (const channel of BAND_CHANNELS) expect(volumeOf(channel)).toBe(1);
+    it('each is muted without the other, in any order', async () => {
+      const { engine, levels } = await percussion();
+      engine.setTrackMuted(stub.percussion.index, true);
+      engine.setTrackMuted(DRUMS.index, false);
+      expect(levels()).toEqual([FULL[0], FULL[1], 0]);
+      engine.setTrackMuted(DRUMS.index, true);
+      engine.setTrackMuted(stub.percussion.index, false);
+      expect(levels()).toEqual([0, 0, FULL[2]]);
+      engine.setTrackMuted(DRUMS.index, false);
+      expect(levels()).toEqual(FULL);
+    });
+
+    it('a mute holds through the song volume, a new MIDI and playerReady', async () => {
+      const { engine, api, ready, levels } = await percussion();
+      engine.setTrackMuted(stub.percussion.index, true);
+      engine.setSongVolume(0.5);
+      api.takeNewMidi(midiFile());
+      expect(levels()).toEqual([FULL[0]! * 0.5, FULL[1]! * 0.5, 0]);
+      await ready();
+      expect(levels()).toEqual([FULL[0]! * 0.5, FULL[1]! * 0.5, 0]);
+    });
   });
 
-  it('keeps the cymbals with the kit when a tambourine comes before it', async () => {
-    // setup() finds the cymbals' channel by the kit's boosted level, so it throws at any other.
-    const { engine, api, cymbalChannel, volumeOf } = await setup({ percussionFirst: true });
-    expect(api.score.tracks.map((track) => track.index)).toEqual([0, 1, 2, 3]);
-    expect(api.score.tracks[3]).toBe(DRUMS);
-
+  it('mutes a song’s only drum track through the synth, as alphaTab does any track', async () => {
+    const { engine, api } = await setup();
     engine.setTrackMuted(DRUMS.index, true);
-    expect(volumeOf(cymbalChannel)).toBe(0);
-    engine.setTrackMuted(DRUMS.index, false);
-    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
-
-    // The tambourine's own mute is not the kit's.
-    engine.setTrackMuted(stub.percussion.index, true);
-    expect(volumeOf(cymbalChannel)).toBe(DRUM_GAIN * CYMBAL_GAIN);
+    expect([...api.mutedChannels]).toEqual([DRUM_CHANNEL]);
   });
 
   it('keeps the level the file gives a drawn track that has no boost', async () => {
