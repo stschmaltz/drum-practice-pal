@@ -38,6 +38,14 @@ export function RoutineRunner({
   const { index, step, prepared } = run;
   const next = routine.steps[index + 1];
   const heading = useStepHeading(step, controls);
+  const recovery = useRecoveryFocus(step, !!prepared);
+  const practiceGone = !!step.practiceId && !name;
+  // A later read may have restored the target since entry failed.
+  const canRetry = !practiceGone && (!step.grooveKey || (ready && !!grooveFor(step.grooveKey)));
+  let problem = '';
+  if (run.waitingForHistory) problem = 'Finding your last tempo…';
+  else if (!prepared && practiceGone) problem = 'This practice is unavailable.';
+  else if (!prepared && !canRetry) problem = 'This backing is unavailable.';
   return (
     <section aria-label="Current step" className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}>
       <div className="flex items-start justify-between gap-2">
@@ -58,16 +66,27 @@ export function RoutineRunner({
           />
         )}
       </div>
-      {prepared ? (
+      {prepared && (
         <p className="text-ink-soft">
           {meterLabel(prepared.setting.meter)} ·{' '}
           {prepared.setting.bpm === bpm ? prepared.source : 'Adjusted'} · {bpm} BPM
         </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-1">
-          <StepRecovery run={run} routine={routine} name={name} ready={ready} />
-        </div>
       )}
+      <div ref={recovery} className={prepared ? 'contents' : 'flex flex-wrap items-center gap-1'}>
+        {/* There, empty, from the step's start: a practice removed mid-step is then heard. */}
+        <p role="status" className={problem ? undefined : 'sr-only'} data-testid="step-recovery">
+          {problem}
+        </p>
+        {!prepared && !run.waitingForHistory && (
+          <StepRecovery
+            run={run}
+            routine={routine}
+            practiceGone={practiceGone}
+            canRetry={canRetry}
+            ready={ready}
+          />
+        )}
+      </div>
       {step.cue && (
         <p
           tabIndex={0}
@@ -105,7 +124,7 @@ export function RoutineRunner({
             className={`${buttonClass} text-sm`}
             onClick={() => routine.enter(index + 1)}
           >
-            {prepared ? 'Next' : 'Skip'}
+            {prepared || run.waitingForHistory ? 'Next' : 'Skip'}
           </button>
         )}
         <button type="button" className={`${quietButtonClass} px-2!`} onClick={routine.end}>
@@ -147,32 +166,47 @@ function useStepHeading(step: RoutineRun['step'], controls: Props['controls']) {
   return heading;
 }
 
+/**
+ * A practice removed on another device turns Play off and takes the tempo away under
+ * whoever is on them. The step is the same one, so its heading takes no focus: hand on
+ * only what that change took, to the first way out of it.
+ */
+function useRecoveryFocus(step: RoutineRun['step'], prepared: boolean) {
+  const recovery = useRef<HTMLDivElement>(null);
+  const before = useRef({ step, prepared });
+  useLayoutEffect(() => {
+    const lost = before.current.step === step && before.current.prepared && !prepared;
+    before.current = { step, prepared };
+    const focused = document.activeElement;
+    if (!lost || (focused && focused !== document.body && !focused.matches(':disabled'))) return;
+    recovery.current?.querySelector('button')?.focus();
+  }, [step, prepared]);
+  return recovery;
+}
+
 function StepRecovery({
   run,
   routine,
-  name,
+  practiceGone,
+  canRetry,
   ready,
-}: Pick<Props, 'run' | 'routine' | 'name' | 'ready'>) {
+}: Pick<Props, 'run' | 'routine' | 'ready'> & { practiceGone: boolean; canRetry: boolean }) {
   const { step, index } = run;
-  if (step.practiceId && !name) {
+  if (practiceGone) {
     return (
-      <>
-        <p>This practice is unavailable.</p>
-        <button
-          type="button"
-          className={buttonClass}
-          onClick={() =>
-            routine.enter(index, { ...step, practiceId: null, label: 'Just practising' })
-          }
-        >
-          Use unnamed
-        </button>
-      </>
+      <button
+        type="button"
+        className={buttonClass}
+        onClick={() =>
+          routine.enter(index, { ...step, practiceId: null, label: 'Just practising' })
+        }
+      >
+        Use unnamed
+      </button>
     );
   }
 
-  // A later read may have restored the target since entry failed.
-  if (!step.grooveKey || (ready && grooveFor(step.grooveKey))) {
+  if (canRetry) {
     return (
       <button type="button" className={buttonClass} onClick={() => routine.enter(index, step)}>
         Retry
@@ -182,7 +216,6 @@ function StepRecovery({
 
   return (
     <>
-      <p>This backing is unavailable.</p>
       {ready && (
         <select
           aria-label="Choose backing"

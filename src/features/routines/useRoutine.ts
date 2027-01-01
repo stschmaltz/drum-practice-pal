@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useIsMutating } from '@tanstack/react-query';
 import { useSignedInUser } from '@/lib/auth';
+import { useGaveUpWaiting } from '@/features/song/useGaveUpWaiting';
 import type { PlayerService } from '@/features/player/PlayerService';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
 import { freeSessionFromRecord, type FreeSession } from '@/features/practice/freeSessions';
@@ -21,6 +22,8 @@ interface Inputs {
   list: readonly FreePractice[];
   rows: readonly FreeSession[];
   ready: boolean;
+  /** The first read of the sessions is on its way: empty rows don't mean no history yet. */
+  readingHistory: boolean;
   apply: (practiceId: string | null, setting: PracticeSetting) => void;
 }
 
@@ -28,6 +31,8 @@ export interface RoutineRun {
   index: number;
   step: RoutineStep;
   prepared: PreparedStep | null;
+  /** Not prepared yet: its tempo or backing is in the history still being read. */
+  waitingForHistory: boolean;
   startMs: number;
   restart: number;
 }
@@ -41,6 +46,7 @@ export function useRoutine({
   list,
   rows,
   ready,
+  readingHistory,
   apply,
 }: Inputs) {
   const [draft, setSteps] = useState<readonly RoutineStep[]>([]);
@@ -71,6 +77,12 @@ export function useRoutine({
     }
   }, [editing, run]);
 
+  // Timed from the first step that needs the history, then over for every step until it is
+  // read. Offline or after a failed read nothing is waited for: the step goes by what is here.
+  const [askedForHistory, setAskedForHistory] = useState(false);
+  const gaveUp = useGaveUpWaiting(readingHistory && askedForHistory ? id : null);
+  const historyUnresolved = readingHistory && !gaveUp;
+
   function close() {
     restoring.current = true;
     setEditing(false);
@@ -81,33 +93,56 @@ export function useRoutine({
     close();
   }
 
-  function enter(index: number, replacement?: RoutineStep) {
-    const step = replacement ?? steps[index];
-    if (!step || saving) return;
+  /** Stops the outgoing source and sets up the step, or returns null when it can't be played. */
+  function prepare(step: RoutineStep): PreparedStep | null {
     // The last setting can be in the tracker, mutation queue or database on two quick presses.
     const ending = tracker.endingFreeSession();
     const pending = tracker.waiting.filter(isFreeSessionRecord).map(freeSessionFromRecord);
     if (ending) pending.push(ending);
     const history = practiceRows([...rows], pending);
-    const practice = list.find((p) => p.id === step.practiceId);
-    const prepared =
-      step.practiceId && !practice
-        ? null
-        : resolveStep(step, history, setting, ready, currentPracticeId);
-    const startMs = tracker.startTimer();
+    const prepared = resolveStep(step, history, setting, ready, currentPracticeId);
     if (prepared) {
       player?.stopForStep();
       apply(step.practiceId, prepared.setting);
     }
+    return prepared;
+  }
+
+  function enter(index: number, replacement?: RoutineStep) {
+    const step = replacement ?? steps[index];
+    if (!step || saving) return;
+    const practice = list.find((p) => p.id === step.practiceId);
+    const missing = !!step.practiceId && !practice;
+    // A backing waits too: the same read says whether backings can be used at all.
+    const needsHistory = !!step.practiceId || (!!step.grooveKey && !ready);
+    const waitingForHistory = !missing && needsHistory && historyUnresolved;
+    const startMs = tracker.startTimer();
+    const prepared = missing || waitingForHistory ? null : prepare(step);
+    if (waitingForHistory) setAskedForHistory(true);
     setEditing(false);
     setRun({
       index,
       step: { ...step, label: practice?.name ?? step.label },
       prepared,
+      waitingForHistory,
       startMs,
       restart: 0,
     });
   }
+
+  // The read has answered, failed or had its time. The step object stays the same, so
+  // focus stays wherever the drummer has put it meanwhile.
+  function resolveWaiting() {
+    if (!run?.waitingForHistory || historyUnresolved || saving) return;
+    const missing = !!run.step.practiceId && !list.some((p) => p.id === run.step.practiceId);
+    setRun({
+      ...run,
+      prepared: missing ? null : prepare(run.step),
+      waitingForHistory: false,
+      startMs: tracker.startTimer(),
+    });
+  }
+  useLayoutEffect(() => resolveWaiting());
 
   function repeat() {
     if (!run?.prepared || run.step.minutes === null) return;

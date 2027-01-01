@@ -1869,6 +1869,26 @@ describe('free practice (Unit 23)', () => {
       expect(freeLogged()[0]).toMatchObject({ duration_seconds: 36 });
     });
 
+    it.each([
+      ['Repeat pressed while paused', true],
+      ['Repeat pressed while it sounded', false],
+    ])('counts every second after the clock was set back during a pause: %s', async (_, paused) => {
+      const view = renderFree();
+      const { eligibleMs, startTimer } = view.hook.result.current;
+      view.play();
+      view.seconds(31);
+      let restart = startTimer();
+      view.pause();
+      if (paused) restart = startTimer();
+      view.asleep(-600);
+      view.play();
+      view.seconds(40);
+      expect(eligibleMs() - restart).toBe(40_000);
+      view.pause();
+      await waitFor(() => expect(freeLogged()).toHaveLength(2));
+      expect(freeLogged()[1]).toMatchObject({ duration_seconds: 40 });
+    });
+
     it('previews only a qualifying free session without splitting it or saving the preview', async () => {
       const view = renderFree();
       const { endingFreeSession, eligibleMs } = view.hook.result.current;

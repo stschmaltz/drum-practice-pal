@@ -15,7 +15,7 @@ import { SessionNotice } from '@/features/song/playerScreen';
 import { announcementText, type Announcement } from '@/lib/announcement';
 import { METRONOME_VOLUME_MAX, METRONOME_VOLUME_MIN } from '@/lib/schema';
 import { FREE_METERS, meterLabel, type FreeMeter } from './clickScore';
-import { statusRowsClass } from './freeLayout';
+import { statusRowsClass, stepStatusRowsClass } from './freeLayout';
 import { SILENT_UNCOUNTED_COPY } from './freeSetting';
 import { GROOVES, type Groove } from './grooves/catalogue';
 import { IDLE_PAUSED_COPY } from './idleStop';
@@ -85,6 +85,7 @@ export function PracticeScore({
  * from the start and filled later, so a screen reader hears each line, once.
  */
 export function StatusRows({
+  inStep,
   className,
   today,
   uncounted,
@@ -93,6 +94,8 @@ export function StatusRows({
   tracker,
   announcement,
 }: {
+  /** A routine step is on show: the rows are under Play, and the last one grows. */
+  inStep: boolean;
   className: string;
   /** "Today: 12 min of free practice"; null before any is logged today. */
   today: string | null;
@@ -109,7 +112,10 @@ export function StatusRows({
     ? "All sound is off. This time isn't counted."
     : SILENT_UNCOUNTED_COPY;
   return (
-    <div className={`${statusRowsClass} ${className}`} data-testid="free-status">
+    <div
+      className={`${inStep ? stepStatusRowsClass : statusRowsClass} ${className}`}
+      data-testid="free-status"
+    >
       <div className="min-h-0 short:whitespace-nowrap">
         <p role="status" className="text-ink-soft" data-testid="free-uncounted">
           {uncounted && silenceNotice}

@@ -103,3 +103,17 @@ Reproduced all four Copilot findings before changing the relevant code.
 ### Offline browser teardown
 
 One of 24 diagnostic repeats found the session on the server even though the reopened page reported offline from startup and no write was observed there. The test now unloads the app before closing the Chromium target, while offline emulation is attached. It checks the server immediately after closure as well as before closing and after reopening. All 24 reruns passed. This isolates the test from a suspected teardown race. It does not establish which Chromium event triggered it.
+
+## Build (fixes) — PR #74, second Copilot round
+
+Each was reproduced by a failing test first. None was already fixed higher in the stack.
+
+- **A named step started before the sessions were read** took the suggestion and pinned it (`useRoutine.ts`). An entry that needs the history now waits with Play off and "Finding your last tempo…". It opens at the last click when the read answers. After `FRESH_READ_WAIT_MS` (`useGaveUpWaiting`, timed from the first step that asks, then over for every step), offline or on a failed read it goes by what the device has. A late answer moves nothing already prepared.
+- **A clock set back during a pause** held the countdown still while the practice counted (`usePracticeTracker.ts`). Repeat's cutoff now ends with the stretch it was pressed in.
+- **A practice removed on another device** is said in a region that is there from the step's start. Focus goes to the first way out only if the change took the control it was on (`RoutineRunner.tsx`).
+- **Routines** is one element before and after the practice list arrives, so focus stays on it (`PracticePicker` takes a null list).
+- **The status rows** come after Play in the page during a step, moved by key so the same live regions survive. Their last row grows with a refused session's card (`stepStatusRowsClass`), which ran 10 px into the mixer at 375 x 553.
+
+**Rule for later entries.** Empty rows mean "no history" only once the first read has answered. Every entry goes through `enter()`, so a saved routine's start, Resume and the return from a song get the wait with it. What is waited for is a read with nothing cached: a cached list is used as it is.
+
+**Async windows and inputs.** While a step waits, Next, Previous and End work, Space does nothing and the tempo keeps its room unseen so Play doesn't move. Focus stays where it is when the wait ends.

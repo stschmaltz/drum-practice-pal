@@ -278,6 +278,9 @@ export function usePracticeTracker(
       if (previous && previous.target.kind !== 'free' && previous.id !== step.state?.id) {
         confirmedMs.current += playedMsAt(previous, now);
       }
+      // Repeat's cutoff only clips the stretch it was pressed in. Kept past that, a clock set
+      // back during a pause would hold the countdown still while the practice counts.
+      if (previous?.playingSince !== step.state?.playingSince) timerStartedAt.current = -Infinity;
       tracker.current = step.state;
       // What is really open, also as the page is left: a page that comes back from the
       // back/forward cache carries its sitting on, though its session ended.
