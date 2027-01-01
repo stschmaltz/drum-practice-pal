@@ -379,3 +379,87 @@ test('same-name routines have distinct accessible choices on import and export',
     { name: 'Same', steps: [{ cue: 'Right hand' }] },
   ]);
 });
+
+test('deleted match stops a partial import and explains rematching after reload', async ({
+  page,
+  user,
+}) => {
+  await signIn(page, user);
+  await uploadFixture(page, 'multi-track', 'Multi Track');
+  await addLoops(user, [{ name: 'Bridge', firstBar: 5, lastBar: 6 }]);
+  const bridge = (await loopsOf(user))[0]!;
+  await navLink(page, 'Free practice').click();
+  await press(page, 'Routines');
+  await choosePlan(page, {
+    version: 1,
+    routines: [
+      { name: 'First', steps: [click] },
+      { name: 'Second', steps: [{ kind: 'loop', label: 'Bridge', targetKey: 'bridge' }] },
+      { name: 'Last', steps: [click] },
+    ],
+  });
+  await press(page, 'Match bridge');
+  await page.getByRole('button', { name: /^Multi Track/ }).click();
+  await page.getByRole('button', { name: /Bridge.*Bars 5 to 6/ }).click();
+  const { error } = await admin
+    .from('loops')
+    .delete()
+    .eq('user_id', user.id)
+    .eq('id', bridge.id)
+    .select('id')
+    .single();
+  if (error) throw error;
+  await press(page, 'Save selected');
+  await expect(page.getByRole('alert')).toContainText(/rematch/i);
+  await page.reload();
+  await press(page, 'Routines');
+  await expect(page.getByRole('alert')).toContainText(/rematch/i);
+  await expect(page.getByRole('button', { name: 'Retry remaining' })).toHaveCount(0);
+  await expect(page.getByText('1 of 3 saved')).toBeVisible();
+  await press(page, 'Stop importing');
+  expect(await routineNames(user)).toEqual([{ name: 'First', revision: 1 }]);
+});
+
+test('recover unmatched clicks and grooves with a named practice for this run', async ({
+  page,
+  user,
+}) => {
+  await openFreePractice(page, user);
+  await press(page, 'New');
+  await press(page, 'Double strokes');
+  await expect(page.getByRole('button', { name: 'Double strokes', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await press(page, 'Routines');
+  await choosePlan(page, {
+    version: 1,
+    routines: [
+      {
+        name: 'Recover',
+        steps: [
+          { ...click, targetKey: 'hands', beatsPerBar: 6, beatUnit: 8, suggestedBpm: 90 },
+          { kind: 'groove', label: 'Play along', grooveKey: 'rock', targetKey: 'hands' },
+        ],
+      },
+    ],
+  });
+  await press(page, 'Save selected');
+  await press(page, 'Done');
+  await saved(page).getByRole('button', { name: 'Recover' }).click();
+  for (const sound of ['6/8', 'Straight-eighths rock']) {
+    await press(page, 'Replace');
+    const choices = step(page).getByRole('region', { name: 'Match practice' });
+    await expect(choices).toBeVisible();
+    await choices.getByRole('button', { name: 'Double strokes' }).click();
+    await expect(step(page).getByRole('heading')).toContainText('Double strokes');
+    await expect(step(page)).toContainText(sound);
+    if (sound === '6/8') {
+      await expect(bpm(page)).toHaveText('90');
+      await press(page, 'Next');
+    }
+  }
+  await press(page, 'End');
+  expect(await freeSessionsOf(user)).toEqual([]);
+  expect(await routineNames(user)).toEqual([{ name: 'Recover', revision: 1 }]);
+});

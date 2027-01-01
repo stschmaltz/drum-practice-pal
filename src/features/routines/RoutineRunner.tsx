@@ -9,6 +9,7 @@ import {
 import { grooveFor, grooveLabel } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
 import { GROOVES } from '@/features/freePractice/grooves/catalogue';
+import { PracticeChoices } from './PracticeChoices';
 import { SongStepPicker } from './SongStepPicker';
 import { timerLabel } from './routine';
 import type { RoutineRun, useRoutine } from './useRoutine';
@@ -160,6 +161,7 @@ function StepRecovery({
   const { step, index } = run;
   const [replacing, setReplacing] = useState(false);
   if (step.unavailable) {
+    const practice = step.unavailable === 'click' || step.unavailable === 'groove';
     return (
       <>
         <p>This step is unavailable.</p>
@@ -167,6 +169,13 @@ function StepRecovery({
           <button type="button" className={buttonClass} onClick={() => setReplacing(true)}>
             Replace
           </button>
+        ) : practice ? (
+          <PracticeChoices
+            cancel={() => setReplacing(false)}
+            choose={({ practiceId }) =>
+              routine.enter(index, { ...step, unavailable: undefined, practiceId })
+            }
+          />
         ) : (
           <SongStepPicker
             onCancel={() => setReplacing(false)}
@@ -183,7 +192,7 @@ function StepRecovery({
             }
           />
         )}
-        {(step.unavailable === 'click' || step.unavailable === 'groove') && (
+        {practice && (
           <button
             type="button"
             className={buttonClass}

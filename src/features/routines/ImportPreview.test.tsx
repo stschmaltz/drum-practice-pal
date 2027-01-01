@@ -35,5 +35,7 @@ it('includes a named practice created on another device just before matching', a
     { wrapper: wrapperFor(client) },
   );
   await userEvent.setup().click(screen.getByRole('button', { name: 'Match hands' }));
-  expect(await screen.findByRole('button', { name: 'Singles' })).toBeVisible();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Singles' }));
+  expect(screen.getByRole('button', { name: 'Clear match hands' })).toBeVisible();
 });

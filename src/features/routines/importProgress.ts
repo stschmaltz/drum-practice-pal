@@ -5,6 +5,7 @@ import { validatePlan, type RoutineWrite } from './savedRoutine';
 export interface ImportProgress {
   writes: RoutineWrite[];
   completed: number;
+  failure?: 'missing-target';
 }
 
 // Only a confirmed batch survives reload in this tab. Never replay it on mount.
@@ -44,7 +45,9 @@ export function readImport(owner: string): ImportProgress | null {
       )
     )
       return null;
-    return { writes, completed };
+    return value.failure === 'missing-target'
+      ? { writes, completed, failure: value.failure }
+      : { writes, completed };
   } catch {
     return null;
   }

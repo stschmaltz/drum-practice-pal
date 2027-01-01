@@ -86,3 +86,9 @@ The portable-plan tests cover whole-file refusal, account-safe retry after a los
 ### Verification
 
 `npm run check` passed with 8,676 tests and two skips. All 18 portable-plan browser cases passed across phone, tablet and desktop. The 446 database tests passed with `tests/db/seed.test.ts` excluded to preserve the shared stack's users.
+
+## Build (fixes) after Copilot review
+
+- Each Clear match button includes its material key in its accessible name. The focused preview test failed with only the generic name.
+- Deleting a loop after matching reproduced the misleading retry after the first save. A foreign key rejection (23503) now retains the confirmed count and the failure kind across reload. Stop importing, reopen the file, select unsaved routines and rematch or leave the slot open. An uncertain network response still uses the same IDs for retry.
+- Replace originally opened only the song picker for an unmatched exercise. Click and groove steps now share the preview's named practice picker. Selecting a practice prepares just this occurrence with its planned meter, suggestion or backing. Cancel, Skip or leaving during a practice read cannot bind a late result. No edit to the saved routine or practice record occurs on selection.

@@ -93,21 +93,32 @@ export function PlanTransfer({ routine, children, locked }: Props) {
   }
 
   async function save(batch: ImportProgress) {
-    if (!canSave || working.current || !isOnline()) return;
+    if (batch.failure || !canSave || working.current || !isOnline()) return;
     working.current = true;
     setSaving(true);
     recordProgress(batch);
+    let completed = batch.completed;
     try {
-      for (let i = batch.completed; i < batch.writes.length; i++) {
+      while (completed < batch.writes.length) {
         if (!active.current || !isOnline()) break;
-        const plan = batch.writes[i]!;
+        const plan = batch.writes[completed]!;
         await write.mutateAsync({ kind: 'save', plan });
         if (!active.current) return;
-        recordProgress({ ...batch, completed: i + 1 });
+        completed++;
+        recordProgress({ ...batch, completed });
       }
-    } catch {
-      // A lost response might already be committed. The next attempt must
-      // send exactly the same ID, steps and write ID for this routine.
+    } catch (error) {
+      // Only a known foreign-key rejection requires new matches. A lost
+      // response might already be committed and needs the original IDs.
+      if (
+        active.current &&
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === '23503'
+      ) {
+        recordProgress({ ...batch, completed, failure: 'missing-target' });
+      }
     } finally {
       working.current = false;
       if (active.current) setSaving(false);
@@ -249,15 +260,16 @@ function ImportStatus({
       </ol>
       {!done && !busy && (
         <ErrorAlert>
-          Import interrupted. Retry to confirm the remaining routines without making duplicate
-          copies.
+          {batch.failure === 'missing-target'
+            ? 'A matched item is no longer available. Stop importing, reopen the file and select only the unsaved routines. Rematch the missing item or leave it open.'
+            : 'Import interrupted. Retry to confirm the remaining routines without making duplicate copies.'}
         </ErrorAlert>
       )}
-      {!remembered && !done && (
+      {!remembered && !done && !batch.failure && (
         <p>Keep this page open. This browser can’t keep the retry after a reload.</p>
       )}
       <div className="flex flex-wrap gap-1">
-        {!done && (
+        {!done && !batch.failure && (
           <button type="button" className={primaryButtonClass} disabled={!canSave} onClick={retry}>
             Retry remaining
           </button>
