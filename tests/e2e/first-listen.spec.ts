@@ -257,3 +257,41 @@ test('the ending stays concealed until Reveal, then the final bar can be replaye
   await expect(playButton(page)).toHaveText('Play', { timeout: 8_000 });
   expect(await songSessionsOf(user)).toEqual([]);
 });
+
+test('Reveal during the count-in cancels the start and hands keyboard control back to Jam', async ({
+  page,
+  user,
+}) => {
+  test.setTimeout(45_000);
+  await shortSessions(page, 1);
+  await signIn(page, user);
+  await uploadFixture(page, 'multi-track', 'Multi Track');
+  await openSongOverview(page, 'Multi Track');
+  await watchListen(page);
+  await listen(page).click();
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await page.evaluate(() => {
+    const player = (
+      window as unknown as { __drumPalPlayer: { setCountInBars(bars: number): void } }
+    ).__drumPalPlayer;
+    player.setCountInBars(1);
+  });
+  await playButton(page).click();
+  await expect(page.getByTestId('count-in')).toBeVisible();
+  await expect(viewport(page)).toBeHidden();
+  await reveal(page).click();
+  await expect(replay(page)).toBeFocused();
+  await expect(page.getByTestId('count-in')).toBeHidden();
+  // Four beats at 100 BPM plus the count-in's start delay. No late worker start.
+  await page.waitForTimeout(3000);
+  expect(await starts(page)).toEqual([]);
+  expect(await barNumber(page)).toBe(1);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('count-in')).toBeVisible();
+  await expect(playButton(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(playButton(page)).toHaveText('Play');
+  await page.waitForTimeout(3000);
+  expect(await starts(page)).toEqual([]);
+  expect(await songSessionsOf(user)).toEqual([]);
+});

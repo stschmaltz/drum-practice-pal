@@ -85,9 +85,9 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
   }
 
   function replay() {
-    if (!player || replayBar === null) return;
+    if (!player || replayBar === null) return false;
     const current = player.getSnapshot();
-    if (current.status !== 'ready' || current.range || !player.seekToBar(replayBar)) return;
+    if (current.status !== 'ready' || current.range || !player.seekToBar(replayBar)) return false;
     // Explicitly requested. Leave every other track's own mute in place.
     player.setDrumsOnly(false);
     player.setDrumsMuted(false);
@@ -95,6 +95,7 @@ export function useFirstListen(requested: boolean, player: PlayerService | null)
     if (!current.songVolume) player.setSongVolume(1);
     setReplayBar(null);
     player.play();
+    return true;
   }
 
   return { hidden, replayBar, replayButton, replay, toggle, reveal, accept: () => prepare(true) };

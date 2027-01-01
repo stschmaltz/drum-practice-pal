@@ -25,3 +25,18 @@
 The player tests use generated MIDI and fake late worker events. The browser tests probe worker mute commands, pre-Reveal frames, delayed loads, cached playback, rejection of a drum-only tab, natural end and a saved loop. The multitrack fixture lasts 19.2 seconds, so the automated split uses two short plays around a paused reveal with a lowered session threshold. Verify the full 45-second play, ten-second reveal and 45-second replay separately on a longer chart.
 
 **Human check for Shane.** Try an unfamiliar rock chart. Can you hear a cue you missed and loop the transition without losing the spot?
+
+## Test
+
+### Bugs found and fixed
+
+- Accepting a temporary mix removed the focused control. Focus now moves to Play once the mix makes it available.
+- Starting Replay with drums removed that button and left keyboard focus on the document. A successful replay now focuses the sticky transport without scrolling, so Enter can cancel its count-in. A refused replay leaves focus alone.
+
+### Verification
+
+Both focus losses failed component tests before the fixes. Chromium also reproduced the lost focus on replay. The new browser case interrupts both the concealed count-in and the replay count-in. It waits beyond each downbeat, checks that the synth never started and verifies no whole-song session was recorded.
+
+Removing the relevant guards made three additional tests fail. These cover a player error followed by late MIDI and readiness, a complete hidden drag followed by a late playback event, and a stale Play or Replay after the only backing is muted or a loop is selected. A second percussion part stays silent while listening and returns on Reveal.
+
+Full check passed 8,548 tests with two skips. All 18 First listen Playwright cases passed on phone, tablet and desktop. The longer 45-second split remains for QA.

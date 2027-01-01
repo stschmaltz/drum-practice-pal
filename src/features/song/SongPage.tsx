@@ -451,7 +451,10 @@ function SongPlayer({
               type="button"
               className={buttonClass}
               disabled={snapshot.status !== 'ready'}
-              onClick={listen.replay}
+              onClick={() => {
+                if (listen.replay())
+                  stickyBarRef.current?.querySelector('button')?.focus({ preventScroll: true });
+              }}
             >
               Replay with drums
             </button>

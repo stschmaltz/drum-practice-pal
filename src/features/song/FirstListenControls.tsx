@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import { buttonClass, cardClass, ghostButtonClass, sectionHeadingClass } from '@/components/styles';
 import { COUNT_IN_BARS_LABELS } from '@/features/player/countInLabels';
 import { PlayPauseButton } from '@/features/player/PlayerControls';
@@ -27,6 +28,8 @@ export function FirstListenControls({
   children: ReactNode;
 }) {
   const gate = listenGate(snapshot);
+  const transport = useRef<HTMLDivElement>(null);
+  const focusWhenReady = useFocusWhenReady();
   return (
     <section aria-label="First listen" className={`${cardClass} flex flex-col gap-4 p-4 md:p-6`}>
       <div>
@@ -45,7 +48,17 @@ export function FirstListenControls({
             Your current mix silences the band. Use a temporary mix to hear the backing without the
             drums?
           </p>
-          <button type="button" className={buttonClass} onClick={listen.accept}>
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={() => {
+              if (listen.accept())
+                focusWhenReady(
+                  () =>
+                    transport.current?.querySelector<HTMLButtonElement>('button:enabled') ?? null,
+                );
+            }}
+          >
             Use temporary mix
           </button>
         </div>
@@ -60,7 +73,7 @@ export function FirstListenControls({
                 : 'Drums out. Listen for a change, then reveal the part when you’re ready.'}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
+          <div ref={transport} className="flex flex-wrap gap-2">
             <PlayPauseButton
               player={player}
               snapshot={snapshot}
