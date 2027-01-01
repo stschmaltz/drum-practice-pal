@@ -55,3 +55,9 @@ Practice starts in four taps from Songs through Free practice, Routines, the pre
 ## Build (fixes)
 
 QA found that a recent cache could hide a chart added on another device. The regression test failed against a fresh cached list. Import matching now asks `useSongs` for a background refresh each time `SongStepPicker` opens. Other pickers retain their normal cache policy. While offline or during a pending song edit or play update, cached choices stay available. Cancelling leaves no binding for a later response to change. The picker and song hook suites passed all 27 tests.
+
+## QA recheck
+
+The minor chooser issue is resolved. With Songs already cached, a chart added on another device appeared on the first opening of the [phone](30-shots/phone-chart-recheck.png), [tablet](30-shots/tablet-chart-recheck.png) and [desktop](30-shots/desktop-chart-recheck.png) pickers. The 80-block month also matched without waiting for cache expiry and reopened on a separate phone. All nine browser rechecks passed, including the silent click at each size.
+
+**Verdict.** PASS. No open issues.
