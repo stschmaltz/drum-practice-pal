@@ -99,7 +99,7 @@ export function useSongSources(songId: string, firstListen = false) {
 
   return {
     choice,
-    missing: !!missing && (links.fetchStatus !== 'fetching' || gaveUpWaiting),
+    missing: !!missing && !checking && (links.fetchStatus !== 'fetching' || gaveUpWaiting),
     shown,
     choose: setSource,
     /** Tab and each video the song has; a switch is drawn only when there is a choice. */

@@ -563,3 +563,70 @@ test('Pause anchors the score as the step returns above the player', async ({ pa
   await press(page, 'End');
   await songSessionCount(user).toBe(1);
 });
+
+test('a connection that never answers cannot keep a step off a loop or video the device holds', async ({
+  page,
+  context,
+  user,
+}) => {
+  await stubServices(context);
+  await setup(page, user);
+  await openSongOverview(page, 'Multi Track');
+  await saveRecordings(page, 'Multi Track', { Original: WATCH_URL });
+  await openPractice(page, 'Intro');
+  await openDraft(page);
+  await addSource(page, /^Intro /);
+  await timeLast(page, 'Slow it down');
+  await addSource(page, 'Original');
+  await timeLast(page, 'Play along');
+  const held: string[] = [];
+  await page.route(/\/rest\/v1\/(songs|loops|song_links)\?/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    held.push(new URL(route.request().url()).pathname);
+  });
+  try {
+    await press(page, 'Start');
+    await pausedAt(page, 'Slow it down');
+    await sound(page);
+    await press(page, 'Next');
+    await expect(current(page)).toContainText('Play along');
+    await expect(page.getByText(/^This recording is unavailable/)).toHaveCount(0);
+    await expect(recordingFrame(page)).toHaveAttribute('src', EMBED_URL);
+    for (const table of ['songs', 'loops', 'song_links']) {
+      expect(held).toContain('/rest/v1/' + table);
+    }
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+});
+
+test('opening the normal tab from a First listen that cannot start keeps the routine', async ({
+  page,
+  user,
+}) => {
+  await setup(page, user);
+  await openDraft(page);
+  await addSource(page, 'First listen');
+  await timeLast(page, 'Wait for a cue');
+  await press(page, 'Add current');
+  let release!: () => void;
+  const sounds = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/(soundfont|drumkit)\//, async (route) => {
+    await sounds;
+    await route.continue();
+  });
+  try {
+    await press(page, 'Start');
+    await page.getByRole('link', { name: 'Open normal tab' }).click();
+    await expect(viewport(page)).toBeVisible();
+  } finally {
+    release();
+  }
+  await pausedAt(page, 'Wait for a cue');
+  await sound(page);
+  await press(page, 'Next');
+  await expect(bpm(page)).toBeVisible();
+  await songSessionCount(user).toBe(1);
+});
