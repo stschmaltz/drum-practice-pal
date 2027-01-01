@@ -212,6 +212,143 @@ export type Database = {
           },
         ];
       };
+      routine_steps: {
+        Row: {
+          beat_unit: number | null;
+          beats_per_bar: number | null;
+          captured_bpm: number | null;
+          cue: string;
+          groove_key: string | null;
+          id: string;
+          kind: string;
+          label: string;
+          link_id: string | null;
+          loop_id: string | null;
+          minutes: number | null;
+          position: number;
+          practice_id: string | null;
+          practice_required: boolean;
+          recording_kind: string | null;
+          routine_id: string;
+          song_id: string | null;
+          suggested_bpm: number | null;
+          user_id: string;
+          video_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          beat_unit?: number | null;
+          beats_per_bar?: number | null;
+          captured_bpm?: number | null;
+          cue?: string;
+          groove_key?: string | null;
+          id: string;
+          kind: string;
+          label: string;
+          link_id?: string | null;
+          loop_id?: string | null;
+          minutes?: number | null;
+          position: number;
+          practice_id?: string | null;
+          practice_required?: boolean;
+          recording_kind?: string | null;
+          routine_id: string;
+          song_id?: string | null;
+          suggested_bpm?: number | null;
+          user_id: string;
+          video_id?: string | null;
+        };
+        Update: {
+          beat_unit?: number | null;
+          beats_per_bar?: number | null;
+          captured_bpm?: number | null;
+          cue?: string;
+          groove_key?: string | null;
+          id?: string;
+          kind?: string;
+          label?: string;
+          link_id?: string | null;
+          loop_id?: string | null;
+          minutes?: number | null;
+          position?: number;
+          practice_id?: string | null;
+          practice_required?: boolean;
+          recording_kind?: string | null;
+          routine_id?: string;
+          song_id?: string | null;
+          suggested_bpm?: number | null;
+          user_id?: string;
+          video_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'routine_steps_link_id_user_id_fkey';
+            columns: ['link_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'song_links';
+            referencedColumns: ['id', 'user_id'];
+          },
+          {
+            foreignKeyName: 'routine_steps_loop_id_user_id_fkey';
+            columns: ['loop_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'loops';
+            referencedColumns: ['id', 'user_id'];
+          },
+          {
+            foreignKeyName: 'routine_steps_practice_id_user_id_fkey';
+            columns: ['practice_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'free_practices';
+            referencedColumns: ['id', 'user_id'];
+          },
+          {
+            foreignKeyName: 'routine_steps_routine_id_user_id_fkey';
+            columns: ['routine_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'routines';
+            referencedColumns: ['id', 'user_id'];
+          },
+          {
+            foreignKeyName: 'routine_steps_song_id_user_id_fkey';
+            columns: ['song_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'songs';
+            referencedColumns: ['id', 'user_id'];
+          },
+        ];
+      };
+      routines: {
+        Row: {
+          created_at: string;
+          id: string;
+          name: string;
+          revision: number;
+          updated_at: string;
+          user_id: string;
+          write_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id: string;
+          name: string;
+          revision?: number;
+          updated_at?: string;
+          user_id: string;
+          write_id: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          name?: string;
+          revision?: number;
+          updated_at?: string;
+          user_id?: string;
+          write_id?: string;
+        };
+        Relationships: [];
+      };
       song_links: {
         Row: {
           bar_one_seconds: number | null;
@@ -399,7 +536,17 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      save_routine: {
+        Args: {
+          p_id: string;
+          p_name: string;
+          p_revision: number;
+          p_steps: Json;
+          p_user_id: string;
+          p_write_id: string;
+        };
+        Returns: number;
+      };
     };
     Enums: {
       count_in_mode: 'start' | 'every_repeat';
