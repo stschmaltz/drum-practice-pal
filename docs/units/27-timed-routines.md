@@ -68,3 +68,9 @@ From Free practice a fresh timed click takes five taps through Routines, Add cur
 ## QA recheck
 
 **PASS.** On the fixed build, repeated the same long name and instruction online and offline at all three project sizes plus 320x568, 375x553 and 844x390. The timer stayed visible and Play cleared the bottom tabs. An extra probe exposed the beat number intercepting taps near the bottom of Play. After the fix the button received the centre tap and taps two pixels inside its top and bottom edges at every size. See the [short phone after the fix](27-shots/phone-short-recheck.png). The shared full check passed 8,580 tests with two skips. The kit check remains open.
+
+## Readability
+
+- In `RoutineRunner.tsx`, `useStepHeading` keeps focus and scrolling together. `StepRecovery` separates the choices for a missing practice, a restored target and an unavailable backing.
+- In `routine.ts`, each click tempo is paired with its source label where the choice is made. History still wins over a suggestion and the step keeps its meter.
+- Before and after, `npm run check` passed 8,580 tests with two skips. All 12 timed routine browser checks passed across phone, tablet and desktop, including Play visibility after a connection change.

@@ -1,11 +1,12 @@
 import {
   backingSetting,
-  clickSetting,
   grooveFor,
   hasClick,
   type PracticeSetting,
 } from '@/features/freePractice/backing';
 import type { FreeMeter } from '@/features/freePractice/clickScore';
+import { recallSetting } from '@/features/freePractice/freePractices';
+import { DEFAULT_FREE_SETTING } from '@/features/freePractice/freeSetting';
 import type { FreeSession } from '@/features/practice/freeSessions';
 
 export interface RoutineStep {
@@ -46,17 +47,20 @@ export function resolveStep(
         : 'Backing tempo',
     };
   }
-  const recalled = history.some(hasClick);
-  const currentClick = current.groove ? (current.previousClick ?? clickSetting(history)) : current;
-  const bpm = recalled ? clickSetting(history).bpm : (step.suggestedBpm ?? currentClick.bpm);
-  const source = recalled
-    ? 'Last click'
-    : step.suggestedBpm !== null
-      ? 'Suggested'
-      : current.groove && !current.previousClick
-        ? 'Default click'
-        : 'Current click';
-  return { setting: { bpm, meter: step.meter }, source };
+
+  // A step always keeps its own meter, even when the BPM comes from history.
+  function click(bpm: number, source: string): PreparedStep {
+    return { setting: { bpm, meter: step.meter }, source };
+  }
+
+  const lastClick = history.find(hasClick);
+  if (lastClick) return click(recallSetting(lastClick).bpm, 'Last click');
+  if (step.suggestedBpm !== null) return click(step.suggestedBpm, 'Suggested');
+
+  const currentClick = current.groove ? current.previousClick : current;
+  return currentClick
+    ? click(currentClick.bpm, 'Current click')
+    : click(DEFAULT_FREE_SETTING.bpm, 'Default click');
 }
 
 export function timerLabel(minutes: number | null, elapsedMs: number): string {

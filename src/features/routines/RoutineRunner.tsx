@@ -37,34 +37,7 @@ export function RoutineRunner({
 }: Props) {
   const { index, step, prepared } = run;
   const next = routine.steps[index + 1];
-  const heading = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [step]);
-
-  // A long cue can push Play under the fixed tabs when a banner arrives or the phone
-  // rotates. Move only the covered part into view, leaving the cue and clock together.
-  useLayoutEffect(() => {
-    const title = heading.current;
-    const main = title?.closest('main');
-    if (!title || !main || typeof ResizeObserver === 'undefined') return;
-    function clearTabs() {
-      const tabs = document.querySelector('[data-bottom-tabs]')?.getBoundingClientRect();
-      const buttons = controls.current?.getBoundingClientRect();
-      if (!tabs?.height || !buttons || buttons.bottom <= tabs.top) return;
-      window.scrollBy(0, buttons.bottom - tabs.top + 4);
-    }
-    const observer = new ResizeObserver(clearTabs);
-    observer.observe(main);
-    observer.observe(title);
-    window.addEventListener('resize', clearTabs);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', clearTabs);
-    };
-  }, [controls, step]);
-  const missingPractice = !!step.practiceId && !name;
+  const heading = useStepHeading(step, controls);
   return (
     <section aria-label="Current step" className={`${cardClass} min-w-0 space-y-1 p-2 text-sm`}>
       <div className="flex items-start justify-between gap-2">
@@ -92,60 +65,7 @@ export function RoutineRunner({
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-1">
-          {missingPractice ? (
-            <>
-              <p>This practice is unavailable.</p>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() =>
-                  routine.enter(index, { ...step, practiceId: null, label: 'Just practising' })
-                }
-              >
-                Use unnamed
-              </button>
-            </>
-          ) : !step.grooveKey || (ready && grooveFor(step.grooveKey)) ? (
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => routine.enter(index, step)}
-            >
-              Retry
-            </button>
-          ) : (
-            <>
-              <p>This backing is unavailable.</p>
-              {ready && (
-                <select
-                  aria-label="Choose backing"
-                  className={inputClass}
-                  value=""
-                  onChange={(e) =>
-                    routine.enter(index, { ...step, grooveKey: e.currentTarget.value })
-                  }
-                >
-                  <option disabled value="">
-                    Choose backing
-                  </option>
-                  {GROOVES.map((g) => (
-                    <option key={g.key} value={g.key}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() =>
-                  routine.enter(index, { ...step, grooveKey: null, meter: DEFAULT_FREE_METER })
-                }
-              >
-                Click only
-              </button>
-            </>
-          )}
+          <StepRecovery run={run} routine={routine} name={name} ready={ready} />
         </div>
       )}
       {step.cue && (
@@ -193,6 +113,103 @@ export function RoutineRunner({
         </button>
       </div>
     </section>
+  );
+}
+
+function useStepHeading(step: RoutineRun['step'], controls: Props['controls']) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [step]);
+
+  // A long cue can push Play under the fixed tabs when a banner arrives or the phone
+  // rotates. Move only the covered part into view, leaving the cue and clock together.
+  useLayoutEffect(() => {
+    const title = heading.current;
+    const main = title?.closest('main');
+    if (!title || !main || typeof ResizeObserver === 'undefined') return;
+    function clearTabs() {
+      const tabs = document.querySelector('[data-bottom-tabs]')?.getBoundingClientRect();
+      const buttons = controls.current?.getBoundingClientRect();
+      if (!tabs?.height || !buttons || buttons.bottom <= tabs.top) return;
+      window.scrollBy(0, buttons.bottom - tabs.top + 4);
+    }
+    const observer = new ResizeObserver(clearTabs);
+    observer.observe(main);
+    observer.observe(title);
+    window.addEventListener('resize', clearTabs);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', clearTabs);
+    };
+  }, [controls, step]);
+  return heading;
+}
+
+function StepRecovery({
+  run,
+  routine,
+  name,
+  ready,
+}: Pick<Props, 'run' | 'routine' | 'name' | 'ready'>) {
+  const { step, index } = run;
+  if (step.practiceId && !name) {
+    return (
+      <>
+        <p>This practice is unavailable.</p>
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={() =>
+            routine.enter(index, { ...step, practiceId: null, label: 'Just practising' })
+          }
+        >
+          Use unnamed
+        </button>
+      </>
+    );
+  }
+
+  // A later read may have restored the target since entry failed.
+  if (!step.grooveKey || (ready && grooveFor(step.grooveKey))) {
+    return (
+      <button type="button" className={buttonClass} onClick={() => routine.enter(index, step)}>
+        Retry
+      </button>
+    );
+  }
+
+  return (
+    <>
+      <p>This backing is unavailable.</p>
+      {ready && (
+        <select
+          aria-label="Choose backing"
+          className={inputClass}
+          value=""
+          onChange={(e) => routine.enter(index, { ...step, grooveKey: e.currentTarget.value })}
+        >
+          <option disabled value="">
+            Choose backing
+          </option>
+          {GROOVES.map((groove) => (
+            <option key={groove.key} value={groove.key}>
+              {groove.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <button
+        type="button"
+        className={buttonClass}
+        onClick={() =>
+          routine.enter(index, { ...step, grooveKey: null, meter: DEFAULT_FREE_METER })
+        }
+      >
+        Click only
+      </button>
+    </>
   );
 }
 
