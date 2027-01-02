@@ -11,10 +11,9 @@ import {
   pageOverflow,
   recordSoundReports,
   startClick,
-  tempoStep,
 } from './freePracticePage';
 import { playButton, settledScoreTop, uploadFixture } from './playerPage';
-import { freeSessionCount, shortSessions, songSessionsOf } from './practicePage';
+import { songSessionsOf } from './practicePage';
 
 // A step changed while it is played (Unit 37a). What a save does over a bad connection is
 // in stepChanges.test.ts, and the run's own rules are in FreePracticePage.test.tsx.
@@ -31,10 +30,11 @@ interface PlannedStep {
   label: string;
   kind?: string;
   song_id?: string;
+  drill?: string;
 }
 
 /** A saved routine called Hands: one bar of singles and one of doubles, then accents. */
-async function makeHands(user: E2eUser, extra: PlannedStep[] = []) {
+async function makeHands(user: E2eUser, extra: PlannedStep[] = [], before: PlannedStep[] = []) {
   const id = crypto.randomUUID();
   const made = await admin
     .from('routines')
@@ -43,6 +43,7 @@ async function makeHands(user: E2eUser, extra: PlannedStep[] = []) {
   const click = { kind: 'click', beats_per_bar: 4, beat_unit: 4, suggested_bpm: 80 };
   const steps = await admin.from('routine_steps').insert(
     [
+      ...before.map((step) => ({ cue: '', ...step, kind: step.kind ?? 'tab' })),
       { label: 'Singles and doubles', cue: 'One bar of singles, one of doubles.', ...click },
       { label: 'Accents', cue: 'Accent every fourth stroke.', ...click },
       ...extra.map((step) => ({ cue: 'Listen first.', kind: 'tab', ...step })),
@@ -128,53 +129,58 @@ test('turns a step into doubles alone as it plays, and finds it so next time and
   }
 });
 
-test('swaps a step for a drill with no typing, and the drill comes back at the tempo it was left at', async ({
+// A song and a drill have a screen of their own, so the clicks after one are a page opened in
+// the middle of the routine. Their editor once stayed on show, and went on to the next step.
+test('a click step after a song or a drill has an editor that closes, saves and is its own @one-size', async ({
   page,
   user,
 }) => {
-  test.setTimeout(90_000);
-  await shortSessions(page, 2);
-  const routine = await makeHands(user);
-  await openFreePractice(page, user);
-  await startHands(page);
-  await press(page, 'Change');
-  await press(page, 'Swap for');
-  const roll = choices(page)
-    .getByRole('group', { name: 'Drills like this step' })
-    .getByRole('button', { name: /^Double stroke open roll/ });
-  // On show as the list opens, in the window and in its own box.
-  await expect(roll).toBeInViewport({ ratio: 1 });
-  await roll.click();
-  await expect(nameField(page)).toHaveValue('Double stroke open roll');
-  await expect(current(page).getByLabel('Instruction (optional)')).toHaveValue(/\S/);
-  await press(page, 'Save to routine');
-  await expect(heading(page)).toBeFocused();
-  await expect(playButton(page)).toHaveText('Play');
-  await expect(page.getByTestId('step-change')).toHaveText('Saved');
-  // It has a name of its own now, so the tempo it is left at is kept under it.
-  await expect(current(page)).not.toContainText('Just practising');
-  const opened = Number(await bpm(page).textContent());
-  await tempoStep(page, 'Faster by 5 BPM').click();
-  await startClick(page);
-  await expect(timer(page)).toHaveText(/4:5[0-5]/, { timeout: 10_000 });
-  await press(page, 'End');
-  await freeSessionCount(user).toBe(1);
-  const [step] = await stepsOf(routine);
-  expect(step?.practice_id).toBeTruthy();
-  const played = await admin
-    .from('free_sessions')
-    .select('practice_id, bpm')
-    .eq('user_id', user.id)
-    .single();
-  if (played.error) throw played.error;
-  expect(played.data).toEqual({ practice_id: step?.practice_id, bpm: opened + 5 });
-
-  await page.reload();
-  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
-  await startHands(page);
-  await expect(heading(page)).toContainText('Double stroke open roll');
-  await expect(bpm(page)).toHaveText(String(opened + 5));
-  await expect(current(page)).toContainText('Last click');
+  test.setTimeout(120_000);
+  await signIn(page, user);
+  await uploadFixture(page, 'multi-track', 'Multi Track');
+  const song = await admin.from('songs').select('id').eq('user_id', user.id).single();
+  if (song.error) throw song.error;
+  const editor = current(page).getByRole('group', { name: 'Change this step' });
+  for (const first of [
+    { label: 'First', kind: 'tab', song_id: song.data.id },
+    { label: 'First', kind: 'drill', drill: 'double-stroke-open-roll' },
+  ]) {
+    const routine = await makeHands(user, [], [first]);
+    await page.goto(FREE_PRACTICE_PATH);
+    await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+    await startHands(page);
+    await expect(heading(page), first.kind).toContainText('First');
+    await press(page, 'Next');
+    await expect(heading(page)).toContainText('Singles and doubles');
+    await press(page, 'Change');
+    await press(page, 'Cancel');
+    await expect(editor, first.kind).toHaveCount(0);
+    await press(page, 'Change');
+    await page.goBack();
+    await expect(editor, first.kind).toHaveCount(0);
+    await expect(heading(page)).toContainText('Singles and doubles');
+    await press(page, 'Change');
+    await nameField(page).fill('Just doubles');
+    await press(page, 'Save to routine');
+    await expect(editor, first.kind).toHaveCount(0);
+    await expect(page.getByTestId('step-change')).toHaveText('Saved');
+    await press(page, 'Next');
+    await expect(heading(page)).toContainText('Accents');
+    await expect(editor).toHaveCount(0);
+    await press(page, 'Change');
+    await expect(nameField(page)).toHaveValue('Accents');
+    await nameField(page).fill('Loud accents');
+    await press(page, 'Save to routine');
+    await expect(editor, first.kind).toHaveCount(0);
+    await expect
+      .poll(async () => (await stepsOf(routine)).map((step) => step.label), {
+        message: first.kind,
+      })
+      .toEqual(['First', 'Just doubles', 'Loud accents']);
+    await press(page, 'End');
+    const gone = await admin.from('routines').delete().eq('id', routine);
+    if (gone.error) throw gone.error;
+  }
 });
 
 test('a change made offline holds for the run and is saved when asked for again @one-size', async ({

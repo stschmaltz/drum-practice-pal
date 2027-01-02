@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { RoutineDraft } from './RoutineDraft';
@@ -42,6 +42,20 @@ function setup() {
       rerender(<Draft current={current} locked={locked} />),
   };
 }
+
+vi.mock('@/features/practice/useSessions', () => ({
+  useAllSessions: () => ({
+    data: [
+      {
+        kind: 'free',
+        drill: 'flam-tap',
+        started_at: '2027-01-01T10:00:00Z',
+        duration_seconds: 60,
+        bpm: 80,
+      },
+    ],
+  }),
+}));
 
 const button = (name: string) => screen.getByRole('button', { name });
 const row = (index: number) => within(screen.getAllByRole('listitem')[index]!);
@@ -137,4 +151,28 @@ it('can undo opting out of a click suggestion while the current target is a back
   expect(screen.getByRole('checkbox')).toHaveFocus();
   await user.keyboard(' ');
   expect(steps()[0]?.suggestedBpm).toBe(105);
+});
+
+it('adds a drill by name, those played lately first, with nothing of a click about it', async () => {
+  const { user, steps } = setup();
+  await user.click(button('Add drill'));
+  const picker = screen.getByRole('group', { name: 'Choose a drill' });
+  expect(picker).toHaveFocus();
+  const lately = within(picker).getByRole('group', { name: 'Lately' });
+  expect(within(lately).getAllByRole('button')).toHaveLength(1);
+  await user.click(within(lately).getByRole('button', { name: /^Flam tap/ }));
+  expect(screen.queryByRole('group', { name: 'Choose a drill' })).toBeNull();
+  expect(steps()[0]).toMatchObject({ drillKey: 'flam-tap', label: 'Flam tap', suggestedBpm: null });
+  expect(screen.getByRole('heading', { name: '1. Flam tap · Drill' })).toBeVisible();
+  // It opens at its own last tempo, so there is no click to suggest one from.
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  await user.click(button('Add drill'));
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'triple kicks' } });
+  expect(screen.queryByRole('group', { name: 'Lately' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: /^Triple kicks in eighths/ }));
+  expect(steps()[1]?.drillKey).toBe('triple-kicks-eighths');
+  await user.click(button('Add drill'));
+  await user.click(button('Cancel'));
+  expect(button('Add drill')).toHaveFocus();
+  expect(steps()).toHaveLength(2);
 });

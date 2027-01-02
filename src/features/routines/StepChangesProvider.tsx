@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
-import { useNamePractice } from '@/features/freePractice/useFreePractices';
 import { useSignedInUser } from '@/lib/auth';
 import { useOnline } from '@/lib/network';
 import { movePositionOn } from './routinePosition';
@@ -12,7 +11,6 @@ export function StepChangesProvider({ children }: { children: ReactNode }) {
   const { id } = useSignedInUser();
   const [store] = useState(() => new StepChanges());
   const { mutateAsync } = useRoutineWrite().write;
-  const name = useNamePractice();
   useLayoutEffect(() => {
     store.connect({
       async save(plan) {
@@ -20,7 +18,6 @@ export function StepChangesProvider({ children }: { children: ReactNode }) {
         if (!saved) throw new Error('Nothing saved');
         return saved;
       },
-      name,
       landed: (before, saved) => movePositionOn(id, before, saved),
     });
     return () => store.connect(null);

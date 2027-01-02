@@ -17,7 +17,7 @@ import {
   PortableError,
   type PortablePlan,
 } from './portablePlan';
-import { isConflict } from './routinesApi';
+import { isConflict, isDrillRefused } from './routinesApi';
 import type { RoutineWrite } from './savedRoutine';
 import { ExportPlans } from './ExportPlans';
 import type { useRoutine } from './useRoutine';
@@ -49,6 +49,7 @@ export function PlanTransfer({ routine, children, locked, create, header }: Prop
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [remembered, setRemembered] = useState(true);
+  const [drillRefused, setDrillRefused] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const restoring = useRef(false);
@@ -109,6 +110,7 @@ export function PlanTransfer({ routine, children, locked, create, header }: Prop
     if (batch.failure || !canSave || working.current || !isOnline()) return;
     working.current = true;
     setSaving(true);
+    setDrillRefused(false);
     recordProgress(batch);
     let completed = batch.completed;
     try {
@@ -128,6 +130,8 @@ export function PlanTransfer({ routine, children, locked, create, header }: Prop
         recordProgress({ ...batch, completed });
       }
     } catch (error) {
+      if (active.current)
+        setDrillRefused(isDrillRefused(error, batch.writes[completed]?.steps ?? []));
       // Only a known foreign-key rejection requires new matches. A lost
       // response might already be committed and needs the original IDs.
       if (
@@ -267,6 +271,7 @@ export function PlanTransfer({ routine, children, locked, create, header }: Prop
               busy={busy}
               canSave={canSave}
               remembered={remembered}
+              drillRefused={drillRefused}
               close={close}
               retry={() => void save(view.batch)}
             />
@@ -282,6 +287,7 @@ function ImportStatus({
   busy,
   canSave,
   remembered,
+  drillRefused,
   close,
   retry,
 }: {
@@ -289,6 +295,7 @@ function ImportStatus({
   busy: boolean;
   canSave: boolean;
   remembered: boolean;
+  drillRefused: boolean;
   close: () => void;
   retry: () => void;
 }) {
@@ -303,7 +310,9 @@ function ImportStatus({
         <ErrorAlert>
           {batch.failure === 'missing-target'
             ? 'A matched item is no longer available. Stop importing, reopen the file and select only the unsaved routines. Rematch the missing item or leave it open.'
-            : 'Import interrupted. Retry to confirm the remaining routines without making duplicate copies.'}
+            : drillRefused
+              ? 'A drill can’t be saved in a routine yet. Retry later: nothing is saved twice.'
+              : 'Import interrupted. Retry to confirm the remaining routines without making duplicate copies.'}
         </ErrorAlert>
       )}
       {!remembered && !done && !batch.failure && (

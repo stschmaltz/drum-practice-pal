@@ -1,9 +1,19 @@
-import { useCallback, useState, useLayoutEffect, useRef, type ReactNode } from 'react';
+import {
+  useCallback,
+  useState,
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { StepCue, StepHeading, StepNavigation, StepTime, stepCardClass } from './StepPanel';
 import { StepEditor } from './StepEditor';
 import { changeMark } from './stepChangeCopy';
 import { StepSaveNotice } from './StepSaveNotice';
 import { SongClockContext, SongStripContext, type SongClock } from './songClock';
+import { useExercises } from './exercises';
+import { hasOwnScreen } from './routine';
+import { isGoneDrill } from './savedRoutine';
 import { canKeep, keptSteps } from './stepChanges';
 import { applyEdit, type StepEdit } from './stepEdit';
 import { useEditorFocus } from './useEditorFocus';
@@ -67,7 +77,15 @@ function useFocusKeptInStep(compact: boolean) {
   return { panel, heading };
 }
 
-/** Outside the file and ownership gates, so missing targets can still be skipped. */
+/** A drill is swapped for what a click is. Read only while its editor is open. */
+function DrillStepEditor(props: Omit<ComponentProps<typeof StepEditor>, 'exercises'>) {
+  return <StepEditor {...props} exercises={useExercises()} />;
+}
+
+/**
+ * The step above a screen of its own, a song's or a drill's. Outside the file and ownership
+ * gates, so missing targets can still be skipped.
+ */
 export function SongRoutine({ children }: { children: ReactNode }) {
   const navigation = useRoutineVisit();
   const visit = navigation?.visit;
@@ -93,8 +111,12 @@ export function SongRoutine({ children }: { children: ReactNode }) {
     heading.current?.focus();
     heading.current?.scrollIntoView?.({ block: 'start' });
   }, [opened, heading]);
-  if (!navigation || !visit || !step?.song) return children;
+  if (!navigation || !visit || !step || !hasOwnScreen(step)) return children;
   const { index } = visit;
+  const Editor = step.drillKey ? DrillStepEditor : StepEditor;
+  const gone = isGoneDrill(step);
+  // A song can turn out to be missing while it opens. A drill is in the app or it isn't.
+  const canPlay = step.drillKey ? !gone : !!clock;
   const steps = stepsOfVisit(visit, snapshot);
 
   function open(to: number, retryMs?: number) {
@@ -109,7 +131,7 @@ export function SongRoutine({ children }: { children: ReactNode }) {
     navigation?.finish(draft ?? []);
   }
 
-  /** At once. Another song opens as any step does, and words alone leave the player alone. */
+  /** At once. Another song or drill opens as any step does, and words alone leave the player alone. */
   function change(edit: StepEdit, keep: boolean) {
     const current = visit && selectedStep(visit, store.getSnapshot());
     closeEditor();
@@ -169,7 +191,7 @@ export function SongRoutine({ children }: { children: ReactNode }) {
             {timer}
           </StepHeading>
           {editor ? (
-            <StepEditor
+            <Editor
               step={step}
               swapping={editor.swapping}
               draft={!visit.saved}
@@ -192,13 +214,17 @@ export function SongRoutine({ children }: { children: ReactNode }) {
           steps={steps}
           move={open}
           end={end}
-          ready={!!clock}
+          ready={canPlay}
           preview={!compact}
-          retry={!clock ? () => open(index, frozen() - startMs) : undefined}
-          repeat={clock && step.minutes !== null ? () => setStartMs(clock.eligibleMs()) : undefined}
+          retry={!clock && !gone ? () => open(index, frozen() - startMs) : undefined}
+          repeat={
+            clock && step.minutes !== null
+              ? () => setStartMs((clock.startTimer ?? clock.eligibleMs)())
+              : undefined
+          }
           change={{
-            label: clock ? 'Change' : 'Replace',
-            open: () => openEditor(!clock),
+            label: canPlay ? 'Change' : 'Replace',
+            open: () => openEditor(!canPlay),
             opened: !!editor,
             button: changeButton,
           }}

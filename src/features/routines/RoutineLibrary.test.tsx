@@ -45,7 +45,6 @@ function Library() {
     checkingBacking: false,
     readingHistory: false,
     readingPractices: false,
-    nameCurrent: vi.fn(),
     apply: vi.fn(),
   });
   return routine.run ? (

@@ -1,9 +1,10 @@
 import { grooveFor } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, offeredMeter } from '@/features/freePractice/clickScore';
+import { drillOf } from '@/features/drills/catalogue';
 import { isRecordingSource } from '@/features/recordings/songLinks';
 import { randomUuid } from '@/lib/randomUuid';
-import { FREE_BPM_MAX, FREE_BPM_MIN } from '@/lib/schema';
-import type { RoutineStep } from './routine';
+import { DRILL_KEY_MAX_LENGTH, DRILL_KEY_PATTERN, FREE_BPM_MAX, FREE_BPM_MIN } from '@/lib/schema';
+import { hasOwnScreen, type RoutineStep } from './routine';
 import type { RoutinePosition } from './routinePosition';
 
 export const routineKeys = {
@@ -28,9 +29,17 @@ export const MAX_CUE = 500;
 export const MAX_STEPS = 100;
 export const MAX_MINUTES = 180;
 
+/** A drill taken out of the app leaves its key, and the step its label, to be replaced or skipped. */
+export const isGoneDrill = ({ drillKey }: Pick<RoutineStep, 'drillKey'>) =>
+  !!drillKey && !drillOf(drillKey);
+
 // Removed backings retain their stored key even when all database references are intact.
 export function stepUnavailable(step: RoutineStep) {
-  return !!step.unavailable || (step.grooveKey !== null && !grooveFor(step.grooveKey));
+  return (
+    !!step.unavailable ||
+    isGoneDrill(step) ||
+    (step.grooveKey !== null && !grooveFor(step.grooveKey))
+  );
 }
 
 export function planSummary(steps: readonly RoutineStep[]) {
@@ -106,7 +115,13 @@ export function validatePlan(name: string, steps: readonly RoutineStep[]) {
       return 'Choose 1 to 180 minutes or Untimed.';
     if (step.grooveKey !== null && (!step.grooveKey.trim() || step.grooveKey.length > 64))
       return 'Choose a backing.';
-    if (!step.song && !step.grooveKey && !offeredMeter(step.meter))
+    const { drillKey } = step;
+    if (
+      drillKey !== undefined &&
+      (drillKey.length > DRILL_KEY_MAX_LENGTH || !DRILL_KEY_PATTERN.test(drillKey))
+    )
+      return 'Choose a drill.';
+    if (!hasOwnScreen(step) && !step.grooveKey && !offeredMeter(step.meter))
       return 'Choose a supported meter.';
     for (const bpm of [step.capturedBpm, step.suggestedBpm]) {
       if (
@@ -147,7 +162,10 @@ export function writeFor(draft: SavedRoutine, previous: RoutineWrite | null): Ro
 
 export function stepToRow(step: RoutineStep) {
   const song = step.song;
-  const kind = step.unavailable ?? song?.kind ?? (step.grooveKey ? 'groove' : 'click');
+  const kind =
+    step.unavailable ??
+    song?.kind ??
+    (step.drillKey ? 'drill' : step.grooveKey ? 'groove' : 'click');
   const click = kind === 'click';
   return {
     id: step.id,
@@ -161,8 +179,9 @@ export function stepToRow(step: RoutineStep) {
     groove_key: step.grooveKey,
     beats_per_bar: click ? step.meter.beatsPerBar : null,
     beat_unit: click ? step.meter.beatUnit : null,
-    suggested_bpm: click ? step.suggestedBpm : null,
+    suggested_bpm: click || kind === 'drill' ? step.suggestedBpm : null,
     captured_bpm: click ? (step.capturedBpm ?? null) : null,
+    drill: kind === 'drill' ? (step.drillKey ?? null) : null,
     song_id: song?.songId ?? null,
     loop_id: song?.kind === 'loop' ? song.loopId : null,
     recording_kind: song?.kind === 'recording' ? song.kindName : null,
@@ -201,6 +220,8 @@ export function stepFromRow(row: StepRow): RoutineStep {
       step.meter = { beatsPerBar: row.beats_per_bar, beatUnit: row.beat_unit };
     if (row.captured_bpm !== null) step.capturedBpm = row.captured_bpm;
     if (row.practice_required && !practiceId) step.unavailable = kind;
+  } else if (kind === 'drill' && row.drill) {
+    step.drillKey = row.drill;
   } else if (kind === 'tab' || kind === 'first') {
     if (songId) step.song = { kind, songId };
     else step.unavailable = kind;

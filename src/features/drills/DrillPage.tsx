@@ -5,6 +5,9 @@ import { PageHeader } from '@/components/PageHeader';
 import { LoadingLine } from '@/components/StatusMessages';
 import { linkClass, quietButtonClass, warningNoteClass } from '@/components/styles';
 import { useOpeningOptions } from '@/features/freePractice/useOpeningOptions';
+import { SongRoutine } from '@/features/routines/SongRoutine';
+import { StepBackLink } from '@/features/routines/StepBackLink';
+import { useStepBack } from '@/features/routines/useStepBack';
 import { BackLink } from '@/features/song/SongGate';
 import {
   cameFromDrills,
@@ -27,8 +30,19 @@ import { drillScoreBytes } from './drillScores';
  * page from drill to drill, so the button just pressed is still there, with
  * focus on it; the drill itself is keyed by its key, so each has a player of
  * its own and leaving one ends its session.
+ *
+ * On a routine's step (Unit 37c) the step is above it, the way back is the routine's, and
+ * the group's drills are left out: two pairs of Previous and Next would be one too many.
  */
 export function DrillPage() {
+  return (
+    <SongRoutine>
+      <DrillScreen />
+    </SongRoutine>
+  );
+}
+
+function DrillScreen() {
   const { drillKey = '' } = useParams();
   const [params] = useSearchParams();
   // What the list was showing, for the way back to it.
@@ -37,6 +51,7 @@ export function DrillPage() {
     query: params.get(DRILL_SEARCH_PARAM) ?? '',
   };
   const goBackToList = useBackToList();
+  const step = useStepBack();
   const settings = useOpeningOptions();
   const drill = drillOf(drillKey);
   const fileBytes = drill && drillScoreBytes(drill.key);
@@ -44,24 +59,33 @@ export function DrillPage() {
   if (!drill || !fileBytes) {
     return (
       <div className="flex flex-col gap-3">
+        {step && <StepBackLink step={step} />}
         <PageHeader title="Drill not found">
-          There is no drill at this address. It may be one the app no longer has.
+          {step
+            ? 'The app no longer has this drill. Replace it in the routine, or skip it.'
+            : 'There is no drill at this address. It may be one the app no longer has.'}
         </PageHeader>
-        <Link to={DRILLS_PATH} className={`${linkClass} self-start`}>
-          Go to Drills
-        </Link>
+        {!step && (
+          <Link to={DRILLS_PATH} className={`${linkClass} self-start`}>
+            Go to Drills
+          </Link>
+        )}
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-4">
-        <BackLink to={drillsPath(list)} onClick={goBackToList}>
-          Drills
-        </BackLink>
-        <Neighbours drill={drill} list={list} />
-      </div>
+      {step ? (
+        <StepBackLink step={step} />
+      ) : (
+        <div className="flex items-center justify-between gap-4">
+          <BackLink to={drillsPath(list)} onClick={goBackToList}>
+            Drills
+          </BackLink>
+          <Neighbours drill={drill} list={list} />
+        </div>
+      )}
       {settings.waiting ? (
         <>
           <PageHeader title={drill.name} />

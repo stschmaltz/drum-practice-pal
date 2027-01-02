@@ -4,7 +4,7 @@ import { useIsMutating } from '@tanstack/react-query';
 import { useOnline } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
 import { useSignedInUser } from '@/lib/auth';
-import { isRunning, type PlayerService } from '@/features/player/PlayerService';
+import type { PlayerService } from '@/features/player/PlayerService';
 import { useGaveUpWaiting } from '@/features/song/useGaveUpWaiting';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
 import { freeSessionFromRecord, type FreeSession } from '@/features/practice/freeSessions';
@@ -23,7 +23,7 @@ import { applyEdit, type StepEdit } from './stepEdit';
 import { useSavedRoutines } from './useSavedRoutines';
 import { useStepChanges } from './useStepChanges';
 import { useRoutineVisit } from './visit';
-import { resolveStep, type PreparedStep, type RoutineStep } from './routine';
+import { hasOwnScreen, resolveStep, type PreparedStep, type RoutineStep } from './routine';
 
 interface Inputs {
   openRoutines?: boolean;
@@ -40,8 +40,6 @@ interface Inputs {
   /** The named exercises are still on their way, with none on the device. */
   readingPractices: boolean;
   apply: (practiceId: string | null, setting: PracticeSetting) => void;
-  /** Puts a name on the unnamed click already sounding, in place, as New does. */
-  nameCurrent: (practiceId: string) => void;
 }
 
 export interface RoutineRun {
@@ -51,8 +49,6 @@ export interface RoutineRun {
   step: RoutineStep;
   /** Counts the steps opened. New words on a step are not another one. */
   entry: number;
-  /** A drill opened while an exercise is made for it, which the run takes up when it comes. */
-  awaitsName: boolean;
   prepared: PreparedStep | null;
   waitingForBacking: boolean;
   /** Not prepared yet: its tempo or backing is in the history still being read. */
@@ -91,7 +87,6 @@ export function useRoutine({
   readingHistory,
   readingPractices,
   apply,
-  nameCurrent,
 }: Inputs) {
   const navigation = useRoutineVisit();
   const visit = navigation?.visit;
@@ -298,13 +293,6 @@ export function useRoutine({
     return prepared;
   }
 
-  /** An exercise is being made for the step, since what it plays was asked for from now on. */
-  function awaitsName({ id, practiceId }: RoutineStep) {
-    const { kept, once } = store.getSnapshot();
-    const create = kept[id]?.create;
-    return !practiceId && !!create && (!once[id] || once[id].create?.id === create.id);
-  }
-
   function enter(
     index: number,
     /** Recovery's way on, for this pass: the same step without what it lacks. */
@@ -329,7 +317,7 @@ export function useRoutine({
     // No run waits for a save: one can only begin with none out, and a change made in it
     // must leave Next, Previous and End alive while it travels.
     if (!step) return;
-    if (step.song) player?.stopForStep();
+    if (hasOwnScreen(step)) player?.stopForStep();
     let entry = visit?.entry;
     if (begun && !begun.again)
       entry = navigation?.begin({
@@ -341,9 +329,9 @@ export function useRoutine({
         pending: [],
         fromLibrary: editing,
       })?.entry;
-    else if (!followed && (begun || index !== run?.index || step.song))
+    else if (!followed && (begun || index !== run?.index || hasOwnScreen(step)))
       entry = navigation?.open(index)?.entry;
-    if (step.song) return;
+    if (hasOwnScreen(step)) return;
     const practice = list.find((p) => p.id === step.practiceId);
     // Only a list that has been read can say that a practice is gone.
     const missing = !!step.practiceId && !practice && !(readingPractices && !gaveUp);
@@ -364,7 +352,6 @@ export function useRoutine({
       place: entry ?? null,
       step: opened,
       entry: (run?.entry ?? 0) + (run?.step === opened ? 0 : 1),
-      awaitsName: awaitsName(step),
       prepared,
       waitingForBacking: !!step.grooveKey && checkingBacking,
       waitingForHistory,
@@ -393,38 +380,13 @@ export function useRoutine({
     const step = run && playedSteps(planned(now).steps, now)[run.index];
     if (!run || !step || riff) return;
     const changed = applyEdit(step, edit);
-    // A swap brings its own name to make. Words alone leave one that is still to be made.
-    store.change(changed, {
-      keep,
-      // A draft is written nowhere yet, so nothing is named for it either.
-      create: activePlan
-        ? (edit.swap ?? now.once[step.id] ?? now.kept[step.id])?.create
-        : undefined,
-    });
+    store.change(changed, { keep });
     if (edit.swap) enter(run.index);
     else {
       const { label, cue, minutes, ownLabel } = changed;
-      const named = { ...run.step, label, cue, minutes, ownLabel };
-      setRun({ ...run, step: named, awaitsName: awaitsName(named) });
+      setRun({ ...run, step: { ...run.step, label, cue, minutes, ownLabel } });
     }
   }
-
-  // A drill opens without a name while one is made for it. Once there is one, what has not
-  // been touched opens as the exercise would, and a click already going takes the name.
-  function takeName() {
-    const practiceId = run?.awaitsName && steps[run.index]?.practiceId;
-    if (!run?.prepared || !practiceId || !list.some((p) => p.id === practiceId)) return;
-    const step = { ...run.step, practiceId };
-    const untouched =
-      !!player &&
-      !isRunning(player.getSnapshot().status) &&
-      tracker.eligibleMs() === run.startMs &&
-      setting.bpm === run.prepared.setting.bpm;
-    const prepared = untouched ? prepare(step) : null;
-    if (!prepared) nameCurrent(practiceId);
-    setRun({ ...run, step, awaitsName: false, prepared: prepared ?? run.prepared });
-  }
-  useLayoutEffect(() => takeName());
 
   // Resolve only the pass still waiting. End clears the run, and Click only
   // replaces it with a prepared step that no longer needs the backing.

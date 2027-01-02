@@ -30,7 +30,6 @@ function connected() {
   const writes: RoutineWrite[] = [];
   const answers: { ok: () => void; fail: (error: unknown) => void }[] = [];
   const landed = vi.fn();
-  const name = vi.fn(async (practice: { id: string }) => ({ id: practice.id }));
   store.connect({
     save: (write) =>
       new Promise((resolve, reject) => {
@@ -46,7 +45,6 @@ function connected() {
           fail: reject,
         });
       }),
-    name,
     landed,
   });
   store.start(plan);
@@ -58,7 +56,7 @@ function connected() {
     await new Promise((done) => setTimeout(done));
   };
   const labels = (write: RoutineWrite | undefined) => write?.steps.map((s) => s.label);
-  return { store, writes, answer, landed, name, labels, now: store.getSnapshot };
+  return { store, writes, answer, landed, labels, now: store.getSnapshot };
 }
 
 afterEach(() => onlineManager.setOnline(true));
@@ -257,78 +255,26 @@ describe('what was asked for and not saved, once the run has ended', () => {
   });
 });
 
-describe('a drill with no exercise of its own', () => {
-  const create = { id: 'new', name: 'Single paradiddle' };
+describe('a drill on a database that takes none yet', () => {
+  const drill = step('a', { label: 'Single paradiddle', drillKey: 'single-paradiddle' });
 
-  it('gets one before the routine is saved, and the routine names it', async () => {
-    const { store, writes, answer, name } = connected();
-    name.mockResolvedValueOnce({ id: 'already-there' });
-    store.change(step('a', { label: create.name }), { keep: true, create });
-    await answer('ok');
-    expect(name).toHaveBeenCalledExactlyOnceWith(create);
-    expect(writes).toHaveLength(1);
-    expect(writes[0]?.steps[0]?.practiceId).toBe('already-there');
-  });
-
-  it('stays in the run unnamed and unsaved when it cannot be made, and is tried under one id', async () => {
-    const { store, writes, answer, name, now } = connected();
-    name.mockRejectedValueOnce(coded('42501'));
-    store.change(step('a', { label: create.name }), { keep: true, create });
-    await vi.waitFor(() => expect(now().problem).toBe('failed'));
-    expect(writes).toEqual([]);
-    expect(playedSteps(plan.steps, now())[0]).toMatchObject({
-      label: create.name,
-      practiceId: null,
-    });
+  it('holds for the run, says why, and is saved once it can be', async () => {
+    const { store, writes, answer, now } = connected();
+    store.change(drill, { keep: true });
+    await answer(coded('23514'));
+    expect(now()).toMatchObject({ problem: 'drill', saving: false });
+    expect(playedSteps(plan.steps, now())[0]?.drillKey).toBe('single-paradiddle');
     store.retry();
     await answer('ok');
-    expect(name.mock.calls.map(([practice]) => practice.id)).toEqual(['new', 'new']);
-    expect(writes[0]?.steps[0]?.practiceId).toBe('new');
-  });
-});
-
-describe('a drill changed again before its exercise is there', () => {
-  const create = { id: 'new', name: 'Single paradiddle' };
-  const drill = step('a', { label: create.name });
-
-  it('keeps which drill it is through changes for now, and makes the exercise only to save it', async () => {
-    const { store, writes, answer, name, now } = connected();
-    store.change(drill, { keep: false, create });
-    store.change({ ...drill, label: 'Slow paradiddle' }, { keep: false, create });
-    await new Promise((done) => setTimeout(done));
-    expect(name).not.toHaveBeenCalled();
-    store.change(playedSteps(plan.steps, now())[0]!, { keep: true, create: now().once.a?.create });
-    await answer('ok');
-    expect(name).toHaveBeenCalledExactlyOnceWith(create);
-    expect(writes[0]?.steps[0]).toMatchObject({ label: 'Slow paradiddle', practiceId: 'new' });
+    expect(writes[1]?.steps[0]?.drillKey).toBe('single-paradiddle');
+    expect(now()).toMatchObject({ problem: null, kept: {} });
   });
 
-  it('gives the exercise to words that are only for now, and not to a later swap', async () => {
-    for (const [later, expected] of [
-      [
-        { step: { ...drill, label: 'Slower' }, create },
-        { label: 'Slower', practiceId: 'theirs' },
-      ],
-      [
-        { step: step('a', { label: 'Flam' }), create: { id: 'other', name: 'Flam' } },
-        { label: 'Flam', practiceId: null },
-      ],
-      [
-        { step: step('a', { label: 'Ghosts', practiceId: 'ghosts' }) },
-        { label: 'Ghosts', practiceId: 'ghosts' },
-      ],
-    ] as const) {
-      const { store, answer, name, now } = connected();
-      let named: (row: { id: string }) => void = () => {};
-      name.mockReturnValueOnce(new Promise((resolve) => (named = resolve)));
-      store.change(drill, { keep: true, create });
-      const { step: changed, ...rest } = later;
-      store.change(changed, { keep: false, ...rest });
-      named({ id: 'theirs' });
-      await answer('ok');
-      expect(now().plan?.steps[0]).toMatchObject({ label: create.name, practiceId: 'theirs' });
-      expect(playedSteps(now().plan!.steps, now())[0]).toMatchObject(expected);
-    }
+  it('is the only reason given for a refused limit', async () => {
+    const { store, answer, now } = connected();
+    store.change(step('a', { label: 'Doubles' }), { keep: true });
+    await answer(coded('23514'));
+    expect(now().problem).toBe('failed');
   });
 });
 

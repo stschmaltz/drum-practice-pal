@@ -120,7 +120,7 @@ The following tables are owned by `user_id` with row-level security (`song_sessi
 
 **Planned routine data (29)**
 
-- `routines` holds the owner, client-generated ID, display name, revision and timestamps. `routine_steps` holds an ordered list with stable step IDs, one position per routine, target kind, optional minute budget, cue, label and optional suggested settings. A starting BPM is a suggestion for a click only. A repeated target is a separate step.
+- `routines` holds the owner, client-generated ID, display name, revision and timestamps. `routine_steps` holds an ordered list with stable step IDs, one position per routine, target kind, optional minute budget, cue, label and optional suggested settings. A step can be one of the app's drills (`drill`, its key in the catalogue). A starting BPM is a suggestion for a click or a drill only. A repeated target is a separate step.
 - Use owner-qualified foreign keys to the routine and any saved target. Validate that a loop or recording belongs to the selected song. Removing a routine may cascade only to its steps. Removing a reference leaves a repairable step. No cascade into practice history. Enforce ownership, least-privilege grants, constrained kinds and bounds on the server as well as the client.
 - The active position lives on the device. A routine describes intent. It has no duration in Stats, completion record or session table. Portable plans in 30 contain no private IDs.
 
@@ -1005,7 +1005,7 @@ Shane (2027-01-01), from the kit: do "the same routine for like a week until you
 
 **Goal:** a routine is the drummer's own. It is played again and again, changed in the middle of playing it, and says how the work on it is going.
 
-**What is there today.** A saved routine can be played any number of times, and its named click steps open at the tempo they were last played at. But a step can be changed only in the routine's editor, away from playing it. A replacement made while playing lasts for that pass. The list treats every routine alike, so a month imported as 16 sessions reads as 16 things to do once. A drill can't be a step.
+**What is there today.** A saved routine can be played any number of times, and its named click steps open at the tempo they were last played at. But a step can be changed only in the routine's editor, away from playing it. A replacement made while playing lasts for that pass. The list treats every routine alike, so a month imported as 16 sessions reads as 16 things to do once.
 
 **37a, change a step while playing it.** Standard, no migration. First.
 
@@ -1032,7 +1032,15 @@ Shane (2027-01-01), from the kit: do "the same routine for like a week until you
 - The drummer decides when it is solid and moves on. No week is counted down, nothing is locked and no day is marked missed
 - The import page and `docs/portable-plan.md` say that one routine can be played for a week, so a coach writes four to repeat, not 16 to do once
 
-**37c, a drill as a step.** Full: a migration. With or after 37b. A step can be a drill, with its notation, sticking and last tempo, and a swap for a drill then brings its notation too.
+**37c, a drill as a step.** Full: a migration. Before 37b. Shane (2027-01-01), at the kit, on a step that was only words: "I just have a description here, and I don't really like that. Like, I want some tabs or something."
+
+- **What it does for a drummer, and what it can't:** practice starts (a warm-up in a routine opens on its notation, at the tempo it was left at, with nothing to find) and is deliberate (the sticking is on the stand, not remembered). A metronome or a list of exercises has neither the notation nor the tempo. It can't hear whether the strokes were even, and says nothing of it
+- A step can be a drill. It opens the drill's own screen, with the step above it, and Previous, Next, Back and "Back to routine" work through it
+- It opens at the drill's last tempo, else the step's suggestion, else the drill's own start. It is recorded as the drill, as when opened by hand
+- Swap for a drill makes the step that drill. No exercise is made for it any more. A draft has Add drill, and a plan file `"kind": "drill"`
+- A drill the app no longer has leaves its step's name, to be replaced or skipped
+- Two drills for three kicks in a row on one foot, in eighths and in sixteenths, and plain doubles in sixteenths
+- A search for "doubles" finds every double, the plainest drills first
 
 **Acceptance:** a month of four routines each played four times, and a second player with one homemade pad routine and nothing imported, each find and start the right one within two presses of Routines. Each can turn a singles-and-doubles step into doubles alone while playing, and find it so the next day on another device.
 

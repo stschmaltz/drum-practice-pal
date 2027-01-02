@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_FREE_METER } from '@/features/freePractice/clickScore';
+import { DRILLS } from '@/features/drills/catalogue';
+import { importMaterials, prepareImport } from './planImport';
 import type { RoutineStep } from './routine';
+import { validatePlan } from './savedRoutine';
 import {
   MAX_PLAN_BYTES,
   parsePortablePlan,
@@ -99,6 +102,11 @@ describe('portable coaching plans', () => {
       { kind: 'loop', label: 'Loop', startBar: 3 },
       { kind: 'recording', label: 'Play', source: 'other' },
       { kind: 'first', label: 'Play', suggestedBpm: 120 },
+      { kind: 'drill', label: 'Flam tap' },
+      { kind: 'drill', label: 'Flam tap', drillKey: 'private-drill' },
+      { kind: 'drill', label: 'Flam tap', drillKey: 'flam-tap', suggestedBpm: 20 },
+      { kind: 'drill', label: 'Flam tap', drillKey: 'flam-tap', targetKey: 'hands' },
+      { ...click, drillKey: 'flam-tap' },
     ]) {
       try {
         read(click, bad);
@@ -183,6 +191,34 @@ describe('portable coaching plans', () => {
     expect(result[2]?.targetKey).toBeTruthy();
     expect(result[3]?.grooveKey).toBe('rock');
     expect(result[3]).not.toHaveProperty('beatsPerBar');
+  });
+  it('round-trips a drill by its key, and leaves one the app no longer has to be replaced', () => {
+    const drill = { ...step, practiceId: null, drillKey: 'flam-tap', suggestedBpm: 70 };
+    const steps = [drill, { ...drill, suggestedBpm: null }, { ...drill, drillKey: 'taken-out' }];
+    const text = serializePortablePlan([{ ...plan, steps }]);
+    const parsed = parsePortablePlan(text);
+    const words = { label: 'Doubles', minutes: 5, cue: 'Stay quiet' };
+    expect(parsed.routines[0]?.steps.slice(0, 2)).toEqual([
+      { kind: 'drill', ...words, drillKey: 'flam-tap', suggestedBpm: 70 },
+      { kind: 'drill', ...words, drillKey: 'flam-tap' },
+    ]);
+    // Nothing of the drummer's to match but the one that is gone.
+    expect(importMaterials(parsed)).toHaveLength(1);
+    const [back] = prepareImport(parsed.routines, new Map());
+    expect(back?.steps.map(({ drillKey, unavailable }) => [drillKey, unavailable])).toEqual([
+      ['flam-tap', undefined],
+      ['flam-tap', undefined],
+      [undefined, 'click'],
+    ]);
+    expect(back?.steps[0]).toMatchObject({ suggestedBpm: 70, practiceId: null });
+    expect(validatePlan('Hands', back!.steps)).toBeNull();
+  });
+  it('the guide names every drill in the app and no other', () => {
+    const guide = readFileSync('docs/portable-plan.md', 'utf8');
+    const listed = guide.slice(guide.indexOf('- **Hand builders')).match(/`[a-z0-9-]+`/g) ?? [];
+    expect(listed.map((key) => key.slice(1, -1)).sort()).toEqual(
+      DRILLS.map((drill) => drill.key).sort(),
+    );
   });
   it('groups repeated recordings but separates a replacement on the same link', () => {
     const recording = (id: string, videoId: string): RoutineStep => ({

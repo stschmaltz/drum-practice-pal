@@ -7,15 +7,17 @@ import type { RoutineWrite } from './savedRoutine';
 import type { SongTarget } from './songStep';
 
 export type Binding = { label: string } & ({ practiceId: string } | { song: SongTarget });
-export type Material = Pick<PortableStep, 'label' | 'kind' | 'startBar' | 'endBar' | 'source'> & {
+export type Material = Pick<PortableStep, 'label' | 'startBar' | 'endBar' | 'source'> & {
+  kind: Exclude<PortableStep['kind'], 'drill'>;
   key: string;
   occurrences: number;
 };
 
 export function materialKey(step: PortableStep, routineIndex: number, stepIndex: number) {
   if (step.targetKey) return step.targetKey;
-  // A click or public backing needs no personal material unless it names a practice.
-  if (step.kind === 'click' || step.kind === 'groove') return null;
+  // A click or public backing needs no personal material unless it names a practice, and a
+  // drill is the app's own.
+  if (step.kind === 'click' || step.kind === 'groove' || step.kind === 'drill') return null;
   return 'Routine ' + (routineIndex + 1) + ' step ' + (stepIndex + 1);
 }
 
@@ -24,7 +26,7 @@ export function importMaterials(plan: PortablePlan) {
   for (const [routineIndex, routine] of plan.routines.entries()) {
     for (const [stepIndex, step] of routine.steps.entries()) {
       const key = materialKey(step, routineIndex, stepIndex);
-      if (!key) continue;
+      if (!key || step.kind === 'drill') continue;
       const previous = materials.get(key);
       if (previous) {
         previous.occurrences++;
@@ -47,7 +49,8 @@ function mapStep(
   key: string | null,
   bindings: ReadonlyMap<string, Binding>,
 ): RoutineStep {
-  const { kind, label, cue, minutes, grooveKey, suggestedBpm, beatsPerBar, beatUnit } = step;
+  const { kind, label, cue, minutes, grooveKey, drillKey, suggestedBpm, beatsPerBar, beatUnit } =
+    step;
   const result: RoutineStep = {
     id: randomUuid(),
     label,
@@ -60,8 +63,9 @@ function mapStep(
         : (grooveFor(grooveKey)?.meter ?? DEFAULT_FREE_METER),
     grooveKey: grooveKey ?? null,
     suggestedBpm: suggestedBpm ?? null,
+    ...(drillKey !== undefined && { drillKey }),
   };
-  if (!key) return result;
+  if (!key || kind === 'drill') return result;
   const target = bindings.get(key);
   if (!target) return { ...result, unavailable: kind };
   if (kind === 'click' || kind === 'groove') {

@@ -27,6 +27,18 @@ afterEach(async () => {
   await offlineDb.outbox.clear();
 });
 
+// React only warns of two children with one key, and then leaves the old one's elements on the
+// page: an editor that nothing closed, which every test passed (37a). Here it fails the test.
+const sameKeys: string[] = [];
+const reportError = console.error;
+console.error = (...args: unknown[]) => {
+  if (String(args[0]).includes('two children with the same key')) sameKeys.push(String(args[1]));
+  reportError(...args);
+};
+afterEach(() => {
+  expect(sameKeys.splice(0), 'children that share a key with a sibling').toEqual([]);
+});
+
 // Per-device preferences (the single-key shortcuts switch) live in localStorage, which
 // jsdom keeps for the whole file: start every test from a device that has saved nothing.
 // Node-environment files have no window, and nothing of theirs to clear.

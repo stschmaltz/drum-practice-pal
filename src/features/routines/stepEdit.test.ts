@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { drillOf, DRILLS } from '@/features/drills/catalogue';
-import { MAX_CUE, validatePlan } from './savedRoutine';
+import { stepFromRow, stepToRow, validatePlan } from './savedRoutine';
 import type { RoutineStep } from './routine';
 import { applyEdit, swapChoices, swapToDrill, swapToPractice, swapToSong } from './stepEdit';
 
@@ -66,57 +66,41 @@ it('another exercise brings its name and meter, and leaves the old instruction a
   expect(swapped(singles, swapToPractice(singles, practice('x', 'New'), null)).meter).toEqual(FOUR);
 });
 
-it('a drill fills in how to play it, starts at its own tempo, and takes the exercise that has its name', () => {
-  const made = swapToDrill(singles, paradiddle, [], () => 'made');
-  expect(made.create).toEqual({ id: 'made', name: paradiddle.name });
-  expect(swapped(singles, made)).toMatchObject({
-    label: paradiddle.name,
-    cue: paradiddle.how,
-    practiceId: null,
-    suggestedBpm: paradiddle.startBpm,
-  });
-  const named = swapToDrill(
-    singles,
-    paradiddle,
-    [practice('mine', paradiddle.name.toUpperCase())],
-    () => 'made',
-  );
-  expect(named.create).toBeUndefined();
-  expect(named.fields.practiceId).toBe('mine');
-  // The same exercise picked from the drummer's own list knows how it is played too.
-  expect(swapToPractice(singles, practice('mine', paradiddle.name), null).cue).toBe(paradiddle.how);
-});
-
-it('every drill makes a step that can be saved, on a click and over a backing', () => {
+it('a drill is the step itself, on a click, over a backing and where an exercise was lost', () => {
   const rock = { ...singles, grooveKey: 'rock', suggestedBpm: null, capturedBpm: undefined };
+  const lost = { ...singles, practiceId: null, unavailable: 'click' as const };
   for (const drill of DRILLS) {
-    expect(drill.how.length).toBeLessThanOrEqual(MAX_CUE);
-    for (const step of [singles, rock])
-      expect(
-        validatePlan('Hands', [
-          swapped(
-            step,
-            swapToDrill(step, drill, [], () => 'new'),
-          ),
-        ]),
-        drill.name,
-      ).toBeNull();
+    for (const step of [singles, rock, lost]) {
+      const made = swapped(step, swapToDrill(drill));
+      // Its own screen has its notation, how it is played and its last tempo.
+      expect(made).toEqual({
+        id: 'one',
+        label: drill.name,
+        drillKey: drill.key,
+        practiceId: null,
+        grooveKey: null,
+        meter: FOUR,
+        suggestedBpm: null,
+        minutes: 5,
+        cue: '',
+      });
+      expect(validatePlan('Hands', [made]), drill.name).toBeNull();
+      expect(stepFromRow(stepToRow(made))).toEqual(made);
+    }
   }
 });
 
-it('a swap keeps the backing unless a drill’s bars cannot sit in it', () => {
+it('an exercise in a drill’s place takes the drill away, and says how to play one of its name', () => {
+  const drill = swapped(singles, swapToDrill(paradiddle));
+  const swap = swapToPractice(drill, practice('mine', paradiddle.name), null);
+  const step = swapped(drill, swap);
+  expect(step.drillKey).toBeUndefined();
+  expect(stepToRow(step)).toMatchObject({ kind: 'click', drill: null, practice_id: 'mine' });
+  expect(step.cue).toBe(paradiddle.how);
+});
+
+it('an exercise keeps the backing', () => {
   const rock = { ...singles, grooveKey: 'rock', suggestedBpm: null };
-  const keeps = (beatsPerBar: 2 | 3 | 4 | 5) =>
-    swapped(
-      rock,
-      swapToDrill(rock, { ...paradiddle, beatsPerBar }, [], () => 'new'),
-    );
-  expect([2, 4].map((beats) => keeps(beats as 2).grooveKey)).toEqual(['rock', 'rock']);
-  expect(keeps(3)).toMatchObject({
-    grooveKey: null,
-    meter: { beatsPerBar: 3, beatUnit: 4 },
-    suggestedBpm: paradiddle.startBpm,
-  });
   expect(
     swapped(rock, swapToPractice(rock, practice('ghosts', 'Ghost notes'), FOUR)).grooveKey,
   ).toBe('rock');
@@ -135,14 +119,9 @@ it('a step matched again to what it lost keeps its words, tempo and meter', () =
     suggestedBpm: 80,
     meter: { beatsPerBar: 6, beatUnit: 8 },
   };
-  for (const swap of [
-    swapToPractice(lost, practice('mine', 'Mine'), FOUR),
-    swapToDrill(lost, paradiddle, [practice('mine', paradiddle.name)], () => 'new'),
-  ]) {
-    const step = swapped(lost, swap);
-    expect(step).toMatchObject({ ...expected, practiceId: 'mine', ownLabel: true });
-    expect(step.unavailable).toBeUndefined();
-  }
+  const step = swapped(lost, swapToPractice(lost, practice('mine', 'Mine'), FOUR));
+  expect(step).toMatchObject({ ...expected, practiceId: 'mine', ownLabel: true });
+  expect(step.unavailable).toBeUndefined();
 });
 
 it('another part of the same song keeps the instruction, and another song starts without one', () => {
@@ -156,25 +135,43 @@ it('another part of the same song keeps the instruction, and another song starts
   expect(swapToSong(song, { kind: 'tab', songId: 'other' }, 'Other').cue).toBe('');
 });
 
-it('offers the drummer’s exercises in their order, then the drills, near ones first and none twice', () => {
+it('offers the drummer’s exercises in their order, then the drills, near ones first and never what the step is', () => {
   const mine = [practice('mixed', 'Singles and doubles'), practice('p', paradiddle.name)];
   const all = swapChoices(singles, mine, '');
   expect(all.practices.map((p) => p.id)).toEqual(['p']);
   for (const [label, first] of [
-    ['Singles and doubles', ['Single stroke roll', 'Double stroke open roll']],
-    ['Doubles', ['Double stroke open roll', 'Double paradiddle']],
-    ['Even doubles', ['Double stroke open roll', 'Double paradiddle']],
+    ['Singles and doubles', ['Single stroke roll', 'Doubles in sixteenths']],
+    ['Doubles', ['Doubles in sixteenths', 'Double stroke open roll']],
+    ['Even doubles', ['Doubles in sixteenths', 'Double stroke open roll']],
   ] as const)
     expect(
       swapChoices({ practiceId: null, label }, [], '')
         .close.slice(0, 2)
         .map((d) => d.name),
     ).toEqual(first);
-  expect([...all.close, ...all.drills]).toHaveLength(DRILLS.length - 1);
+  expect([...all.close, ...all.drills]).toHaveLength(DRILLS.length);
   const found = swapChoices(singles, mine, 'PARA did');
   expect(found.practices.map((p) => p.id)).toEqual(['p']);
   expect(found.close).toEqual([]);
   expect(found.drills.length).toBeGreaterThan(2);
   expect(found.drills.every((d) => /paradiddle/i.test(d.name))).toBe(true);
-  expect(found.drills).not.toContain(paradiddle);
+  // The exercise has a tempo and the drill its notation, so one name can be two choices.
+  expect(found.drills).toContain(paradiddle);
+  const from = { practiceId: null, drillKey: paradiddle.key, label: paradiddle.name };
+  const others = swapChoices(from, mine, '');
+  expect([...others.close, ...others.drills]).toHaveLength(DRILLS.length - 1);
+  expect(others.close).not.toContain(paradiddle);
+});
+
+it('a plural typed finds an exercise and a drill named in the singular, and the other way round', () => {
+  const mine = [practice('a', 'Double strokes'), practice('b', 'Left hand doubles')];
+  const from = { practiceId: null, label: 'Anything' };
+  for (const query of ['doubles', 'double']) {
+    const found = swapChoices(from, mine, query);
+    expect(found.practices.map((p) => p.id)).toEqual(['a', 'b']);
+    expect(found.drills.slice(0, 2).map((d) => d.name)).toEqual([
+      'Doubles in sixteenths',
+      'Double stroke open roll',
+    ]);
+  }
 });

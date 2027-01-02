@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useContext, useRef, useState, type CSSProperties } from 'react';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { ToggleMark } from '@/components/ToggleMark';
 import { buttonClass, toolButtonClass } from '@/components/styles';
@@ -15,7 +15,8 @@ import {
   FREE_PRACTICE_SHORTCUTS_NOTE,
 } from '@/features/freePractice/useFreePracticeShortcuts';
 import { useAppBannerLayout } from '@/features/offline/useAppBannerLayout';
-import { canChangeOptions, canUseDrumToggles } from '@/features/player/controlGates';
+import { useQueuedPractices } from '@/features/freePractice/useFreePractices';
+import { canChangeOptions, canPlay, canUseDrumToggles } from '@/features/player/controlGates';
 import { PlayPauseButton, ToggleButton, VolumeSlider } from '@/features/player/PlayerControls';
 import {
   SONG_VOLUME_MAX,
@@ -25,6 +26,8 @@ import {
 import { isRunning } from '@/features/player/PlayerService';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useAllSessions } from '@/features/practice/useSessions';
+import { SongStripContext, useDrillClock } from '@/features/routines/songClock';
+import { usePlannedStep } from '@/features/routines/visit';
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import {
   fullBleedBarClass,
@@ -43,7 +46,7 @@ import { useOnline } from '@/lib/network';
 import type { Drill } from './drill';
 import { backingsFor, openingBacking, rememberBacking, type BandChoice } from './drillBacking';
 import { drillGroupName, graceHandLine } from './drillList';
-import { drillLines, drillMemoryBefore, reopensAtBpm } from './drillMemory';
+import { drillLines, drillMemoryBefore, reopensAtBpm, withUnsent } from './drillMemory';
 import { DRILL_PLAYER_ERROR_MESSAGES, isDrillSilent } from './drillPlayer';
 import { useDrillPlayer } from './useDrillPlayer';
 
@@ -57,7 +60,8 @@ import { useDrillPlayer } from './useDrillPlayer';
  * first bar, and a click left running stops itself), and what is recorded is
  * a free session with the drill's key on it, at the BPM the click was set to.
  *
- * It opens where its last session ended (`reopensAtBpm`), else at its own
+ * It opens where its last session ended (`reopensAtBpm`), one still on its way to the
+ * server included, else at the BPM its routine's step suggests, else at its own
  * starting BPM, shown straight from the sessions until the user sets one or
  * presses Play; from then on the screen keeps its own (`chosen`).
  *
@@ -75,8 +79,10 @@ export function DrillPanel({
 }) {
   const [openedAt] = useState(() => new Date());
   const sessions = useAllSessions();
-  const memory = drillMemoryBefore(sessions.data, drill.key, openedAt);
-  const remembered = reopensAtBpm(memory, drill.startBpm);
+  const step = usePlannedStep();
+  const unsent = useQueuedPractices();
+  const memory = drillMemoryBefore(withUnsent(sessions.data, unsent), drill.key, openedAt);
+  const remembered = reopensAtBpm(memory, step?.suggestedBpm ?? drill.startBpm);
   const [chosen, setChosen] = useState<number | null>(null);
   const bpm = chosen ?? remembered;
 
@@ -128,18 +134,31 @@ export function DrillPanel({
   const stickyBarRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const stickyBarHeight = useHeightOf(stickyBarRef);
+  // A routine's step joins the sticky band while the click runs, as on a loop's screen.
+  const strip = useContext(SongStripContext);
   useJamMode(
     player,
     { scrollRef, stickyBarRef },
-    { seekOnTap: true, scoreOnScreen: running ? 'playing' : null },
+    {
+      seekOnTap: true,
+      scoreOnScreen: running ? 'playing' : null,
+      scoreCovered: step !== null && !strip,
+    },
   );
+  useDrillClock({
+    name: drill.name,
+    tracker,
+    player,
+    available: canPlay(player, snapshot),
+    running,
+  });
   // What comes and goes above the score must not move it, as on a loop's practice screen.
   const banner = useAppBannerLayout();
   const online = useOnline();
   const notice = sessionNoticeKind(tracker, { online, showLogged: false, loops: undefined });
   useStaysOnScreen(scrollRef, null, false, {
     endRef: pageRef,
-    layout: `${banner}|${notice ?? ''}|${snapshot.status === 'error' ? 'error' : ''}`,
+    layout: `${!!strip}|${banner}|${notice ?? ''}|${snapshot.status === 'error' ? 'error' : ''}`,
   });
 
   const now = useToday();
@@ -189,6 +208,7 @@ export function DrillPanel({
         <div className="col-start-2 row-start-1 justify-self-end lg:col-start-3 short:hidden">
           <ShortcutsButton onOpen={shortcuts.openHelp} compact />
         </div>
+        {strip && <div className="col-span-full min-w-0">{strip}</div>}
       </div>
       {snapshot.status === 'error' && snapshot.error && (
         <ErrorAlert>{DRILL_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>

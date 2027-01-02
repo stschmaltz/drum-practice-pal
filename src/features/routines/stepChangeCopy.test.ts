@@ -15,7 +15,7 @@ const step = {
 };
 const snapshot = (patch: Partial<ChangesSnapshot>): ChangesSnapshot => ({
   plan: { id: 'p', name: 'Hands', revision: 1, steps: [step] },
-  kept: { a: { step } },
+  kept: { a: step },
   once: {},
   savedIds: [],
   saving: false,
@@ -29,16 +29,13 @@ it('says what is not saved on its own step, by name on another, and by number fo
   const copy = (id: string, patch = {}) => unsavedCopy(snapshot(patch), id);
   expect(copy('a')).toBe('Changed for this run, not saved.');
   expect(copy('b')).toBe('“Doubles” is changed for this run, not saved.');
-  expect(copy('a', { kept: { a: { step }, b: { step } } })).toMatch(/^2 steps are changed/);
-  for (const problem of ['offline', 'gone', 'conflict'] as SaveProblem[])
+  expect(copy('a', { kept: { a: step, b: step } })).toMatch(/^2 steps are changed/);
+  for (const problem of ['offline', 'gone', 'drill', 'conflict'] as SaveProblem[])
     expect(copy('a', { problem })).toMatch(/^Changed for this run, not saved\. ./);
-  expect(copy('a', { kept: { a: { step, create: { id: 'n', name: 'Doubles' } } } })).toMatch(
-    /no exercise name yet/,
-  );
 });
 
 it('speaks of several steps as several', () => {
-  const two = { a: { step }, b: { step } };
+  const two = { a: step, b: step };
   expect(unsavedCopy(snapshot({ kept: two, problem: 'offline' }), 'a')).toBe(
     '2 steps are changed for this run, not saved. Save them once you’re back online.',
   );
@@ -56,6 +53,9 @@ it('says what an ended run still has to save, and whether it ever will be', () =
     'Your change to “Doubles” in “Hands” couldn’t be saved. The routine was changed on another device.',
   );
   expect(leftCopy({ ...left, problem: 'gone' }, true)).toMatch(/Something else in it was deleted/);
+  expect(leftCopy({ ...left, problem: 'drill' }, true)).toBe(
+    'Your change to “Doubles” in “Hands” isn’t saved. A drill can’t be saved in a routine yet.',
+  );
 });
 
 it('says nothing with nothing to say', () => {
@@ -66,9 +66,9 @@ it('says nothing with nothing to say', () => {
 it('marks a changed step, and no other', () => {
   const mark = (patch: Partial<ChangesSnapshot>, id = 'a') =>
     changeMark(snapshot({ kept: {}, problem: null, ...patch }), id);
-  expect(mark({ saving: true, kept: { a: { step } } })).toBe('Saving…');
+  expect(mark({ saving: true, kept: { a: step } })).toBe('Saving…');
   expect(mark({ savedIds: ['a'] })).toBe('Saved');
-  expect(mark({ savedIds: ['a'], once: { a: { step } } })).toBe('This run only');
+  expect(mark({ savedIds: ['a'], once: { a: step } })).toBe('This run only');
   expect(mark({ savedIds: ['a'], plan: null })).toBe('Draft updated');
   expect(mark({ savedIds: ['a'] }, 'b')).toBeNull();
 });

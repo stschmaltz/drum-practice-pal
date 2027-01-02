@@ -4,6 +4,7 @@ import { useSignedInUser } from '@/lib/auth';
 import { randomUuid } from '@/lib/randomUuid';
 import { FREE_PRACTICE_PATH } from '@/lib/routes';
 import { clearPosition, rememberPosition } from './routinePosition';
+import { hasOwnScreen } from './routine';
 import { latestPlan } from './stepChanges';
 import { StepChangesProvider } from './StepChangesProvider';
 import { pathFor } from './songStep';
@@ -148,7 +149,7 @@ function Trail({ children }: { children: ReactNode }) {
       now.pathname === FREE_PRACTICE_PATH &&
       !trails.placeOf(now.state) &&
       !!on &&
-      !selectedStep(on, store.getSnapshot())?.song
+      !hasOwnScreen(selectedStep(on, store.getSnapshot()))
     );
   }
 
@@ -186,7 +187,7 @@ function Trail({ children }: { children: ReactNode }) {
     // store, not the last render: a swap and the move to it are one press.
     const path = to?.panel
       ? browser.location.pathname + browser.location.search
-      : pathFor(selectedStep(to, store.getSnapshot())?.song);
+      : pathFor(selectedStep(to, store.getSnapshot()));
     moves.make({ go, path, state: trails.placeAt(next) });
   }
 
@@ -277,7 +278,7 @@ function Trail({ children }: { children: ReactNode }) {
 
   // One click step to another is the same page, and the click's player stays.
   const samePage =
-    location.pathname === FREE_PRACTICE_PATH && !(visit && selectedStep(visit, snapshot)?.song);
+    location.pathname === FREE_PRACTICE_PATH && !hasOwnScreen(selectedStep(visit, snapshot));
   const moving = target !== null && target !== location.key && !samePage;
   return <VisitContext value={{ ...navigation, moving }}>{children}</VisitContext>;
 }

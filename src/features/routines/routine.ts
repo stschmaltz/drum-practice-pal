@@ -14,6 +14,11 @@ import type { SongTarget } from './songStep';
 export interface RoutineStep {
   /** Song playback owns its speed. Free settings never apply to a song target. */
   song?: SongTarget;
+  /**
+   * One of the app's drills, by its key. It has a screen, a tempo and a history of its own, so
+   * such a step has no practice, backing or meter. A key the app no longer has is still kept.
+   */
+  drillKey?: string;
   /** A deleted reference is not an unnamed click. Keep its intent for repair. */
   unavailable?: SongTarget['kind'] | 'click' | 'groove';
   /** Identifies this occurrence, even when several steps share their target. */
@@ -35,6 +40,10 @@ export interface PreparedStep {
   setting: PracticeSetting;
   source: string;
 }
+
+/** Whether the step is played on a screen of its own. The others share the metronome's page. */
+export const hasOwnScreen = (step: Pick<RoutineStep, 'song' | 'drillKey'> | null | undefined) =>
+  !!step?.song || !!step?.drillKey;
 
 /** Resolve against today's playback when entering. Never write the result back into the plan. */
 export function resolveStep(

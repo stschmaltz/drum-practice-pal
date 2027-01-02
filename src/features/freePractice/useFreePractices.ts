@@ -108,29 +108,3 @@ export function useEditPractice() {
     },
   };
 }
-
-/**
- * Names an exercise for a step of a routine. It answers with the one that has the name,
- * made now or already there. The step says a failure itself, so none is left behind for
- * the picker to show as its own.
- */
-export function useNamePractice() {
-  const { id: userId } = useSignedInUser();
-  const client = useQueryClient();
-  const { mutateAsync } = usePracticeWrite();
-  return async function name(practice: { id: string; name: string }): Promise<FreePractice> {
-    try {
-      const row = await mutateAsync({ kind: 'create', ...practice });
-      if (!row) throw new Error('No practice');
-      return row;
-    } catch (error) {
-      const cache = client.getMutationCache();
-      for (const failed of cache.findAll({
-        mutationKey: practiceKeys.writes(userId),
-        status: 'error',
-      }))
-        if ((failed.state.variables as Edit).id === practice.id) cache.remove(failed);
-      throw error;
-    }
-  };
-}

@@ -239,7 +239,7 @@ describe('changing a song step while it plays', () => {
     const store = new StepChanges();
     const plan = { id: 'plan', name: 'Set', revision: 4, steps: visit.steps };
     const save = vi.fn(async (write: SavedRoutine) => ({ ...write, revision: 5 }));
-    store.connect({ save, name: vi.fn(), landed: vi.fn() });
+    store.connect({ save, landed: vi.fn() });
     store.start(plan);
     show({ ...visit, saved: plan, draftSteps: [] }, store);
     press('Change');

@@ -221,6 +221,7 @@ export type Database = {
           beats_per_bar: number | null;
           captured_bpm: number | null;
           cue: string;
+          drill: string | null;
           groove_key: string | null;
           id: string;
           kind: string;
@@ -244,6 +245,7 @@ export type Database = {
           beats_per_bar?: number | null;
           captured_bpm?: number | null;
           cue?: string;
+          drill?: string | null;
           groove_key?: string | null;
           id: string;
           kind: string;
@@ -266,6 +268,7 @@ export type Database = {
           beats_per_bar?: number | null;
           captured_bpm?: number | null;
           cue?: string;
+          drill?: string | null;
           groove_key?: string | null;
           id?: string;
           kind?: string;

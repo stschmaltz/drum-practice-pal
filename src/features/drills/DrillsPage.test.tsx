@@ -124,6 +124,15 @@ describe('the list of drills', () => {
     expect(screen.getByRole('region', { name: 'Lately' })).toBeInTheDocument();
   });
 
+  it('puts the group with the plainest match first', async () => {
+    open('/practice/drills?q=doubles');
+    await waitFor(() => expect(screen.getAllByRole('listitem').length).toBeGreaterThan(0));
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((each) => each.textContent);
+    expect(headings.slice(0, 2)).toEqual([drillGroupName('doubles'), drillGroupName('rolls')]);
+    expect(rowsOf(section(drillGroupName('doubles')))[0]).toMatch(/^Doubles in sixteenths/);
+    expect(rowsOf(section(drillGroupName('rolls')))[0]).toMatch(/^Double stroke open roll/);
+  });
+
   it('searches within the group on show, and says so plainly when nothing matches', async () => {
     open('/practice/drills?group=flams&q=paradiddle');
     await waitFor(() => expect(screen.getAllByRole('listitem').length).toBeGreaterThan(0));

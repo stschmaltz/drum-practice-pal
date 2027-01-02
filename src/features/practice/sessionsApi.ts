@@ -6,7 +6,7 @@ import { fetchAllOutsidePractice } from '@/features/outside/outsideApi';
 import { compareSessions } from '@/features/stats/sessionDay';
 import { fetchAllPages, uniqueById } from '@/lib/fetchAllPages';
 import { keepaliveInsert } from '@/lib/keepaliveInsert';
-import { PG } from '@/lib/postgresCodes';
+import { isMissingColumn, PG } from '@/lib/postgresCodes';
 import { supabase } from '@/lib/supabase';
 import { throwIfError, unwrap } from '@/lib/supabaseResult';
 import {
@@ -118,15 +118,6 @@ async function fetchAllSongSessions(userId: string): Promise<SongSession[]> {
   return uniqueById(rows).map((row) => ({ ...row, kind: 'song' as const }));
 }
 
-export function isMissingSessionColumn(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error.code === '42703' || error.code === 'PGRST204')
-  );
-}
-
 // A rollout can land the UI before an additive migration. Each read after the first drops
 // the newest migration's columns, so what the schema already holds is read whatever it lacks.
 const FREE_SELECTS = [
@@ -149,7 +140,7 @@ async function fetchAllFreeSessions(userId: string) {
         .order('started_at')
         .order('id')
         .range(from, to);
-      if (!isMissingSessionColumn(page.error) || has === FREE_SELECTS.length - 1)
+      if (!isMissingColumn(page.error) || has === FREE_SELECTS.length - 1)
         return unwrap(page, 'free practice sessions');
       has += 1;
     }

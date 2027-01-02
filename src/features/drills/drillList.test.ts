@@ -42,6 +42,22 @@ describe('searchDrills', () => {
     expect(searchDrills(DRILLS, query).map((one) => one.key)).toContain(key);
   });
 
+  it.each([
+    ['doubles', ['doubles-in-sixteenths', 'double-stroke-open-roll']],
+    ['double', ['doubles-in-sixteenths', 'double-stroke-open-roll']],
+    ['singles', ['single-stroke-roll']],
+    ['paradiddles', ['single-paradiddle']],
+    ['triple kick', ['triple-kicks-eighths', 'triple-kicks-sixteenths']],
+  ])('leads with the plainest drills for "%s"', (query, first) => {
+    const keys = searchDrills(DRILLS, query).map((one) => one.key);
+    expect(keys.slice(0, first.length)).toEqual(first);
+  });
+
+  it('finds as much for a plural as for one', () => {
+    for (const word of ['double', 'single', 'flam', 'drag', 'paradiddle', 'roll', 'kick'])
+      expect(searchDrills(DRILLS, `${word}s`), word).toEqual(searchDrills(DRILLS, word));
+  });
+
   it('finds all of them for nothing typed, and none for what no name has', () => {
     expect(searchDrills(DRILLS, '  ')).toEqual(DRILLS);
     // By name alone: what a drill trains is read, not searched.
