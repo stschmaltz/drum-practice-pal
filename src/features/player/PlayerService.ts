@@ -218,6 +218,8 @@ export interface PlayerServiceConfig {
   backing?: Backing | null;
   /** That backing's drums are heard from the start. */
   backingDrums?: boolean;
+  /** How loud it plays from the start (see setBackingVolume); full when absent. */
+  backingVolume?: number;
 }
 
 /** What the player shows before it has loaded anything, also used while the engine starts. */
@@ -326,6 +328,7 @@ export class PlayerService {
     this.wireEngine();
     // Before any load, so the first drawing is already the bars asked for.
     if (config.visibleBars) this.setVisibleBars(config.visibleBars);
+    if (config.backingVolume !== undefined) this.setBackingVolume(config.backingVolume);
     if (config.backingDrums) this.setBackingDrumsMuted(false);
     if (config.backing) this.setBacking(config.backing);
   }

@@ -40,11 +40,12 @@ export interface UsePlayerOptions {
    */
   exercise?: boolean;
   /**
-   * The backing an exercise's first MIDI is made with, and whether its drums
-   * are heard. Read once, on mount; change them with `player.setBacking` and
-   * `player.setBackingDrumsMuted`.
+   * The backing an exercise's first MIDI is made with, whether its drums are
+   * heard and how loud it plays, so it never sounds another way first. Read
+   * once, on mount; change them with `player.setBacking`,
+   * `setBackingDrumsMuted` and `setBackingVolume`.
    */
-  initialBacking?: { backing: Backing | null; drums: boolean };
+  initialBacking?: { backing: Backing | null; drums: boolean; volume: number };
   /** Tests pass a fake; the default loads alphaTab lazily. */
   createEngine?: EngineFactory;
 }
@@ -135,6 +136,7 @@ export function usePlayer({
           visibleBars: inputs.initialVisibleBars,
           backing: inputs.initialBacking?.backing,
           backingDrums: inputs.initialBacking?.drums,
+          backingVolume: inputs.initialBacking?.volume,
         });
         created.load(inputs.fileBytes);
         setPlayer(created);

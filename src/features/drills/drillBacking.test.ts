@@ -79,20 +79,20 @@ describe('the last choice', () => {
   const open = (key: string): BandChoice => openingBacking(backingsFor(drillOf(key)!));
 
   it('is none at first, the band’s drums off', () => {
-    expect(open('single-paradiddle')).toEqual({ key: null, drums: false });
+    expect(open('single-paradiddle')).toEqual({ key: null, drums: false, volume: 1 });
   });
 
   it('is there on the next drill it fits, and still there after one it doesn’t', () => {
-    rememberBacking({ key: 'funk', drums: true });
-    expect(open('flam-tap')).toEqual({ key: 'funk', drums: true });
+    rememberBacking({ key: 'funk', drums: true, volume: 0.3 });
+    expect(open('flam-tap')).toEqual({ key: 'funk', drums: true, volume: 0.3 });
     expect(open('triplet-singles').key).toBeNull();
     expect(open('four-over-three').key).toBeNull();
     expect(open('single-paradiddle').key).toBe('funk');
   });
 
   it('is none again once None is chosen', () => {
-    rememberBacking({ key: 'funk', drums: false });
-    rememberBacking({ key: null, drums: false });
+    rememberBacking({ key: 'funk', drums: false, volume: 1 });
+    rememberBacking({ key: null, drums: false, volume: 1 });
     expect(open('single-paradiddle').key).toBeNull();
   });
 });

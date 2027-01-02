@@ -545,9 +545,17 @@ describe('a backing under a drill', () => {
     const { engine, user, load } = await openDrill();
     await user.selectOptions(backing(), 'funk');
     await user.click(bandDrums());
+    bandVolume(50);
     await user.click(screen.getByRole('link', { name: /^Next drill/ }));
     await waitFor(() => expect(engines).toHaveLength(2));
+    // As loud as it was left from the first MIDI on: never at its full level first.
+    await waitFor(() => expect(engine().loadScore).toHaveBeenCalled());
+    for (const [mix] of engine().setBackingMix.mock.calls) expect(mix.volume).toBe(0.25);
+    expect(engine().setBackingMix.mock.invocationCallOrder[0]!).toBeLessThan(
+      engine().loadScore.mock.invocationCallOrder[0]!,
+    );
     await load();
+    expect(screen.getByRole('slider', { name: 'Backing volume' })).toHaveValue('50');
     expect(backing()).toHaveValue('funk');
     expect(bandDrums()).toHaveAttribute('aria-pressed', 'true');
     expect(engine().setBacking).toHaveBeenCalledTimes(1);

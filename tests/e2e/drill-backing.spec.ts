@@ -196,6 +196,8 @@ test('a band comes and goes under a drill that is still itself: its bars, its ta
   await page.getByRole('link', { name: /^Next drill/ }).click();
   await drillReady(page);
   await expect(backing(page)).toHaveValue('rock');
+  await expect(bandDrums(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(backingVolume(page)).toHaveValue('0');
   await expect(playButton(page)).toHaveText('Play');
 });
 

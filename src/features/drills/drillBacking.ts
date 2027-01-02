@@ -4,6 +4,7 @@
  * is joined to a drill is the player's business (`PlayerEngine.setBacking`).
  */
 import { GROOVES, type Groove } from '@/features/freePractice/grooves/catalogue';
+import { DEFAULT_SONG_VOLUME } from '@/features/player/playerOptions';
 import type { Drill } from './drill';
 
 /** Where in the beat a band's offbeat falls: halfway, or two thirds along when it swings. */
@@ -66,9 +67,11 @@ export interface BandChoice {
   key: string | null;
   /** Its own drums are heard. Off until asked for: the drummer is playing over it. */
   drums: boolean;
+  /** How loud it plays, 0 to 1. */
+  volume: number;
 }
 
-const NOTHING_CHOSEN: BandChoice = { key: null, drums: false };
+const NOTHING_CHOSEN: BandChoice = { key: null, drums: false, volume: DEFAULT_SONG_VOLUME };
 
 // Until the app is loaded again: a new day at the kit starts with the click alone.
 let lastChoice = NOTHING_CHOSEN;

@@ -87,6 +87,7 @@ export function DrillPanel({
   const { scoreRef, scrollRef, player, snapshot } = useDrillPlayer(fileBytes, initialOptions, bpm, {
     groove,
     drums: band.drums,
+    volume: band.volume,
   });
 
   /** The band's own controls: each choice is the next drill's too. */
@@ -246,11 +247,11 @@ export function DrillPanel({
             <VolumeSlider
               label="Backing volume"
               icon="music"
-              volume={snapshot.backingVolume}
+              volume={band.volume}
               min={SONG_VOLUME_MIN}
               max={SONG_VOLUME_MAX}
               disabled={optionsOff}
-              onChange={(volume) => player?.setBackingVolume(volume)}
+              onChange={(volume) => changeBand({ volume })}
             />
           </div>
         )}

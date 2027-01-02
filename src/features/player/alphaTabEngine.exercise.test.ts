@@ -241,6 +241,81 @@ describe('an exercise’s flams as the tempo moves', () => {
   });
 });
 
+describe('where a new metronome sound leaves playback that is stopped', () => {
+  const LOOP = { startTick: 7680, endTick: 15_360 };
+  const OTHER = { startTick: 19_200, endTick: 23_040 };
+  const change = (engine: PlayerEngine) =>
+    engine.setMetronomeVoice({ ...DEFAULT_METRONOME_VOICE, sound: 'cowbell' });
+
+  /** A song with a new MIDI that stands at its start, and a stop alphaTab answers when told to. */
+  function openSong() {
+    const view = setup({});
+    const { engine, api, midiIsIn, says } = view;
+    engine.loadScore(drillBytes('four-on-a-hand'), [0]);
+    midiIsIn();
+    api.loadMidiForScore.mockImplementation(() => {
+      api.tickPosition = 0;
+    });
+    const playAndStop = () => {
+      engine.play();
+      says(PLAYING);
+      api.tickPosition = 9000;
+      engine.stop();
+    };
+    /** alphaTab's position is its range's start by the time it says that it stopped. */
+    const answerStop = (tick: number) => {
+      api.tickPosition = tick;
+      api.playerState = 0;
+      api.playerStateChanged.fire({ state: 0, stopped: true });
+    };
+    return { ...view, playAndStop, answerStop };
+  }
+
+  it('is the first bar of a loop that has been left since, not the song’s', () => {
+    const { engine, api, playAndStop, answerStop } = openSong();
+    engine.setPlaybackRange(LOOP);
+    playAndStop();
+    answerStop(LOOP.startTick);
+    engine.setPlaybackRange(null);
+    change(engine);
+    expect(api.tickPosition).toBe(LOOP.startTick);
+  });
+
+  it('is that bar too when nothing has been played since the score was loaded', () => {
+    const { engine, api } = openSong();
+    engine.setPlaybackRange(LOOP);
+    api.tickPosition = LOOP.startTick;
+    engine.setPlaybackRange(null);
+    change(engine);
+    expect(api.tickPosition).toBe(LOOP.startTick);
+  });
+
+  it('is where the stop goes while alphaTab has yet to answer it: the range it had then, or a new one', () => {
+    for (const [next, tick] of [
+      [null, LOOP.startTick],
+      [OTHER, OTHER.startTick],
+    ] as const) {
+      const { engine, api, playAndStop } = openSong();
+      engine.setPlaybackRange(LOOP);
+      playAndStop();
+      engine.setPlaybackRange(next);
+      change(engine);
+      expect(api.tickPosition).toBe(tick);
+    }
+  });
+
+  it('is the bar sought after a stop, answered or not', () => {
+    for (const answered of [true, false]) {
+      const { engine, api, playAndStop, answerStop } = openSong();
+      playAndStop();
+      if (answered) answerStop(0);
+      engine.seek(3840);
+      change(engine);
+      expect(api.tickPosition).toBe(3840);
+    }
+  });
+});
+
 describe('a backing with an exercise', () => {
   const rock = GROOVES.find((groove) => groove.key === 'rock')!;
   const shuffle = GROOVES.find((groove) => groove.key === 'shuffle')!;

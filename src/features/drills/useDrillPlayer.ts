@@ -15,9 +15,9 @@ export function useDrillPlayer(
   fileBytes: Uint8Array,
   initialOptions: PlayerOptions,
   bpm: number,
-  band: { groove?: Groove; drums: boolean },
+  band: { groove?: Groove; drums: boolean; volume: number },
 ) {
-  const { groove, drums } = band;
+  const { groove, drums, volume } = band;
   // Read once by usePlayer; the effect below keeps the player on the screen's BPM after that.
   const [startOptions] = useState(() => drillPlayerOptions(initialOptions, bpm));
   const view = usePlayer({
@@ -25,7 +25,7 @@ export function useDrillPlayer(
     drumTrackIndex: DRILL_TRACK_INDEX,
     initialOptions: startOptions,
     exercise: true,
-    initialBacking: { backing: groove ?? null, drums },
+    initialBacking: { backing: groove ?? null, drums, volume },
   });
   const { player } = view;
 
@@ -39,6 +39,9 @@ export function useDrillPlayer(
   useLayoutEffect(() => {
     player?.setBackingDrumsMuted(!drums);
   }, [player, drums]);
+  useLayoutEffect(() => {
+    player?.setBackingVolume(volume);
+  }, [player, volume]);
   useEffect(() => {
     // The whole score, with no range set: a range would play one round of the repeat the
     // engine wrote its bars into (repeatRounds.ts), and leave out a grace note before beat one.

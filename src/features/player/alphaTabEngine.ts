@@ -172,6 +172,9 @@ export function createAlphaTabEngine({
     api.playerReady.on(backing.applyVolumes);
   }
   api.midiLoaded.on(metronome.midiReloaded);
+  api.playerStateChanged.on(({ stopped }) => {
+    if (stopped) metronome.rewound();
+  });
   api.playerReady.on(metronome.applyVolume);
   // Track levels (the drum boost) are channel volumes the synth forgets with each
   // new MIDI, as it does the metronome's: sent again at the same two moments.
@@ -261,7 +264,7 @@ export function createAlphaTabEngine({
       // api.load(bytes) falls back to alphaTex, which reads damaged bytes as a
       // one-bar score. Parsing with the Guitar Pro importers only refuses them.
       const score = loadGuitarPro(bytes);
-      metronome.halted({ rewinds: true });
+      metronome.halted();
       if (score === null) return false;
       if (backing) roundsAreOurs = repeatRounds(score, backing.beats());
       ornaments?.prepare(score);
@@ -327,11 +330,12 @@ export function createAlphaTabEngine({
       }
     },
     pause() {
-      metronome.halted({ rewinds: false });
+      metronome.halted();
       api.pause();
     },
     stop() {
-      metronome.halted({ rewinds: true });
+      metronome.halted();
+      metronome.rewinds();
       api.stop();
       // Stopped, so a tempo changed while it played can have its flams back for the next start.
       if (ornaments?.outgrown()) metronome.rebuildIdle();
@@ -380,6 +384,7 @@ export function createAlphaTabEngine({
       backing?.setMix(mix);
     },
     setPlaybackRange(range) {
+      metronome.rangeChanged(range);
       api.playbackRange = range ? { startTick: range.startTick, endTick: range.endTick } : null;
     },
     setLooping(looping) {
@@ -851,12 +856,14 @@ function createMetronomeTrack(api: alphaTab.AlphaTabApi, beforeRebuild: () => vo
    * worker answers, and a rebuild in between must not take that for playback to carry on.
    */
   let isHalted = false;
-  /** That stop went back to the start, which `api.tickPosition` doesn't say until the same answer. */
-  let isRewound = false;
+  /**
+   * Where a stop goes back to, and only until alphaTab answers it: till then its `tickPosition`
+   * is the one from before. From the answer on that is the truth, whatever becomes of the range.
+   */
+  let rewindingTo: ReloadTick | null = null;
 
   /** Where playback stands, for a new MIDI to take up. */
-  const place = (): ReloadTick =>
-    isRewound ? (api.playbackRange?.startTick ?? VERY_START) : api.tickPosition;
+  const place = (): ReloadTick => rewindingTo ?? api.tickPosition;
   /** A rebuild under playback, from setVoice until alphaTab plays again. */
   let reload: { tick: ReloadTick; resumed: boolean } | null = null;
 
@@ -934,8 +941,9 @@ function createMetronomeTrack(api: alphaTab.AlphaTabApi, beforeRebuild: () => vo
       const tick = place();
       beforeRebuild();
       api.loadMidiForScore();
-      // Tick 0 is the start too, and a new MIDI is there (VERY_START).
-      if (tick !== VERY_START && tick > 0) api.tickPosition = tick;
+      // A new MIDI is at the start already, which alphaTab reports as tick 1. Setting that
+      // would pass over the notes on tick 0.
+      if (tick !== VERY_START && tick > 1) api.tickPosition = tick;
     },
 
     /** On midiLoaded: starts again a playback that a voice change stopped. */
@@ -955,21 +963,34 @@ function createMetronomeTrack(api: alphaTab.AlphaTabApi, beforeRebuild: () => vo
     /** engine.play(): until alphaTab says it plays, a rebuild must start it again. */
     playRequested() {
       isHalted = false;
-      isRewound = false;
       startRequested = true;
     },
 
-    /** engine.pause(), stop() and a new score: nothing is to start again. Only the first stays put. */
-    halted({ rewinds }: { rewinds: boolean }) {
+    /** engine.pause(), stop() and a new score: nothing is to start again. */
+    halted() {
       isHalted = true;
-      isRewound = rewinds;
       startRequested = false;
       reload = null;
     },
 
+    /** engine.stop(), which alphaTab always answers once it has a MIDI, playing or not. */
+    rewinds() {
+      if (channel !== null) rewindingTo = api.playbackRange?.startTick ?? VERY_START;
+    },
+
+    /** alphaTab has stopped, and its position is where that left it. */
+    rewound() {
+      rewindingTo = null;
+    },
+
+    /** engine.setPlaybackRange(): a new one moves playback to its start, and clearing one moves nothing. */
+    rangeChanged(range: { startTick: number } | null) {
+      if (range && rewindingTo !== null) rewindingTo = range.startTick;
+    },
+
     /** engine.seek(): a rebuild under way starts again from the new tick. */
     seeked(tick: number) {
-      isRewound = false;
+      rewindingTo = null;
       if (reload !== null) reload.tick = tick;
     },
 

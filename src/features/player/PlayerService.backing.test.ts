@@ -36,13 +36,20 @@ it('has no backing until one is given, with its drums off and its level full', (
 });
 
 it('gives the engine the one it opens with before the score, so one MIDI is made', () => {
-  const { engine, player } = setup({ backing: ROCK, backingDrums: true });
-  expect(player.getSnapshot()).toMatchObject({ backing: 'rock', backingDrumsMuted: false });
+  const { engine, player } = setup({ backing: ROCK, backingDrums: true, backingVolume: 0.5 });
+  expect(player.getSnapshot()).toMatchObject({
+    backing: 'rock',
+    backingDrumsMuted: false,
+    backingVolume: 0.5,
+  });
   expect(engine.setBacking).toHaveBeenCalledWith(ROCK);
   expect(engine.setBacking.mock.invocationCallOrder[0]!).toBeLessThan(
     engine.loadScore.mock.invocationCallOrder[0]!,
   );
-  expect(engine.setBackingMix).toHaveBeenLastCalledWith({ volume: 1, drumsMuted: false });
+  expect(engine.setBackingMix).toHaveBeenLastCalledWith({ volume: 0.25, drumsMuted: false });
+  expect(engine.setBackingMix.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+    engine.loadScore.mock.invocationCallOrder[0]!,
+  );
   // The same one again, from a screen that says what it shows, is nothing new.
   player.setBacking({ ...ROCK });
   expect(engine.setBacking).toHaveBeenCalledTimes(1);
