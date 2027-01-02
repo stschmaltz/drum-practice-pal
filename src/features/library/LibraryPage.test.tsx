@@ -11,6 +11,7 @@ import {
   storageResult,
   type FakeResult,
 } from '@/test/fakeSupabase';
+import { routineKeys } from '@/features/routines/savedRoutine';
 import { loopRow } from '@/test/loopTable';
 import { renderRoutes, settle, testQueryClient } from '@/test/render';
 import { chooseSongAction, moreButton } from '@/test/songActions';
@@ -68,8 +69,9 @@ const listRows = (songs: LibrarySong[]) =>
 function serveLibrary(songs: LibrarySong[]) {
   let current = songs;
   queryResult.mockImplementation(async (call): Promise<FakeResult> => {
-    // The mastery rings' loops, the streak's sessions and the song lists: none.
-    if (['loops', 'practice_sessions', 'song_lists', 'song_list_items'].includes(call.table)) {
+    // The mastery rings' loops, the streak's sessions, the routines and the song lists: none.
+    const none = ['loops', 'practice_sessions', 'routines', 'song_lists', 'song_list_items'];
+    if (none.includes(call.table)) {
       return { data: [], error: null };
     }
     const id = call.ops.find((op) => op.method === 'eq' && op.args[0] === 'id')?.args[1];
@@ -98,6 +100,74 @@ const shownTitles = () =>
 const location = () => screen.getByTestId('location').textContent;
 
 beforeEach(resetFakeSupabase);
+
+describe('the way into a session', () => {
+  const entry = () => screen.queryByRole('link', { name: /^Routines/ });
+  const routine = {
+    id: 'morning',
+    name: 'Morning',
+    revision: 1,
+    routine_steps: [],
+  };
+  const routinesAnswer = (answer: FakeResult | Promise<FakeResult>) => {
+    const others = queryResult.getMockImplementation()!;
+    queryResult.mockImplementation((call) =>
+      call.table === 'routines' ? Promise.resolve(answer) : others(call),
+    );
+  };
+
+  it('is not offered to someone with no routine: the upload comes first', async () => {
+    serveLibrary([]);
+    renderLibrary();
+    await screen.findByText(/^No songs yet/);
+    await settle();
+    expect(entry()).toBeNull();
+    expect(screen.getByRole('link', { name: 'Or start with free practice' })).toBeVisible();
+  });
+
+  it('is offered once there is a saved routine, and opens the routines', async () => {
+    serveLibrary(library);
+    routinesAnswer({ data: [routine], error: null });
+    const user = userEvent.setup();
+    renderRoutes(
+      <>
+        <Route path="/library" element={<LibraryPage />} />
+        <Route path="/practice" element={<p>Practice</p>} />
+      </>,
+      { path: '/library' },
+    );
+    await user.click(await screen.findByRole('link', { name: /Start a session or resume one/ }));
+    expect(screen.getByText('Practice')).toBeVisible();
+  });
+
+  it('is there at once from the copy on the device, also while the check is refused', async () => {
+    serveLibrary(library);
+    routinesAnswer({ data: null, error: { code: '42501', message: 'Denied' } });
+    const queryClient = testQueryClient();
+    queryClient.setQueryData(routineKeys.list('user-1'), [{ ...routine, steps: [] }], {
+      updatedAt: 0,
+    });
+    renderRoutes(<Route path="/library" element={<LibraryPage />} />, {
+      path: '/library',
+      queryClient,
+    });
+    expect(entry()).toBeVisible();
+    await waitFor(() =>
+      expect(queryClient.getQueryState(routineKeys.list('user-1'))?.status).toBe('error'),
+    );
+    expect(entry()).toBeVisible();
+  });
+
+  it('leaves the songs as they are when the routines can’t be read', async () => {
+    serveLibrary(library);
+    routinesAnswer({ data: null, error: { code: '42501', message: 'Denied' } });
+    renderLibrary();
+    await screen.findByRole('heading', { name: 'Your songs (3)' });
+    await settle();
+    expect(entry()).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
 
 describe('LibraryPage', () => {
   it('shows a loading message, then the songs, most recently practiced first', async () => {

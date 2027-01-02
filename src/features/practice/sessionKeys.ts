@@ -10,6 +10,8 @@ export const sessionKeys = {
   logs: (userId: string) => [...sessionKeys.forUser(userId), 'log'] as const,
   /** Every session of the user: the Stats page, the streak and the badges. */
   every: (userId: string) => [...sessionKeys.forUser(userId), 'every'] as const,
+  /** Whether the last successful sessions read included the optional groove column. */
+  grooves: (userId: string) => [...sessionKeys.forUser(userId), 'grooves'] as const,
   /** One loop's history. */
   forLoop: (userId: string, loopId: string) =>
     [...sessionKeys.forUser(userId), 'loop', loopId] as const,

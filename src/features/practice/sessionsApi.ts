@@ -12,6 +12,8 @@ import { throwIfError, unwrap } from '@/lib/supabaseResult';
 import {
   freeSessionInsert,
   FREE_SESSION_SELECT,
+  LEGACY_FREE_SELECT,
+  NAMED_FREE_SELECT,
   type FreeSession,
   type NewFreeSession,
 } from './freeSessions';
@@ -29,9 +31,9 @@ import {
  * `logged`: the row is there (now, or from an earlier send of the same id).
  * `loopGone`: the loop (or, for a whole-song session, the song) was deleted,
  * and its history with it, so there is nothing to log to. Neither is a failure.
- * A free session hangs on nothing that can be deleted, so it is never `loopGone`.
+ * A free session survives its name being deleted. A late write then returns `loggedUnnamed`.
  */
-export type LogSessionResult = 'logged' | 'loopGone';
+export type LogSessionResult = 'logged' | 'loggedUnnamed' | 'loopGone';
 
 /**
  * Every session of one loop, newest first. One copy of each (uniqueById): the
@@ -65,16 +67,20 @@ export async function fetchLoopSessions(
  * Stats page, the streak, the overview's summary and the Free practice page
  * work everything out from these. All four tables are read to the end.
  */
-export async function fetchAllSessions(userId: string): Promise<AnySession[]> {
+export async function fetchAllSessions(
+  userId: string,
+  onGrooveSupport?: (ready: boolean) => void,
+): Promise<AnySession[]> {
   const [loopSessions, songSessions, outside, freeSessions] = await Promise.all([
     fetchAllLoopSessions(userId),
     fetchAllSongSessions(userId),
     fetchAllOutsidePractice(userId),
     fetchAllFreeSessions(userId),
   ]);
+  onGrooveSupport?.(freeSessions.groovesReady);
   // By day, then start (an entry added by hand first in its day). A stable sort, so each
   // table's own order (by start, then id) holds within an instant.
-  return [...loopSessions, ...songSessions, ...outside, ...freeSessions].sort(compareSessions);
+  return [...loopSessions, ...songSessions, ...outside, ...freeSessions.rows].sort(compareSessions);
 }
 
 async function fetchAllLoopSessions(userId: string): Promise<PracticeSession[]> {
@@ -111,21 +117,45 @@ async function fetchAllSongSessions(userId: string): Promise<SongSession[]> {
   return uniqueById(rows).map((row) => ({ ...row, kind: 'song' as const }));
 }
 
-async function fetchAllFreeSessions(userId: string): Promise<FreeSession[]> {
-  const rows = await fetchAllPages(async (from, to) =>
-    unwrap(
-      await supabase
+export function isMissingSessionColumn(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error.code === '42703' || error.code === 'PGRST204')
+  );
+}
+
+async function fetchAllFreeSessions(userId: string) {
+  let groovesReady = true;
+  const rows = await fetchAllPages(async (from, to) => {
+    const read = <
+      T extends typeof FREE_SESSION_SELECT | typeof NAMED_FREE_SELECT | typeof LEGACY_FREE_SELECT,
+    >(
+      fields: T,
+    ) =>
+      supabase
         .from('free_sessions')
-        .select(FREE_SESSION_SELECT)
+        .select(fields)
         .eq('user_id', userId)
-        // A total order, so pages don't overlap or skip rows.
         .order('started_at')
         .order('id')
-        .range(from, to),
-      'free practice sessions',
-    ),
-  );
-  return uniqueById(rows).map((row) => ({ ...row, kind: 'free' as const }));
+        .range(from, to);
+    // A rollout can land the UI before the additive migration. Keep the
+    // previous version's attribution fields whenever they are available.
+    if (groovesReady) {
+      const current = await read(FREE_SESSION_SELECT);
+      if (!isMissingSessionColumn(current.error)) return unwrap(current, 'free practice sessions');
+      groovesReady = false;
+    }
+    const named = await read(NAMED_FREE_SELECT);
+    if (!isMissingSessionColumn(named.error)) return unwrap(named, 'free practice sessions');
+    return unwrap(await read(LEGACY_FREE_SELECT), 'free practice sessions');
+  });
+  return {
+    groovesReady,
+    rows: uniqueById(rows).map((row): FreeSession => ({ ...row, kind: 'free' })),
+  };
 }
 
 /** Where a record goes and as what row: one table per kind of session. */
@@ -166,7 +196,15 @@ export async function logSession(userId: string, record: TrackedRecord): Promise
       : write.table === 'song_sessions'
         ? await supabase.from(write.table).upsert(write.row, options)
         : await supabase.from(write.table).upsert(write.row, options);
-  if (result.error?.code === PG.FOREIGN_KEY_VIOLATION) return 'loopGone';
+  if (result.error?.code === PG.FOREIGN_KEY_VIOLATION) {
+    if (write.table !== 'free_sessions') return 'loopGone';
+    if (write.row.practice_id) {
+      throwIfError(
+        await supabase.from(write.table).upsert({ ...write.row, practice_id: null }, options),
+      );
+      return 'loggedUnnamed';
+    }
+  }
   throwIfError(result);
   return 'logged';
 }
@@ -185,5 +223,13 @@ export async function logSessionOnExit(
   const write = sessionWrite(userId, record);
   const result = await keepaliveInsert(write.table, write.row, accessToken);
   if (result.ok) return 'logged';
-  return result.code === PG.FOREIGN_KEY_VIOLATION ? 'loopGone' : 'failed';
+  if (result.code !== PG.FOREIGN_KEY_VIOLATION) return 'failed';
+  if (write.table !== 'free_sessions') return 'loopGone';
+  if (!write.row.practice_id) return 'failed';
+  const retry = await keepaliveInsert(
+    write.table,
+    { ...write.row, practice_id: null },
+    accessToken,
+  );
+  return retry.ok ? 'loggedUnnamed' : 'failed';
 }

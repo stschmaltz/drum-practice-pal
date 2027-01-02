@@ -1,19 +1,20 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import {
   persistQueryClientRestore,
   persistQueryClientSave,
 } from '@tanstack/react-query-persist-client';
 import { persistOptions, restoredCacheIsStale } from '@/features/offline/queryPersister';
-import { Route } from 'react-router';
+import { MemoryRouter, Route } from 'react-router';
+import { AuthContext } from '@/lib/auth';
 import { opArgs, queryResult, resetFakeSupabase, type FakeResult } from '@/test/fakeSupabase';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import { loopRow } from '@/test/loopTable';
 import { expectLocked, expectUnlocked } from '@/test/locked';
 import { inBrowserLocale } from '@/test/browserLocale';
 import { inTimeZone } from '@/test/timeZone';
-import { renderRoutes, settle, testQueryClient } from '@/test/render';
+import { renderRoutes, settle, signedInAs, testQueryClient } from '@/test/render';
 import { BADGES, badgeProgress } from './badges';
 import { BadgeSection } from './BadgeSection';
 import { forgetDateFormats, shortDate } from './dateLabels';
@@ -136,6 +137,181 @@ const progressRows = () =>
 beforeEach(resetFakeSupabase);
 
 describe('StatsPage', () => {
+  it('preserves the review controls and drops pending copy feedback after a history change', async () => {
+    serve();
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+    const button = screen.getByRole('button', { name: 'Copy summary' });
+    const field = screen.getByLabelText('Summary to copy');
+    let deny!: () => void;
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockReturnValue(
+      new Promise<void>((_, reject) => {
+        deny = () => reject(new Error('denied'));
+      }),
+    );
+    try {
+      await user.click(button);
+      expect(button).toHaveFocus();
+      act(() => onlineManager.setOnline(false));
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute('aria-disabled', 'false');
+      field.focus();
+      act(() => onlineManager.setOnline(true));
+      expect(field).toHaveFocus();
+      await act(async () => deny());
+      await settle();
+      expect(screen.queryByText(/copy it manually/)).not.toBeInTheDocument();
+    } finally {
+      write.mockRestore();
+      act(() => onlineManager.setOnline(true));
+    }
+  });
+  it('announces a late copy denial without pulling focus back from another control', async () => {
+    serve();
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+    let deny!: () => void;
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockReturnValue(
+      new Promise<void>((_, reject) => {
+        deny = () => reject(new Error('denied'));
+      }),
+    );
+    try {
+      await user.click(screen.getByRole('button', { name: 'Copy summary' }));
+      const other = screen.getByLabelText('Include names and titles');
+      other.focus();
+      await act(async () => deny());
+      expect(await screen.findByText(/copy it manually/)).toBeVisible();
+      expect(other).toHaveFocus();
+    } finally {
+      write.mockRestore();
+    }
+  });
+  it('keeps review link focus on replay and announces its setup and updated time', async () => {
+    const served = { sessions: [today], loops };
+    serve(served);
+    const { user, readAgain } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+    const link = screen.getByRole('link', { name: /Groove/ });
+    link.focus();
+    served.sessions.push(yesterday);
+    await readAgain();
+    await within(link).findByText(/Loop 1 · Song 1 · 15 min/);
+    expect(link).toHaveFocus();
+    expect(link).toHaveAccessibleName(/Groove.*Loop 1 · Song 1 · 15 min · 80% → 70%/);
+  });
+  it('keeps tomorrow out of review even when it has a new working speed', async () => {
+    serve({ sessions: [today, session(daysAgo(-1), 600, 1)], loops });
+    const { user } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Summary to copy').value).toContain(
+      'Loop 1 · Song 1 · 10 min · 70%',
+    );
+  });
+
+  it('copies only the inspected preview and selects it on denial', async () => {
+    serve();
+    const { user } = await openStats();
+    const write = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValueOnce(new Error('denied'))
+      .mockResolvedValue(undefined);
+    try {
+      await user.click(screen.getByRole('button', { name: 'Review' }));
+      const field = () =>
+        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Summary to copy' });
+      expect(field().value).toContain('Loop 1 · Song 1 · 15 min · 80% → 70%');
+      expect(field().value).not.toContain('Groove');
+      expect(write).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Copy summary' }));
+      expect(write).toHaveBeenCalledWith(field().value);
+      expect(field().selectionEnd).toBe(field().value.length);
+      expect(field().selectionStart).toBe(0);
+      await user.click(screen.getByLabelText('Include names and titles'));
+      expect(field().value).toContain('Groove 120 · Groove');
+      await user.click(screen.getByRole('button', { name: 'Copy summary' }));
+      expect(write).toHaveBeenLastCalledWith(field().value);
+      expect(await screen.findByText('Summary copied.')).toBeVisible();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('clears review consent across accounts and ignores the earlier clipboard rejection', async () => {
+    serve();
+    const client = testQueryClient();
+    const page = (owner: string) => (
+      <QueryClientProvider client={client}>
+        <AuthContext value={signedInAs(owner)}>
+          <MemoryRouter initialEntries={['/stats']}>
+            <StatsPage />
+          </MemoryRouter>
+        </AuthContext>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page('first'));
+    const user = userEvent.setup();
+    const open = () => screen.findByRole('button', { name: 'Review' });
+    const optIn = () => screen.getByLabelText('Include names and titles');
+    const summary = () => screen.getByLabelText<HTMLTextAreaElement>('Summary to copy');
+    const button = () => screen.getByRole('button', { name: 'Copy summary' });
+    let refuse!: (reason: Error) => void;
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockReturnValue(
+      new Promise<void>((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    try {
+      await user.click(await open());
+      await user.click(optIn());
+      expect(summary().value).toContain('Groove 120');
+      await user.click(button());
+      expect(button()).toHaveAttribute('aria-disabled', 'true');
+      await user.click(button());
+      expect(write).toHaveBeenCalledOnce();
+
+      // Identical practice data makes the account change the only possible reset signal.
+      rerender(page('second'));
+      const reviewButton = await open();
+      expect(screen.queryByLabelText('Summary to copy')).not.toBeInTheDocument();
+      await user.click(reviewButton);
+      expect(optIn()).not.toBeChecked();
+      expect(summary().value).not.toContain('Groove 120');
+      await user.click(optIn());
+      expect(summary().value).toBe(write.mock.calls[0]?.[0]);
+      await act(async () => refuse(new Error('denied')));
+      await settle();
+      expect(button()).toHaveAttribute('aria-disabled', 'false');
+      expect(screen.queryByText(/copy it manually/)).not.toBeInTheDocument();
+      expect(summary()).not.toHaveFocus();
+      expect(write).toHaveBeenCalledOnce();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('replaces a partial review after offline replay and counts a repeated response only once', async () => {
+    const served = { sessions: [today], loops };
+    serve(served);
+    const { user, readAgain } = await openStats();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+    const preview = () => screen.getByLabelText<HTMLTextAreaElement>('Summary to copy').value;
+    act(() => onlineManager.setOnline(false));
+    expect(preview()).toContain('Offline. Saved history may be incomplete.');
+    expect(preview()).toContain('1 day practised · 10 min');
+    served.sessions.push(yesterday);
+    act(() => onlineManager.setOnline(true));
+    await readAgain();
+    await waitFor(() => expect(preview()).toContain('2 days practised · 15 min'));
+    await readAgain();
+    await settle();
+    expect(preview()).not.toMatch(/incomplete|Offline/);
+    expect(preview()).toContain('Saved loops · 15 min');
+    expect(preview()).toContain('Loop 1 · Song 1 · 15 min · 80% → 70%');
+    await user.click(screen.getByRole('button', { name: 'Close review' }));
+    expect(text('total-time')).toBe('15 min');
+  });
+
   it('sums the week, then the month and all time, keeping the choice in the URL', async () => {
     serve();
     const { choosePeriod } = await openStats();
@@ -1808,6 +1984,47 @@ describe('StatsPage, copy and locale', () => {
       vi.useRealTimers();
     });
 
+    it('leaves names out of the new rolling review when midnight changes the period', async () => {
+      vi.setSystemTime(new Date(2026, 11, 31, 23, 50));
+      serve({
+        sessions: [session(daysAgo(6), 360, 0.8), session(daysAgo(0), 300, 0.7)],
+        loops: [activeGroove],
+      });
+      const { user } = await openStats();
+      await user.click(screen.getByRole('button', { name: 'Review' }));
+      const field = () => screen.getByLabelText<HTMLTextAreaElement>('Summary to copy').value;
+      await user.click(screen.getByLabelText('Include names and titles'));
+      expect(field()).toContain('2026-12-25 to 2026-12-31');
+      expect(field()).toContain('Groove 120 · Groove · 11 min · 80% → 70%');
+
+      vi.setSystemTime(new Date(2027, 0, 1, 0, 1));
+      lookAgain();
+      expect(field()).toContain('2026-12-26 to 2027-01-01');
+      expect(field()).toContain('1 day practised · 5 min');
+      expect(field()).not.toContain('Groove');
+      expect(screen.getByLabelText('Include names and titles')).not.toBeChecked();
+    });
+
+    it.each(['the summary', 'Copy summary'])(
+      'leaves focus on %s when midnight changes the period',
+      async (which) => {
+        vi.setSystemTime(new Date(2026, 11, 31, 23, 50));
+        serve({ sessions: [session(daysAgo(0), 300, 0.7)], loops: [activeGroove] });
+        const { user } = await openStats();
+        await user.click(screen.getByRole('button', { name: 'Review' }));
+        const summary = () => screen.getByLabelText<HTMLTextAreaElement>('Summary to copy');
+        const control =
+          which === 'the summary' ? summary() : screen.getByRole('button', { name: which });
+        control.focus();
+
+        vi.setSystemTime(new Date(2027, 0, 1, 0, 1));
+        lookAgain();
+        expect(summary().value).toContain('2026-12-26 to 2027-01-01');
+        expect(control).toBeInTheDocument();
+        expect(control).toHaveFocus();
+      },
+    );
+
     it('moves "today" on when the page is looked at again the next day, and ends a streak the day after', async () => {
       vi.setSystemTime(at(26, 23, 50));
       serve({ sessions: [session(at(26, 20).toISOString(), 600, 0.7)], loops: [activeGroove] });
@@ -2759,8 +2976,8 @@ describe('practice outside the app (Unit 22)', () => {
         return { inserting, queryClient: view.queryClient };
       }
 
-      async function comeBack(queryClient: QueryClient) {
-        const view = renderStats('/stats', queryClient);
+      async function comeBack(queryClient: QueryClient, path = '/stats') {
+        const view = renderStats(path, queryClient);
         await screen.findByTestId('stats-totals');
         return view;
       }
@@ -2782,6 +2999,27 @@ describe('practice outside the app (Unit 22)', () => {
           expect(screen.getByRole('button', { name: 'Add practice' })).toHaveFocus(),
         );
       });
+
+      it.each(['/stats', '/stats?range=all'])(
+        'says it in Review too at %s, and Dismiss leaves focus on the review button',
+        async (path) => {
+          serveWithOutside([]);
+          const { inserting, queryClient } = await saveThenLeave();
+          const { user } = await comeBack(queryClient, path);
+          // Said on the page itself, so the save is the one this page would know of.
+          expect(screen.getByText('Saving the practice you added…')).toBeVisible();
+          await user.click(screen.getByRole('button', { name: 'Review' }));
+          expect(screen.getByText('Saving the practice you added…')).toBeVisible();
+
+          await inserting.fail();
+          expect(await screen.findByRole('alert')).toHaveTextContent(
+            /^Couldn't add the practice\. /,
+          );
+          await user.click(screen.getByRole('button', { name: /^Dismiss/ }));
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'Close review' })).toHaveFocus();
+        },
+      );
 
       it('says it once it has failed while away, and nothing for one that was saved', async () => {
         serveWithOutside([]);

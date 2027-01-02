@@ -15,7 +15,7 @@ import { usableLinks, type SongLink } from './songLinks';
  * one on show, moving the mark under someone playing. `useSaveBarOne` reads
  * the list once its last save has settled.
  */
-export function useSongLinks(songId: string) {
+export function useSongLinks(songId: string, { verify = false } = {}) {
   const user = useSignedInUser();
   const queryClient = useQueryClient();
   const whenIdle = () =>
@@ -23,6 +23,7 @@ export function useSongLinks(songId: string) {
   return useQuery({
     queryKey: songLinkKeys.forSong(user.id, songId),
     queryFn: () => fetchSongLinks(user.id, songId),
+    ...(verify && { staleTime: 0 }),
     refetchOnWindowFocus: whenIdle,
     refetchOnReconnect: whenIdle,
     refetchOnMount: whenIdle,

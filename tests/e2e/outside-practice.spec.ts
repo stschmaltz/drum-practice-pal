@@ -158,7 +158,7 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
   if (error) throw error;
 
   /** The day the entry is listed on, and the daily bars' minutes on that day. */
-  async function whereItIs(page: Page) {
+  async function expectOnItsDay(page: Page) {
     await expect(page.getByTestId('added-entry')).toHaveCount(1);
     // The two devices can already be in different years on New Year's Eve.
     const year = await page.evaluate(() => new Date().getFullYear());
@@ -181,14 +181,8 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
             .find((cells) => cells[0] === wanted)?.[1] ?? null,
         label,
       );
-    return { entry, minutesThatDay, label };
-  }
-  async function expectOnItsDay(page: Page) {
-    const { label, ...actual } = await whereItIs(page);
-    expect(actual).toEqual({
-      entry: `${label} · 17 min · Pad in another zoneDelete`,
-      minutesThatDay: '17 min',
-    });
+    expect(entry).toBe(`${label} · 17 min · Pad in another zoneDelete`);
+    expect(minutesThatDay).toBe('17 min');
   }
 
   const east = await browser.newContext({ timezoneId: 'Etc/GMT-14' });
@@ -202,7 +196,7 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
     );
     await expectOnItsDay(eastPage);
 
-    // Another device, fourteen hours behind UTC, reads it fresh.
+    // Another device, twelve hours behind UTC, reads it fresh.
     const westPage = await west.newPage();
     await signIn(westPage, user, '/stats');
     expect(await westPage.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(
@@ -232,7 +226,7 @@ test('an entry stays on its day in another time zone, read fresh and from the ca
     await restoredPage.goto(appUrl('/stats'));
     await expectOnItsDay(restoredPage);
     // What is drawn is the cache: the page did ask, and every read was refused.
-    expect(refused).toBeGreaterThan(0);
+    await expect.poll(() => refused).toBeGreaterThan(0);
   } finally {
     await restored?.close();
     await east.close();

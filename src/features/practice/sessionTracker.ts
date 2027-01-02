@@ -44,13 +44,13 @@ export type SongSource = Database['public']['Enums']['song_session_source'];
 
 /**
  * What is being practised: a loop, the whole song from one source, or free
- * practice (Unit 23: the metronome with no song; one target, whatever its BPM
+ * practice (Unit 23: the metronome with no song; one target per name, whatever its BPM
  * and meter). The tracker's key: a change of it ends the session under way.
  */
 export type PracticeTarget =
   | { kind: 'loop'; loopId: string }
   | { kind: 'song'; songId: string; source: SongSource }
-  | { kind: 'free' };
+  | { kind: 'free'; practiceId?: string };
 
 export function loopTarget(loopId: string): PracticeTarget {
   return { kind: 'loop', loopId };
@@ -62,13 +62,13 @@ export function wholeSongTarget(songId: string, source: SongSource): PracticeTar
 
 const FREE_TARGET: PracticeTarget = { kind: 'free' };
 
-export function freeTarget(): PracticeTarget {
-  return FREE_TARGET;
+export function freeTarget(practiceId?: string | null): PracticeTarget {
+  return practiceId ? { kind: 'free', practiceId } : FREE_TARGET;
 }
 
 /** One string per target, for a dependency list or a map: equal exactly when `sameTarget` is. */
 export function targetKey(target: PracticeTarget): string {
-  if (target.kind === 'free') return 'free';
+  if (target.kind === 'free') return target.practiceId ? `free:${target.practiceId}` : 'free';
   return target.kind === 'loop'
     ? `loop:${target.loopId}`
     : `song:${target.songId}:${target.source}`;
@@ -118,6 +118,7 @@ export interface SpeedTime {
   speedRatio: number;
   /** Free practice: the click this time was played to. Absent for a loop or a song. */
   click?: ClickSetting;
+  groove?: string | null;
   playedMs: number;
 }
 
@@ -147,6 +148,7 @@ export interface OpenSession {
   speedRatio: number;
   /** Free practice: the click last seen, as `speedRatio` is for a loop or a song. */
   click?: ClickSetting;
+  groove?: string | null;
   /**
    * Only on a session whose time needs proof of sound (`TrackerInput.needsProof`):
    * when the player last proved that the stretch sounding now sounds. A stretch
@@ -195,6 +197,9 @@ export interface SongSessionRecord {
  * app's terms. The BPM and meter are the ones most of it was played at.
  */
 export interface FreeSessionRecord {
+  practiceId?: string;
+  lastClick?: ClickSetting;
+  groove?: string;
   kind: 'free';
   id: string;
   /** ISO timestamp. */
@@ -226,7 +231,7 @@ export function isLoopSessionRecord(record: TrackedRecord): record is SessionRec
 
 /** What a finished session was practice of. */
 export function recordTarget(record: TrackedRecord): PracticeTarget {
-  if (isFreeSessionRecord(record)) return freeTarget();
+  if (isFreeSessionRecord(record)) return freeTarget(record.practiceId);
   return isSongSessionRecord(record)
     ? wholeSongTarget(record.songId, record.source)
     : loopTarget(record.loopId);
@@ -260,6 +265,7 @@ export interface TrackerInput {
    * of the session was played to. Left out for a loop or a song.
    */
   click?: ClickSetting;
+  groove?: string | null;
   /**
    * The player's status isn't enough to say this sounds: the target counts
    * with nobody watching (free practice, with the page hidden, where a machine
@@ -267,6 +273,8 @@ export interface TrackerInput {
    * whoever feeds the tracker hands to `proveSounding`.
    */
   needsProof?: boolean;
+  /** The New form is naming an open, previously unnamed session. */
+  naming?: boolean;
 }
 
 export interface TrackerStep {
@@ -329,6 +337,7 @@ function withStretchBanked(session: OpenSession, now: number): OpenSession {
   const before = session.speedTimes.find(isSameSetting)?.playedMs ?? 0;
   const played: SpeedTime = { speedRatio: session.speedRatio, playedMs: before + stretchMs };
   if (session.click !== undefined) played.click = session.click;
+  if (session.groove) played.groove = session.groove;
   return {
     ...session,
     playedMs: session.playedMs + stretchMs,
@@ -342,10 +351,32 @@ function withStretchBanked(session: OpenSession, now: number): OpenSession {
  * app shows it, a whole percent; a click (free practice) by its BPM and meter,
  * since two BPMs a step apart can round to one percent of the click score's tempo.
  */
-function settingKey({ speedRatio, click }: Pick<SpeedTime, 'speedRatio' | 'click'>): string {
+function settingKey({
+  speedRatio,
+  click,
+  groove,
+}: Pick<SpeedTime, 'speedRatio' | 'click' | 'groove'>): string {
   return click === undefined
     ? `speed:${ratioToPercent(speedRatio)}`
-    : `click:${click.bpm}:${click.beatsPerBar}/${click.beatUnit}`;
+    : `click:${click.bpm}:${click.beatsPerBar}/${click.beatUnit}:${groove ?? ''}`;
+}
+
+// A backing can span several tempos. Add them before comparing it to the
+// others, including the click alone. The last entry wins equal totals.
+function mainGroove(times: readonly SpeedTime[]) {
+  const totals = new Map<string | undefined, number>();
+  let best = 0;
+  let winner: string | undefined;
+  for (const time of times) {
+    const key = time.groove ?? undefined;
+    const played = (totals.get(key) ?? 0) + time.playedMs;
+    totals.set(key, played);
+    if (played >= best) {
+      best = played;
+      winner = key;
+    }
+  }
+  return winner;
 }
 
 /**
@@ -354,9 +385,11 @@ function settingKey({ speedRatio, click }: Pick<SpeedTime, 'speedRatio' | 'click
  * twice (two ratios, both "71%") is one speed. Before anything is banked, the
  * one set.
  */
-function mainSetting(session: OpenSession): Pick<SpeedTime, 'speedRatio' | 'click'> {
+function mainSetting(session: OpenSession): Pick<SpeedTime, 'speedRatio' | 'click' | 'groove'> {
+  const groove = session.target.kind === 'free' ? mainGroove(session.speedTimes) : undefined;
   let main: SpeedTime | null = null;
   for (const time of session.speedTimes) {
+    if (time.groove !== groove) continue;
     if (main === null || time.playedMs >= main.playedMs) main = time;
   }
   return main ?? session;
@@ -372,11 +405,24 @@ function recordOf(session: OpenSession): TrackedRecord | null {
   const startedAt = new Date(session.startedAt).toISOString();
   // The database refuses longer; a clock that jumped ahead mid-session is the only way there.
   const durationSeconds = Math.min(Math.round(playedMs / 1000), SESSION_MAX_DURATION_SECONDS);
-  const { speedRatio, click } = mainSetting(session);
+  const { speedRatio, click, groove } = mainSetting(session);
   if (target.kind === 'free') {
-    return click === undefined
-      ? null
-      : { kind: 'free', id: session.id, startedAt, durationSeconds, ...click };
+    if (!click) return null;
+    const record: FreeSessionRecord = {
+      kind: 'free',
+      id: session.id,
+      startedAt,
+      durationSeconds,
+      ...click,
+    };
+    if (groove) record.groove = groove;
+    if (target.practiceId) {
+      record.practiceId = target.practiceId;
+      // Banking puts only nonzero sounding stretches here, most recent last.
+      const lastClick = session.speedTimes.filter((time) => !time.groove).at(-1)?.click;
+      if (lastClick) record.lastClick = lastClick;
+    }
+    return record;
   }
   if (target.kind === 'song') {
     const { songId, source } = target;
@@ -395,6 +441,15 @@ function recordOf(session: OpenSession): TrackedRecord | null {
 /** The session, nothing still sounding, as a record if it has enough play time to be logged, else null. */
 function recordIfLongEnough(session: OpenSession, minPlayMs: number): TrackedRecord | null {
   return session.playedMs >= minPlayMs ? recordOf(session) : null;
+}
+
+/** What leaving this target now would log. A routine may read it before the save starts. */
+export function recordOnExit(
+  session: OpenSession,
+  now: number,
+  minPlaySeconds = SESSION_MIN_PLAY_SECONDS,
+): TrackedRecord | null {
+  return recordIfLongEnough(withStretchBanked(session, now), minPlaySeconds * 1000);
 }
 
 /** A session opens the moment what is practised sounds; with nothing practised, or before that moment, there is none. */
@@ -419,16 +474,18 @@ function sessionOpenedBy(input: TrackerInput, newId: () => string): TrackerState
 function withStretchStarted(session: OpenSession, input: TrackerInput): OpenSession {
   const started = withClick(
     { ...session, playingSince: input.now, speedRatio: input.speedRatio },
-    input.click,
+    input,
   );
   return withProofFrom(started, input.now, input.needsProof ?? false);
 }
 
 /** The session set to a click, or to none: an absent click is left off, never stored as undefined. */
-function withClick(session: OpenSession, click: ClickSetting | undefined): OpenSession {
+function withClick(session: OpenSession, { click, groove }: TrackerInput): OpenSession {
   const next = { ...session };
   if (click === undefined) delete next.click;
   else next.click = click;
+  if (groove) next.groove = groove;
+  else delete next.groove;
   return next;
 }
 
@@ -463,10 +520,23 @@ export function observe(
 ): TrackerStep {
   const minPlayMs = minPlaySeconds * 1000;
 
+  // New can give this open sitting a name. Picking another existing target
+  // normally must end it, even when the previous one had no name.
+  if (
+    input.naming &&
+    state?.target.kind === 'free' &&
+    !state.target.practiceId &&
+    input.target?.kind === 'free' &&
+    input.target.practiceId &&
+    // Muting a playing click pauses the clock but leaves the same session open.
+    input.phase !== 'stopped'
+  ) {
+    state = { ...state, target: input.target };
+  }
   if (state && !sameTarget(state.target, input.target)) {
     // Left the loop or the source. Only its own speeds count, never the input's:
     // "Play loop" on another loop sets that loop's saved speed in the same step.
-    const ended = recordIfLongEnough(withStretchBanked(state, input.now), minPlayMs);
+    const ended = recordOnExit(state, input.now, minPlaySeconds);
     return { state: sessionOpenedBy(input, newId), ended };
   }
   if (!state) return { state: sessionOpenedBy(input, newId), ended: null };
@@ -475,6 +545,7 @@ export function observe(
     if (
       state.playingSince !== null &&
       input.speedRatio === state.speedRatio &&
+      (input.groove ?? undefined) === state.groove &&
       isSameClick(input.click, state.click)
     ) {
       return { state, ended: null };
@@ -493,7 +564,7 @@ export function observe(
   if (ended) return { state: null, ended };
   // A speed (or click) set while paused is the one the next stretch plays at.
   return {
-    state: withClick({ ...banked, speedRatio: input.speedRatio }, input.click),
+    state: withClick({ ...banked, speedRatio: input.speedRatio }, input),
     ended: null,
   };
 }
@@ -567,7 +638,6 @@ export function recordingPhase(playing: boolean, buffering: boolean): TrackerPha
  */
 export function freePhase(status: PlayerStatus, silent = false): TrackerPhase {
   const phase = trackerPhase(status, false);
-  // The click is all that sounds there. Running at volume 0 it is silence, and silence
-  // isn't practice (23 Test): a gap, so raising the volume carries the session on.
+  // Only silence across both click and band makes a gap. Raising either volume resumes the session.
   return silent && phase === 'sounding' ? 'countingIn' : phase;
 }

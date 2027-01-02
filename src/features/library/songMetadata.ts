@@ -31,6 +31,8 @@ export interface SongMetadata {
 export const NO_DRUM_TRACK_NOTE =
   'No drum track found in this file. It will play the other parts and the metronome, with nothing to mute or read along with.';
 
+export const FIRST_LISTEN_DRUM_NOTE = 'First listen needs a drum track.';
+
 export type MetadataResult =
   | { ok: true; metadata: SongMetadata }
   | { ok: false; reason: 'no-bars' | 'no-tracks' | 'bad-tempo' };

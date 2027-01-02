@@ -139,11 +139,16 @@ async function seedSongSessions(
 }
 
 /** The user's free practice sessions (Unit 23) in one insert. */
-async function seedFreeSessions(admin: DbClient, userId: string, sessions: SeedFreeSession[]) {
+async function seedFreeSessions(
+  admin: DbClient,
+  userId: string,
+  sessions: SeedFreeSession[],
+  practiceId?: string,
+) {
   if (sessions.length === 0) return;
   const { error } = await admin
     .from('free_sessions')
-    .insert(seedFreeSessionRows(userId, sessions, Date.now()));
+    .insert(seedFreeSessionRows(userId, sessions, Date.now(), practiceId));
   if (error) throw error;
 }
 
@@ -179,6 +184,15 @@ async function main() {
     }
     await seedOutside(admin, userId, user.outside ?? []);
     await seedFreeSessions(admin, userId, user.freeSessions ?? []);
+    for (const practice of user.freePractices ?? []) {
+      const { data, error } = await admin
+        .from('free_practices')
+        .insert({ user_id: userId, name: practice.name })
+        .select('id')
+        .single();
+      if (error) throw error;
+      await seedFreeSessions(admin, userId, practice.sessions, data.id);
+    }
     console.log(`seeded ${user.email}: ${titles.join(', ')}`);
   }
 }

@@ -27,3 +27,8 @@
 
 - Build dates with local `new Date(y, m, d)`, and weekly cases whole weeks apart, so a test means the same on any day it runs. Dates near New Year carry a year.
 - `stats.spec.ts` works out every number on the page again from the database, with none of the app's code. Keep it that way.
+
+## Practice review
+
+- Review uses the Stats page's own period and sessions. Tempos are compared only within one practice, meter and backing.
+- Copied text is exactly what the preview shows. Names stay out until they are asked for, each period afresh.

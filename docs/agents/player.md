@@ -39,3 +39,9 @@
 - Use `FakePlayerEngine` and `FakeClickOutput` (`src/test/fakePlayerEngine.ts`), and `setupCountIn` (`src/test/countInPlayer.ts`) for anything with a count-in.
 - `window.__drumPalPlayer` is the mounted service in dev and e2e builds only. Debug hooks are gated on an allow-list of build modes.
 - e2e: `tests/e2e/playerPage.ts` has the locators and steps. Open a song with `openFixture`, and wait for the score to settle before measuring a point on it. Prove a recorder heard something before reading silence from it.
+
+## First listen
+
+- `firstListenPath(songId)` opens the tab with nothing given away. Until Reveal, every way to notation, bar numbers, seeking, loops and recordings stays shut, through a reload and a turn of the phone too. `first-listen.spec.ts` checks each frame.
+- `listenGate` needs a kit to hide and a band to hear, from the track metadata read before the cymbals and the click are moved. Every percussion track is muted, not just the kit.
+- "Replay with drums" starts two bars before the bar revealed or chosen since.

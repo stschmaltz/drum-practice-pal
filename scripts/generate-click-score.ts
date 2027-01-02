@@ -1,19 +1,19 @@
 /**
- * Builds the click score Free practice plays its metronome over (Unit 23)
- * from src/features/freePractice/clickScore.ts, as a Guitar Pro file the
+ * Builds the combined click and backing score played in Free practice
+ * from src/features/freePractice/grooves/catalogue.ts, as a Guitar Pro file the
  * player loads like any song's.
  * Run with: npm run click-score
  */
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as alphaTab from '@coderline/alphatab';
-import { clickScoreTex } from '../src/features/freePractice/clickScore.ts';
+import { combinedScoreTex } from '../src/features/freePractice/grooves/catalogue.ts';
 
 const file = fileURLToPath(new URL('../src/features/freePractice/click.gp', import.meta.url));
 const settings = new alphaTab.Settings();
 
 const importer = new alphaTab.importer.AlphaTexImporter();
-importer.initFromString(clickScoreTex(), settings);
+importer.initFromString(combinedScoreTex(), settings);
 const score = importer.readScore();
 
 // As for the fixtures: a warning means the tex was read differently than written.

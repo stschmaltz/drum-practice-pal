@@ -22,7 +22,7 @@ import { countsInEveryRepeat, meterAtBar, type Meter } from './countIn';
 import { startCountIn } from './countInRunner';
 import { createEmitter, type Handler } from './emitter';
 import type { LayoutChoice } from './layout';
-import type { PlayerEngine, WindowRect } from './playerEngine';
+import type { PlayerEngine, TrackPlayback, WindowRect } from './playerEngine';
 import { isSameVoice, type MetronomeVoice } from './metronomeSounds';
 import {
   clampSongVolume,
@@ -96,7 +96,7 @@ export function isSameBarRange(a: BarRange | null, b: BarRange | null): boolean 
 }
 
 /** One track in the mixer: by index, with its name and the mute the user chose for it. */
-export interface TrackMix {
+export interface TrackMix extends Partial<TrackPlayback> {
   index: number;
   name: string;
   /**
@@ -169,6 +169,8 @@ export type PlayerEvents = {
   finished: undefined;
   /** The user tapped a bar in the score. Jam mode seeks there; nothing happens by itself. */
   barTapped: { barNumber: number };
+  /** `seekToBar` moved playback, for whatever reason: a tap, a key, a loop opened. */
+  barSought: { barNumber: number };
   /**
    * The score has been drawn, or drawn again (a new width, a change of
    * layout): every bar may be somewhere else, and `barRectInWindow` answers
@@ -285,6 +287,9 @@ export class PlayerService {
   private playCalledOff = false;
   /** The loaded score's track names, by index; empty until it has loaded. */
   private trackNames: readonly string[] = [];
+  private trackPlayback: readonly TrackPlayback[] = [];
+  /** Until a new engine start, even a late worker reply cannot undo Reveal or a routine step change. */
+  private holdingPlayback = false;
   /** The engine was last sent Drums only's mutes, which it keeps until every track is sent again. */
   private engineHoldsDrumsOnly = false;
   private soundFontRequested = false;
@@ -337,6 +342,8 @@ export class PlayerService {
     this.lastTick = null;
     this.pendingSeek = null;
     this.trackNames = [];
+    this.trackPlayback = [];
+    this.holdingPlayback = false;
     this.update({
       status: 'loading',
       error: null,
@@ -408,6 +415,32 @@ export class PlayerService {
     }
   }
 
+  /**
+   * Freeze the bar for First listen. A direct Play can still look ready until
+   * the worker answers. Send the pause even then, before changing the mix.
+   */
+  pauseForReveal(): void {
+    this.holdPlayback(false);
+  }
+
+  /** Routine handoff. Rewind and reject pending starts until the drummer presses Play. */
+  stopForStep(): void {
+    this.holdPlayback(true);
+  }
+
+  private holdPlayback(rewind: boolean): void {
+    if (this.disposed || !this.isLoaded()) return;
+    this.haltRequested = true;
+    this.holdingPlayback = true;
+    this.stopCountInClicks();
+    if (rewind) {
+      this.pendingSeek = null;
+      this.engine.stop();
+    } else this.engine.pause();
+    this.update({ status: 'ready', countIn: null });
+    this.wakeLock.setActive(false);
+  }
+
   togglePlay(): void {
     if (isRunning(this.snapshot.status)) this.pause();
     else this.play();
@@ -440,6 +473,7 @@ export class PlayerService {
     this.pendingSeek = bar ? { bar, until: Date.now() + SEEK_SETTLE_MS } : null;
     // Shown at once: while paused, alphaTab's position echo arrives a moment later from its worker.
     this.moveToBar(barNumber);
+    this.events.emit('barSought', { barNumber });
     if (recount && !this.beginCountIn(barNumber)) this.startEngine();
     return true;
   }
@@ -784,6 +818,11 @@ export class PlayerService {
       });
       this.applyMutes();
     });
+    engine.on('trackPlayback', (tracks) => {
+      if (this.disposed) return;
+      this.trackPlayback = tracks;
+      this.update(this.tracksPatch());
+    });
     engine.on('ticksReady', ({ bars }) => {
       if (this.disposed) return;
       this.bars = bars;
@@ -806,6 +845,10 @@ export class PlayerService {
       if (this.disposed) return;
       if (this.snapshot.status === 'error') return;
       if (this.snapshot.status === 'loading' && !playing) return;
+      if (playing && this.holdingPlayback) {
+        this.engine.pause();
+        return;
+      }
       // Before a repeat's count-in alphaTab stops at the end of the pass; that isn't a pause.
       if (this.snapshot.status === 'countingIn' && !playing) return;
       // The answer to a play() the service has since called off (a loop switched just
@@ -817,6 +860,7 @@ export class PlayerService {
       this.wakeLock.setActive(playing);
     });
     engine.on('position', ({ tick, seek }) => {
+      if (this.holdingPlayback && !seek) return;
       if (this.disposed || this.isOutsideRange(tick) || this.isStaleAfterSeek(tick)) return;
       this.lastTick = tick;
       const barIndex = barIndexAtTick(this.bars, tick);
@@ -973,6 +1017,7 @@ export class PlayerService {
 
   /** Every engine.play() goes through here. */
   private startEngine(): void {
+    this.holdingPlayback = false;
     this.playCalledOff = false;
     this.engine.play();
   }
@@ -1055,7 +1100,11 @@ export class PlayerService {
    */
   private applyMutes(): void {
     if (this.overridesTrackMutes() || this.engineHoldsDrumsOnly) this.applyEveryTrackMute();
-    else for (const trackIndex of this.mutedTracks.keys()) this.applyTrackMute(trackIndex);
+    else {
+      // Mutes last: percussion tracks share a channel, and one's "on" must not undo another's mute.
+      const unmutesFirst = [...this.mutedTracks].sort(([, a], [, b]) => Number(a) - Number(b));
+      for (const [trackIndex] of unmutesFirst) this.applyTrackMute(trackIndex);
+    }
   }
 
   /** For Drums only going on or off, which changes tracks that have no mute on record. */
@@ -1090,13 +1139,21 @@ export class PlayerService {
       name: name.trim() || `Track ${index + 1}`,
       muted: this.mutedTracks.get(index) ?? false,
       drums: index === this.drumTrackIndex,
+      ...this.trackPlayback[index],
     }));
     const current = this.snapshot.tracks;
     const same =
       tracks.length === current.length &&
       tracks.every((track, index) => {
         const was = current[index];
-        return was?.name === track.name && was.muted === track.muted && was.drums === track.drums;
+        return (
+          was?.name === track.name &&
+          was.muted === track.muted &&
+          was.drums === track.drums &&
+          was.percussion === track.percussion &&
+          was.hasNotes === track.hasNotes &&
+          was.playable === track.playable
+        );
       });
     return same ? {} : { tracks };
   }

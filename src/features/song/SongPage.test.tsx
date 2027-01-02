@@ -5829,3 +5829,341 @@ describe('SongPage recordings (Unit 14)', () => {
     });
   });
 });
+
+describe('First listen', () => {
+  beforeEach(() => {
+    prepareEngine = (engine) => {
+      engine.on('scoreLoaded', () =>
+        engine.fire('trackPlayback', [
+          { percussion: false, playable: true, hasNotes: true },
+          { percussion: true, playable: true, hasNotes: true },
+          { percussion: false, playable: true, hasNotes: true },
+        ]),
+      );
+    };
+  });
+  it('hands focus to Play after temporary consent and after replay removes its button', async () => {
+    serve();
+    const user = renderSong(SONG_A + '?listen=1');
+    await loadPlayer();
+    act(() => window.__drumPalPlayer!.setAllMuted(true));
+    const accept = screen.getByRole('button', { name: 'Use temporary mix' });
+    accept.focus();
+    await user.keyboard('{Enter}');
+    expect(playButton()).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    await user.keyboard('{Enter}');
+    expect(playButton()).toHaveFocus();
+  });
+
+  it('replays with a lead-in of two bars, again and again, into the bar revealed or last chosen', async () => {
+    serve();
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    const replay = () => screen.getByRole('button', { name: 'Replay with drums' });
+    const replayFrom = async (barNumber: number, leadIn: string) => {
+      expect(replay()).toHaveAccessibleDescription(leadIn);
+      engine.seek.mockClear();
+      await user.click(replay());
+      expect(engine.seek.mock.calls).toEqual([[(barNumber - 1) * TICKS_PER_BAR]]);
+      expect(engine.soundingTracks()).toEqual([0, 1, 2]);
+      act(() => {
+        engine.fire('stateChanged', { playing: true });
+        // The bar sought is heard first, as alphaTab does: until then other positions are stale.
+        engine.fire('position', { tick: (barNumber - 1) * TICKS_PER_BAR });
+      });
+      expect(replay()).toBeDisabled();
+    };
+    /** Plays on well past the change, then pauses there. */
+    const playOnAndPause = async () => {
+      act(() => engine.fire('position', { tick: (barNumberAt - 1) * TICKS_PER_BAR }));
+      await user.click(playButton());
+      act(() => engine.fire('stateChanged', { playing: false }));
+      expect(status()).toHaveTextContent(`Bar ${barNumberAt} of 16`);
+    };
+    let barNumberAt = 9;
+    await user.click(playButton());
+    act(() => {
+      engine.fire('stateChanged', { playing: true });
+      engine.fire('position', { tick: 8 * TICKS_PER_BAR });
+    });
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(status()).toHaveTextContent('Bar 9 of 16');
+
+    await replayFrom(7, 'Starts at bar 7, two bars before bar 9');
+    barNumberAt = 12;
+    await playOnAndPause();
+    await replayFrom(7, 'Starts at bar 7, two bars before bar 9');
+    barNumberAt = 7;
+    await playOnAndPause();
+    act(() => engine.fire('barTapped', { barIndex: 3 }));
+    await replayFrom(2, 'Starts at bar 2, two bars before bar 4');
+    // Chosen while it plays, and with a key or a pedal.
+    act(() => engine.fire('barTapped', { barIndex: 2 }));
+    barNumberAt = 3;
+    await playOnAndPause();
+    expect(replay()).toHaveAccessibleDescription('Starts at bar 1, two bars before bar 3');
+    await user.keyboard('{ArrowLeft}');
+    await replayFrom(1, 'Starts at bar 1, one bar before bar 2');
+    await playOnAndPause();
+    act(() => engine.fire('barTapped', { barIndex: 0 }));
+    await replayFrom(1, 'Starts at bar 1');
+  });
+
+  it('keeps the bar to replay through a loop, whose own seeks are not a choice of bar', async () => {
+    serve({ loops: [loopOfSongA('verse')] });
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    act(() => engine.fire('barTapped', { barIndex: 9 }));
+    const player = window.__drumPalPlayer!;
+    act(() => {
+      player.setRange({ startBar: 5, endBar: 8 });
+      player.seekToBar(5);
+      player.setRange(null);
+    });
+    expect(screen.getByRole('button', { name: 'Replay with drums' })).toHaveAccessibleDescription(
+      'Starts at bar 8, two bars before bar 10',
+    );
+  });
+
+  it('leaves the drums muted at Reveal for a default of muted, with a second percussion track', async () => {
+    serve({ settings: ok({ ...settingsRow, drums_muted_default: true }) });
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    act(() =>
+      engine.fire('trackPlayback', [
+        { percussion: false, playable: true, hasNotes: true },
+        { percussion: true, playable: true, hasNotes: true },
+        { percussion: true, playable: true, hasNotes: true },
+      ]),
+    );
+    // alphaTab mutes a channel, and percussion tracks share one: the last mute sent is heard.
+    const drumChannelMuted = () =>
+      engine.setTrackMuted.mock.calls.filter(([index]) => index !== 0).at(-1)?.[1];
+    await user.click(playButton());
+    expect(drumChannelMuted()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(window.__drumPalPlayer!.getSnapshot().drumsMuted).toBe(true);
+    expect(drumChannelMuted()).toBe(true);
+    // Every mute is sent again with a new MIDI (a changed metronome sound).
+    act(() => engine.finishLoading());
+    expect(drumChannelMuted()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Replay with drums' }));
+    expect(drumChannelMuted()).toBe(false);
+  });
+
+  it('logs one session for a pass left without Reveal, and nothing before the sound began', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      serve();
+      const user = renderSong(SONG_A + '?listen=1');
+      const engine = await loadPlayer();
+      await user.click(playButton());
+      vi.setSystemTime(Date.now() + 60_000);
+      act(() => engine.fire('stateChanged', { playing: true }));
+      vi.setSystemTime(Date.now() + 45_000);
+      await user.click(screen.getByRole('link', { name: 'Cancel' }));
+      const sent = () =>
+        queryResult.mock.calls
+          .filter(([call]) => call.table === 'song_sessions' && opArgs(call, 'upsert'))
+          .map(([call]) => opArgs(call, 'upsert')?.[0]);
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      await settle();
+      expect(sent()).toEqual([expect.objectContaining({ source: 'tab', duration_seconds: 45 })]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a failed First listen closed through late MIDI and sound-ready events', async () => {
+    serve();
+    const user = renderSong(SONG_A + '?listen=1');
+    await waitFor(() => expect(engines[0]?.loadScore).toHaveBeenCalled());
+    const engine = engines[0]!;
+    act(() => {
+      engine.fire('error', { error: new Error('late worker failure') });
+      engine.finishLoading();
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(PLAYER_ERROR_MESSAGES.score);
+    const reveal = screen.getByRole('button', { name: 'Reveal' });
+    expect(reveal).toBeDisabled();
+    expect(playButton()).toBeDisabled();
+    await user.click(reveal);
+    await user.keyboard('dml{ArrowRight}? ');
+    await settle();
+    expect(screen.getByTestId('score-viewport')).not.toBeVisible();
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(engine.seek).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(queryResult.mock.calls.filter(([c]) => c.table === 'song_sessions')).toHaveLength(0);
+  });
+
+  it('ignores a complete hidden drag and retains the revealed bar when playback starts late', async () => {
+    serve();
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    await user.click(playButton());
+    act(() => {
+      engine.fire('barsDragged', { fromBarIndex: 3, toBarIndex: 7, done: false });
+      engine.fire('barsDragged', { fromBarIndex: 3, toBarIndex: 7, done: true });
+    });
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    act(() => {
+      engine.fire('stateChanged', { playing: true });
+      engine.fire('position', { tick: 6 * TICKS_PER_BAR });
+    });
+    expect(status()).toHaveTextContent('Bar 1 of 16');
+    expect(engine.sounding).toBe(false);
+    expect(screen.getByRole('button', { name: 'Replay with drums' })).toBeEnabled();
+    await user.keyboard('{ArrowRight}');
+    expect(engine.seek).toHaveBeenLastCalledWith(TICKS_PER_BAR);
+  });
+
+  it('restores the original mix on leaving an interrupted count-in', async () => {
+    serve({ settings: ok({ ...settingsRow, count_in_bars: 1 }) });
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    await user.click(playButton());
+    expect(screen.getByTestId('count-in')).toBeVisible();
+    expect(engine.soundingTracks()).toEqual([0, 2]);
+    await user.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(engine.destroy).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(engine.soundingTracks()).toEqual([0, 1, 2]);
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(engines).toHaveLength(1);
+  });
+
+  it('requires an audible track even if empty tracks are labelled as instruments', async () => {
+    serve();
+    renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    act(() =>
+      engine.fire('trackPlayback', [
+        { percussion: false, playable: false, hasNotes: false },
+        { percussion: true, playable: true, hasNotes: true },
+        { percussion: true, playable: true, hasNotes: true },
+      ]),
+    );
+    expect(screen.getByText(/needs a drum part/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+    expect(engine.play).not.toHaveBeenCalled();
+  });
+
+  it('can reveal immediately without ever sounding or moving from bar one', async () => {
+    serve();
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(status()).toHaveTextContent('Bar 1 of 16');
+    expect(screen.getByRole('button', { name: 'Replay with drums' })).toHaveFocus();
+    await settle();
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(engine.seek).not.toHaveBeenCalled();
+    expect(queryResult.mock.calls.filter(([c]) => c.table === 'song_sessions')).toHaveLength(0);
+  });
+
+  it('keeps recording and editing paths out, mutes before play, reveals at the current bar and replays', async () => {
+    serve({ loops: [loopOfSongA('verse')], links: [videoLink('original')] });
+    const user = renderSong(SONG_A + '?listen=1&new=1&source=original');
+    await waitFor(() => expect(engines[0]?.loadScore).toHaveBeenCalled());
+    expect(screen.getByTestId('score-viewport')).not.toBeVisible();
+    expect(status()).toHaveTextContent('Loading the score and sounds');
+    const engine = await loadPlayer();
+    expect(screen.queryByTestId('player-status')).toBeNull();
+    const player = window.__drumPalPlayer!;
+    expect(player.getSnapshot().barNumber).toBe(1);
+    expect(screen.queryByRole('button', { name: 'Mute drums' })).toBeNull();
+    expect(screen.queryByText('New loop')).toBeNull();
+    expect(screen.getByText(/Count-in.*Off/)).toBeVisible();
+    expect(recordingPlayers).toHaveLength(0);
+    act(() => {
+      player.setTrackMuted(0, true);
+      engine.fire('barTapped', { barIndex: 5 });
+    });
+    await user.keyboard('dml{ArrowRight}?');
+    expect(engine.seek).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    engine.play.mockImplementationOnce(() => expect(engine.soundingTracks()).toEqual([2]));
+    await user.click(playButton());
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    act(() => {
+      engine.fire('stateChanged', { playing: true });
+      engine.fire('position', { tick: 4 * TICKS_PER_BAR + 20 });
+    });
+    expect(screen.queryByText(/Bar 5 of/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(engine.pause).toHaveBeenCalled();
+    act(() => engine.fire('stateChanged', { playing: false }));
+    expect(status()).toHaveTextContent('Bar 5 of 16');
+    expect(screen.getByTestId('score-viewport')).toBeVisible();
+    expect(engine.soundingTracks()).toEqual([1, 2]);
+    await user.click(screen.getByRole('button', { name: 'Replay with drums' }));
+    expect(engine.play).toHaveBeenCalledTimes(2);
+    expect(engine.seek).toHaveBeenLastCalledWith(2 * TICKS_PER_BAR);
+    expect(engine.soundingTracks()).toEqual([1, 2]);
+    expect(
+      queryResult.mock.calls.filter(([c]) => c.table === 'user_settings' && opArgs(c, 'update')),
+    ).toHaveLength(0);
+  });
+
+  it('requires consent for a temporary mix and restores every previous mute at reveal', async () => {
+    serve();
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    const player = window.__drumPalPlayer!;
+    act(() => {
+      player.setTrackMuted(2, true);
+      player.setDrumsOnly(true);
+      player.setAllMuted(true);
+      player.setSongVolume(0);
+    });
+    expect(playButton()).toBeDisabled();
+    expect(engine.soundingTracks()).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Use temporary mix' }));
+    expect(engine.soundingTracks()).toEqual([0]);
+    expect(engine.play).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(player.getSnapshot()).toMatchObject({ drumsOnly: true, allMuted: true, songVolume: 0 });
+    expect(player.getSnapshot().tracks[2]?.muted).toBe(true);
+    expect(engine.soundingTracks()).toEqual([]);
+  });
+
+  it('leaves individually muted backing tracks alone and explains normal playback', async () => {
+    serve();
+    renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    act(() => {
+      window.__drumPalPlayer!.setTrackMuted(0, true);
+      window.__drumPalPlayer!.setTrackMuted(2, true);
+    });
+    expect(screen.getByText(/needs a drum part and an audible backing/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open normal tab' })).toHaveAttribute(
+      'href',
+      playPath(SONG_A),
+    );
+    expect(screen.queryByRole('button', { name: 'Use temporary mix' })).toBeNull();
+    expect(engine.soundingTracks()).toEqual([1]);
+  });
+
+  it('waits for Reveal at the end, leaves the kit preference intact and can replay the ending', async () => {
+    serve({ settings: ok({ ...settingsRow, drums_muted_default: true }) });
+    const user = renderSong(SONG_A + '?listen=1');
+    const engine = await loadPlayer();
+    await user.click(playButton());
+    act(() => {
+      engine.fire('stateChanged', { playing: true });
+      engine.fire('position', { tick: 15 * TICKS_PER_BAR });
+      engine.fire('stateChanged', { playing: false });
+      engine.fire('position', { tick: 0 });
+      engine.fire('finished', undefined);
+    });
+    expect(screen.getByTestId('score-viewport')).not.toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(status()).toHaveTextContent('Bar 16 of 16');
+    expect(engine.soundingTracks()).toEqual([0, 2]);
+    await user.click(screen.getByRole('button', { name: 'Replay with drums' }));
+    expect(engine.soundingTracks()).toEqual([0, 1, 2]);
+  });
+});

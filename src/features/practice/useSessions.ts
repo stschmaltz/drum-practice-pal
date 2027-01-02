@@ -1,4 +1,11 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
+import { practiceKeys } from '@/features/freePractice/freePractices';
 import type { Song } from '@/features/library/songForm';
 import { songKeys } from '@/features/library/useSongs';
 import { loopKeys } from '@/features/loops/loopKeys';
@@ -17,6 +24,7 @@ import { sessionKeys } from './sessionKeys';
 import {
   fetchAllSessions,
   fetchLoopSessions,
+  isMissingSessionColumn,
   logSession,
   type LogSessionResult,
 } from './sessionsApi';
@@ -48,8 +56,22 @@ export function useAllSessions() {
   const user = useSignedInUser();
   return useQuery({
     queryKey: sessionKeys.every(user.id),
-    queryFn: () => fetchAllSessions(user.id),
+    queryFn: (context) =>
+      fetchAllSessions(user.id, (ready) => {
+        if (!context.signal.aborted)
+          context.client.setQueryData(sessionKeys.grooves(user.id), ready);
+      }),
   });
+}
+
+// Even an empty history proves the server accepts the column. Persist that
+// fact beside the history so an offline start needs no separate schema probe.
+export function useGroovesReady(): boolean | undefined {
+  const user = useSignedInUser();
+  return useQuery<boolean>({
+    queryKey: sessionKeys.grooves(user.id),
+    queryFn: skipToken,
+  }).data;
 }
 
 /**
@@ -61,17 +83,27 @@ export function useAllSessions() {
  * with them the order of the Songs list's "recently practised". A free
  * session (Unit 23) moves no loop and no song, so it only joins the list.
  */
-export function sessionLogged(queryClient: QueryClient, userId: string, record: TrackedRecord) {
+export function sessionLogged(
+  queryClient: QueryClient,
+  userId: string,
+  record: TrackedRecord,
+  result: LogSessionResult = 'logged',
+) {
   // The streak and the totals count it at once, as the song overview's practice summary does.
   const everyKey = sessionKeys.every(userId);
-  const logged = loggedSession(queryClient, userId, record);
+  // A remote delete clears the session reference but still invalidates the named list.
+  const logged = loggedSession(queryClient, userId, loggedRecord(record, result));
   queryClient.setQueryData<AnySession[]>(everyKey, (sessions) =>
     sessions && !sessions.some((session) => session.id === record.id)
       ? [...sessions, logged]
       : sessions,
   );
   void queryClient.invalidateQueries({ queryKey: everyKey });
-  if (isFreeSessionRecord(record)) return;
+  if (isFreeSessionRecord(record)) {
+    if (record.practiceId)
+      void queryClient.invalidateQueries({ queryKey: practiceKeys.list(userId) });
+    return;
+  }
   if (!isSongSessionRecord(record)) loopSessionLogged(queryClient, userId, record);
   refreshSongsWhenIdle(queryClient, userId);
 }
@@ -165,6 +197,13 @@ function sessionEntry(userId: string, record: TrackedRecord): OutboxEntry {
   return { kind: 'session', id: record.id, userId, queuedAt: Date.now(), record };
 }
 
+export function loggedRecord(record: TrackedRecord, result: LogSessionResult): TrackedRecord {
+  if (result !== 'loggedUnnamed' || !isFreeSessionRecord(record)) return record;
+  const saved = { ...record };
+  delete saved.practiceId;
+  return saved;
+}
+
 /**
  * One definition of the write, for the hook, for a send after the screen has
  * gone and for the replay of sessions an earlier page left unsent. Offline it
@@ -182,8 +221,11 @@ function logSessionOptions(queryClient: QueryClient, userId: string, signedInAt:
       return queued;
     },
     ...queuedWriteRetry,
+    // A queued named or backed write can meet the old schema while a release propagates.
+    retry: (count: number, error: Error) =>
+      queuedWriteRetry.retry(count, error) || isMissingSessionColumn(error),
     onSuccess: (result: LogSessionResult, record: TrackedRecord) => {
-      if (result === 'logged') sessionLogged(queryClient, userId, record);
+      if (result !== 'loopGone') sessionLogged(queryClient, userId, record, result);
       else sessionTargetGone(queryClient, userId, record);
     },
     // Answered either way: logged, its loop gone, or refused (it would be refused again).

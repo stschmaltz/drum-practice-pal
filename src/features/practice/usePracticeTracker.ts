@@ -7,12 +7,18 @@ import { useAuth, useSignedInUser } from '@/lib/auth';
 import { isOnline } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
 import { sessionMinPlaySeconds } from './debugPractice';
+import { freeSessionFromRecord } from './freeSessions';
 import { startKeepaliveSend } from './keepaliveSends';
 import { logSessionOnExit } from './sessionsApi';
 import {
   countRepeat,
+  type PracticeTarget,
+  targetKey,
+  sameTarget,
   observe,
+  playedMsAt,
   proveSounding,
+  recordOnExit,
   type TrackedRecord,
   type TrackerState,
 } from './sessionTracker';
@@ -28,6 +34,7 @@ import {
   logSessionUnobserved,
   queueSession,
   sessionLogged,
+  loggedRecord,
   sessionTargetGone,
   useLogSession,
 } from './useSessions';
@@ -110,6 +117,10 @@ export function usePracticeTracker(
   const { mutateAsync: logSession } = useLogSession();
 
   const tracker = useRef<TrackerState>(null);
+  const confirmedMs = useRef(0);
+  // A pedal can leave the requested loop and later return, even within one player.
+  const playedByTarget = useRef(new Map<string, number>());
+  const timerStartedAt = useRef(-Infinity);
   const [lastLogged, setLastLogged] = useState<TrackedRecord | null>(null);
   const [unsaved, setUnsaved] = useState<TrackedRecord[]>([]);
   // Sent through the mutation and not answered yet: offline, these are waiting for the connection.
@@ -162,7 +173,7 @@ export function usePracticeTracker(
           (result) => {
             setWaiting((records) => withoutRecord(records, record));
             setUnsaved((records) => withoutRecord(records, record));
-            if (result === 'logged') setLastLogged(record);
+            if (result !== 'loopGone') setLastLogged(loggedRecord(record, result));
           },
           () => {
             setWaiting((records) => withoutRecord(records, record));
@@ -201,9 +212,10 @@ export function usePracticeTracker(
             return;
           }
           void queued.release();
-          if (result === 'logged') {
-            sessionLogged(queryClient, userId, record);
-            setLastLogged(record);
+          if (result !== 'loopGone') {
+            const saved = loggedRecord(record, result);
+            sessionLogged(queryClient, userId, record, result);
+            setLastLogged(saved);
           } else {
             sessionTargetGone(queryClient, userId, record);
           }
@@ -265,6 +277,18 @@ export function usePracticeTracker(
         { ...feed, now, target: leaving ? null : feed.target },
         { newId: randomUuid, minPlaySeconds: sessionMinPlaySeconds() },
       );
+      // Free practice accrues on sample reports below. Other sources count
+      // through the stop, even if the resulting session is too short to save.
+      const previous = tracker.current;
+      if (previous && previous.target.kind !== 'free' && previous.id !== step.state?.id) {
+        const elapsed = playedMsAt(previous, now);
+        confirmedMs.current += elapsed;
+        const key = targetKey(previous.target);
+        playedByTarget.current.set(key, (playedByTarget.current.get(key) ?? 0) + elapsed);
+      }
+      // Repeat's cutoff only clips the stretch it was pressed in. Kept past that, a clock set
+      // back during a pause would hold the countdown still while the practice counts.
+      if (previous?.playingSince !== step.state?.playingSince) timerStartedAt.current = -Infinity;
       tracker.current = step.state;
       // What is really open, also as the page is left: a page that comes back from the
       // back/forward cache carries its sitting on, though its session ended.
@@ -294,7 +318,10 @@ export function usePracticeTracker(
   const clickBpm = free?.click.bpm ?? 0;
   const clickBeatsPerBar = free?.click.beatsPerBar ?? 0;
   const clickBeatUnit = free?.click.beatUnit ?? 0;
-  const clickSilent = free?.silent ?? false;
+  const practiceId = free?.practiceId ?? null;
+  const naming = free?.naming ?? false;
+  const groove = free?.groove ?? null;
+  const silent = free?.silent ?? false;
   useEffect(() => {
     latest.current = {
       loopId: activeLoopId,
@@ -303,7 +330,10 @@ export function usePracticeTracker(
       free: isFree
         ? {
             click: { bpm: clickBpm, beatsPerBar: clickBeatsPerBar, beatUnit: clickBeatUnit },
-            silent: clickSilent,
+            groove,
+            silent,
+            practiceId,
+            naming,
           }
         : null,
       wholeSong:
@@ -336,7 +366,10 @@ export function usePracticeTracker(
     clickBpm,
     clickBeatsPerBar,
     clickBeatUnit,
-    clickSilent,
+    groove,
+    silent,
+    practiceId,
+    naming,
     sync,
   ]);
 
@@ -361,7 +394,19 @@ export function usePracticeTracker(
       // The synth also reports where it moved to (a change of tempo, a stop's return to
       // the start), sound or no sound: only a position for samples played is proof.
       if (seek) return;
-      tracker.current = proveSounding(tracker.current, trackerNow());
+      const previous = tracker.current;
+      const heard = proveSounding(previous, trackerNow());
+      // Only a proof can advance a free countdown. After a stall, proveSounding
+      // moves playingSince past the gap. Repeat can also cut into this interval.
+      if (
+        previous?.provenAt !== undefined &&
+        heard?.playingSince != null &&
+        heard.provenAt !== undefined
+      ) {
+        const from = Math.max(previous.provenAt, heard.playingSince, timerStartedAt.current);
+        confirmedMs.current += Math.max(0, heard.provenAt - from);
+      }
+      tracker.current = heard;
     });
   }, [player, isFree, trackerNow]);
 
@@ -407,7 +452,36 @@ export function usePracticeTracker(
     [],
   );
 
+  /** Read the countdown's total without borrowing time a later stall could retract. */
+  const eligibleMs = useCallback(
+    (only?: PracticeTarget) => {
+      const session = tracker.current;
+      const prior = only ? (playedByTarget.current.get(targetKey(only)) ?? 0) : confirmedMs.current;
+      if (!session || session.target.kind === 'free' || (only && !sameTarget(session.target, only)))
+        return prior;
+      return prior + playedMsAt(session, trackerNow());
+    },
+    [trackerNow],
+  );
+
+  /** Mark the next step's baseline without splitting or changing the open session. */
+  const startTimer = useCallback(() => {
+    timerStartedAt.current = trackerNow();
+    return eligibleMs();
+  }, [eligibleMs, trackerNow]);
+
+  /** Recall on a step change needn't wait for the departing practice's write. */
+  const endingFreeSession = useCallback(() => {
+    const session = tracker.current;
+    if (session?.target.kind !== 'free') return null;
+    const record = recordOnExit(session, trackerNow(), sessionMinPlaySeconds());
+    return record?.kind === 'free' ? freeSessionFromRecord(record) : null;
+  }, [trackerNow]);
+
   return {
+    startTimer,
+    eligibleMs,
+    endingFreeSession,
     lastLogged,
     unsaved,
     waiting,

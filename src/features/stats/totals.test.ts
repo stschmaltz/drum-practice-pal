@@ -95,6 +95,22 @@ describe('ranges', () => {
 });
 
 describe('statsTotals', () => {
+  it.each(['week', 'month'] as const)('ends the %s at the next local midnight', (range) => {
+    const tomorrow = at(2026, 11, 27, 0);
+    const sessions = [
+      session(new Date(tomorrow.getTime() - 1)),
+      session(tomorrow),
+      outsideStatsSession('2026-11-27', 10),
+    ];
+    const loops = [loop({ status: 'finished', finished_at: tomorrow.toISOString() })];
+    expect(statsTotals(sessions, loops, range, now)).toEqual({ seconds: 60, days: 1, mastered: 0 });
+    expect(statsTotals(sessions, loops, 'all', now)).toEqual({
+      seconds: 720,
+      days: 2,
+      mastered: 1,
+    });
+  });
+
   const sessions = [
     session(at(2026, 11, 26, 8), { duration_seconds: 300 }),
     session(at(2026, 11, 26, 9), { duration_seconds: 120 }),

@@ -102,6 +102,19 @@ async function keepaliveAs(user: TestUser, row: FreeSessionInsert): Promise<Resp
 }
 
 describe('what the app writes', () => {
+  it('round trips an optional backing key without imposing a catalogue on older builds', async () => {
+    const row = freeSessionRow(a.id, { groove: 'z'.repeat(64), bpm: 240 });
+    expect((await upsertAsApp(a, row)).error).toBeNull();
+    expect(await rowAsAdmin(row.id)).toMatchObject({ groove: row.groove, bpm: 240 });
+    const legacy = freeSessionRow(a.id);
+    await insertFreeSession(a, legacy);
+    expect(await rowAsAdmin(legacy.id)).toMatchObject({ groove: null });
+    for (const groove of ['', 'x'.repeat(65)]) {
+      const result = await upsertAsApp(a, freeSessionRow(a.id, { groove }));
+      expect(result.error?.code).toBe(PG.CHECK_VIOLATION);
+    }
+  });
+
   it('inserts a session with the columns logSession sends, created_at from the server', async () => {
     const row = freeSessionRow(a.id, {
       started_at: fromNow(-120_000),

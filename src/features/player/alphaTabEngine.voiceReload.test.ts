@@ -51,7 +51,7 @@ vi.mock('@coderline/alphatab', () => {
     playerReady = new Event();
     playerStateChanged = new Event();
     playerPositionChanged = new Event();
-    score = {};
+    score = { tracks: [] };
     player = { setChannelVolume: vi.fn() };
     metronomeVolume = 0;
     playerState = PAUSED;
@@ -158,6 +158,41 @@ describe('a metronome voice change while playing', () => {
     api.midiLoaded.fire();
 
     expect(api.tickPosition).toBe(9600);
+  });
+
+  // Free practice's backing is a range of one score, changed without a seek (#72).
+  it.each(['before', 'after'] as const)(
+    'restarts at the start of a range set just %s the change, not at the old tick outside it',
+    (when) => {
+      const { engine, api, alphaTabPlays } = setup();
+      engine.setPlaybackRange({ startTick: 0, endTick: 7680 });
+      engine.play();
+      alphaTabPlays();
+      // alphaTab's own position lags: the worker moves to a new range and says so later.
+      api.tickPosition = 4800;
+      api.play.mockClear();
+
+      if (when === 'before') engine.setPlaybackRange({ startTick: 9600, endTick: 17280 });
+      engine.setMetronomeVoice(COWBELL);
+      if (when === 'after') engine.setPlaybackRange({ startTick: 9600, endTick: 17280 });
+      api.midiLoaded.fire();
+
+      expect(api.play).toHaveBeenCalledTimes(1);
+      expect(api.tickPosition).toBe(9600);
+    },
+  );
+
+  it('keeps its tick inside the range', () => {
+    const { engine, api, alphaTabPlays } = setup();
+    engine.setPlaybackRange({ startTick: 3840, endTick: 7680 });
+    engine.play();
+    alphaTabPlays();
+    api.tickPosition = 4800;
+
+    engine.setMetronomeVoice(COWBELL);
+    api.midiLoaded.fire();
+
+    expect(api.tickPosition).toBe(4800);
   });
 
   // From 23 Test: two changes close together (the sound, then beat one's; or two arrow

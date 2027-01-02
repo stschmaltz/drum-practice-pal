@@ -1,19 +1,24 @@
 import type { Ref } from 'react';
 import { SegmentedControl } from '@/components/SegmentedControl';
-import { buttonClass } from '@/components/styles';
+import { Icon } from '@/components/icons';
+import { buttonClass, focusRing, pressedButtonClass, quietButtonClass } from '@/components/styles';
+import { CountInCounter } from '@/features/player/CountInCounter';
 import {
   MetronomeVoiceControls,
+  PlayerControls,
   PlayPauseButton,
   VolumeSlider,
 } from '@/features/player/PlayerControls';
 import type { PlayerService, PlayerSnapshot } from '@/features/player/PlayerService';
 import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
-import { SessionNotice, ShortcutsButton } from '@/features/song/playerScreen';
+import type { useRoutine } from '@/features/routines/useRoutine';
+import { SessionNotice } from '@/features/song/playerScreen';
 import { announcementText, type Announcement } from '@/lib/announcement';
 import { METRONOME_VOLUME_MAX, METRONOME_VOLUME_MIN } from '@/lib/schema';
 import { FREE_METERS, meterLabel, type FreeMeter } from './clickScore';
-import { statusRowsClass } from './freeLayout';
+import { statusRowsClass, stepStatusRowsClass } from './freeLayout';
 import { SILENT_UNCOUNTED_COPY } from './freeSetting';
+import { GROOVES, type Groove } from './grooves/catalogue';
 import { IDLE_PAUSED_COPY } from './idleStop';
 
 /**
@@ -29,20 +34,92 @@ interface PlayerViewProps {
   snapshot: PlayerSnapshot;
 }
 
+type Routine = ReturnType<typeof useRoutine>;
+
+export function RoutinesButton({ routine }: { routine: Routine }) {
+  return (
+    <button
+      className={`${buttonClass} mr-auto px-1! text-sm tall:gap-2 tall:px-3!`}
+      type="button"
+      ref={routine.trigger}
+      disabled={!routine.canOpenLibrary}
+      onClick={routine.openLibrary}
+    >
+      <Icon name="calendar" className="hidden size-5 text-brand tall:block" />
+      Routines
+    </button>
+  );
+}
+
+export function RoutineHeader({
+  routine,
+  headingRef,
+}: {
+  routine: Routine;
+  headingRef: Ref<HTMLHeadingElement>;
+}) {
+  return (
+    <div className="flex items-center gap-3 pb-3">
+      <h1
+        ref={headingRef}
+        tabIndex={-1}
+        className={`${focusRing} mr-auto text-2xl font-bold tracking-tight md:text-3xl`}
+      >
+        Routines
+      </h1>
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={routine.library.busy}
+        onClick={routine.close}
+      >
+        <Icon name="close" />
+        Close
+      </button>
+    </div>
+  );
+}
+
 /**
- * The click's score: rests, never shown. alphaTab still needs an element with
+ * The same elements host hidden rests and visible guides. alphaTab needs an element with
  * a width (it waits for one with no size), and plays one it can't see.
+ * On wider screens the heading, picker, notices and controls through Play use
+ * 615px with history. Reserve 40rem for them and let the guide scroll internally.
  */
-export function HiddenScore({
+export function PracticeScore({
+  snapshot,
+  visible,
   scrollRef,
   scoreRef,
 }: {
+  snapshot: PlayerSnapshot;
+  visible: boolean;
   scrollRef: Ref<HTMLDivElement>;
   scoreRef: Ref<HTMLDivElement>;
 }) {
   return (
-    <div ref={scrollRef} className="sr-only" aria-hidden="true" inert>
-      <div ref={scoreRef} className="w-160" />
+    <div className={visible ? 'relative w-full min-w-0' : 'contents'}>
+      {visible && <CountInCounter snapshot={snapshot} />}
+      <div
+        ref={scrollRef}
+        data-testid="score-viewport"
+        role={visible ? 'group' : undefined}
+        aria-label={visible ? 'Drum guide' : undefined}
+        tabIndex={visible ? 0 : undefined}
+        onKeyDown={(event) => {
+          // Keep native scrolling ahead of the window's tempo shortcuts.
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') event.stopPropagation();
+        }}
+        className={
+          visible
+            ? `${focusRing} jam-score relative min-h-44 max-h-[40dvh] overflow-auto rounded-card shadow-card md:max-h-[min(40dvh,100dvh_-_40rem)]`
+            : 'sr-only'
+        }
+        aria-hidden={!visible}
+        inert={!visible}
+      >
+        <div ref={scoreRef} className={visible ? undefined : 'w-160'} />
+      </div>
     </div>
   );
 }
@@ -55,31 +132,46 @@ export function HiddenScore({
  * from the start and filled later, so a screen reader hears each line, once.
  */
 export function StatusRows({
+  workspace,
+  inStep,
   className,
   today,
   uncounted,
+  withBand,
   idlePaused,
   tracker,
   announcement,
 }: {
+  workspace: boolean;
+  /** A routine step is on show: the rows are under Play, and the last one grows. */
+  inStep: boolean;
   className: string;
   /** "Today: 12 min of free practice"; null before any is logged today. */
   today: string | null;
-  /** The click runs at volume 0: said where today's line is, which is hidden meanwhile. */
+  /** Silence replaces today's total with an explanation while playback runs. */
   uncounted: boolean;
+  withBand: boolean;
   /** The idle stop paused the click and nothing has started it since. */
   idlePaused: boolean;
   tracker: PracticeTracker;
   /** A key's change of tempo, for the page's live region. */
   announcement: Announcement;
 }) {
+  const silenceNotice = withBand
+    ? "All sound is off. This time isn't counted."
+    : SILENT_UNCOUNTED_COPY;
   return (
-    <div className={`${statusRowsClass} ${className}`} data-testid="free-status">
-      <div className="min-h-0 short:whitespace-nowrap">
+    <div
+      className={
+        workspace ? 'text-sm' : `${inStep ? stepStatusRowsClass : statusRowsClass} ${className}`
+      }
+      data-testid="free-status"
+    >
+      <div className={workspace ? undefined : 'min-h-0 short:whitespace-nowrap'}>
         <p role="status" className="text-ink-soft" data-testid="free-uncounted">
-          {uncounted ? SILENT_UNCOUNTED_COPY : ''}
+          {uncounted && silenceNotice}
         </p>
-        <p className="text-ink-muted" hidden={uncounted} data-testid="free-today">
+        <p className="text-ink-muted" hidden={workspace || uncounted} data-testid="free-today">
           {today}
         </p>
       </div>
@@ -108,11 +200,13 @@ export function MeterChoice({
   className,
   meter,
   disabled,
+  fixed,
   onChange,
 }: {
   className: string;
   meter: FreeMeter;
   disabled: boolean;
+  fixed?: boolean;
   onChange: (meter: FreeMeter) => void;
 }) {
   return (
@@ -120,7 +214,7 @@ export function MeterChoice({
       label="Meter"
       className={`${className} max-[22.5rem]:gap-0.5`}
       optionClassName="max-md:px-1"
-      options={FREE_METERS.map((offered) => ({
+      options={(fixed ? [meter] : FREE_METERS).map((offered) => ({
         value: meterLabel(offered),
         label: meterLabel(offered),
       }))}
@@ -134,6 +228,51 @@ export function MeterChoice({
   );
 }
 
+const groovesByStyle = Array.from(new Set(GROOVES.map((groove) => groove.style)), (style) => ({
+  style,
+  grooves: GROOVES.filter((groove) => groove.style === style),
+}));
+
+function BackingChoice({
+  groove,
+  ready,
+  disabled,
+  onChange,
+}: {
+  groove?: Groove;
+  ready: boolean;
+  disabled: boolean;
+  onChange: (key: string) => void;
+}) {
+  // If schema support disappears during playback, None still lets the drummer leave the band.
+  return (
+    <label
+      className={`${groove ? pressedButtonClass : buttonClass} relative h-14 w-full max-w-40 flex-col gap-0! px-1! has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus has-[:disabled]:opacity-50`}
+    >
+      <span className="text-sm">Backing</span>
+      <span className="text-xs text-ink-soft">{groove?.style ?? 'None'} ▾</span>
+      <select
+        aria-label="Backing"
+        className="absolute inset-0 h-full w-full cursor-pointer text-base opacity-0"
+        disabled={disabled || (!ready && !groove)}
+        value={groove?.key ?? ''}
+        onChange={(e) => onChange(e.currentTarget.value)}
+      >
+        <option value="">None</option>
+        {groovesByStyle.map(({ style, grooves }) => (
+          <optgroup key={style} label={style}>
+            {grooves.map((item) => (
+              <option key={item.key} value={item.key} disabled={!ready}>
+                {item.name}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /**
  * Tap, Play and the shortcuts' button, in one row. Tap is hit over and over in
  * time with a stick hand: a large target at the row's near edge, a column's
@@ -143,18 +282,28 @@ export function TapAndPlay({
   player,
   snapshot,
   tapDisabled,
+  fixed,
+  blocked,
   onTap,
   onTogglePlay,
   onOpenShortcuts,
+  groove,
+  ready,
+  onBacking,
 }: PlayerViewProps & {
+  groove?: Groove;
+  ready: boolean;
+  onBacking: (key: string) => void;
   tapDisabled: boolean;
+  fixed?: boolean;
+  blocked?: boolean;
   onTap: () => void;
   /** The page's own Play/Pause: Space calls the same function. */
   onTogglePlay: () => void;
   onOpenShortcuts: () => void;
 }) {
   return (
-    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-8">
+    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-6 md:gap-x-8">
       <button
         type="button"
         className={`${buttonClass} h-14 w-full max-w-40 justify-self-start text-base`}
@@ -164,9 +313,30 @@ export function TapAndPlay({
       >
         Tap
       </button>
-      <PlayPauseButton player={player} snapshot={snapshot} round onToggle={onTogglePlay} />
-      <div className="justify-self-end">
-        <ShortcutsButton onOpen={onOpenShortcuts} compact />
+      <PlayPauseButton
+        player={blocked ? null : player}
+        snapshot={snapshot}
+        round
+        onToggle={onTogglePlay}
+      />
+      <div className="flex min-w-min items-center justify-end gap-1 max-md:-ml-4">
+        {!fixed && (
+          <BackingChoice
+            groove={groove}
+            ready={ready}
+            disabled={tapDisabled}
+            onChange={onBacking}
+          />
+        )}
+        <button
+          type="button"
+          className={`${quietButtonClass} size-touch shrink-0 px-0!`}
+          aria-label="Shortcuts"
+          aria-haspopup="dialog"
+          onClick={onOpenShortcuts}
+        >
+          <Icon name="keyboard" />
+        </button>
       </div>
     </div>
   );
@@ -181,12 +351,23 @@ export function VolumeAndSounds({
   player,
   snapshot,
   disabled,
-}: PlayerViewProps & { className: string; disabled: boolean }) {
+  groove,
+}: PlayerViewProps & { className: string; disabled: boolean; groove?: Groove }) {
+  if (groove)
+    return (
+      <div className={className}>
+        <PlayerControls
+          player={player}
+          snapshot={snapshot}
+          showPlayButton={false}
+          showSpeed={false}
+        />
+      </div>
+    );
   return (
     <div
       className={`flex flex-col gap-1 ${className} short:flex-row short:items-start short:gap-4`}
     >
-      {/* A row of its own: the slider's flex basis is a width, and in a column it was a height. */}
       <div className="flex min-w-0 short:min-w-min short:flex-[1_1_5rem]">
         <VolumeSlider
           label="Metronome volume"

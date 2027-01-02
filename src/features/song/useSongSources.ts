@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { useMarkSongPlayed } from '@/features/library/songPlayed';
 import {
   chooseSource,
@@ -10,6 +10,8 @@ import {
   type SourceChoice,
 } from '@/features/recordings/songLinks';
 import { useSongLinks, useUsableLinks } from '@/features/recordings/useSongLinks';
+import { matchesRecording } from '@/features/routines/songStep';
+import { useCheckingStepTarget, usePlannedSong } from '@/features/routines/visit';
 import { useOnline } from '@/lib/network';
 import { SOURCE_PARAM } from '@/lib/routes';
 import { linkedLoopFormOf } from './linkedLoopForm';
@@ -27,11 +29,14 @@ const TAB_OPTION: { value: PlaySource; label: string } = { value: 'tab', label: 
  * Opening a recording counts as playing the song (`last_played_at`), once per
  * source per visit to a song, and only when its video can show.
  */
-export function useSongSources(songId: string) {
+export function useSongSources(songId: string, firstListen = false) {
+  const { state } = useLocation();
+  const target = usePlannedSong();
+  const required = target?.kind === 'recording' ? target : null;
   const [params, setParams] = useSearchParams();
-  const links = useSongLinks(songId);
+  const links = useSongLinks(songId, { verify: !!required });
   const usable = useUsableLinks(links);
-  const forLoopForm = linkedLoopFormOf(params) !== null;
+  const tabOnly = firstListen || linkedLoopFormOf(params) !== null;
   const requested = params.get(SOURCE_PARAM);
   // The read that would say whether the song has the recording is waited for, but not for
   // ever: on a connection that hangs the screen would say "Loading the recording…" over a
@@ -41,10 +46,10 @@ export function useSongSources(songId: string) {
   // The wait is this song's: the screen can stay mounted from one song to the next (both
   // rows on the device), and the last song's wait, long over, must not be the next one's.
   const gaveUpWaiting = useGaveUpWaiting(
-    !forLoopForm && isRecordingSource(requested) ? `${songId}:${requested}` : null,
+    !tabOnly && isRecordingSource(requested) ? `${songId}:${requested}` : null,
   );
 
-  const choice: SourceChoice = forLoopForm
+  const found: SourceChoice = tabOnly
     ? { state: 'tab', dropRequest: false }
     : chooseSource(
         requested,
@@ -56,7 +61,16 @@ export function useSongSources(songId: string) {
         // The player answers this page and no other (Unit 19).
         window.location.origin,
       );
-  const videos = forLoopForm ? [] : videoSources(usable ?? [], window.location.origin);
+  // A saved row can point at a different video after an edit. A mixed step
+  // must never fall through to that video or to the tab underneath it.
+  const checking = useCheckingStepTarget(links);
+  const missing =
+    required &&
+    (checking ||
+      found.state !== 'recording' ||
+      !matchesRecording(required, found.video.source, found.video.link));
+  const choice: SourceChoice = missing ? { state: 'waiting', source: required.kindName } : found;
+  const videos = tabOnly || required ? [] : videoSources(usable ?? [], window.location.origin);
   const shown = sourceShown(choice);
 
   const setSource = useCallback(
@@ -68,9 +82,9 @@ export function useSongSources(songId: string) {
           else next.set(SOURCE_PARAM, source);
           return next;
         },
-        { replace: true },
+        { replace: true, state },
       ),
-    [setParams],
+    [setParams, state],
   );
 
   // The URL named a recording the song doesn't have (settled on a read made since the page
@@ -85,6 +99,7 @@ export function useSongSources(songId: string) {
 
   return {
     choice,
+    missing: !!missing && !checking && (links.fetchStatus !== 'fetching' || gaveUpWaiting),
     shown,
     choose: setSource,
     /** Tab and each video the song has; a switch is drawn only when there is a choice. */

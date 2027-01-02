@@ -93,12 +93,13 @@ function setCachedLoop(
 }
 
 /** One song's loops, oldest first; sort for display with sortLoops. */
-export function useLoops(songId: string) {
+export function useLoops(songId: string, { verify = false } = {}) {
   const user = useSignedInUser();
   const queryClient = useQueryClient();
   return useQuery({
     queryKey: loopKeys.forSong(user.id, songId),
     queryFn: () => fetchLoops(user.id, songId),
+    ...(verify && { staleTime: 0 }),
     ...refetchUnlessWritesPending(queryClient, user.id),
   });
 }

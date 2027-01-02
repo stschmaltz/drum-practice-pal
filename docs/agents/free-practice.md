@@ -21,6 +21,20 @@ Time here counts with the page hidden, so the clock alone can't be trusted:
 
 The proof rests on alphaTab posting positions from its audio worklet, never from a timer. Read that again after an upgrade, and run `free-practice.spec.ts`.
 
+## Backing grooves
+
+- Grooves live in `grooves/catalogue.ts` under keys that never change, after the click's sections in the same score. Run `npm run click-score` after any edit, and play no groove in the click's hidden part of it.
+- A home tempo is in clicks a minute too: a slow blues in 12/8 is 180, not 60. `limitTempo` holds every way of setting a BPM to the groove's range and to 30 to 240.
+- `practiceIsSilent` decides silence from everything that sounds: a muted click under a band counts, and a band at 0 with no click doesn't.
+- A session stores the groove most of it was played to. A key the app no longer has falls back to the click.
+
+## Named practices
+
+- A session may name what was worked on (`practice_id`). "New" names the unnamed session already playing, in place; any other change of practice ends one session and opens the next.
+- A name reopens at its last sounding click. History and Stats show the click most of a day was played at, and History adds where the day ended when that differs.
+- `practiceRows` puts sessions still waiting to be sent beside the server's, so the latest choice survives offline. Deleting a practice keeps its sessions: a refused foreign key is sent again under the same id with `practice_id` cleared.
+- Only a missing table or column means "not there yet". Never read refused access as absence.
+
 ## Layout
 
 - The page is one window with nothing to scroll (`fillsWindow`): spare height above the beat, the controls at the window's foot, Play and the BPM in reach. Accepted exceptions: it may scroll in windows smaller than `freeLayout.ts` lists, where Play and the BPM come first, and offline where the banner finds no spare height.

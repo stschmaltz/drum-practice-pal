@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "routines": [
+    {
+      "name": "Sample hour",
+      "steps": [
+        {
+          "kind": "click",
+          "targetKey": "paradiddles",
+          "label": "Paradiddles",
+          "beatsPerBar": 4,
+          "beatUnit": 4,
+          "minutes": 10,
+          "cue": "Move the accents around the toms. Are the soft notes still even?"
+        },
+        {
+          "kind": "click",
+          "targetKey": "triplet-fills",
+          "label": "Triplet fills",
+          "beatsPerBar": 4,
+          "beatUnit": 4,
+          "minutes": 5,
+          "cue": "Play the fill in the last bar of four. Keep counting through it."
+        },
+        {
+          "kind": "first",
+          "targetKey": "new-chart",
+          "label": "A chart you have never played",
+          "minutes": 10,
+          "cue": "Listen for the form, then add the simplest groove that fits."
+        },
+        {
+          "kind": "loop",
+          "targetKey": "chorus-entry",
+          "label": "Into the chorus",
+          "startBar": 9,
+          "endBar": 12,
+          "minutes": 15,
+          "cue": "Lower the speed until the cymbal and bass drum land together."
+        },
+        {
+          "kind": "loop",
+          "targetKey": "verse",
+          "label": "Verse groove",
+          "minutes": 20,
+          "cue": "Leave out every fill. Add one back where the phrase asks for it."
+        }
+      ]
+    },
+    {
+      "name": "Short session",
+      "steps": [
+        {
+          "kind": "click",
+          "targetKey": "paradiddles",
+          "label": "Paradiddles",
+          "beatsPerBar": 4,
+          "beatUnit": 4,
+          "minutes": 5,
+          "cue": "Move the accents around the toms. Are the soft notes still even?"
+        },
+        {
+          "kind": "loop",
+          "targetKey": "chorus-entry",
+          "label": "Into the chorus",
+          "startBar": 9,
+          "endBar": 12,
+          "minutes": 10,
+          "cue": "Keep going for eight bars after it."
+        },
+        {
+          "kind": "first",
+          "targetKey": "new-chart",
+          "label": "A chart you have never played",
+          "minutes": 5,
+          "cue": "Listen for the form, then add the simplest groove that fits."
+        }
+      ]
+    }
+  ]
+}

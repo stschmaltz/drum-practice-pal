@@ -58,6 +58,9 @@ export const OUTSIDE_MINUTES_MIN = 1;
 export const OUTSIDE_MINUTES_MAX = 24 * 60;
 /** outside_practice.note can't be longer ("Drumeo: paradiddles"). */
 export const OUTSIDE_NOTE_MAX_LENGTH = 80;
+export const FREE_PRACTICE_NAME_MAX_LENGTH = 60;
+/** free_sessions.groove stores a stable catalogue key when a backing wins. */
+export const GROOVE_KEY_MAX_LENGTH = 64;
 /**
  * free_sessions.bpm (Unit 23) lies between these: clicks a minute, a click
  * being one beat of the meter. The click score is written at 120, so they are

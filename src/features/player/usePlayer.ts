@@ -12,6 +12,7 @@ import { layoutToDraw } from './layout';
 import { useLayout } from './useLayout';
 
 export interface UsePlayerOptions {
+  backingGuide?: boolean;
   /** The Guitar Pro file. Read once, on mount: key the component by song to load another. */
   fileBytes: Uint8Array;
   drumTrackIndex: number | null;
@@ -65,6 +66,7 @@ export function usePlayer({
   initialOptions,
   initialVisibleBars = null,
   readAlong = false,
+  backingGuide,
   createEngine = loadAlphaTabEngine,
 }: UsePlayerOptions) {
   const scoreRef = useRef<HTMLDivElement>(null);
@@ -76,6 +78,7 @@ export function usePlayer({
   // Mount-time inputs, read once by the effect below.
   const mountInputs = useRef({
     fileBytes,
+    backingGuide,
     drumTrackIndex,
     initialOptions,
     initialVisibleBars,
@@ -91,27 +94,32 @@ export function usePlayer({
     const mount = new AbortController();
     let created: PlayerService | null = null;
 
-    inputs.createEngine({ element, scrollElement, layout: inputs.layout }, mount.signal).then(
-      (engine) => {
-        // Unmounted (or StrictMode's first pass) while alphaTab was loading,
-        // and the factory built an engine anyway.
-        if (mount.signal.aborted) {
-          engine.destroy();
-          return;
-        }
-        created = new PlayerService(engine, {
-          drumTrackIndex: inputs.drumTrackIndex,
-          options: inputs.initialOptions,
-          visibleBars: inputs.initialVisibleBars,
-        });
-        created.load(inputs.fileBytes);
-        setPlayer(created);
-        exposePlayerForDebugging(created);
-      },
-      () => {
-        if (!mount.signal.aborted) setEngineFailed(true);
-      },
-    );
+    inputs
+      .createEngine(
+        { element, scrollElement, layout: inputs.layout, backingGuide: inputs.backingGuide },
+        mount.signal,
+      )
+      .then(
+        (engine) => {
+          // Unmounted (or StrictMode's first pass) while alphaTab was loading,
+          // and the factory built an engine anyway.
+          if (mount.signal.aborted) {
+            engine.destroy();
+            return;
+          }
+          created = new PlayerService(engine, {
+            drumTrackIndex: inputs.drumTrackIndex,
+            options: inputs.initialOptions,
+            visibleBars: inputs.initialVisibleBars,
+          });
+          created.load(inputs.fileBytes);
+          setPlayer(created);
+          exposePlayerForDebugging(created);
+        },
+        () => {
+          if (!mount.signal.aborted) setEngineFailed(true);
+        },
+      );
 
     return () => {
       mount.abort();

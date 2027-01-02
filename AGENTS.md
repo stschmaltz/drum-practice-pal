@@ -77,6 +77,7 @@ Before changing an area, read its guide. Most changes need one or two. An older 
 - [`docs/agents/loops.md`](docs/agents/loops.md): loops, picking bars, the loop sheet
 - [`docs/agents/practice.md`](docs/agents/practice.md): what is recorded as practice, and how it is sent
 - [`docs/agents/free-practice.md`](docs/agents/free-practice.md): the metronome page and what it must not record
+- [`docs/agents/routines.md`](docs/agents/routines.md): timed, saved and imported routines
 - [`docs/agents/songs-and-stats.md`](docs/agents/songs-and-stats.md): the Songs list, the overview, the practice screen, Stats, dates and copy
 - [`docs/agents/recordings.md`](docs/agents/recordings.md): song links, the YouTube player, the tab following the video
 - [`docs/agents/keyboard.md`](docs/agents/keyboard.md): shortcuts, pedals, dialogs, focus
@@ -93,6 +94,10 @@ Everything ships this way, unit or not. It is finished when it is merged and Git
 4. Push, `gh pr create`, and request Copilot's review (`.claude/commands/unit.md`, step 8, has the command and its fallback).
 5. Verify each comment, fix it with a failing test first, reply and resolve. Add a checklist row for a class no row covers.
 6. Merge once CI is green, and confirm it on GitHub.
+
+**Practice stack exception (Shane, 2026-12-31).** For the January roadmap revision, Units 24–32 and any follow-up stacked on them, [the stack instructions](docs/plan.md#running-the-practice-roadmap) replace the base, overlap and merge steps above: compare each branch with its immediate parent, and leave every PR open. No agent merges, deploys, runs a hosted migration or changes live data. It ends when Shane says to merge the stack; whoever merges the last of it removes this paragraph and the matching lines in `.claude/`.
+
+Never publish a personal practice plan, its wording or its screenshots. The repo is public.
 
 Never push a commit you didn't make without saying so first.
 
@@ -115,5 +120,7 @@ Between two sizes take the smaller. If a stage finds the change is bigger, pick 
 - One unit to an area at a time, with `origin/main` merged at the start of each stage.
 - Stay in scope. If the unit forces an order on the user, assumes a piece a song may lack, adds a chore, or would record practice that didn't happen, stop and raise it.
 - Each stage adds about a page to `docs/units/NN-name.md`: what changed, what was decided, what is open, how to verify.
+
+- Judge a practice feature with two cases: the real need Shane described, and a second player with other material, time or equipment. Then open the finished app as a new user with nothing saved and walk the whole path in and back, by hand, at each size. For plans, use a made-up month of 16 sessions.
 
 **Carried forward lists** in `docs/plan.md` stay short. A question for Shane is asked with a recommendation, never parked there. A line says what the user sees, how to reach it and the unit it came from. One that two later units have passed over is fixed, accepted with its reason, moved to Open human checks or deleted. A unit that changes a screen corrects the lines about that screen.
