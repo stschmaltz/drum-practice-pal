@@ -53,6 +53,7 @@ vi.mock('@coderline/alphatab', () => {
     // The metronome's (createMetronomeTrack): never fired here.
     midiLoad = new Event();
     midiLoaded = new Event();
+    playerStateChanged = new Event();
     playerReady = new Event();
     destroy = vi.fn();
     constructor() {

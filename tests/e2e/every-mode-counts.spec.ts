@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { expect, test } from './auth';
-import { drillPath, drillReady, PARADIDDLE } from './drillsPage';
+import { backing, drillPath, drillReady, PARADIDDLE } from './drillsPage';
 import { openFreePractice } from './freePracticePage';
 import { openSongOverview, playButton, uploadFixture } from './playerPage';
 import {
@@ -103,6 +103,8 @@ test('every way of practising saves the time it was played, once and under its o
     await page.goto(drillPath(PARADIDDLE.key));
     await drillReady(page);
     await expectSaved('A drill', 'drill', await play(page));
+    await backing(page).selectOption('rock');
+    await expectSaved('A drill with a backing', 'drill', await play(page));
   });
 
   await test.step('a song', async () => {
@@ -145,9 +147,9 @@ test('every way of practising saves the time it was played, once and under its o
     await press(page, 'End');
   });
 
-  expect(counted).toHaveLength(11);
+  expect(counted).toHaveLength(12);
   // Leaving the last screen ends whatever it still held. Once another has read the sessions
-  // back, the database has those eleven and no second row for any of them.
+  // back, the database has those twelve and no second row for any of them.
   await navLink(page, 'Stats').click();
   await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
   await page.waitForTimeout(2_000);

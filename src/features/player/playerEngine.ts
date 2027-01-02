@@ -10,6 +10,22 @@ import type { Meter } from './countIn';
 import type { LayoutChoice } from './layout';
 import type { MetronomeVoice } from './metronomeSounds';
 
+/** A band for an exercise to be played with (a drill's backing, Unit 38). */
+export interface Backing {
+  key: string;
+  /**
+   * Its form as alphaTex, from the app's own catalogue and never from a user.
+   * Its bars count quarter notes, as the exercise's do.
+   */
+  alphaTex: string;
+}
+
+/** How a backing is heard: the whole of it at `volume` (0 to 1), its drums or not. */
+export interface BackingMix {
+  volume: number;
+  drumsMuted: boolean;
+}
+
 /** Whether this file can contribute a part, before the player's own mix. */
 export interface TrackPlayback {
   percussion: boolean;
@@ -129,6 +145,18 @@ export interface PlayerEngine {
    * takes a new MIDI or soundfont; never stops, starts or reloads.
    */
   setSongVolume(volume: number): void;
+  /**
+   * The band that plays with an exercise, or none. It is written into the
+   * exercise's own MIDI, so the two are on one clock and neither's seam is
+   * heard; what is drawn, and the bars that ticks stand for, are the
+   * exercise's alone. Before loadScore it applies to the first MIDI. After
+   * that the MIDI is made again: while playing it starts again from the first
+   * bar, reporting neither the stop nor the start, and otherwise the position
+   * is kept. Does nothing for a song.
+   */
+  setBacking(backing: Backing | null): void;
+  /** Live, and kept across every new MIDI. */
+  setBackingMix(mix: BackingMix): void;
   setPlaybackRange(range: TickRange | null): void;
   setLooping(looping: boolean): void;
   /**

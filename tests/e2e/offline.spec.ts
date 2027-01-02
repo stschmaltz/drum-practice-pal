@@ -14,7 +14,7 @@ import {
   saveNewLoop,
 } from './loopsPage';
 import { persistedCacheHolds } from './deviceCache';
-import { DRILLS_PATH, drillReady, drillRows, PARADIDDLE } from './drillsPage';
+import { backing, DRILLS_PATH, drillReady, drillRows, PARADIDDLE } from './drillsPage';
 import { chooseSongAction } from './libraryPage';
 import {
   bpm,
@@ -339,6 +339,8 @@ test('offline, a drill never opened before opens and plays, and its session reac
   await expect(banner(page)).toContainText("You're offline.");
   await drillRows(page, PARADIDDLE.name).click();
   await drillReady(page);
+  // With a band: the bands are in the app's own files too, and none of them is in the row.
+  await backing(page).selectOption('funk');
   await playButton(page).click();
   await expect(playButton(page)).toHaveText('Pause');
   await page.waitForTimeout(4_000);
@@ -357,7 +359,7 @@ test('offline, a drill never opened before opens and plays, and its session reac
   await page.waitForTimeout(1_000);
   const sessions = await freeSessionsOf(user);
   expect(sessions).toHaveLength(1);
-  expect(sessions[0]).toMatchObject({ drill: PARADIDDLE.key, bpm: 70 });
+  expect(sessions[0]).toMatchObject({ drill: PARADIDDLE.key, bpm: 70, groove: null });
 });
 
 test('offline on a phone the Free practice page is still one screen, with the “saved on this device” line in the window', async ({

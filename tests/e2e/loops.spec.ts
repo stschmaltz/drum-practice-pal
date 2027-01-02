@@ -42,6 +42,7 @@ import {
   recordStatuses,
   scoreBox,
   scrollScoreToCursor,
+  showControls,
   status,
   tapAndWaitForBar,
   viewport,
@@ -425,6 +426,36 @@ test('Exit loop goes back to the whole song without stopping playback', async ({
 
   await playButton(page).click();
   await expect(playButton(page)).toHaveText('Play');
+});
+
+test('a loop left after Back to start leaves the song on its first bar, through a new metronome sound @one-size', async ({
+  user,
+  page,
+}) => {
+  await openFixture(page, user, 'groove-120', 'Groove 120');
+  const changeSound = async (sound: string) => {
+    await showControls(page);
+    const select = page.getByLabel('Metronome sound', { exact: true });
+    if (!(await select.isVisible())) await page.getByText('Metronome sounds').click();
+    await select.selectOption(sound);
+    // The MIDI is made again for it; what it does to the place is there once it is in.
+    await page.waitForTimeout(700);
+  };
+  await saveNewLoop(page, { name: 'Middle', firstBar: 3, lastBar: 4 });
+  await closeLoopPanel(page);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Play');
+  await showControls(page);
+  await page.getByRole('button', { name: 'Back to start' }).click();
+  await expect.poll(() => barNumber(page)).toBe(3);
+  await exitLoop(page);
+  await changeSound('cowbell');
+  expect(await barNumber(page)).toBe(3);
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  expect(Math.min(...(await barsPlayedFor(page, 1500)))).toBe(3);
 });
 
 test('a tap on a bar outside the playing loop moves nothing, paused or playing', async ({
