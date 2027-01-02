@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import type { Page } from '@playwright/test';
+import { barOneLabel, LINE_UP_COPY } from '../../src/features/recordings/lineUpCopy.ts';
 import { expect, signIn, test } from './auth';
 import { auditScreen, faults, NO_FAULTS, textSpillingOutOf } from './designPage';
 import {
@@ -1120,7 +1121,9 @@ test.describe('the tab follows the video (Unit 19)', () => {
     await lineUpButton(page, 'Tab earlier').click();
     await expect.poll(async () => (await barOneOf(user)).original).toBeCloseTo(barOne + 0.25, 3);
     const lined = barOne + 0.25;
-    const label = await lineUpMessage(page).textContent();
+    // The row can be in the database before its answer is on this screen.
+    const label = `${barOneLabel(lined)}. ${LINE_UP_COPY.drifting}`;
+    await expect(lineUpMessage(page)).toHaveText(label);
 
     // Another device, nothing cached: the line-up is the link's, so Play on the video is all it takes.
     const otherContext = await browser.newContext();
@@ -1131,7 +1134,7 @@ test.describe('the tab follows the video (Unit 19)', () => {
       await gotoSource(other, 'original');
       await expect(recordingFrame(other)).toHaveAttribute('src', EMBED_URL);
       await expect(viewport(other).locator('svg').first()).toBeVisible({ timeout: 20_000 });
-      await expect(lineUpMessage(other)).toHaveText(label!);
+      await expect(lineUpMessage(other)).toHaveText(label);
       await expect(lineUpButton(other, 'Bar 1 starts now')).toHaveCount(0);
       expect(await markedBars(other)).toBeNull();
 
