@@ -43,7 +43,17 @@ describe('isDrillSilent', () => {
     ['both heard', 0.8, false, false],
     ['the click at 0 and the part silent', 0, true, true],
   ])('%s', (_name, metronomeVolume, drumsMuted, silent) => {
-    expect(isDrillSilent({ metronomeVolume, drumsMuted })).toBe(silent);
+    const none = { backing: null, backingVolume: 1 };
+    expect(isDrillSilent({ metronomeVolume, drumsMuted, ...none })).toBe(silent);
+  });
+
+  it.each([
+    ['the click at 0 under a band that is heard', 0, 0.5, false],
+    ['the click at 0 and the band at 0', 0, 0, true],
+    ['the click heard and the band at 0', 0.8, 0, false],
+  ])('%s', (_name, metronomeVolume, backingVolume, silent) => {
+    const band = { backing: 'rock', backingVolume };
+    expect(isDrillSilent({ metronomeVolume, drumsMuted: true, ...band })).toBe(silent);
   });
 });
 

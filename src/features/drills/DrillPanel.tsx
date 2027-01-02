@@ -1,9 +1,12 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import { ErrorAlert } from '@/components/ErrorAlert';
-import { buttonClass } from '@/components/styles';
+import { ToggleMark } from '@/components/ToggleMark';
+import { buttonClass, toolButtonClass } from '@/components/styles';
+import { BackingChoice } from '@/features/freePractice/BackingChoice';
 import { BpmStepper } from '@/features/freePractice/BpmStepper';
-import { SILENT_UNCOUNTED_COPY } from '@/features/freePractice/freeSetting';
+import { BAND_UNCOUNTED_COPY, SILENT_UNCOUNTED_COPY } from '@/features/freePractice/freeSetting';
 import { clampBpm } from '@/features/freePractice/freeTempo';
+import type { Groove } from '@/features/freePractice/grooves/catalogue';
 import { IDLE_PAUSED_COPY } from '@/features/freePractice/idleStop';
 import { VolumeAndSounds } from '@/features/freePractice/MetronomeParts';
 import { useClickControls, useIdlePause } from '@/features/freePractice/useClickControls';
@@ -13,8 +16,12 @@ import {
 } from '@/features/freePractice/useFreePracticeShortcuts';
 import { useAppBannerLayout } from '@/features/offline/useAppBannerLayout';
 import { canChangeOptions, canUseDrumToggles } from '@/features/player/controlGates';
-import { PlayPauseButton, ToggleButton } from '@/features/player/PlayerControls';
-import type { PlayerOptions } from '@/features/player/playerOptions';
+import { PlayPauseButton, ToggleButton, VolumeSlider } from '@/features/player/PlayerControls';
+import {
+  SONG_VOLUME_MAX,
+  SONG_VOLUME_MIN,
+  type PlayerOptions,
+} from '@/features/player/playerOptions';
 import { isRunning } from '@/features/player/PlayerService';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
 import { useAllSessions } from '@/features/practice/useSessions';
@@ -34,6 +41,7 @@ import { useToday } from '@/features/stats/useToday';
 import { announcementText } from '@/lib/announcement';
 import { useOnline } from '@/lib/network';
 import type { Drill } from './drill';
+import { backingsFor, openingBacking, rememberBacking, type BandChoice } from './drillBacking';
 import { drillGroupName, graceHandLine } from './drillList';
 import { drillLines, drillMemoryBefore, reopensAtBpm } from './drillMemory';
 import { DRILL_PLAYER_ERROR_MESSAGES, isDrillSilent } from './drillPlayer';
@@ -52,6 +60,9 @@ import { useDrillPlayer } from './useDrillPlayer';
  * It opens where its last session ended (`reopensAtBpm`), else at its own
  * starting BPM, shown straight from the sessions until the user sets one or
  * presses Play; from then on the screen keeps its own (`chosen`).
+ *
+ * A band can play with it (Unit 38), where one fits. It is never part of what
+ * is recorded, and the click plays on over it.
  */
 export function DrillPanel({
   drill,
@@ -69,7 +80,22 @@ export function DrillPanel({
   const [chosen, setChosen] = useState<number | null>(null);
   const bpm = chosen ?? remembered;
 
-  const { scoreRef, scrollRef, player, snapshot } = useDrillPlayer(fileBytes, initialOptions, bpm);
+  const [backings] = useState(() => backingsFor(drill));
+  const [band, setBand] = useState(() => openingBacking(backings));
+  const groove = backings.find((item) => item.key === band.key);
+
+  const { scoreRef, scrollRef, player, snapshot } = useDrillPlayer(fileBytes, initialOptions, bpm, {
+    groove,
+    drums: band.drums,
+  });
+
+  /** The band's own controls: each choice is the next drill's too. */
+  const changeBand = (change: Partial<BandChoice>) => {
+    if (!player || !canChangeOptions(player, player.getSnapshot())) return;
+    const next = { ...band, ...change };
+    setBand(next);
+    rememberBacking(next);
+  };
 
   /** Every change of the BPM: it asks the gate at the press, and two before a render add up. */
   const changeBpm = (next: (bpm: number) => number) => {
@@ -166,11 +192,25 @@ export function DrillPanel({
       {snapshot.status === 'error' && snapshot.error && (
         <ErrorAlert>{DRILL_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
       )}
-      <DrillLines
-        {...drillLines(sessions.data, drill.key, { openedAt, now })}
-        uncounted={uncounted}
-        idlePaused={idlePaused && !running}
-      />
+      {/* The band is chosen above the score, with the tempo; where the window is short, or wide,
+          beside the lines, where a short one gives up no height for it. */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center short:flex-row short:items-center">
+        {backings.length > 0 && (
+          <BackingRow
+            backings={backings}
+            groove={groove}
+            drums={band.drums}
+            disabled={optionsOff}
+            onBacking={(key) => changeBand({ key: key || null })}
+            onDrums={(drums) => changeBand({ drums })}
+          />
+        )}
+        <DrillLines
+          {...drillLines(sessions.data, drill.key, { openedAt, now })}
+          uncounted={uncounted ? (groove ? BAND_UNCOUNTED_COPY : SILENT_UNCOUNTED_COPY) : null}
+          idlePaused={idlePaused && !running}
+        />
+      </div>
       <div className="flex flex-col gap-1 text-sm text-ink-soft">
         <p>{drill.how}</p>
         {graces && <p className="text-ink-muted">{graces}</p>}
@@ -201,6 +241,19 @@ export function DrillPanel({
         >
           Tap
         </button>
+        {groove && (
+          <div className="col-span-2 flex">
+            <VolumeSlider
+              label="Backing volume"
+              icon="music"
+              volume={snapshot.backingVolume}
+              min={SONG_VOLUME_MIN}
+              max={SONG_VOLUME_MAX}
+              disabled={optionsOff}
+              onChange={(volume) => player?.setBackingVolume(volume)}
+            />
+          </div>
+        )}
         <VolumeAndSounds
           className="col-span-2"
           player={player}
@@ -222,10 +275,59 @@ export function DrillPanel({
 }
 
 /**
+ * The band to play with and, once there is one, its drum part: off until it is
+ * asked for, since the drummer is the drums.
+ */
+function BackingRow({
+  backings,
+  groove,
+  drums,
+  disabled,
+  onBacking,
+  onDrums,
+}: {
+  backings: readonly Groove[];
+  groove: Groove | undefined;
+  drums: boolean;
+  disabled: boolean;
+  onBacking: (key: string) => void;
+  onDrums: (drums: boolean) => void;
+}) {
+  return (
+    // Left to right on a phone, and from the row's end where the lines are beside it: either
+    // way the picker stays where it is when "Drums" comes.
+    <div
+      className="flex gap-2 lg:order-last lg:shrink-0 short:-my-0.5 short:shrink-0 lg:flex-row-reverse short:order-last short:flex-row-reverse"
+      data-testid="drill-backing"
+    >
+      <BackingChoice
+        groove={groove}
+        grooves={backings}
+        disabled={disabled}
+        compact
+        onChange={onBacking}
+      />
+      {groove && (
+        <button
+          type="button"
+          aria-label="Band drums"
+          aria-pressed={drums}
+          disabled={disabled}
+          className={`${toolButtonClass(drums, { inline: true })} shrink-0`}
+          onClick={() => onDrums(!drums)}
+        >
+          <ToggleMark on={drums} inline />
+          Drums
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
  * What was logged on the drill (`drillLines`), and in its place the two things said while
  * they are true: that silent time isn't counted, and that the click paused
- * itself. Two rows that are there from the first render, side by side where
- * there is width, so a line that arrives moves nothing; the regions are there,
+ * itself. Two rows that are there from the first render, so a line that arrives moves nothing; the regions are there,
  * empty, from the start, so a screen reader hears each line, once.
  */
 function DrillLines({
@@ -236,16 +338,17 @@ function DrillLines({
 }: {
   last: string | null;
   today: string | null;
-  uncounted: boolean;
+  /** Why this time isn't counted, while it isn't. */
+  uncounted: string | null;
   idlePaused: boolean;
 }) {
   return (
-    <div className="grid grid-cols-1 text-sm text-ink-muted tabular-nums lg:grid-cols-2 lg:gap-x-6">
+    <div className="min-w-0 flex-1 text-sm text-ink-muted tabular-nums [&_p]:short:truncate">
       <div className="min-h-5">
         <p role="status" className="text-ink-soft" data-testid="free-uncounted">
-          {uncounted ? SILENT_UNCOUNTED_COPY : ''}
+          {uncounted}
         </p>
-        <p hidden={uncounted} data-testid="drill-last-time">
+        <p hidden={uncounted !== null} title={last ?? undefined} data-testid="drill-last-time">
           {last}
         </p>
       </div>

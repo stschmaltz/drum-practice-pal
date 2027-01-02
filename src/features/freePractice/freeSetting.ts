@@ -79,3 +79,5 @@ export function todayLine(seconds: number): string | null {
  * (23 QA issue 6). Fixed copy.
  */
 export const SILENT_UNCOUNTED_COPY = "Volume is at 0, so this time isn't counted.";
+/** The same with a band, which has more than one sound to turn down. */
+export const BAND_UNCOUNTED_COPY = "All sound is off. This time isn't counted.";

@@ -15,19 +15,42 @@ import type { model } from '@coderline/alphatab';
 /** About how many clicks go by before alphaTab loops back to the first round. */
 export const ROUNDS_MIN_BEATS = 480;
 
-/** How often `beats` go round before the seam: at least once, however long they are. */
-export function roundsFor(beats: number): number {
-  return beats > 0 ? Math.max(1, Math.ceil(ROUNDS_MIN_BEATS / beats)) : 1;
+/** After how many of their beats two forms of different lengths both begin again together. */
+function sharedBeats(a: number, b: number): number {
+  let [larger, smaller] = [a, b];
+  while (smaller > 0) [larger, smaller] = [smaller, larger % smaller];
+  return (a * b) / larger;
 }
 
-/** Puts every bar of the score in one repeat. A score with repeats of its own is left as it is. */
-export function repeatRounds(score: model.Score): void {
+/**
+ * How often `beats` go round before the seam: at least once, however long they
+ * are. With a backing under them (`backingBeats`, the length of its form) the
+ * seam falls where the backing's form ends too, or the band would be cut off
+ * mid-phrase each time alphaTab loops.
+ */
+export function roundsFor(beats: number, backingBeats = 0): number {
+  if (beats <= 0) return 1;
+  const unit = backingBeats > 0 ? sharedBeats(beats, backingBeats) : beats;
+  return Math.max(1, Math.ceil(ROUNDS_MIN_BEATS / unit)) * (unit / beats);
+}
+
+/**
+ * Puts every bar of the score in one repeat. False for a score with repeats of
+ * its own, which is left as it is.
+ */
+export function repeatRounds(score: model.Score, backingBeats = 0): boolean {
   const bars = score.masterBars;
   const first = bars[0];
-  const last = bars.at(-1);
-  if (!first || !last || bars.some((bar) => bar.isRepeatStart || bar.isRepeatEnd)) return;
-  const beats = bars.reduce((sum, bar) => sum + bar.timeSignatureNumerator, 0);
+  if (!first || bars.some((bar) => bar.isRepeatStart || bar.isRepeatEnd)) return false;
   first.isRepeatStart = true;
-  last.repeatCount = roundsFor(beats);
+  setRounds(score, backingBeats);
   score.rebuildRepeatGroups();
+  return true;
+}
+
+/** How many rounds the repeat is played, for the next MIDI made: another backing is another number. */
+export function setRounds(score: model.Score, backingBeats = 0): void {
+  const beats = score.masterBars.reduce((sum, bar) => sum + bar.timeSignatureNumerator, 0);
+  const last = score.masterBars.at(-1);
+  if (last) last.repeatCount = roundsFor(beats, backingBeats);
 }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as alphaTab from '@coderline/alphatab';
 import { loadGuitarPro } from '@/features/library/parseScore';
-import { repeatRounds, ROUNDS_MIN_BEATS, roundsFor } from './repeatRounds';
+import { repeatRounds, ROUNDS_MIN_BEATS, roundsFor, setRounds } from './repeatRounds';
 
 const QUARTER = 960;
 
@@ -41,6 +41,24 @@ describe('roundsFor', () => {
     [0, 1],
   ])('%i beats go round %i times', (beats, rounds) => {
     expect(roundsFor(beats)).toBe(rounds);
+  });
+
+  it.each([
+    // Eight bars of 4/4 under a bar of it, two bars of 2/4, three bars, fifteen.
+    [4, 32, 120],
+    [2, 32, 240],
+    [12, 32, 40],
+    [60, 32, 8],
+    // A 12-bar form.
+    [4, 48, 120],
+    [20, 48, 24],
+    // The two meet once in 1,120 beats, which is more than enough.
+    [70, 32, 16],
+  ])('%i beats over a backing of %i go round %i times', (beats, backing, rounds) => {
+    expect(roundsFor(beats, backing)).toBe(rounds);
+    // Both forms end where the last round does, and it is as long as one without a backing.
+    expect((rounds * beats) % backing).toBe(0);
+    expect(rounds * beats).toBeGreaterThanOrEqual(ROUNDS_MIN_BEATS);
   });
 });
 
@@ -81,12 +99,23 @@ describe('repeatRounds', () => {
     }
   });
 
+  it('plays another number of rounds when a backing is chosen later, and the first number without it', () => {
+    const score = drillScore('triplet-accents-moved');
+    expect(repeatRounds(score)).toBe(true);
+    const beats = () => midiOf(score).bars.at(-1)!.end / QUARTER;
+    expect(beats()).toBe(480);
+    setRounds(score, 7 * 4);
+    expect(beats()).toBe(504);
+    setRounds(score);
+    expect(beats()).toBe(480);
+  });
+
   it('leaves a score with repeats of its own alone', () => {
     const score = loadGuitarPro(
       new Uint8Array(readFileSync(join(process.cwd(), 'tests/fixtures/gp/repeats.gp'))),
     )!;
     const counts = score.masterBars.map((bar) => bar.repeatCount);
-    repeatRounds(score);
+    expect(repeatRounds(score, 32)).toBe(false);
     expect(score.masterBars.map((bar) => bar.repeatCount)).toEqual(counts);
   });
 });

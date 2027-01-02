@@ -6,7 +6,7 @@
  */
 import { ratioOfBpm } from '@/features/freePractice/freeTempo';
 import type { PlayerOptions } from '@/features/player/playerOptions';
-import type { PlayerError } from '@/features/player/PlayerService';
+import type { PlayerError, PlayerSnapshot } from '@/features/player/PlayerService';
 
 /** A drill's file has one track, the written part. "Hear it" is its mute. */
 export const DRILL_TRACK_INDEX = 0;
@@ -29,12 +29,19 @@ export function drillPlayerOptions(options: PlayerOptions, bpm: number): PlayerO
   };
 }
 
-/** Nothing sounds: the click is at volume 0 and the written part isn't heard. That time isn't practice. */
+/**
+ * Nothing sounds: the click is at volume 0, the written part isn't heard and no
+ * band is. That time isn't practice. A band counts by itself, as on the Free
+ * practice page (`practiceIsSilent`): with its drums off its bass and keys play.
+ */
 export function isDrillSilent({
   metronomeVolume,
   drumsMuted,
-}: Pick<PlayerOptions, 'metronomeVolume' | 'drumsMuted'>): boolean {
-  return metronomeVolume <= 0 && drumsMuted;
+  backing,
+  backingVolume,
+}: Pick<PlayerSnapshot, 'metronomeVolume' | 'drumsMuted' | 'backing' | 'backingVolume'>): boolean {
+  const bandHeard = backing !== null && backingVolume > 0;
+  return metronomeVolume <= 0 && drumsMuted && !bandHeard;
 }
 
 /** The player's failures in this screen's words: there is no song here to upload again. */

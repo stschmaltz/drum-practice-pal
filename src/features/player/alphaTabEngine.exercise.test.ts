@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { model } from '@coderline/alphatab';
+import { GROOVES } from '@/features/freePractice/grooves/catalogue';
 import { DEFAULT_METRONOME_VOICE } from './metronomeSounds';
 import type { PlayerEngine } from './playerEngine';
 import { SCORE_RESOURCES } from './scoreTheme';
@@ -30,6 +31,8 @@ interface StubApi {
   midiTickShift: number;
   render: ReturnType<typeof vi.fn>;
   loadMidiForScore: ReturnType<typeof vi.fn>;
+  player: { setChannelVolume: ReturnType<typeof vi.fn> };
+  play: ReturnType<typeof vi.fn>;
   midiLoad: { fire(arg: unknown): void };
   midiLoaded: { fire(arg?: unknown): void };
   playerStateChanged: { fire(arg: unknown): void };
@@ -235,5 +238,152 @@ describe('an exercise’s flams as the tempo moves', () => {
       api.midiLoaded.fire();
       expect(heard).toEqual([{ bars: [], leadInTicks }]);
     }
+  });
+});
+
+describe('a backing with an exercise', () => {
+  const rock = GROOVES.find((groove) => groove.key === 'rock')!;
+  const shuffle = GROOVES.find((groove) => groove.key === 'shuffle')!;
+  const rounds = (api: StubApi) => api.score!.masterBars.at(-1)!.repeatCount;
+
+  /** A drill of ten bars of two beats, which go round 24 times, alone or with a form of 32. */
+  function openLadder(mount: { exercise?: boolean } = { exercise: true }) {
+    const view = setup(mount);
+    const load = () => view.engine.loadScore(drillBytes('subdivision-ladder'), [0]);
+    return { ...view, load };
+  }
+
+  it('is in the first MIDI when it is chosen before the score is there', () => {
+    const { engine, api, load, midiIsIn } = openLadder();
+    engine.setBacking(rock);
+    load();
+    expect(rounds(api)).toBe(24);
+    expect(api.loadMidiForScore).not.toHaveBeenCalled();
+    midiIsIn();
+    // Bass, keys, kit and its cymbals, and the metronome.
+    const sent = new Set(api.player.setChannelVolume.mock.calls.map(([channel]) => channel));
+    expect(sent.size).toBe(5);
+  });
+
+  it('chosen at rest, is in a new MIDI of whole forms, with the place kept and nothing started', () => {
+    const { engine, api, load, midiIsIn } = openLadder();
+    load();
+    midiIsIn();
+    // Cut to nine bars of two beats: with a form of 48, both end together every 144.
+    api.score!.masterBars.length = 9;
+    api.tickPosition = 1920;
+    engine.setBacking(shuffle);
+    expect(rounds(api) * 18).toBe(576);
+    expect(api.loadMidiForScore).toHaveBeenCalledTimes(1);
+    midiIsIn();
+    expect(api.tickPosition).toBe(1920);
+    expect(api.play).not.toHaveBeenCalled();
+    engine.setBacking(null);
+    expect(rounds(api)).toBe(27);
+    expect(api.loadMidiForScore).toHaveBeenCalledTimes(2);
+  });
+
+  it('chosen while it plays, goes on from the very start with no stop or start reported', () => {
+    const { engine, api, load, midiIsIn, says } = openLadder();
+    const states: unknown[] = [];
+    engine.on('stateChanged', (state) => states.push(state));
+    load();
+    midiIsIn();
+    engine.play();
+    says(PLAYING);
+    expect(states).toEqual([{ playing: true }]);
+
+    api.tickPosition = 7777;
+    engine.setBacking(rock);
+    says(0);
+    // A new MIDI stands at its very start by itself, before a grace note on beat one.
+    api.tickPosition = 0;
+    // A sound changed meanwhile doesn't bring the old place back.
+    engine.setMetronomeVoice({ ...DEFAULT_METRONOME_VOICE, sound: 'cowbell' });
+    midiIsIn();
+    expect(api.tickPosition).toBe(0);
+    expect(api.play).toHaveBeenCalledTimes(2);
+    says(PLAYING);
+    expect(states).toEqual([{ playing: true }]);
+    says(0);
+    expect(states).toEqual([{ playing: true }, { playing: false }]);
+  });
+
+  it('stays stopped when Pause comes while the new MIDI is on its way', () => {
+    const { engine, api, load, midiIsIn, says } = openLadder();
+    load();
+    midiIsIn();
+    engine.play();
+    says(PLAYING);
+    engine.setBacking(rock);
+    engine.stop();
+    says(0);
+    midiIsIn();
+    expect(api.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('chosen just after Pause starts nothing, though alphaTab has yet to say that it stopped', () => {
+    const { engine, api, load, midiIsIn, says } = openLadder();
+    load();
+    midiIsIn();
+    engine.play();
+    says(PLAYING);
+    // Nor has it gone back to the start: the next Play is from there, not from here.
+    const setTick = vi.fn();
+    Object.defineProperty(api, 'tickPosition', { get: () => 5000, set: setTick });
+    engine.stop();
+    engine.setBacking(rock);
+    // The metronome's sounds go the same way.
+    engine.setMetronomeVoice({ ...DEFAULT_METRONOME_VOICE, sound: 'cowbell' });
+    midiIsIn();
+    says(0);
+    expect(api.play).toHaveBeenCalledTimes(1);
+    expect(setTick).not.toHaveBeenCalled();
+    // And Play after it is a start like any other, which a later choice carries on.
+    engine.play();
+    says(PLAYING);
+    engine.setBacking(null);
+    midiIsIn();
+    expect(api.play).toHaveBeenCalledTimes(3);
+  });
+
+  it('has its drums off before the sound comes, and live levels over a song’s own lift', () => {
+    const { engine, api, load, midiIsIn, says } = openLadder();
+    const levels = () => {
+      const last = new Map<number, number>();
+      for (const [channel, level] of api.player.setChannelVolume.mock.calls as [number, number][])
+        last.set(channel, level);
+      return last;
+    };
+    engine.setTrackVolume(0, 2.5);
+    load();
+    midiIsIn();
+    engine.play();
+    says(PLAYING);
+    engine.setBacking(rock);
+    engine.setBackingMix({ volume: 0.5, drumsMuted: true });
+    let whenItPlayed = new Map<number, number>();
+    api.play.mockImplementation(() => {
+      whenItPlayed = levels();
+      return true;
+    });
+    midiIsIn();
+    // The stub's MIDI has no channels of its own, so the band's are the first: kit, cymbals,
+    // bass, keys. The kit's was the metronome's in the MIDI before.
+    const of = (map: Map<number, number>) => [0, 1, 2, 3].map((channel) => map.get(channel));
+    expect(of(whenItPlayed)).toEqual([0, 0, 0.5, 0.5]);
+
+    engine.setBackingMix({ volume: 1, drumsMuted: false });
+    expect(of(levels())).toEqual([2.5, 15, 1, 1]);
+    engine.setBackingMix({ volume: 0, drumsMuted: false });
+    expect(of(levels())).toEqual([0, 0, 0, 0]);
+  });
+
+  it('is nothing to a song', () => {
+    const { engine, api, load, midiIsIn } = openLadder({ exercise: false });
+    load();
+    midiIsIn();
+    engine.setBacking(rock);
+    expect(api.loadMidiForScore).not.toHaveBeenCalled();
   });
 });

@@ -14,7 +14,7 @@ Exercises and rudiments written out and played to the click: `/practice/drills` 
 - A free session with `drill` on it, never a practice's name or a backing: `freeTarget` and `recordOf` are the one place that says so. Read it with `drillKeyOf(session)`, never `session.drill` alone, since a row read without the column has no such field.
 - `practiceRows` leaves drills out. The metronome's page, named practices and routines take past sessions from there; totals, today's line and the review count drills.
 - A new column on `free_sessions` joins `OPTIONAL_FIELDS` and `FREE_SESSION_SELECT`, with the select before it kept as the next of `FREE_SELECTS`, so a schema without it is still read. A write names it only when it is used.
-- `silent` on a drill is the click at 0 and the written part not heard (`isDrillSilent`).
+- `silent` on a drill is the click at 0 with neither the written part nor a band heard (`isDrillSilent`).
 
 ## The screen
 
@@ -27,4 +27,6 @@ Exercises and rudiments written out and played to the click: `/practice/drills` 
 - `usePlayer({ exercise: true })` is for a few bars played round and round. They are put in one long repeat before the MIDI is made (`repeatRounds.ts`), because alphaTab's own loop brings beat one in 11 to 20 ms late. Set no range on such a score.
 - After a change to `exerciseScale` or `STICKING_FONT`, look at every drill at 390, 820, 844 x 390 and 1440 for letters that touch.
 - Flams and buzz strokes are timed in milliseconds for the BPM the MIDI is made at (`ornaments.ts`). They are placed again after a tempo change only while nothing sounds: a new MIDI under playback is a stop.
+- **A backing is notes in the drill's own MIDI** (`PlayerEngine.setBacking`), on channels of its own, for as many rounds as end with its form. So the score, the cursor, taps and the tempo are the drill's alone. Never a second player, and never the band's tracks in the drill's score, which would be drawn and tapped.
+- `backingsFor` is the one rule for which bands a drill has, worked out from the drill's own bars. A new drill, or a band in 3/4, needs nothing added there.
 - For any claim about timing use `hearClicks` and `clicksHeard` (`tests/e2e/drillsPage.ts`), which hear what the page plays. The player's own position runs evenly through a seam that can be heard.

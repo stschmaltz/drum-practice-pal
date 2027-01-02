@@ -22,6 +22,9 @@ export const drillBpm = (page: Page) => page.getByTestId('free-bpm');
 export const hearIt = (page: Page) => page.getByRole('button', { name: 'Hear it' });
 export const lastTimeLine = (page: Page) => page.getByTestId('drill-last-time');
 export const drillTodayLine = (page: Page) => page.getByTestId('drill-today');
+export const backing = (page: Page) => page.getByRole('combobox', { name: 'Backing' });
+export const bandDrums = (page: Page) => page.getByRole('button', { name: 'Band drums' });
+export const backingVolume = (page: Page) => page.getByRole('slider', { name: 'Backing volume' });
 export const drillBar = (page: Page) => page.getByTestId('drill-bar');
 
 /** Signs in on a drill and waits for its sounds: Play is on once it can start. */
@@ -81,3 +84,29 @@ export async function hearClicks(page: Page): Promise<void> {
 /** The moment of every click heard so far, in ms on the audio clock. */
 export const clicksHeard = (page: Page): Promise<number[]> =>
   page.evaluate(() => (window as unknown as EarWindow).__clicks ?? []);
+
+/** Sets the drill's BPM by typing it. */
+export async function setDrillBpm(page: Page, bpm: number): Promise<void> {
+  await page.getByRole('button', { name: /^Type a tempo/ }).click();
+  await page.getByRole('textbox', { name: 'BPM' }).fill(String(bpm));
+  await page.keyboard.press('Enter');
+  await expect(drillBpm(page)).toHaveText(String(bpm));
+}
+
+/**
+ * Moves playback to a beat of everything that is played, every round of it
+ * counted, and forgets the clicks heard before: how a seam minutes away is
+ * heard in seconds. No control does this (a tap goes to a bar of the first
+ * round), so it asks the service's own engine, which the page keeps private.
+ */
+export async function jumpToBeat(page: Page, beat: number): Promise<void> {
+  await page.evaluate(async (tick) => {
+    const { __drumPalPlayer: player } = window as unknown as {
+      __drumPalPlayer: { engine: { seek(tick: number): void } };
+    };
+    player.engine.seek(tick);
+    // What was already on its way to the speakers.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    (window as unknown as EarWindow).__clicks!.length = 0;
+  }, beat * 960);
+}

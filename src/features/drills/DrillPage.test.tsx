@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import { Link, Route } from 'react-router';
-import { SILENT_UNCOUNTED_COPY } from '@/features/freePractice/freeSetting';
+import { BAND_UNCOUNTED_COPY, SILENT_UNCOUNTED_COPY } from '@/features/freePractice/freeSetting';
 import { ratioOfBpm } from '@/features/freePractice/freeTempo';
 import { IDLE_PAUSED_COPY } from '@/features/freePractice/idleStop';
 import type { EngineMount } from '@/features/player/playerEngine';
@@ -17,6 +17,7 @@ import {
 import { barsInPlayOrder, FakePlayerEngine } from '@/test/fakePlayerEngine';
 import { renderRoutes, settle, testQueryClient } from '@/test/render';
 import { drillOf, drillsInGroup } from './catalogue';
+import { forgetBacking } from './drillBacking';
 import { DrillPage } from './DrillPage';
 import { drillPath, FROM_DRILLS_STATE } from '@/lib/routes';
 import { DRILL_PLAYER_ERROR_MESSAGES } from './drillPlayer';
@@ -104,6 +105,8 @@ const bpm = () => screen.getByTestId('free-bpm');
 const hearIt = () => screen.getByRole('button', { name: 'Hear it' });
 const lastTime = () => screen.getByTestId('drill-last-time');
 const today = () => screen.getByTestId('drill-today');
+const backing = () => screen.getByRole('combobox', { name: 'Backing' });
+const bandDrums = () => screen.getByRole('button', { name: 'Band drums' });
 const statusText = () => screen.getByTestId('player-status');
 const uncounted = () => screen.getByTestId('free-uncounted');
 const setVolume = (percent: number) =>
@@ -152,6 +155,7 @@ async function openDrill(path = `/practice/drills/${DRILL.key}`, { loaded = true
 
 beforeEach(() => {
   resetFakeSupabase();
+  forgetBacking();
   engines.length = 0;
   serve();
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -465,6 +469,139 @@ describe('what a drill records', () => {
     leave();
     await waitFor(() => expect(logged()).toHaveLength(1));
     expect(logged()[0]).toMatchObject({ drill: DRILL.key, duration_seconds: 50 });
+  });
+});
+
+describe('a backing under a drill', () => {
+  const bands = () =>
+    within(backing())
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+  /** The band the engine was last given. */
+  const playing = (engine: FakePlayerEngine) => engine.setBacking.mock.lastCall?.[0]?.key ?? null;
+  const bandVolume = (percent: number) =>
+    fireEvent.change(screen.getByRole('slider', { name: 'Backing volume' }), {
+      target: { value: String(percent) },
+    });
+
+  it('is none until one is chosen, with nothing on the page that would act on none', async () => {
+    const { engine } = await openDrill();
+    expect(backing()).toHaveValue('');
+    expect(bands()).toEqual([
+      'None',
+      'Straight-eighths rock',
+      'Funk in E',
+      'Pop progression',
+      'Reggae one-drop',
+      'Bossa nova',
+    ]);
+    expect(engine().setBacking).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Band drums' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: 'Backing volume' })).not.toBeInTheDocument();
+  });
+
+  it('isn’t offered on a drill no band fits', async () => {
+    await openDrill('/practice/drills/four-over-three');
+    expect(screen.queryByRole('combobox', { name: 'Backing' })).not.toBeInTheDocument();
+  });
+
+  it('is chosen, changed and dropped with playback going on, the click with it and the tempo its own', async () => {
+    const { engine, user, play } = await openDrill();
+    await user.click(screen.getByRole('button', { name: 'Faster by 5 BPM' }));
+    await play();
+    const restarts = engine().restartCalls();
+    await user.selectOptions(backing(), 'rock');
+    expect(playing(engine())).toBe('rock');
+    await user.selectOptions(backing(), 'reggae');
+    expect(playing(engine())).toBe('reggae');
+    expect(playButton()).toHaveTextContent('Pause');
+    // A band's own tempo is nothing to a drill, and the steps go as far as without one.
+    expect(bpm()).toHaveTextContent(String(DRILL.startBpm + 5));
+    await user.click(screen.getByRole('button', { name: /^Type a tempo/ }));
+    await user.clear(screen.getByRole('textbox', { name: 'BPM' }));
+    await user.type(screen.getByRole('textbox', { name: 'BPM' }), '999{Enter}');
+    expect(bpm()).toHaveTextContent('240');
+    expect(engine().setSpeed).toHaveBeenLastCalledWith(ratioOfBpm(240));
+    await user.selectOptions(backing(), '');
+    expect(playing(engine())).toBeNull();
+    expect(engine().restartCalls()).toBe(restarts);
+    expect(engine().setMetronomeVolume).toHaveBeenLastCalledWith(0.8);
+  });
+
+  it('has its drums off until asked for, apart from "Hear it"', async () => {
+    const { engine, user } = await openDrill();
+    await user.selectOptions(backing(), 'rock');
+    expect(bandDrums()).toHaveAttribute('aria-pressed', 'false');
+    expect(engine().setBackingMix).toHaveBeenLastCalledWith({ volume: 1, drumsMuted: true });
+    await user.click(bandDrums());
+    expect(engine().setBackingMix).toHaveBeenLastCalledWith({ volume: 1, drumsMuted: false });
+    expect(engine().soundingTracks(1)).toEqual([]);
+    await user.click(hearIt());
+    expect(engine().soundingTracks(1)).toEqual([0]);
+    expect(bandDrums()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('is on the next drill too, in its first MIDI, and silent until Play', async () => {
+    const { engine, user, load } = await openDrill();
+    await user.selectOptions(backing(), 'funk');
+    await user.click(bandDrums());
+    await user.click(screen.getByRole('link', { name: /^Next drill/ }));
+    await waitFor(() => expect(engines).toHaveLength(2));
+    await load();
+    expect(backing()).toHaveValue('funk');
+    expect(bandDrums()).toHaveAttribute('aria-pressed', 'true');
+    expect(engine().setBacking).toHaveBeenCalledTimes(1);
+    expect(engine().setBacking.mock.invocationCallOrder[0]!).toBeLessThan(
+      engine().loadScore.mock.invocationCallOrder[0]!,
+    );
+    expect(engine().play).not.toHaveBeenCalled();
+  });
+
+  it('is never in what is recorded, and a band heard with the click at 0 counts', async () => {
+    const { user, play, pause, seconds } = await openDrill();
+    await user.selectOptions(backing(), 'rock');
+    setVolume(0);
+    await play();
+    seconds(40);
+    expect(uncounted()).toBeEmptyDOMElement();
+    bandVolume(0);
+    expect(uncounted()).toHaveTextContent(BAND_UNCOUNTED_COPY);
+    seconds(60);
+    bandVolume(50);
+    expect(uncounted()).toBeEmptyDOMElement();
+    seconds(20);
+    await pause();
+
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({
+      drill: DRILL.key,
+      bpm: DRILL.startBpm,
+      beats_per_bar: 4,
+      beat_unit: 4,
+      duration_seconds: 60,
+    });
+    expect(JSON.stringify(logged()[0])).not.toContain('rock');
+  });
+
+  it('a change of band mid-drill is one session, and dropping it with the click at 0 is silence', async () => {
+    const { user, play, pause, seconds } = await openDrill();
+    await play();
+    seconds(20);
+    await user.selectOptions(backing(), 'rock');
+    seconds(20);
+    setVolume(0);
+    await user.selectOptions(backing(), '');
+    expect(uncounted()).toHaveTextContent(SILENT_UNCOUNTED_COPY);
+    seconds(60);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 40 });
+  });
+
+  it('can’t be changed once nothing will play', async () => {
+    const { engine } = await openDrill();
+    act(() => engine().fire('error', { error: new Error('no') }));
+    expect(backing()).toBeDisabled();
   });
 });
 
