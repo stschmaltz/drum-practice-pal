@@ -147,7 +147,7 @@ test('draws the loop alone; from the whole song a tap picks bars and Save as loo
   await expect(status(page)).toContainText('Bar 9 of 16');
 });
 
-test('the speed is set by 1 BPM, a typed BPM and a typed percent, each saved as made', async ({
+test('the speed is set by 1 BPM, a typed BPM and a typed percent, each saved as made @one-size', async ({
   page,
   user,
 }) => {
@@ -175,7 +175,7 @@ test('the speed is set by 1 BPM, a typed BPM and a typed percent, each saved as 
 // Unit 20, 13.06: the practice screen waited for a fresh read of the song's loops before it
 // opened its loop, and Play is off until the loop is open, so a connection that never answered
 // kept Play off for as long as the read took to give up. The device already has the loop.
-test('on a connection that never answers the loops read, Play is on about 2 seconds after the screen opens', async ({
+test('on a connection that never answers the loops read, Play is on about 2 seconds after the screen opens @one-size', async ({
   page,
   user,
 }) => {

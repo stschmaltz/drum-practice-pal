@@ -115,7 +115,7 @@ test('a new user starts a streak from Stats, adds an earlier day and deletes a m
   await expect.poll(async () => (await outsideRowsOf(user)).length).toBe(1);
 });
 
-test('refuses a time that isn’t one, and adds nothing', async ({ page, user }) => {
+test('refuses a time that isn’t one, and adds nothing @one-size', async ({ page, user }) => {
   await signIn(page, user, '/stats');
   await addPracticeButton(page).click();
   await form(page).getByRole('textbox', { name: 'Or type a time' }).fill('a while');
@@ -127,7 +127,7 @@ test('refuses a time that isn’t one, and adds nothing', async ({ page, user })
   expect(await outsideRowsOf(user)).toEqual([]);
 });
 
-test('offline, "Add practice" is off and says why', async ({ page, user, context }) => {
+test('offline, "Add practice" is off and says why @one-size', async ({ page, user, context }) => {
   await signIn(page, user, '/stats');
   await expect(addPracticeButton(page)).toBeEnabled();
   await context.setOffline(true);

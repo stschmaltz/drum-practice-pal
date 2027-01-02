@@ -189,7 +189,7 @@ test('a YouTube link plays in the play screen over the tab, and nothing of YouTu
   await expect(playAlong(page)).toBeVisible();
 });
 
-test('a Spotify link opens Spotify in a new tab, says it can’t be slowed, and is never a source', async ({
+test('a Spotify link opens Spotify in a new tab, says it can’t be slowed, and is never a source @one-size', async ({
   user,
   page,
   context,
@@ -262,7 +262,7 @@ test('a link that isn’t one is refused with fixed copy, and nothing is saved',
   await expect(playAlong(page).getByRole('link')).toHaveText(['Tab']);
 });
 
-test('the Songs list’s recently practised order follows a recording being opened', async ({
+test('the Songs list’s recently practised order follows a recording being opened @one-size', async ({
   user,
   page,
   context,
@@ -297,7 +297,7 @@ test('the Songs list’s recently practised order follows a recording being open
 /** Anything of YouTube's, Spotify's or Google's, in text: an address in built files. */
 const SERVICE_NAME = /youtube|youtu\.be|ytimg|googlevideo|spotify|scdn\.co|doubleclick/i;
 
-test('the build asks YouTube and Spotify for nothing ahead of time: no preload in the document, nothing of theirs in the precache', async ({
+test('the build asks YouTube and Spotify for nothing ahead of time: no preload in the document, nothing of theirs in the precache @one-size', async ({
   request,
 }) => {
   // The document every screen starts from: scripts, styles and preloads from this origin only.
@@ -327,7 +327,7 @@ test('the build asks YouTube and Spotify for nothing ahead of time: no preload i
 test.describe('with the service worker in charge of the page', () => {
   test.use({ serviceWorkers: 'allow' });
 
-  test('nothing of YouTube’s is asked for until a recording is opened, and then the frame still loads', async ({
+  test('nothing of YouTube’s is asked for until a recording is opened, and then the frame still loads @one-size', async ({
     user,
     page,
     context,
@@ -566,7 +566,7 @@ test('offline under a kept video, the line-up’s note is well drawn in its cell
   }
 });
 
-test('a second tab sees a link saved in the first at its next read, and its form edits that link', async ({
+test('a second tab sees a link saved in the first at its next read, and its form edits that link @one-size', async ({
   user,
   page,
   context,
@@ -611,7 +611,7 @@ test('a second tab sees a link saved in the first at its next read, and its form
   }
 });
 
-test('Back and Forward step between the song and its recording, never through the sources', async ({
+test('Back and Forward step between the song and its recording, never through the sources @one-size', async ({
   user,
   page,
   context,

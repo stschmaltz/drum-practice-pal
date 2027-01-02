@@ -22,7 +22,7 @@ import {
 } from '@/test/countInPlayer';
 import { TEMPO_CHANGE_BAR_TEMPOS, TICKS_PER_BAR } from '@/test/fakePlayerEngine';
 import { SPEED_RATIO_MAX, SPEED_RATIO_MIN, type CountInBars } from '@/lib/schema';
-import type { Meter } from './countIn';
+
 import type { BarRange, PlayerService, PlayerSnapshot } from './PlayerService';
 
 /** Four bars whose meter and tempo change: 4/4 at 120, then 7/8 and 3/4 at 100. */
@@ -65,71 +65,64 @@ afterEach(() => {
 });
 
 describe('count-in follows meter, tempo, speed and bar count', () => {
-  const METERS: readonly Meter[] = [
-    { beats: 4, beatValue: 4 },
-    { beats: 3, beatValue: 4 },
-    { beats: 6, beatValue: 8 },
-    { beats: 7, beatValue: 8 },
-    { beats: 5, beatValue: 4 },
-  ];
-  const cases = METERS.flatMap((meter) =>
-    [120, 90].flatMap((tempo) =>
-      [SPEED_RATIO_MIN, 0.5, 1, SPEED_RATIO_MAX].flatMap((speedRatio) =>
-        ([1, 2] as const).map((bars) => ({
-          name: `${bars} bar(s) of ${meter.beats}/${meter.beatValue} at ${tempo} BPM x ${speedRatio}`,
-          meter,
-          tempo,
-          speedRatio,
-          bars,
-        })),
-      ),
-    ),
+  // countIn.table.test.ts has the arithmetic at every setting. These show the service
+  // hands each one over: every meter, tempo, speed limit and bar count appears.
+  const cases = [
+    { meter: { beats: 4, beatValue: 4 }, tempo: 120, speedRatio: 1, bars: 1 },
+    { meter: { beats: 3, beatValue: 4 }, tempo: 90, speedRatio: 0.5, bars: 2 },
+    { meter: { beats: 6, beatValue: 8 }, tempo: 120, speedRatio: SPEED_RATIO_MIN, bars: 1 },
+    { meter: { beats: 7, beatValue: 8 }, tempo: 90, speedRatio: SPEED_RATIO_MAX, bars: 2 },
+    { meter: { beats: 5, beatValue: 4 }, tempo: 90, speedRatio: 1, bars: 1 },
+    { meter: { beats: 4, beatValue: 4 }, tempo: 120, speedRatio: SPEED_RATIO_MAX, bars: 2 },
+  ] as const;
+
+  it.each(cases)(
+    '$bars bar(s) of $meter.beats/$meter.beatValue at $tempo BPM x $speedRatio',
+    ({ meter, tempo, speedRatio, bars }) => {
+      const { engine, service, clicks } = setupCountIn({
+        options: { countInBars: bars },
+        meter,
+        barTempos: Array.from({ length: 16 }, () => tempo),
+      });
+      service.setSpeed(speedRatio);
+      const { beats } = record(service);
+      service.play();
+
+      const beatSeconds = (60 / (tempo * speedRatio)) * (4 / meter.beatValue);
+      const total = bars * meter.beats;
+
+      // One click per beat, evenly spaced at the bar's tempo x speed, beat one of each bar accented.
+      expect(clicks.scheduled).toHaveLength(total);
+      clickOffsets(clicks).forEach((offset, index) => {
+        expect(offset).toBeCloseTo(index * beatSeconds, 5);
+      });
+      expect(clicks.scheduled.map(({ click }) => click.accent)).toEqual(
+        Array.from({ length: total }, (_, index) => index % meter.beats === 0),
+      );
+
+      // Playback starts on the downbeat (just ahead of it), not before.
+      const downbeatMs = START_DELAY_MS + total * beatSeconds * 1000;
+      vi.advanceTimersByTime(downbeatMs - LEAD_MS - 20);
+      expect(engine.play).not.toHaveBeenCalled();
+      expect(service.getSnapshot().status).toBe('countingIn');
+      vi.advanceTimersByTime(40);
+      expect(engine.play).toHaveBeenCalledTimes(1);
+
+      // The counter saw every beat, in order, with the meter's beats per bar.
+      expect(beats).toEqual(
+        Array.from(
+          { length: total },
+          (_, index) =>
+            `${Math.floor(index / meter.beats) + 1}.${(index % meter.beats) + 1}/${meter.beats}`,
+        ),
+      );
+      expect(service.getSnapshot().countIn).toMatchObject({ bars, beatsPerBar: meter.beats });
+
+      enginePlays(engine);
+      expect(service.getSnapshot()).toMatchObject({ status: 'playing', countIn: null });
+      expect(vi.getTimerCount()).toBe(0);
+    },
   );
-
-  it.each(cases)('$name', ({ meter, tempo, speedRatio, bars }) => {
-    const { engine, service, clicks } = setupCountIn({
-      options: { countInBars: bars },
-      meter,
-      barTempos: Array.from({ length: 16 }, () => tempo),
-    });
-    service.setSpeed(speedRatio);
-    const { beats } = record(service);
-    service.play();
-
-    const beatSeconds = (60 / (tempo * speedRatio)) * (4 / meter.beatValue);
-    const total = bars * meter.beats;
-
-    // One click per beat, evenly spaced at the bar's tempo x speed, beat one of each bar accented.
-    expect(clicks.scheduled).toHaveLength(total);
-    clickOffsets(clicks).forEach((offset, index) => {
-      expect(offset).toBeCloseTo(index * beatSeconds, 5);
-    });
-    expect(clicks.scheduled.map(({ click }) => click.accent)).toEqual(
-      Array.from({ length: total }, (_, index) => index % meter.beats === 0),
-    );
-
-    // Playback starts on the downbeat (just ahead of it), not before.
-    const downbeatMs = START_DELAY_MS + total * beatSeconds * 1000;
-    vi.advanceTimersByTime(downbeatMs - LEAD_MS - 20);
-    expect(engine.play).not.toHaveBeenCalled();
-    expect(service.getSnapshot().status).toBe('countingIn');
-    vi.advanceTimersByTime(40);
-    expect(engine.play).toHaveBeenCalledTimes(1);
-
-    // The counter saw every beat, in order, with the meter's beats per bar.
-    expect(beats).toEqual(
-      Array.from(
-        { length: total },
-        (_, index) =>
-          `${Math.floor(index / meter.beats) + 1}.${(index % meter.beats) + 1}/${meter.beats}`,
-      ),
-    );
-    expect(service.getSnapshot().countIn).toMatchObject({ bars, beatsPerBar: meter.beats });
-
-    enginePlays(engine);
-    expect(service.getSnapshot()).toMatchObject({ status: 'playing', countIn: null });
-    expect(vi.getTimerCount()).toBe(0);
-  });
 
   it('with the count-in off, Play never passes through a count-in', () => {
     const { engine, service, clicks } = setupCountIn({ options: { countInBars: 0 } });

@@ -175,7 +175,7 @@ test('counts one bar in over the score, then plays', async ({ user, page }) => {
   });
 });
 
-test('counts three beats a bar in 3/4, for two bars', async ({ user, page }) => {
+test('counts three beats a bar in 3/4, for two bars @one-size', async ({ user, page }) => {
   await openFixture(page, user, 'waltz-34', 'Waltz 3-4');
   await chooseCountIn(page, 2);
   await recordPlayer(page);
@@ -186,7 +186,7 @@ test('counts three beats a bar in 3/4, for two bars', async ({ user, page }) => 
   expect((await recording(page)).beats).toEqual(['1.1', '1.2', '1.3', '2.1', '2.2', '2.3']);
 });
 
-test('Pause during the count-in calls it off', async ({ user, page }) => {
+test('Pause during the count-in calls it off @one-size', async ({ user, page }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await chooseCountIn(page, 2);
   await recordPlayer(page);
@@ -202,7 +202,7 @@ test('Pause during the count-in calls it off', async ({ user, page }) => {
   expect((await recording(page)).statuses).toEqual(['ready', 'countingIn', 'ready']);
 });
 
-test('counts in before every repeat of a loop', async ({ user, page }) => {
+test('counts in before every repeat of a loop @one-size', async ({ user, page }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await chooseCountIn(page, 1);
   await chooseCountInMode(page, 'every_repeat');
@@ -237,7 +237,10 @@ test('counts in before every repeat of a loop', async ({ user, page }) => {
   await expect(playButton(page)).toHaveText('Play');
 });
 
-test('with the count-in off, Play starts straight away with no counter', async ({ user, page }) => {
+test('with the count-in off, Play starts straight away with no counter @one-size', async ({
+  user,
+  page,
+}) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await expect(checkedCountIn(page)).toHaveValue('0');
   await recordPlayer(page);
@@ -299,7 +302,7 @@ test('the counter is big, sits over the score on screen and shows each beat', as
   await expect(playButton(page)).toHaveText('Play');
 });
 
-test('the count-in follows the speed, and the tempo after a tempo change', async ({
+test('the count-in follows the speed, and the tempo after a tempo change @one-size', async ({
   user,
   page,
 }) => {
@@ -400,7 +403,7 @@ test('tapping a bar during the count-in starts the count again for that bar', as
   await expect(status(page)).toHaveText('Bar 1 of 16');
 });
 
-test('start only counts a loop in once; switching the mode mid-loop takes effect without stopping', async ({
+test('start only counts a loop in once; switching the mode mid-loop takes effect without stopping @one-size', async ({
   user,
   page,
 }) => {
@@ -445,7 +448,7 @@ test('start only counts a loop in once; switching the mode mid-loop takes effect
   await expect(playButton(page)).toHaveText('Play');
 });
 
-test('count-in defaults come from Settings; a change in the controls bar is for the open song only', async ({
+test('count-in defaults come from Settings; a change in the controls bar is for the open song only @one-size', async ({
   user,
   page,
 }) => {

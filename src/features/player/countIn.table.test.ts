@@ -45,7 +45,7 @@ interface Case extends CountInRequest {
   name: string;
 }
 
-const CASES: Case[] = METERS.flatMap((meter) =>
+const casesIn = (meter: Meter): Case[] =>
   TEMPOS.flatMap((tempo) =>
     RATIOS.flatMap((speedRatio) =>
       BAR_COUNTS.flatMap((bars) =>
@@ -59,8 +59,7 @@ const CASES: Case[] = METERS.flatMap((meter) =>
         })),
       ),
     ),
-  ),
-);
+  );
 
 /** One bar of 4/4 at 120 BPM and 100%, from time zero; tests change one field at a time. */
 const BASE: CountInRequest = {
@@ -85,8 +84,8 @@ describe('the speed bounds the table uses', () => {
   });
 });
 
-describe(`countInSchedule over ${CASES.length} combinations`, () => {
-  it.each(CASES)('$name', (request) => {
+describe('countInSchedule over every combination', () => {
+  const check = (request: CountInRequest) => {
     const schedule = countInSchedule(request);
     if (!schedule) throw new Error('No schedule');
     const beat = expectedBeatSeconds(request);
@@ -119,6 +118,18 @@ describe(`countInSchedule over ${CASES.length} combinations`, () => {
       request.bars * request.meter.beats * beat,
       6,
     );
+  };
+
+  it.each(METERS)('a meter of $beats/$beatValue, at every tempo, speed and bar count', (meter) => {
+    const cases = casesIn(meter);
+    expect(cases).toHaveLength(100);
+    for (const { name, ...request } of cases) {
+      try {
+        check(request);
+      } catch (error) {
+        throw new Error(name, { cause: error });
+      }
+    }
   });
 });
 

@@ -1360,46 +1360,25 @@ describe('free practice (Unit 23)', () => {
       expect(hiddenPairs.at(-1)!.faster).toBeGreaterThan(230);
     });
 
-    it.each(hiddenPairs)(
-      '60 s at $slower then 10 s at $faster logs $slower',
-      ({ slower, faster }) => {
-        const t = tracking();
-        t.at(0, {
-          target: FREE,
-          phase: 'sounding',
-          click: click(slower),
-          speedRatio: ratioOf(slower),
-        });
-        t.at(60, { click: click(faster), speedRatio: ratioOf(faster) });
-        expect(t.at(70, { phase: 'stopped' })).toMatchObject({ durationSeconds: 70, bpm: slower });
-      },
-    );
-
-    it.each(hiddenPairs)(
-      '60 s at $faster then 10 s at $slower logs $faster',
-      ({ slower, faster }) => {
-        const t = tracking();
-        t.at(0, {
-          target: FREE,
-          phase: 'sounding',
-          click: click(faster),
-          speedRatio: ratioOf(faster),
-        });
-        t.at(60, { click: click(slower), speedRatio: ratioOf(slower) });
-        expect(t.at(70, { phase: 'stopped' })).toMatchObject({ durationSeconds: 70, bpm: faster });
-      },
-    );
-
-    it.each(hiddenPairs)('$slower and $faster tied: the later, $faster', ({ slower, faster }) => {
+    /** The BPM logged for a go at one tempo and then another. */
+    const logged = (first: number, seconds: number, second: number, end: number) => {
       const t = tracking();
-      t.at(0, {
-        target: FREE,
-        phase: 'sounding',
-        click: click(slower),
-        speedRatio: ratioOf(slower),
-      });
-      t.at(20, { click: click(faster), speedRatio: ratioOf(faster) });
-      expect(t.at(40, { phase: 'stopped' })).toMatchObject({ bpm: faster });
+      t.at(0, { target: FREE, phase: 'sounding', click: click(first), speedRatio: ratioOf(first) });
+      t.at(seconds, { click: click(second), speedRatio: ratioOf(second) });
+      return t.at(end, { phase: 'stopped' });
+    };
+
+    it('the one played longer is logged, whichever came first', () => {
+      for (const { slower, faster } of hiddenPairs) {
+        expect(logged(slower, 60, faster, 70)).toMatchObject({ durationSeconds: 70, bpm: slower });
+        expect(logged(faster, 60, slower, 70)).toMatchObject({ durationSeconds: 70, bpm: faster });
+      }
+    });
+
+    it('a tie goes to the later', () => {
+      for (const { slower, faster } of hiddenPairs) {
+        expect(logged(slower, 20, faster, 40)).toMatchObject({ bpm: faster });
+      }
     });
   });
 

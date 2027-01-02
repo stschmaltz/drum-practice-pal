@@ -91,7 +91,7 @@ test('from the nav, Play sounds a click at 120 in 4/4 and the page is one screen
   expect(await shownBeat(page)).toBeNull();
 });
 
-test('the BPM and the meter change live, and the session is logged at the ones most played', async ({
+test('the BPM and the meter change live, and the session is logged at the ones most played @one-size', async ({
   page,
   user,
 }) => {
@@ -142,7 +142,7 @@ test('the BPM and the meter change live, and the session is logged at the ones m
   await expect(todayLine(page)).toHaveText(await counted());
 });
 
-test('a short go logs nothing, and tapping sets the tempo', async ({ page, user }) => {
+test('a short go logs nothing, and tapping sets the tempo @one-size', async ({ page, user }) => {
   await openFreePractice(page, user);
 
   // Four taps half a second apart: 120 a minute, whatever it was set to.
@@ -165,7 +165,7 @@ test('a short go logs nothing, and tapping sets the tempo', async ({ page, user 
   await expect(todayLine(page)).toHaveText('');
 });
 
-test('time counts with the page hidden while the click sounds, and the session then goes with keepalive', async ({
+test('time counts with the page hidden while the click sounds, and the session then goes with keepalive @one-size', async ({
   page,
   user,
 }) => {
@@ -192,7 +192,7 @@ test('time counts with the page hidden while the click sounds, and the session t
   expect(await sentSessions(page)).toEqual([{ id: session!.id, keepalive: true }]);
 });
 
-test('left running with nothing pressed, it pauses itself, says so, and the session ends there', async ({
+test('left running with nothing pressed, it pauses itself, says so, and the session ends there @one-size', async ({
   page,
   user,
 }) => {
@@ -232,7 +232,7 @@ test('the page fits a phone on its side without scrolling', async ({ page, user 
 });
 
 // From 23 Test. The specs above shorten the 30 seconds a session needs; this one doesn't.
-test('a real minute at the real 30-second minimum: 20 seconds logs nothing until it is added to, then it is one row', async ({
+test('a real minute at the real 30-second minimum: 20 seconds logs nothing until it is added to, then it is one row @one-size', async ({
   page,
   user,
 }) => {
@@ -274,7 +274,7 @@ test('a real minute at the real 30-second minimum: 20 seconds logs nothing until
   expect(await songSessionsOf(user)).toEqual([]);
 });
 
-test('typed to its ends the click really goes there: four beats a second at 240, one every two seconds at 30', async ({
+test('typed to its ends the click really goes there: four beats a second at 240, one every two seconds at 30 @one-size', async ({
   page,
   user,
 }) => {
@@ -310,7 +310,7 @@ test('typed to its ends the click really goes there: four beats a second at 240,
   await stopClick(page);
 });
 
-test('a metronome sound changed mid-click reaches the synth and carries on: no stop is seen, the beats keep coming, the session is one', async ({
+test('a metronome sound changed mid-click reaches the synth and carries on: no stop is seen, the beats keep coming, the session is one @one-size', async ({
   page,
   user,
 }) => {
@@ -364,7 +364,7 @@ test('a metronome sound changed mid-click reaches the synth and carries on: no s
   expect(await sentSessions(page)).toEqual([{ id: session!.id, keepalive: false }]);
 });
 
-test('with the volume at 0 the click runs unheard and nothing is recorded; raised, the time counts from there', async ({
+test('with the volume at 0 the click runs unheard and nothing is recorded; raised, the time counts from there @one-size', async ({
   page,
   user,
 }) => {
@@ -396,7 +396,7 @@ test('with the volume at 0 the click runs unheard and nothing is recorded; raise
 // 23 QA issue 1. A closed lid: the clock is half an hour on and nothing ran in between
 // (`page.clock.setSystemTime` moves the clock and runs no timer). The player still says it
 // plays, and before the fix every one of those minutes was logged.
-test('a machine asleep with the click on is not practice: five seconds of click and half an hour asleep is a session of seconds', async ({
+test('a machine asleep with the click on is not practice: five seconds of click and half an hour asleep is a session of seconds @one-size', async ({
   page,
   user,
 }) => {
@@ -430,7 +430,7 @@ test('a machine asleep with the click on is not practice: five seconds of click 
   );
 });
 
-test('awake again with the click still going, the session carries on: one row with both stretches and none of the sleep', async ({
+test('awake again with the click still going, the session carries on: one row with both stretches and none of the sleep @one-size', async ({
   page,
   user,
 }) => {
@@ -468,7 +468,7 @@ test('awake again with the click still going, the session carries on: one row wi
 // hidden page's timers (to once a second, then once a minute), and the proof that the
 // click sounds must not hang on one. Playwright can't hide a page, so the page's own
 // timers are held back here for longer than the tracker's tolerance for a silence.
-test('with every timer of the page held back for eight seconds the click still proves it sounds, and all of it counts', async ({
+test('with every timer of the page held back for eight seconds the click still proves it sounds, and all of it counts @one-size', async ({
   page,
   user,
 }) => {
@@ -566,7 +566,7 @@ test('with every timer of the page held back for eight seconds the click still p
 // position for each of them all the same (the place it moved to for the new tempo, the
 // start it went back to at a stop), and before this round each one stood as proof: a press
 // every few seconds kept the clock counting with nothing sounding.
-test('with the sound taken away while the player says it plays, presses add no time: stepping the tempo, changing the meter, Play and Pause', async ({
+test('with the sound taken away while the player says it plays, presses add no time: stepping the tempo, changing the meter, Play and Pause @one-size', async ({
   page,
   user,
 }) => {
@@ -641,7 +641,7 @@ test('with the sound taken away while the player says it plays, presses add no t
 // back for a moment while the click really sounds (the main thread busy for three seconds,
 // two changes of the metronome's sound and their rebuilds, a step of the tempo, a change
 // of meter) is inside the tolerance, and the row has all of it.
-test('real practice is not lost: the main thread held for three seconds, two sound changes, a tempo step and a meter change mid-click, and the row has every second', async ({
+test('real practice is not lost: the main thread held for three seconds, two sound changes, a tempo step and a meter change mid-click, and the row has every second @one-size', async ({
   page,
   user,
 }) => {
@@ -718,7 +718,7 @@ test('real practice is not lost: the main thread held for three seconds, two sou
 // that could stretch one, also with the page's main thread six times slower (a slow
 // phone), and holds each to under half the tolerance. If an alphaTab upgrade changed how
 // often it reports, or a rebuild grew slow, this fails before real practice is dropped.
-test('the click’s reports of sound leave the tolerance room: under a second around a start, a tempo step, a meter change and a sound change, and under half of it on a main thread six times slower', async ({
+test('the click’s reports of sound leave the tolerance room: under a second around a start, a tempo step, a meter change and a sound change, and under half of it on a main thread six times slower @one-size', async ({
   page,
   user,
 }) => {

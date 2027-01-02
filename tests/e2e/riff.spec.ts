@@ -63,7 +63,7 @@ test('arrow keys keep choosing feels until focus moves to the step heading', asy
   await expect(step.getByRole('heading')).toBeFocused();
 });
 
-test('a cold start opens the chosen feel paused once the backing is available', async ({
+test('a cold start opens the chosen feel paused once the backing is available @one-size', async ({
   page,
   user,
 }) => {
@@ -92,7 +92,10 @@ test('a cold start opens the chosen feel paused once the backing is available', 
   await expect(muteDrumsButton(page)).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('compare the click alone, full silence and the band alone', async ({ page, user }) => {
+test('compare the click alone, full silence and the band alone @one-size', async ({
+  page,
+  user,
+}) => {
   await openFreePractice(page, user);
   await startRiff(page);
   const band = controls(page).getByRole('slider', { name: 'Song volume' });
@@ -113,7 +116,7 @@ test('compare the click alone, full silence and the band alone', async ({ page, 
 
 test.describe('cached exercise', () => {
   test.use({ serviceWorkers: 'allow' });
-  test('starter and ordinary saved copy work offline after reload', async ({
+  test('starter and ordinary saved copy work offline after reload @one-size', async ({
     page,
     context,
     user,
