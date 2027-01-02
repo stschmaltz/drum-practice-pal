@@ -55,6 +55,13 @@ export function rememberPosition(owner: string, plan: RoutineIdentity, stepId: s
   }
 }
 
+/** A save from a run leaves the place in it where it was, in the routine as it now is. */
+export function movePositionOn(owner: string, before: RoutineIdentity, saved: RoutineIdentity) {
+  const position = positionFor(owner);
+  if (position?.routineId !== saved.id || position.revision !== before.revision) return;
+  rememberPosition(owner, saved, position.stepId);
+}
+
 export function clearPosition(owner?: string, routineId?: string) {
   if (owner && positionFor(owner)?.routineId !== routineId) return;
   try {

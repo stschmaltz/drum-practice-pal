@@ -48,6 +48,22 @@ it('keeps the plan label, live practice and next duration distinct when time run
   expect(move).toHaveBeenCalledExactlyOnceWith(1);
 });
 
+it('says Untimed as soon as its minutes go, and counts on from the same start when they return', () => {
+  const clock = (minutes: number | null) => (
+    <StepTime
+      run={{ step: { ...doubles, minutes }, startMs: 30_000 }}
+      running
+      eligibleMs={() => 90_000}
+    />
+  );
+  const view = render(clock(5));
+  expect(screen.getByRole('timer')).toHaveTextContent('4:00');
+  view.rerender(clock(null));
+  expect(screen.getByRole('timer')).toHaveTextContent('Untimed');
+  view.rerender(clock(10));
+  expect(screen.getByRole('timer')).toHaveTextContent('9:00');
+});
+
 it.each([true, false])(
   'the next occurrence opens its entire instruction from the top (compact %s)',
   (compact) => {

@@ -18,35 +18,18 @@ import { deleteRoutine, fetchRoutines, isConflict, isTargetGone, saveRoutine } f
 
 type Edit = { kind: 'delete'; plan: RoutineIdentity } | { kind: 'save'; plan: RoutineWrite };
 
-export function useSavedRoutines(enabled: boolean) {
+/** The one write of a routine, for the library and for a change made while playing. */
+export function useRoutineWrite() {
   const { id } = useSignedInUser();
   const client = useQueryClient();
   const queryKey = routineKeys.list(id);
   const mutationKey = routineKeys.writes(id);
-  const busy = useIsMutating({ mutationKey }) > 0;
-  // A route change detaches the form's callbacks. Keep each failed outcome
-  // available to the owner until dismissal or a new attempt on that routine.
-  const failures = useMutationState({
-    filters: { mutationKey, status: 'error' },
-    select: ({ state }) => {
-      const { kind, plan } = state.variables as Edit;
-      const { error } = state;
-      return {
-        kind,
-        id: plan.id,
-        name: plan.name,
-        conflict: isConflict(error),
-        targetGone: isTargetGone(error),
-      };
-    },
-  });
   function dismissFailure(planId: string) {
     const cache = client.getMutationCache();
     for (const failed of cache.findAll({ mutationKey, status: 'error' })) {
       if ((failed.state.variables as Edit).plan.id === planId) cache.remove(failed);
     }
   }
-  const query = useQuery({ queryKey, queryFn: () => fetchRoutines(id), enabled, staleTime: 0 });
   const write = useMutation({
     mutationKey,
     networkMode: 'always',
@@ -72,5 +55,31 @@ export function useSavedRoutines(enabled: boolean) {
       if (client.isMutating({ mutationKey }) === 1) void client.invalidateQueries({ queryKey });
     },
   });
+  return { write, dismissFailure };
+}
+
+export function useSavedRoutines(enabled: boolean) {
+  const { id } = useSignedInUser();
+  const queryKey = routineKeys.list(id);
+  const mutationKey = routineKeys.writes(id);
+  const { write, dismissFailure } = useRoutineWrite();
+  const busy = useIsMutating({ mutationKey }) > 0;
+  // A route change detaches the form's callbacks. Keep each failed outcome
+  // available to the owner until dismissal or a new attempt on that routine.
+  const failures = useMutationState({
+    filters: { mutationKey, status: 'error' },
+    select: ({ state }) => {
+      const { kind, plan } = state.variables as Edit;
+      const { error } = state;
+      return {
+        kind,
+        id: plan.id,
+        name: plan.name,
+        conflict: isConflict(error),
+        targetGone: isTargetGone(error),
+      };
+    },
+  });
+  const query = useQuery({ queryKey, queryFn: () => fetchRoutines(id), enabled, staleTime: 0 });
   return { query, write, failures, dismissFailure, busy: busy || write.isPending };
 }

@@ -1,9 +1,15 @@
 import { useCallback, useState, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { StepCue, StepHeading, StepNavigation, StepTime, stepCardClass } from './StepPanel';
-import { SongStepPicker } from './SongStepPicker';
+import { StepEditor } from './StepEditor';
+import { changeMark } from './stepChangeCopy';
+import { StepSaveNotice } from './StepSaveNotice';
 import { SongClockContext, SongStripContext, type SongClock } from './songClock';
-import type { RoutineStep } from './routine';
-import { selectedStep, useRoutineVisit } from './visit';
+import { canKeep, keptSteps } from './stepChanges';
+import { applyEdit, type StepEdit } from './stepEdit';
+import { useEditorFocus } from './useEditorFocus';
+import { useStepChanges } from './useStepChanges';
+import { useStepPanel } from './useStepPanel';
+import { selectedStep, stepsOfVisit, useRoutineVisit } from './visit';
 
 // Snapshot the tracker at detachment. A failed player no longer ticks, but
 // its time still belongs to this step, including when Retry remounts it.
@@ -51,7 +57,8 @@ function useFocusKeptInStep(compact: boolean) {
   useLayoutEffect(() => {
     if (last.current === compact) return;
     last.current = compact;
-    if (focused.current === null) return;
+    // The step's editor moves it out of the bar and has taken focus already.
+    if (focused.current === null || panel.current?.contains(document.activeElement)) return;
     const same = Array.from(panel.current?.querySelectorAll('button') ?? []).find(
       (button) => button.textContent === focused.current,
     );
@@ -64,33 +71,56 @@ function useFocusKeptInStep(compact: boolean) {
 export function SongRoutine({ children }: { children: ReactNode }) {
   const navigation = useRoutineVisit();
   const visit = navigation?.visit;
-  const step = selectedStep(visit);
+  const { store, snapshot } = useStepChanges();
+  const step = selectedStep(visit, snapshot);
   const { clock, attach, startMs, setStartMs, frozen } = useStepClock(visit?.retryMs ?? 0);
-  const [replacing, setReplacing] = useState(false);
+  const { panel: editor, open: openEditor, close: closeEditor } = useStepPanel(visit?.entry);
   // While the tab scrolls into view, move this same step into the player's sticky bar.
-  const compact = !!clock?.running && clock.inJamBar && !replacing;
+  const compact = !!clock?.running && clock.inJamBar && !editor;
   const { panel: section, heading } = useFocusKeptInStep(compact);
+  const changeButton = useRef<HTMLButtonElement>(null);
+  useEditorFocus(!!editor, changeButton);
+  // The editor has no room in the sticky bar, so it opens at the page's top with the tab
+  // playing on. Closed, the step rejoins the bar and the player brings its score back.
+  const editing = !!editor;
   useLayoutEffect(() => {
-    if (!step || replacing) return;
+    if (editing) section.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+  }, [editing, section]);
+  // Every step opened is mounted afresh. New words on this one leave focus and the page be.
+  const opened = !!step;
+  useLayoutEffect(() => {
+    if (!opened) return;
     heading.current?.focus();
     heading.current?.scrollIntoView?.({ block: 'start' });
-  }, [step, replacing, heading]);
-  if (!navigation || !visit || visit.index === null || !step?.song) return children;
-  const { index, steps } = visit;
+  }, [opened, heading]);
+  if (!navigation || !visit || !step?.song) return children;
+  const { index } = visit;
+  const steps = stepsOfVisit(visit, snapshot);
 
-  function move(to: number | null, replacement?: RoutineStep) {
-    if (!navigation || !visit) return;
+  function open(to: number, retryMs?: number) {
     clock?.stop();
-    const retryMs = replacement === step ? frozen() - startMs : undefined;
-    navigation.move({ ...visit, index: to, replacement, retryMs });
+    navigation?.open(to, retryMs);
+  }
+  function end() {
+    if (!visit) return;
+    clock?.stop();
+    // An unsaved draft takes what was changed in it home.
+    const draft = visit.saved ? visit.draftSteps : keptSteps(visit.steps, store.getSnapshot());
+    navigation?.finish(draft ?? []);
+  }
+
+  /** At once. Another song opens as any step does, and words alone leave the player alone. */
+  function change(edit: StepEdit, keep: boolean) {
+    const current = visit && selectedStep(visit, store.getSnapshot());
+    closeEditor();
+    if (!current) return;
+    store.change(applyEdit(current, edit), { keep });
+    if (edit.swap) open(index);
   }
 
   const source = clock?.label ?? step.label;
-  const original = steps[index];
   // A saved cue can name a task independently of its chart. Drafts follow live renames.
-  const replacement = visit.replacement && visit.replacement !== original;
-  const title =
-    (visit.saved || visit.draftEdit || replacement) && original ? original.label : source;
+  const title = visit.saved || visit.draftEdit || step.ownLabel ? step.label : source;
   const compactTitle = title === source ? title : title + ' · ' + source;
   const timer = (
     <StepTime
@@ -134,12 +164,25 @@ export function SongRoutine({ children }: { children: ReactNode }) {
             steps={steps}
             title={title}
             target={title === source ? undefined : source}
+            mark={changeMark(snapshot, step.id)}
           >
             {timer}
           </StepHeading>
-          <StepCue step={step} />
+          {editor ? (
+            <StepEditor
+              step={step}
+              swapping={editor.swapping}
+              draft={!visit.saved}
+              keepable={canKeep(snapshot)}
+              onApply={change}
+              onCancel={closeEditor}
+            />
+          ) : (
+            <StepCue step={step} />
+          )}
         </>
       )}
+      <StepSaveNotice stepId={step.id} compact={compact} />
       {clock && !clock.onTarget && (
         <p>Step timer paused. Return to the planned part to continue.</p>
       )}
@@ -147,31 +190,20 @@ export function SongRoutine({ children }: { children: ReactNode }) {
         <StepNavigation
           index={index}
           steps={steps}
-          move={move}
-          end={() => move(null)}
+          move={open}
+          end={end}
           ready={!!clock}
           preview={!compact}
-          retry={!clock ? () => move(index, step) : undefined}
+          retry={!clock ? () => open(index, frozen() - startMs) : undefined}
           repeat={clock && step.minutes !== null ? () => setStartMs(clock.eligibleMs()) : undefined}
-          replace={
-            !replacing
-              ? () => {
-                  clock?.stop();
-                  setReplacing(true);
-                }
-              : undefined
-          }
+          change={{
+            label: clock ? 'Change' : 'Replace',
+            open: () => openEditor(!clock),
+            opened: !!editor,
+            button: changeButton,
+          }}
         />
       </div>
-      {replacing && (
-        <>
-          <p className="text-ink-soft">This replacement is for this pass only.</p>
-          <SongStepPicker
-            onCancel={() => setReplacing(false)}
-            onPick={(song, label) => move(index, { ...step, song, label })}
-          />
-        </>
-      )}
     </section>
   );
   return (

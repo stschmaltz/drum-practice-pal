@@ -438,6 +438,7 @@ test('remote deletion leaves a recoverable slot, never a playable fallback @one-
     .getByRole('region', { name: 'Choose a source' })
     .getByRole('button', { name: /^Bridge / })
     .click();
+  await press(page, 'Just this time');
   await pausedAt(page, 'Try again');
   await expect(page.getByRole('heading', { name: 'Bridge', exact: true })).toBeVisible();
   await press(page, 'End');
@@ -643,6 +644,7 @@ test('temporary replacements keep the authored instructions and planned minutes'
   await press(page, 'Replace');
   await panel.getByRole('button', { name: /^Multi Track/ }).click();
   await press(page, 'Whole tab');
+  await press(page, 'Just this time');
   await expect(heading).toContainText('Find a chorus');
   await expect(heading).toContainText('Multi Track');
   const songInstruction = panel.getByText(songCue, { exact: true });

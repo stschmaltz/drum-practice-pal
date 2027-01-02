@@ -22,6 +22,8 @@ import { Icon } from '@/components/icons';
 import { SavedRoutineList } from './SavedRoutineList';
 import { PlanTransfer } from './PlanTransfer';
 import { RoutineDraft } from './RoutineDraft';
+import { UnsavedChanges } from './UnsavedChanges';
+import { useStepChanges } from './useStepChanges';
 import {
   resumeIndex,
   validatePlan,
@@ -29,6 +31,7 @@ import {
   MAX_ROUTINE_NAME,
   type SavedRoutine,
 } from './savedRoutine';
+import { BackToRun } from './BackToRoutine';
 import { RIFF_SUMMARY, RIFF_TITLE } from './riff';
 import { isConflict } from './routinesApi';
 import { clearPosition } from './routinePosition';
@@ -55,6 +58,7 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
     forgetPosition,
   } = routine;
   const online = useOnline();
+  const { live } = routine;
   const saved = query.data?.find((plan) => plan.id === position?.routineId);
   const checking = online && query.isFetching;
   useLayoutEffect(() => {
@@ -63,6 +67,8 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
       forgetPosition();
     }
   }, [online, id, position, query.data, query.isError, checking, saved, forgetPosition]);
+  // A saved routine keeps its Resume card. A draft has only this to go back by.
+  if (live && !live.saved) return <BackToRun run={live} onOpen={routine.reopen} />;
   if (!position || routine.waitingForPlans) return null;
   if (routine.editing && query.isLoadingError) return null;
   const refused = online && query.isError && !routine.usingCachedPlans && (
@@ -97,7 +103,7 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
         type="button"
         className={primaryButtonClass}
         disabled={disabled || !canStartSaved(saved, index)}
-        onClick={() => startSaved(saved, index)}
+        onClick={() => routine.resume(saved, index)}
       >
         Resume
       </button>
@@ -199,16 +205,17 @@ export function RoutineLibrary({
     setError('');
     const plan = writeFor({ ...editor, steps }, previousWrite.current);
     previousWrite.current = plan;
-    write.mutate(
-      { kind: 'save', plan },
-      {
-        onSuccess: () => {
-          load(null);
-          focusPlan(plan.id);
-        },
-        onError: (e) => {
-          if (isConflict(e)) setConflict(true);
-        },
+    // The promise, not mutate's callbacks: those go with the page, and a routine left in the
+    // middle is offered from every other one.
+    write.mutateAsync({ kind: 'save', plan }).then(
+      () => {
+        // Gone back into meanwhile, the draft is being played: it is put away at the end.
+        if (routine.forgetRun(plan.id)) return;
+        load(null);
+        if (active.current) focusPlan(plan.id);
+      },
+      (e: unknown) => {
+        if (isConflict(e)) setConflict(true);
       },
     );
   }
@@ -226,19 +233,19 @@ export function RoutineLibrary({
   function remove(plan: SavedRoutine) {
     if (locked || !writable || !isOnline() || hasDraft) return;
     setError('');
-    write.mutate(
-      { kind: 'delete', plan },
-      {
-        onSuccess: () => {
-          if (routine.position?.routineId === plan.id) {
-            clearPosition(id, plan.id);
-            routine.forgetPosition();
-          }
-          focusPlan();
-          confirmDelete(null);
-        },
-        onError: () => confirmDelete(null),
+    write.mutateAsync({ kind: 'delete', plan }).then(
+      () => {
+        routine.forgetRun(plan.id);
+        // With the routine gone there is nothing for a change to it to be saved in.
+        store.discard(plan.id);
+        if (routine.position?.routineId === plan.id) {
+          clearPosition(id, plan.id);
+          routine.forgetPosition();
+        }
+        if (active.current) focusPlan();
+        confirmDelete(null);
       },
+      () => confirmDelete(null),
     );
   }
   function discard() {
@@ -364,7 +371,11 @@ export function RoutineLibrary({
       {error && <ErrorAlert>{error}</ErrorAlert>}
     </>
   );
+  const { store, snapshot: changes } = useStepChanges();
   const notices = failures.map((failure) => {
+    // A change made while playing says its own failure, with a way to save it again.
+    if (failure.kind === 'save' && changes.unsaved.some(({ planId }) => planId === failure.id))
+      return null;
     if (conflict && editor?.id === failure.id && failure.kind === 'save') return null;
     return (
       <div key={failure.id} className="flex flex-wrap items-center gap-1 wrap-anywhere">
@@ -436,6 +447,12 @@ export function RoutineLibrary({
       }
     >
       <fieldset ref={fieldset} disabled={locked} className="min-w-0 space-y-5">
+        <UnsavedChanges
+          onDiscard={(planId) => {
+            dismissFailure(planId);
+            focusPlan(planId);
+          }}
+        />
         {notices}
         {routine.usingCachedPlans && <CachedPlansNotice />}
         <ResumeRoutine routine={routine} disabled={!!deleting || locked} />
@@ -451,7 +468,7 @@ export function RoutineLibrary({
               steps={steps}
               current={current}
               onChange={routine.setSteps}
-              onStart={() => routine.enter(0)}
+              onStart={routine.startDraft}
               startDisabled={saving || locked}
               saveControls={saveControls}
             />

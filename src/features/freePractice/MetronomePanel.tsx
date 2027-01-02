@@ -27,6 +27,7 @@ import {
   backingSetting,
   clickSetting,
   grooveFor,
+  lastClickMeter,
   limitTempo,
   practiceIsSilent,
   resumeSetting,
@@ -70,7 +71,8 @@ export function MetronomePanel({
   const queued = useQueuedPractices();
   // An unnamed step without a suggestion takes the current click on its first render.
   // Its last session may still be travelling to the outbox when the song ends.
-  const carried = useRoutineVisit()?.visit?.pending;
+  const navigation = useRoutineVisit();
+  const carried = (navigation?.live ?? navigation?.left)?.pending;
   const rows = practiceRows(sessions.data, carried ? queued.concat(carried) : queued);
   const list = recentPractices(practices.data ?? [], rows);
   const [selection, setSelection] = useState<{ id: string | null; naming: boolean } | null>(null);
@@ -119,6 +121,7 @@ export function MetronomePanel({
       setChosen(next);
       clearIdlePause();
     },
+    nameCurrent: (id) => setSelection({ id, naming: true }),
   });
   const { run, editing } = routine;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -251,6 +254,10 @@ export function MetronomePanel({
                 ready={ready}
                 bpm={bpm}
                 name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
+                exercises={{
+                  practices: list,
+                  lastMeter: (id) => lastClickMeter(rows.filter((row) => row.practice_id === id)),
+                }}
                 running={running}
               />
             )}

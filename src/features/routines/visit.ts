@@ -1,28 +1,40 @@
 import { createContext, useContext, useState } from 'react';
-import type { FreeSession } from '@/features/practice/freeSessions';
 import { useGaveUpWaiting } from '@/features/song/useGaveUpWaiting';
-import type { RoutineIdentity, RoutineWrite } from './savedRoutine';
+import { latestPlan, playedSteps, type ChangesSnapshot } from './stepChanges';
+import type { SavedRoutine } from './savedRoutine';
 import type { RoutineStep } from './routine';
+import type { RoutineVisit, RunMemory, Trail } from './trail';
+import { useStepChanges } from './useStepChanges';
 
-export interface RoutineVisit {
-  steps: readonly RoutineStep[];
-  saved?: RoutineIdentity;
-  /** A saved run crossing players leaves the separate in-memory draft untouched. */
-  draftSteps?: readonly RoutineStep[];
-  /** Trying a draft across players keeps its retry identity without recording a saved run. */
-  draftEdit?: { editor: RoutineIdentity; previousWrite: RoutineWrite | null };
-  /** End returns the draft to the metronome without selecting a step. */
-  index: number | null;
-  replacement?: RoutineStep;
-  /** Only Retry carries time into the replacement player for this occurrence. */
-  retryMs?: number;
-  /** A free session can still be entering the outbox when the song opens. */
-  pending: readonly FreeSession[];
-}
-
-interface Navigation {
+export interface Navigation {
+  /** The step this page is open on. */
   visit: RoutineVisit | null;
-  move: (next: RoutineVisit) => void;
+  /** The run in memory, whichever page is on show. */
+  live: RunMemory | null;
+  /** What a run that has just ended hands the metronome's page. */
+  left: Trail['left'];
+  /** Back on the page the run was started from. */
+  atHome: boolean;
+  /** The browser is on its way to another screen. */
+  moving: boolean;
+  begin: (run: Omit<RunMemory, 'id'>) => RoutineVisit | null;
+  open: (index: number, retryMs?: number) => RoutineVisit | null;
+  /** The step's editor has a history entry, so that Back closes it and not the step. */
+  openPanel: () => void;
+  closePanel: () => void;
+  /** To the routines, with the run kept: the first step's way back. */
+  leave: () => void;
+  /** End. The draft goes home to the metronome's page. */
+  finish: (draft: readonly RoutineStep[]) => void;
+  /** What a page leaves with the run as it goes. */
+  remember: (kept: (run: RunMemory) => Partial<RunMemory>) => void;
+  /** The draft was changed: a run of it that isn't open can't be gone back to. */
+  dropDraft: () => void;
+  /**
+   * The library saved or deleted this routine, and its run can't be gone back to. Answers
+   * whether its draft is being played now, which has to keep it.
+   */
+  forget: (planId: string) => boolean;
 }
 
 export const VisitContext = createContext<Navigation | null>(null);
@@ -50,10 +62,33 @@ export function useRoutineVisit() {
 }
 
 export function usePlannedSong() {
-  return selectedStep(useRoutineVisit()?.visit)?.song;
+  const { snapshot } = useStepChanges();
+  return selectedStep(useRoutineVisit()?.visit, snapshot)?.song;
 }
 
-export function selectedStep(visit: RoutineVisit | null | undefined) {
-  if (!visit || visit.index === null) return null;
-  return visit.replacement ?? visit.steps[visit.index] ?? null;
+/** The plan under a visit, as last saved from this run. A draft has only its steps. */
+export function planOfVisit(visit: Pick<RunMemory, 'steps' | 'saved'>, snapshot: ChangesSnapshot) {
+  const { steps, saved } = visit;
+  if (!saved) return { saved, steps };
+  const plan: SavedRoutine = latestPlan({ ...saved, steps }, snapshot);
+  return { saved: plan, steps: plan.steps };
+}
+
+export function stepsOfVisit(visit: Pick<RunMemory, 'steps' | 'saved'>, snapshot: ChangesSnapshot) {
+  return playedSteps(planOfVisit(visit, snapshot).steps, snapshot);
+}
+
+export function selectedStep(visit: RoutineVisit | null | undefined, snapshot: ChangesSnapshot) {
+  if (!visit) return null;
+  return stepsOfVisit(visit, snapshot)[visit.index] ?? null;
+}
+
+/** What the run is called and where it is, for the way back to it. */
+export function describeRun(run: RunMemory, snapshot: ChangesSnapshot) {
+  const steps = stepsOfVisit(run, snapshot);
+  const name = run.saved?.name ?? run.riff?.name ?? run.draftEdit?.editor.name;
+  return {
+    name: name?.trim() || 'Unsaved routine',
+    step: `${run.index + 1}/${steps.length} ${steps[run.index]?.label ?? ''}`.trim(),
+  };
 }

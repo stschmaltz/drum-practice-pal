@@ -108,6 +108,10 @@ export const fakeSupabase = {
     }),
   },
   from: vi.fn(queryBuilder),
+  /** A database function, answered by `queryResult` as the table `rpc:<name>` with its arguments. */
+  rpc: vi.fn((name: string, args: unknown) =>
+    queryResult({ table: `rpc:${name}`, ops: [{ method: 'rpc', args: [args] }] }),
+  ),
   storage: { from: vi.fn(storageBucket) },
 };
 
@@ -153,6 +157,7 @@ export function resetFakeSupabase(): void {
   queryResult.mockReset();
   storageResult.mockReset().mockResolvedValue({ data: {}, error: null });
   fakeSupabase.from.mockClear();
+  fakeSupabase.rpc.mockClear();
   fakeSupabase.storage.from.mockClear();
   fakeSupabase.auth.onAuthStateChange.mockClear();
   const ok = { data: {}, error: null };

@@ -122,8 +122,13 @@ export function validatePlan(name: string, steps: readonly RoutineStep[]) {
 /** A named practice's label follows its current name, so a rename elsewhere is no edit here. */
 function editedFields(steps: readonly RoutineStep[]) {
   return JSON.stringify(
-    steps.map((step) => (step.practiceId ? { ...step, label: undefined } : step)),
+    steps.map((step) => (step.practiceId && !step.ownLabel ? { ...step, label: undefined } : step)),
   );
+}
+
+/** Whether a save would write the same steps. */
+export function sameSteps(a: readonly RoutineStep[], b: readonly RoutineStep[]) {
+  return JSON.stringify(a.map(stepToRow)) === JSON.stringify(b.map(stepToRow));
 }
 
 /**

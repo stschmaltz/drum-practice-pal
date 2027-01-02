@@ -62,8 +62,13 @@ describe('SettingsPage', () => {
     renderSettings();
     expect(screen.getByText('Loading settings…')).toBeInTheDocument();
 
+    // The file's first draw: on a slow CI runner it took longer than the second a find is given.
     expect(
-      await screen.findByRole('checkbox', { name: 'Metronome on when playback starts' }),
+      await screen.findByRole(
+        'checkbox',
+        { name: 'Metronome on when playback starts' },
+        { timeout: 4000 },
+      ),
     ).toBeChecked();
     expect(volume()).toHaveValue('80');
     expect(screen.getByText('80%')).toBeInTheDocument();

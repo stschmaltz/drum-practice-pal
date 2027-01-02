@@ -1,15 +1,19 @@
-import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { buttonClass, quietButtonClass, inputClass } from '@/components/styles';
 import { isOnline, useOnline } from '@/lib/network';
 import { grooveFor, grooveLabel } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
 import { GROOVES } from '@/features/freePractice/grooves/catalogue';
 import type { RoutineWrite } from './savedRoutine';
-import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
-import { PracticeChoices } from './PracticeChoices';
-import { SongStepPicker } from './SongStepPicker';
+import { StepEditor, type Exercises } from './StepEditor';
+import { changeMark } from './stepChangeCopy';
+import { StepSaveNotice } from './StepSaveNotice';
+import { canKeep } from './stepChanges';
+import { useEditorFocus } from './useEditorFocus';
 import { StepCue, StepHeading, StepNavigation, StepTime, stepCardClass } from './StepPanel';
 import type { RoutineRun, useRoutine } from './useRoutine';
+import { useStepChanges } from './useStepChanges';
+import { useStepPanel } from './useStepPanel';
 
 type Routine = ReturnType<typeof useRoutine>;
 
@@ -22,6 +26,7 @@ interface Props {
   ready: boolean;
   bpm: number;
   name: string | null;
+  exercises: Exercises;
 }
 
 export function RoutineRunner({
@@ -33,11 +38,17 @@ export function RoutineRunner({
   ready,
   bpm,
   name,
+  exercises,
 }: Props) {
   const { index, step, prepared } = run;
   const { riff, steps } = routine;
+  const { snapshot: changes } = useStepChanges();
+  const editor = useStepPanel(run.entry);
+  const editing = editor.panel;
+  const changeButton = useRef<HTMLButtonElement>(null);
+  useEditorFocus(!!editing, changeButton);
   const practiceLabel = name ?? (prepared ? 'Just practising' : null);
-  // Draft labels follow a rename. A replacement applies only to this pass.
+  // Draft labels follow a rename.
   const title = steps[index]?.label ?? step.label;
   const target = [
     !riff && title !== practiceLabel && practiceLabel,
@@ -48,8 +59,8 @@ export function RoutineRunner({
   // Timed steps reset only the timer. The untimed starter restarts the pass paused.
   const repeat = riff ? () => routine.enter(index, step) : routine.repeat;
   const keepFeelFocus = useRef(false);
-  const heading = useStepHeading(step, controls, keepFeelFocus, !!prepared);
-  const recovery = useRecoveryFocus(step, !!prepared);
+  const heading = useStepHeading(run.entry, controls, keepFeelFocus, !!prepared);
+  const recovery = useRecoveryFocus(run.entry, !!prepared);
   const practiceGone = !!step.practiceId && !name;
   const checkingBacking = !!riff && run.waitingForBacking;
   // A later read may have restored the target since entry failed.
@@ -65,7 +76,14 @@ export function RoutineRunner({
   else if (!prepared && !canRetry) problem = 'This backing is unavailable.';
   return (
     <section aria-label="Current step" className={stepCardClass}>
-      <StepHeading heading={heading} index={index} steps={steps} title={title} target={target}>
+      <StepHeading
+        heading={heading}
+        index={index}
+        steps={steps}
+        title={title}
+        target={target}
+        mark={riff ? null : changeMark(changes, step.id)}
+      >
         {riff && <FeelPicker routine={routine} index={index} keepFocus={keepFeelFocus} />}
         {!riff && !prepared && (
           <span className="shrink-0 text-lg font-semibold text-ink-soft tabular-nums">
@@ -82,12 +100,28 @@ export function RoutineRunner({
         )}
       </StepHeading>
       {prepared && (
-        <p className="text-ink-soft">
+        <p className={`text-ink-soft ${editing ? 'short:hidden' : ''}`}>
           {meterLabel(prepared.setting.meter)} ·{' '}
           {prepared.setting.bpm === bpm ? prepared.source : 'Adjusted'} · {bpm} BPM
         </p>
       )}
-      <StepCue step={step} />
+      {editing ? (
+        <StepEditor
+          key={run.entry}
+          step={steps[index] ?? step}
+          exercises={playsSong(step) ? undefined : exercises}
+          swapping={editing.swapping}
+          draft={!changes.plan}
+          keepable={canKeep(changes)}
+          onCancel={editor.close}
+          onApply={(edit, keep) => {
+            editor.close();
+            routine.change(edit, keep);
+          }}
+        />
+      ) : (
+        <StepCue step={step} />
+      )}
       <div
         ref={recovery}
         className={
@@ -100,7 +134,7 @@ export function RoutineRunner({
         <p role="status" className={problem ? undefined : 'sr-only'} data-testid="step-recovery">
           {problem}
         </p>
-        {!prepared && !run.waitingForHistory && (
+        {!prepared && !run.waitingForHistory && !(editing && step.unavailable) && (
           <StepRecovery
             key={step.id}
             run={run}
@@ -108,9 +142,12 @@ export function RoutineRunner({
             practiceGone={practiceGone}
             canRetry={canRetry}
             ready={ready}
+            replace={() => editor.open(true)}
+            replaceButton={changeButton}
           />
         )}
       </div>
+      {!riff && <StepSaveNotice key={index} stepId={step.id} />}
       <StepNavigation
         index={index}
         steps={steps}
@@ -118,6 +155,17 @@ export function RoutineRunner({
         end={routine.end}
         ready={!!prepared || run.waitingForHistory}
         repeat={prepared && (riff || step.minutes !== null) ? repeat : undefined}
+        change={
+          // Without its exercise or song a step has Replace, which opens the same choices.
+          riff || step.unavailable
+            ? undefined
+            : {
+                label: 'Change',
+                open: () => editor.open(false),
+                opened: !!editing,
+                button: changeButton,
+              }
+        }
         preview={!riff}
       />
       {riff && <SaveRiff plan={riff} routine={routine} />}
@@ -186,7 +234,7 @@ function SaveRiff({ plan, routine }: { plan: RoutineWrite; routine: Routine }) {
 }
 
 function useStepHeading(
-  step: RoutineRun['step'],
+  entry: number,
   controls: Props['controls'],
   keepFeelFocus: RefObject<boolean>,
   prepared: boolean,
@@ -199,7 +247,7 @@ function useStepHeading(
     }
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [step, keepFeelFocus]);
+  }, [entry, keepFeelFocus]);
 
   // A long cue can push Play under the fixed tabs when a banner arrives or the phone
   // rotates. Move only the covered part into view, leaving the cue and clock together.
@@ -221,15 +269,20 @@ function useStepHeading(
       observer.disconnect();
       window.removeEventListener('resize', clearTabs);
     };
-  }, [controls, step, prepared]);
+  }, [controls, entry, prepared]);
   return heading;
 }
 
+/** A song's step is only ever here with its song missing: one that can play has its own screen. */
+function playsSong({ unavailable }: RoutineRun['step']) {
+  return !!unavailable && unavailable !== 'click' && unavailable !== 'groove';
+}
+
 /** What an unmatched step lacks, and the ways on. */
-function missingCopy({ unavailable, grooveKey }: RoutineRun['step']) {
-  return unavailable === 'click' || unavailable === 'groove'
-    ? `No practice linked. Choose one for this pass or use an unnamed ${grooveKey ? 'backing' : 'click'}.`
-    : 'No song linked. Replace it for this pass.';
+function missingCopy(step: RoutineRun['step']) {
+  return playsSong(step)
+    ? 'No song linked. Replace it or skip it.'
+    : `No practice linked. Replace it, or use an unnamed ${step.grooveKey ? 'backing' : 'click'} for this pass.`;
 }
 
 /**
@@ -237,16 +290,16 @@ function missingCopy({ unavailable, grooveKey }: RoutineRun['step']) {
  * whoever is on them. The step is the same one, so its heading takes no focus: hand on
  * only what that change took, to the first way out of it.
  */
-function useRecoveryFocus(step: RoutineRun['step'], prepared: boolean) {
+function useRecoveryFocus(entry: number, prepared: boolean) {
   const recovery = useRef<HTMLDivElement>(null);
-  const before = useRef({ step, prepared });
+  const before = useRef({ entry, prepared });
   useLayoutEffect(() => {
-    const lost = before.current.step === step && before.current.prepared && !prepared;
-    before.current = { step, prepared };
+    const lost = before.current.entry === entry && before.current.prepared && !prepared;
+    before.current = { entry, prepared };
     const focused = document.activeElement;
     if (!lost || (focused && focused !== document.body && !focused.matches(':disabled'))) return;
     recovery.current?.querySelector('button')?.focus();
-  }, [step, prepared]);
+  }, [entry, prepared]);
   return recovery;
 }
 
@@ -256,52 +309,22 @@ function StepRecovery({
   practiceGone,
   canRetry,
   ready,
-}: Pick<Props, 'run' | 'routine' | 'ready'> & { practiceGone: boolean; canRetry: boolean }) {
+  replace,
+  replaceButton,
+}: Pick<Props, 'run' | 'routine' | 'ready'> & {
+  practiceGone: boolean;
+  canRetry: boolean;
+  replace: () => void;
+  replaceButton: RefObject<HTMLButtonElement | null>;
+}) {
   const { step, index } = run;
-  const [replacing, setReplacing] = useState(false);
-  const replace = useRef<HTMLButtonElement>(null);
-  const focusWhenReady = useFocusWhenReady();
-  function cancelReplacing() {
-    setReplacing(false);
-    focusWhenReady(() => replace.current);
-  }
   if (step.unavailable) {
-    const practice = step.unavailable === 'click' || step.unavailable === 'groove';
     return (
       <>
-        {!replacing ? (
-          <button
-            ref={replace}
-            type="button"
-            className={buttonClass}
-            onClick={() => setReplacing(true)}
-          >
-            Replace
-          </button>
-        ) : practice ? (
-          <PracticeChoices
-            cancel={cancelReplacing}
-            choose={({ practiceId }) =>
-              routine.enter(index, { ...step, unavailable: undefined, practiceId })
-            }
-          />
-        ) : (
-          <SongStepPicker
-            onCancel={cancelReplacing}
-            onPick={(song, label) =>
-              routine.enter(index, {
-                ...step,
-                song,
-                label,
-                unavailable: undefined,
-                grooveKey: null,
-                practiceId: null,
-                suggestedBpm: null,
-              })
-            }
-          />
-        )}
-        {practice && (
+        <button ref={replaceButton} type="button" className={buttonClass} onClick={replace}>
+          Replace
+        </button>
+        {!playsSong(step) && (
           <button
             type="button"
             className={buttonClass}

@@ -4,9 +4,10 @@ import { Icon } from '@/components/icons';
 import { focusRing, ghostButtonClass } from '@/components/styles';
 import { SignOutButton } from '@/features/auth/SignOutButton';
 import { OfflineBanner } from '@/features/offline/OfflineBanner';
+import { BackToRoutine } from '@/features/routines/BackToRoutine';
 import { useOutboxReplay } from '@/features/offline/useOutboxReplay';
 import { useSignedInUser } from '@/lib/auth';
-import { fillsWindow, showsScore } from '@/lib/routes';
+import { fillsWindow, offersRoutine, showsScore } from '@/lib/routes';
 import { isNavItemActive, NAV_ITEMS } from './navItems';
 
 // Bottom tabs below 768 px (md), a sidebar from there up: the same split the
@@ -65,6 +66,7 @@ export function AppShell() {
       >
         {/* On a screen with a score its room stays once shown, so the score doesn't move. */}
         <OfflineBanner keepsRoom={fullWidth} />
+        {offersRoutine(pathname) && <BackToRoutine />}
         <Outlet />
       </main>
 

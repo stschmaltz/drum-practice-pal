@@ -1,18 +1,11 @@
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { buttonClass, cardClass, focusRing, quietButtonClass } from '@/components/styles';
 import { grooveLabel } from '@/features/freePractice/backing';
 import { timerLabel, type RoutineStep } from './routine';
 import type { RoutineRun } from './useRoutine';
 
-export const stepCardClass = `${cardClass} min-w-0 space-y-1.5 px-3 py-2 text-sm tall:space-y-3 tall:p-4 short:p-2`;
+export const stepCardClass = `${cardClass} min-w-0 space-y-1.5 px-3 py-2 text-sm tall:space-y-3 tall:py-4 sm:tall:px-4 short:p-2`;
 
 interface Position {
   index: number;
@@ -25,11 +18,14 @@ export function StepHeading({
   steps,
   title,
   target,
+  mark,
   children,
 }: Position & {
   heading: RefObject<HTMLHeadingElement | null>;
   title: string;
   target?: string;
+  /** What became of a change to the step. The notice says it aloud. */
+  mark?: string | null;
   children: ReactNode;
 }) {
   return (
@@ -47,6 +43,11 @@ export function StepHeading({
                   className={`h-1 flex-1 rounded-full ${i === index ? 'bg-brand' : 'bg-line-strong'}`}
                 />
               ))}
+            </span>
+          )}
+          {mark && (
+            <span aria-hidden="true" className="shrink-0 font-medium text-ink-soft">
+              {mark}
             </span>
           )}
         </span>
@@ -116,7 +117,11 @@ function Instruction({ cue, compact }: { cue: string; compact: boolean }) {
   );
 }
 
-const control = `${quietButtonClass} min-w-touch px-1! @[24rem]:px-2!`;
+const control = `${quietButtonClass} min-w-touch px-1! @max-[20.7rem]:text-[0.8125rem] @[24rem]:px-2!`;
+// Previous and Next, as plain to see as each other. The words take up to a fifth more room in
+// another system's font. What gives way first is Next's arrow with a little of the type, then
+// Previous's word: 296 px of row is a phone 354 px wide.
+const step = `${buttonClass} min-w-touch gap-1! px-1.5! text-sm font-semibold! @max-[20.7rem]:text-[0.8125rem] ring-1 ring-line-strong ring-inset @[24rem]:px-3! @[28rem]:text-base`;
 
 export function StepNavigation({
   index,
@@ -124,7 +129,7 @@ export function StepNavigation({
   move,
   end,
   repeat,
-  replace,
+  change,
   retry,
   ready,
   preview = true,
@@ -132,7 +137,14 @@ export function StepNavigation({
   move: (index: number) => void;
   end: () => void;
   repeat?: () => void;
-  replace?: () => void;
+  change?: {
+    /** A step with nothing to play opens on the choices at once. */
+    label: 'Change' | 'Replace';
+    open: () => void;
+    /** Open: the button keeps its room, so that End stays under the finger. */
+    opened: boolean;
+    button: RefObject<HTMLButtonElement | null>;
+  };
   retry?: () => void;
   ready: boolean;
   preview?: boolean;
@@ -152,16 +164,16 @@ export function StepNavigation({
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-1 @max-[18rem]:gap-0">
+      <div className="flex flex-wrap items-center gap-1 @max-[23rem]:gap-0">
         <button
           type="button"
-          className={control}
+          className={step}
           title="Previous"
           disabled={index === 0}
           onClick={() => move(index - 1)}
         >
-          <Icon name="chevronDown" className="rotate-90 @[20rem]:hidden" />
-          <span className="@max-[20rem]:sr-only">Previous</span>
+          <Icon name="chevronDown" className="size-4 rotate-90 text-brand" />
+          <span className="@max-[18.5rem]:sr-only">Previous</span>
         </button>
         {retry && (
           <button type="button" className={control} onClick={retry}>
@@ -170,26 +182,30 @@ export function StepNavigation({
         )}
         {repeat && (
           <button type="button" className={control} title="Repeat" onClick={repeat}>
-            <Icon name="loop" className="@[20rem]:hidden" />
-            <span className="@max-[20rem]:sr-only">Repeat</span>
+            <Icon name="loop" className="@[23rem]:hidden" />
+            <span className="@max-[23rem]:sr-only">Repeat</span>
           </button>
         )}
-        {replace && (
-          <button type="button" className={control} onClick={replace}>
-            Replace
+        {change && (
+          <button
+            ref={change.button}
+            type="button"
+            className={`${control} ${change.opened ? 'invisible' : ''}`}
+            onClick={change.open}
+          >
+            {change.label}
           </button>
         )}
         <button type="button" className={control} onClick={end}>
           End
         </button>
         {next && (
-          <button
-            type="button"
-            className={`${buttonClass} ml-auto min-w-touch gap-1! px-2! font-semibold! ring-1 ring-line-strong ring-inset @[20rem]:px-3! @[24rem]:px-4!`}
-            onClick={() => move(index + 1)}
-          >
+          <button type="button" className={`${step} ml-auto`} onClick={() => move(index + 1)}>
             {ready ? 'Next' : 'Skip'}
-            <Icon name="chevronDown" className="size-4 -rotate-90 text-brand @max-[18rem]:hidden" />
+            <Icon
+              name="chevronDown"
+              className="size-4 -rotate-90 text-brand @max-[20.7rem]:hidden"
+            />
           </button>
         )}
       </div>
@@ -210,10 +226,13 @@ export function StepTime({
   run: Pick<RoutineRun, 'step' | 'startMs'>;
 }) {
   const { minutes } = run.step;
-  const [label, setLabel] = useState(() => timerLabel(minutes, 0));
-  useEffect(() => {
+  const [counted, setCounted] = useState(() => timerLabel(minutes, 0));
+  // Without minutes there is nothing to count. Given some again, the step has still been
+  // going since its start. Before the paint, or the count from back then shows for a moment.
+  const label = minutes === null ? timerLabel(null, 0) : counted;
+  useLayoutEffect(() => {
     if (minutes === null) return;
-    const read = () => setLabel(timerLabel(minutes, eligibleMs() - run.startMs));
+    const read = () => setCounted(timerLabel(minutes, eligibleMs() - run.startMs));
     read();
     if (!running) return;
     const timer = window.setInterval(read, 250);
