@@ -1001,6 +1001,46 @@ Shane (2026-12-31): "I'd like us to create some sort of practice materials secti
 
 None yet.
 
+### 37 A routine worth repeating
+
+Shane (2027-01-01), from the kit: do "the same routine for like a week until you've gotten really solid at it", then the next. Planned in outline; detail it with `/design`.
+
+**Goal:** the routine being worked on is the first thing in Routines, one press from playing again, and says how the work on it is going.
+
+**What is there today.** A saved routine can be played any number of times, and its named click steps open at the tempo they were last played at. But the list treats every routine alike, so a month imported as 16 sessions reads as 16 things to do once. Nothing says which one is being worked on or how often it has been played. A drill can't be a step.
+
+**Scope, in outline**
+
+- The routine played last comes first with **Play again**, and the others follow. Each says "Played on 3 days · last on Tuesday"
+- Its steps show where each tempo started and is now, from sessions already recorded
+- A drill can be a step, so a week's rudiments carry their notation and sticking
+- The drummer decides when it is solid and moves on. No week is counted down, nothing is locked and no day is marked missed
+- The import page and `docs/portable-plan.md` say that one routine can be played for a week, so a coach writes four to repeat, not 16 to do once
+
+**The main question:** a routine played is recorded nowhere but on the device. "Played on 3 days" needs a record that is true on another device and never counts a routine opened and left. Work out first whether the sessions its steps already log are enough.
+
+**Acceptance:** a month of four routines each played four times, and a second player with one homemade pad routine and nothing imported, each find and start the right one within two presses of Routines.
+
+### 38 A backing under a drill
+
+Shane (2027-01-01), of rudiments and doubles to the metronome: "it'd be nice to be able to just like quickly add a backing track as well". Size: Full if the exercise player changes, else Standard.
+
+**Goal:** on a drill, pick a band to play along with, in time with the click, without losing the notation.
+
+**What is there today.** The metronome's page has eight backings that follow its BPM. A drill plays its own written part and the click alone, so a backing means leaving the sticking behind.
+
+**Scope**
+
+- **Backing** on the drill's screen, beside the tempo as on the metronome's page: None by default, then the backings in the drill's meter. The one chosen is offered again on the next drill
+- Band and click follow the drill's BPM and start on its bar one. The click stays on, since it is what shows an uneven stroke
+- The backing's own drums can be taken out, as on the metronome's page
+- Recorded as the drill, as now: no new column
+- YouTube tracks (Unit 35) stay on the metronome's page: a video can't be locked to a BPM
+
+**The main question:** the drill and the backings are two scores and the player holds one. A drill of one or two bars has to repeat under a backing of four to twelve, and keep the even seam `repeatRounds.ts` gives it.
+
+**Acceptance:** every backing in the drill's meter plays with it at the lowest, starting and highest BPM with no gap heard at either's seam, offline too, and a drill with no backing sounds exactly as before.
+
 ## Open human checks
 
 For Shane, on real devices; agents can't hear playback and ran only Chromium. Delete a line once it is done. The Tab page is `/songs/:id/play`, the practice screen `/songs/:id/loops/:loopId`.
