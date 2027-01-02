@@ -999,6 +999,55 @@ Shane (2026-12-31): "I'd like us to create some sort of practice materials secti
 
 None yet.
 
+### 37 A routine worth repeating
+
+Shane (2027-01-01), from the kit: do "the same routine for like a week until you've gotten really solid at it", then the next. And: "make it really easy to sub things out… an easy swap that you can just do. And then it's like sort of saved going forward. So now I've established my own routine."
+
+**Goal:** a routine is the drummer's own. It is played again and again, changed in the middle of playing it, and says how the work on it is going.
+
+**What is there today.** A saved routine can be played any number of times, and its named click steps open at the tempo they were last played at. But a step can be changed only in the routine's editor, away from playing it. A replacement made while playing lasts for that pass. The list treats every routine alike, so a month imported as 16 sessions reads as 16 things to do once. A drill can't be a step.
+
+**37a, change a step while playing it.** Standard, no migration. First.
+
+- **Change** is on the step being played. It opens, in the step's own card, the exercise's name, its instruction and its minutes, filled in. "One bar of singles, one of doubles" becomes "Just doubles" without leaving the kit
+- **Swap for** lists the drummer's own named exercises and the drills, with a search. Choosing one fills the name and instruction, and nothing has to be typed. Another exercise brings its own last tempo; one that isn't named yet gets a name of its own, so its tempo is remembered from then on. Editing the words alone keeps the exercise and its tempo
+- **Save to routine** is the main button: this routine has the change from now on. **Just this time** is beside it. A song, loop or recording step's Replace has the same two
+- New words alone never stop the sound or restart the step's clock. Another exercise opens paused, as any step does
+- The change is in this run at once, whatever the network does. Offline, or when the save is refused, the step says it is changed for this run and not saved, and offers the save again. A routine changed on another device is never overwritten
+- It changes one step of one routine. The same exercise elsewhere is left alone
+
+**37b, play it again.** Full: a migration, and something newly recorded. After 37a and 38.
+
+- The routine played last comes first with **Play again**, and the others follow. Each says "Played on 3 days · last on Tuesday"
+- A day counts once practice from that routine has been logged on it, never for opening a routine and leaving. It is the same on every device, and a day played offline arrives later
+- Its steps show where each tempo started and is now, from sessions already recorded
+- The drummer decides when it is solid and moves on. No week is counted down, nothing is locked and no day is marked missed
+- The import page and `docs/portable-plan.md` say that one routine can be played for a week, so a coach writes four to repeat, not 16 to do once
+
+**37c, a drill as a step.** Full: a migration. With or after 37b. A step can be a drill, with its notation, sticking and last tempo, and a swap for a drill then brings its notation too.
+
+**Acceptance:** a month of four routines each played four times, and a second player with one homemade pad routine and nothing imported, each find and start the right one within two presses of Routines. Each can turn a singles-and-doubles step into doubles alone while playing, and find it so the next day on another device.
+
+### 38 A backing under a drill
+
+Shane (2027-01-01), of rudiments and doubles to the metronome: "it'd be nice to be able to just like quickly add a backing track as well". Size: Full if the exercise player changes, else Standard.
+
+**Goal:** on a drill, pick a band to play along with, in time with the click, without losing the notation.
+
+**What is there today.** The metronome's page has eight backings that follow its BPM. A drill plays its own written part and the click alone, so a backing means leaving the sticking behind.
+
+**Scope**
+
+- **Backing** on the drill's screen, beside the tempo as on the metronome's page: None by default, then the backings in the drill's meter. The one chosen is offered again on the next drill
+- Band and click follow the drill's BPM and start on its bar one. The click stays on, since it is what shows an uneven stroke
+- The backing's own drums can be taken out, as on the metronome's page
+- Recorded as the drill, as now: no new column
+- YouTube tracks (Unit 35) stay on the metronome's page: a video can't be locked to a BPM
+
+**The main question:** the drill and the backings are two scores and the player holds one. A drill of one or two bars has to repeat under a backing of four to twelve, and keep the even seam `repeatRounds.ts` gives it.
+
+**Acceptance:** every backing in the drill's meter plays with it at the lowest, starting and highest BPM with no gap heard at either's seam, offline too, and a drill with no backing sounds exactly as before.
+
 ## Open human checks
 
 For Shane, on real devices; agents can't hear playback and ran only Chromium. Delete a line once it is done. The Tab page is `/songs/:id/play`, the practice screen `/songs/:id/loops/:loopId`.
