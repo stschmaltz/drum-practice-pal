@@ -289,6 +289,13 @@ it('has one main button in the card, whichever routine was left part way', async
   await user.click(screen.getByRole('button', { name: 'Resume' }));
   expect(props.onResume).toHaveBeenLastCalledWith(month[8], 1);
 
+  // Left at the last step there is nothing after, so it is from the top that it goes on.
+  show({ plan: month[8]!, index: 2 });
+  expect(screen.getByText('Step 3 of 3 · Encore')).toBeVisible();
+  expect(main()).toEqual(['Play again']);
+  await user.click(screen.getByRole('button', { name: 'Resume' }));
+  expect(props.onResume).toHaveBeenLastCalledWith(month[8], 2);
+
   show({ plan: month[3]!, index: 2 });
   expect(main()).toEqual(['Play again']);
   const resume = screen.getByRole('button', { name: 'Resume' });

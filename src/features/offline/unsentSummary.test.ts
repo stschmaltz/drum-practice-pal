@@ -61,6 +61,7 @@ describe('countUnsent', () => {
       otherLoopChanges: 0,
       songsPlayed: 0,
       routineDays: 0,
+      unknown: 0,
     });
   });
 
@@ -189,6 +190,18 @@ describe('countUnsent', () => {
   });
 });
 
+describe('a kind of write only a newer build knows', () => {
+  const unknown = { kind: 'fromTheFuture', id: 'x', userId: 'u1', queuedAt: 1 };
+  const entries = [session('a'), unknown as unknown as OutboxEntry];
+
+  it('is said to be waiting, without a name, and breaks nothing', () => {
+    expect(unsentLines(countUnsent(entries), false)).toEqual([
+      '1 practice session',
+      UNSENT_UNKNOWN_LINE,
+    ]);
+  });
+});
+
 describe('unsentLines', () => {
   const none = countUnsent([]);
 
@@ -223,6 +236,7 @@ describe('unsentLines', () => {
       otherLoopChanges: 5,
       songsPlayed: 6,
       routineDays: 8,
+      unknown: 0,
     };
     expect(unsentLines(counts, false)).toEqual([
       '3 practice sessions',

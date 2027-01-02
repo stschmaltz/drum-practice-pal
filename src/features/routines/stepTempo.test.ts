@@ -35,6 +35,9 @@ it('goes by the tempo most of a day was played at, not one tried', () => {
   expect(tempo(exercise, named(1, 70), named(1, 140, 30), named(2, 80), named(2, 200, 30))).toBe(
     '70 → 80 BPM',
   );
+  const short = { ...drilled(2, 60), duration_seconds: 60 };
+  const later = { ...short, started_at: new Date(2026, 10, 2, 20).toISOString() };
+  expect(tempo(drill, drilled(1, 70), drilled(2, 110), later)).toBe('70 → 110 BPM');
 });
 
 it('says nothing on a first day, when nothing moved, or of what has no tempo of its own', () => {

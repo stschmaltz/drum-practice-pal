@@ -1028,7 +1028,7 @@ Shane (2027-01-01), from the kit: do "the same routine for like a week until you
 **37b, play it again.** Full: a migration, and something newly recorded. After 37a, 37c and 38.
 
 - **What it does for a drummer, and what it can't:** practice starts (the routine being worked on is on top, one press from its first step) and is seen to work (the days it has had, and where each step's tempo began and is now). A list of plans or a diary has neither beside the thing that plays. It can't tell a day that went well from one that didn't, or a whole run from one step of it, and says only "Played on"
-- The routine played last comes first with **Play again**, and the others follow. Each says "Played on 3 days · last on Tuesday"
+- The routine played last comes first with **Play again**, then the others that have been played, the last played first, then the rest. Each says "Played on 3 days · last on Tuesday"
 - A day counts once practice from that routine has been logged on it, never for opening a routine and leaving. It is the same on every device, and a day played offline arrives later
 - Its steps show where each tempo started and is now, from sessions already recorded
 - The drummer decides when it is solid and moves on. No week is counted down, nothing is locked and no day is marked missed

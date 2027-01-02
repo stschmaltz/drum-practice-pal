@@ -1,9 +1,10 @@
 /**
  * Where the tempo of a routine's step began and is now (Unit 37b), from the sessions of what
- * it plays, in this routine or out of it. Pure, and the numbers are the ones Stats and the
- * drill's own screen show. It is the tempo it was played at, not how it was played.
+ * it plays, in this routine or out of it. Pure. A day's tempo is the one most of it was
+ * played at, as on Stats, so a minute's try at another says nothing here. (A drill's own
+ * screen says its last session's.) It is the tempo of the click, not how it was played.
  */
-import { drillMemories } from '@/features/drills/drillMemory';
+import { drillKeyOf } from '@/features/practice/freeSessions';
 import type { AnySession } from '@/features/practice/songSessions';
 import { dailySpeeds } from '@/features/stats/loopProgress';
 import { practiceDays } from '@/features/stats/practiceDays';
@@ -21,13 +22,13 @@ export function stepTempo(
     const days = dailySpeeds(sessions, song.loopId);
     return moved(days[0]?.percent, days.at(-1)?.percent, '%', '%');
   }
-  if (drillKey) {
-    const memory = drillMemories(sessions).get(drillKey);
-    return moved(memory?.startedAtBpm, memory?.last.bpm, '', ' BPM');
-  }
-  if (!practiceId) return null;
+  if (!drillKey && !practiceId) return null;
   const days = practiceDays(
-    sessions.filter(isFreePractice).filter((session) => session.practice_id === practiceId),
+    sessions
+      .filter(isFreePractice)
+      .filter((session) =>
+        drillKey ? drillKeyOf(session) === drillKey : session.practice_id === practiceId,
+      ),
   );
   return moved(days[0]?.bpm, days.at(-1)?.bpm, '', ' BPM');
 }

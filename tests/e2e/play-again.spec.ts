@@ -5,8 +5,17 @@ import { expect, signIn, test, type E2eUser } from './auth';
 import { auditScreen, faults, NO_FAULTS } from './designPage';
 import { persistedCacheHasQueries } from './deviceCache';
 import { openFreePractice, pageOverflow } from './freePracticePage';
-import { playButton, visibleBottom } from './playerPage';
-import { addFreeSession, freeSessionCount, navLink, playOn, shortSessions } from './practicePage';
+import { playButton, uploadFixture, visibleBottom } from './playerPage';
+import {
+  addFreeSession,
+  addLoops,
+  freeSessionCount,
+  freeSessionsOf,
+  navLink,
+  playOn,
+  sessionsOf,
+  shortSessions,
+} from './practicePage';
 
 // Playing a routine again, and the days it has been played (Unit 37b). The wording and the
 // order are in routineDays.test.ts, what counts in routineDayOfSession.test.tsx, and the
@@ -274,6 +283,78 @@ test('a day practised offline shows at once, through a reload, and reaches the s
   expect(sent.filter((body) => body.includes(evening!))).toHaveLength(1);
 });
 
+test('a day practised on a page closed or reloaded mid-play arrives once when the app is next opened @one-size', async ({
+  page,
+  context,
+  user,
+}) => {
+  test.setTimeout(240_000);
+  await shortSessions(page, 2);
+  await openFreePractice(page, user);
+  await navLink(page, 'Songs').click();
+  await uploadFixture(page, 'multi-track', 'Multi Track');
+  await addLoops(user, [{ name: 'Verse', firstBar: 1, lastBar: 4 }]);
+  const loops = await admin.from('loops').select('id, song_id').eq('user_id', user.id).single();
+  if (loops.error) throw loops.error;
+  const verse = { kind: 'loop', song_id: loops.data.song_id, loop_id: loops.data.id };
+  const names = ['Click', 'Drill', 'Loop'];
+  const steps = [click, roll, verse];
+  const ids = await makeRoutines(
+    user,
+    names.map((name, index) => ({ name, steps: [{ label: name, ...steps[index] }] })),
+  );
+  const WRITES = '**/rest/v1/{routine_days,free_sessions,practice_sessions}*';
+  let gone = 0;
+  let open = page;
+  for (const [index, name] of names.entries()) {
+    for (const leave of ['reload', 'close'] as const) {
+      const routine = ids[index]!;
+      const { error } = await admin.from('routine_days').delete().eq('routine_id', routine);
+      if (error) throw error;
+      // Whatever it knew of the days goes with the page.
+      await open.goto('/practice');
+      await expect(playButton(open)).toBeEnabled({ timeout: 20_000 });
+      await openRoutines(open);
+      await list(open)
+        .getByRole('button', { name: `Steps in ${name}`, exact: true })
+        .click();
+      await list(open)
+        .getByRole('button', { name: `Start at step 1 · ${name} · ${name}`, exact: true })
+        .click();
+      await expect(playButton(open)).toBeEnabled({ timeout: 20_000 });
+      // Nothing sent as the page goes gets through, so only the device has any of it.
+      await context.route(WRITES, (route) =>
+        route.request().method() === 'POST' ? route.abort() : route.continue(),
+      );
+      await playOn(open, 3_500);
+      if (leave === 'reload') await open.reload();
+      else {
+        const next = await context.newPage();
+        await shortSessions(next, 2);
+        await open.close({ runBeforeUnload: true });
+        await open.waitForEvent('close', { timeout: 5_000 }).catch(() => {});
+        open = next;
+      }
+      await context.unroute(WRITES);
+      if (leave === 'close') await open.goto('/practice');
+      await expect
+        .poll(async () => (await daysOf(user)).filter((row) => row.routine_id === routine).length, {
+          message: `${name}, ${leave}`,
+          timeout: 20_000,
+        })
+        .toBe(1);
+      // The practice itself was only on the device too.
+      gone += 1;
+      await expect
+        .poll(async () => (await freeSessionsOf(user)).length + (await sessionsOf(user)).length, {
+          message: `${name}, ${leave}: sessions`,
+          timeout: 20_000,
+        })
+        .toBe(gone);
+    }
+  }
+});
+
 test('before the migration the routines are as they were, and the practice is saved @one-size', async ({
   page,
   user,
@@ -365,6 +446,31 @@ test('with 23 routines the one played last is in reach at every size, left part 
     }
   }
   await everySize('played', ['Play again']);
+  // The weeks that have been played come before those that haven't, the latest first.
+  const weeks = [1, 5, 9, 13, 17, 21, 2, 3];
+  await expect(
+    list(page)
+      .getByRole('listitem')
+      .nth(weeks.length - 1),
+  ).toHaveText(/^Week 3/);
+  expect(
+    (await list(page).getByRole('listitem').allInnerTexts())
+      .slice(0, weeks.length)
+      .map((text) => Number(/^Week (\d+)/.exec(text)?.[1])),
+  ).toEqual(weeks);
+
+  // Deleting the one on top, in the smallest window: the question's buttons are in view.
+  await page.setViewportSize({ width: 375, height: 667 });
+  await press(page, 'More actions for Doubles, accents and a shuffle to finish');
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  for (const name of ['Delete routine', 'Cancel']) {
+    const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+    expect(box!.y, name).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height, name).toBeLessThanOrEqual(await visibleBottom(page));
+  }
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/delete-375x667.png` });
+  await press(page, 'Cancel');
 
   // Its steps say where the drill began and is now.
   await page.getByRole('button', { name: /^Steps in Doubles/ }).click();

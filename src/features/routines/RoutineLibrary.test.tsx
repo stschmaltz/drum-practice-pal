@@ -250,6 +250,7 @@ const dayRow = (routine_id: string, daysAgo: number) => ({
   created_at: '2027-01-01T00:00:00Z',
 });
 const dayRows = (...rows: ReturnType<typeof dayRow>[]) => ({ data: rows, error: null });
+const shape = () => screen.getByRole('region', { name: 'Saved routines' }).textContent;
 const card = () => screen.queryByRole('heading', { level: 3 })?.textContent;
 
 it('opens with the routine played last, resumed or played again from one card', async () => {
@@ -287,17 +288,43 @@ it('is as it was before with nothing played, and on a database with no table for
 it('waits a moment for the days, then shows the routines without them and moves none under a late answer', async () => {
   const { result, answer } = held();
   serve({ routines: [both], routine_days: [result] });
-  renderRoutes(<Route path="/" element={<Library />} />);
+  const view = renderRoutes(<Route path="/" element={<Library />} />);
   await advance(FRESH_READ_WAIT_MS - 100);
   expect(screen.getByText('Loading routines…')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Evening' })).toBeNull();
   await advance(200);
   expect(button('Evening')).toBeEnabled();
+  const before = shape();
   answer(dayRows(dayRow('morning', 0)));
   await advance(50);
-  expect(screen.getByText('Played on 1 day · today')).toBeVisible();
+  // Not even a line under a name, which would move every button after it.
+  expect(shape()).toBe(before);
   expect(card()).toBeUndefined();
-  expect(button('Morning routine')).toBeEnabled();
+  // Opened again, they are there.
+  view.unmount();
+  renderRoutes(<Route path="/" element={<Library />} />, { queryClient: view.queryClient });
+  await advance(50);
+  expect(card()).toBe('Morning routine');
+  expect(screen.getByText('Played on 1 day · today')).toBeVisible();
+});
+
+it('lists the played ones before the never played, the last played first', async () => {
+  const names = ['Never one', 'Old', 'Never two', 'Newer', 'Newest'];
+  const rows = names.map((name) => row(name, name));
+  const days = dayRows(dayRow('Newest', 0), dayRow('Old', 9), dayRow('Newer', 2));
+  serve({ routines: [{ data: rows, error: null }], routine_days: [days] });
+  renderRoutes(<Route path="/" element={<Library />} />);
+  await advance(50);
+  expect(card()).toBe('Newest');
+  const starts = screen
+    .getAllByRole('button')
+    .filter((each) => names.includes(each.textContent ?? ''));
+  expect(starts.map((each) => each.textContent)).toEqual([
+    'Newer',
+    'Old',
+    'Never one',
+    'Never two',
+  ]);
 });
 
 it('goes by the days on the device while it checks, with nothing to press until it has', async () => {

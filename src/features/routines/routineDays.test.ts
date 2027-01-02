@@ -3,7 +3,7 @@ import { freeTarget, loopTarget, wholeSongTarget } from '@/features/practice/ses
 import { addDays, dayKeyOf } from '@/features/stats/days';
 import type { RoutineStep } from './routine';
 import {
-  playedLast,
+  playedFirst,
   playedLine,
   playedRoutines,
   routineDayKey,
@@ -58,40 +58,44 @@ describe('what a routine says it has been played', () => {
   });
 });
 
-describe('the routine played last', () => {
-  const plans = ['a', 'b', 'c'].map((id) => ({ id }));
-  const first = (saved: SavedRoutineDay[], here: string[] = [], unfinished: string | null = null) =>
-    playedLast(
+describe('the order of the routines', () => {
+  const plans = ['a', 'b', 'c', 'd'].map((id) => ({ id }));
+  const order = (
+    saved: SavedRoutineDay[],
+    here: string[] = [],
+    last: { routineId: string; day: string } | null = null,
+  ) =>
+    playedFirst(
       plans,
       playedRoutines(
         saved,
         here.map((routineId) => ({ routineId, day: ago(0) })),
         now,
       ),
-      unfinished,
-    )?.id ?? null;
+      last,
+    )
+      .map(({ id }) => id)
+      .join('');
 
-  it('is the one with the latest day, and none when nothing has been played', () => {
-    expect(first([])).toBeNull();
-    expect(first([held('a', 2), held('b', 1), held('c', 4), held('c', 5)])).toBe('b');
+  it('puts the played ones first, the last played on top, and the others as they were', () => {
+    expect(order([])).toBe('abcd');
+    expect(order([held('d', 2), held('b', 1), held('d', 5)])).toBe('bdac');
     // One deleted since has no place to be put.
-    expect(first([held('gone', 0), held('c', 3)])).toBe('c');
+    expect(order([held('gone', 0), held('c', 3)])).toBe('cabd');
   });
 
-  it('of two on one day is the one left unfinished, then the one begun last', () => {
+  it('of two on one day takes the one played last here, then the one begun last', () => {
     const both = [held('a', 0, '2027-01-01T18:00Z'), held('b', 0, '2027-01-01T17:00Z')];
-    expect(first(both)).toBe('a');
-    expect(first(both, [], 'b')).toBe('b');
-    expect(first([...both].reverse())).toBe('a');
-    expect(first(both, ['c'])).toBe('c');
-    expect(first([], ['b', 'a'])).toBe('a');
-    // Played again, it is no later than it was: the day had it already.
-    expect(first(both, ['b'])).toBe('a');
-  });
-
-  it('is not one left unfinished that was played on an earlier day, or never', () => {
-    expect(first([held('a', 0), held('b', 1)], [], 'b')).toBe('a');
-    expect(first([held('a', 0)], [], 'c')).toBe('a');
+    expect(order(both)).toBe('abcd');
+    expect(order([...both].reverse())).toBe('abcd');
+    expect(order(both, ['c'])).toBe('cabd');
+    expect(order([], ['b', 'a'])).toBe('abcd');
+    // A, B, then A again: its day was there already, and it is the last all the same.
+    expect(order([], ['a', 'b'], { routineId: 'a', day: ago(0) })).toBe('abcd');
+    expect(order(both, [], { routineId: 'b', day: ago(0) })).toBe('bacd');
+    // What was last here on an earlier day says nothing of this one.
+    expect(order(both, [], { routineId: 'b', day: ago(1) })).toBe('abcd');
+    expect(order([held('a', 0), held('c', 1)], [], { routineId: 'c', day: ago(1) })).toBe('acbd');
   });
 });
 

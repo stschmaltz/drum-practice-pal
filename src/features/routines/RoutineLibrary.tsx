@@ -177,7 +177,7 @@ export function RoutineLibrary({
   const plans = query.data ?? [];
   const showDraft = hasDraft || creating || !plans.length;
   const unfinished = unfinishedRun(routine);
-  const days = usePlayedRoutines(plans, unfinished?.plan.id ?? null, routine.waitingForPlans);
+  const days = usePlayedRoutines(plans, routine.waitingForPlans);
   if (deleting && !plans.some((plan) => plan.id === deleting.id)) confirmDelete(null);
   const saveField = useRef<HTMLInputElement>(null);
   const submit = useRef<HTMLDivElement>(null);
@@ -512,7 +512,7 @@ export function RoutineLibrary({
         {!!plans.length && !days.loading && (
           <SavedRoutineList
             key={editorId}
-            plans={plans}
+            plans={days.order}
             played={days.played}
             sessions={sessions}
             first={days.first}

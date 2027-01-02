@@ -80,6 +80,9 @@ function replayEntry(
     void sendRoutineDay(queryClient, userId, { routineId, day }, signedInAt).then(release);
     return;
   }
+  // A newer build's kind, met on a device that has gone back to this one. Never let go of, so
+  // the row stays for the build that knows it.
+  if (entry.kind !== 'loopEdit') return;
   // An edit made on this page before the outbox was read is newer, and joined the queue
   // first: sent after it, the replay would put the older value back.
   const changes = withoutNewerEdits(entry, editsMadeSince(queryClient, userId, entry));

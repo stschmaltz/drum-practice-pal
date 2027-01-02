@@ -14,6 +14,7 @@ import { loopKeys } from '@/features/loops/loopKeys';
 import type { Loop } from '@/features/loops/loopForm';
 import { useUpdateLoop } from '@/features/loops/useLoops';
 import type { SessionRecord } from '@/features/practice/sessionTracker';
+import { checkPositionOwner } from '@/features/routines/routinePosition';
 import { saveRoutineDay } from '@/features/routines/routinesApi';
 import {
   keepRoutineDayForNextSignIn,
@@ -37,6 +38,7 @@ import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import { failureKind } from '@/lib/errorCopy';
 import { TokenRefusedError } from '@/lib/tokenRefresh';
 import { clearOfflineData, discardUnsentWrites, offlineGeneration } from './offlineData';
+import { leaveBehind, leftBehind } from './leftBehind';
 import { offlineDb, type OutboxEntry } from './offlineDb';
 import { outboxEntries, takeLeftoverOutboxEntries } from './outbox';
 import { hasUnsentWrites, useHasUnsentWrites } from './unsentWrites';
@@ -412,6 +414,45 @@ describe('useOutboxReplay', () => {
   });
 });
 
+it('sends what a page had no time to write to the outbox, each for its own user, and lets go of the copy', async () => {
+  const left = (id: string, userId: string): OutboxEntry => ({
+    kind: 'session',
+    id,
+    userId,
+    queuedAt: 1,
+    record: record(id),
+  });
+  for (const entry of [left('s1', USER), left('s2', 'user-2')]) leaveBehind(entry);
+  // Nothing else that is stored is taken for one.
+  localStorage.setItem('practicepal.outbox.broken', '{');
+  localStorage.setItem('practicepal.outbox.other', JSON.stringify(left('s1', USER)));
+  queryResult.mockResolvedValue(ok(null));
+  renderHook(() => useOutboxReplay(), {
+    wrapper: wrapperFor(testQueryClient()),
+    reactStrictMode: true,
+  });
+  await waitFor(() => expect(sessionInserts()).toEqual(['s1']));
+  await waitFor(async () =>
+    expect((await offlineDb.outbox.toArray()).map((entry) => entry.id)).toEqual(['s2']),
+  );
+  expect(leftBehind()).toEqual([]);
+  await settle();
+  expect(sessionInserts()).toEqual(['s1']);
+  localStorage.clear();
+});
+
+it('leaves a kind of write it doesn’t know on the device, for the build that does', async () => {
+  const unknown = { kind: 'fromTheFuture', id: 'x', userId: USER, queuedAt: 1 };
+  await offlineDb.outbox.bulkPut([
+    unknown as unknown as OutboxEntry,
+    { kind: 'session', id: 's-left', userId: USER, queuedAt: 2, record: record('s-left') },
+  ]);
+  queryResult.mockResolvedValue(ok(null));
+  renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(testQueryClient()) });
+  await waitFor(() => expect(sessionInserts()).toEqual(['s-left']));
+  await waitFor(async () => expect((await outboxEntries(USER)).map((e) => e.id)).toEqual(['x']));
+});
+
 describe('the days routines were played', () => {
   const plans = [{ id: 'evening' }, { id: 'morning' }];
   const today = { routineId: 'morning', day: dayKeyOf(new Date()) };
@@ -448,7 +489,7 @@ describe('the days routines were played', () => {
     const view = renderHook(
       () => {
         useOutboxReplay();
-        return usePlayedRoutines(plans, null);
+        return usePlayedRoutines(plans);
       },
       { wrapper: wrapperFor(queryClient, signedInAs(user)) },
     );
@@ -456,6 +497,7 @@ describe('the days routines were played', () => {
       queryClient,
       days: () => view.result.current.played.get('morning')?.days,
       first: () => view.result.current.first?.id,
+      order: () => view.result.current.order.map(({ id }) => id),
       settled: () => waitFor(() => expect(view.result.current.checking).toBe(false)),
       practise: () => act(() => routineDayPractised(queryClient, user, today, offlineGeneration())),
       unmount: view.unmount,
@@ -533,6 +575,31 @@ describe('the days routines were played', () => {
     server = ok(days.map((day) => ({ routine_id: 'morning', day, created_at })));
     await act(() => page.queryClient.invalidateQueries());
     await waitFor(() => expect(page.days()).toBe(2));
+  });
+
+  it('played again the same day, a routine comes first again, and another user’s last says nothing', async () => {
+    const at = '2027-01-01T00:00:00Z';
+    server = ok([
+      { routine_id: 'morning', day: today.day, created_at: at },
+      { routine_id: 'evening', day: today.day, created_at: '2027-01-01T09:00:00Z' },
+    ]);
+    const page = open();
+    await page.settled();
+    expect(page.order()).toEqual(['evening', 'morning']);
+    // Its day is known, so nothing is sent and nothing is waiting, with the list open.
+    page.practise();
+    expect(sent()).toEqual([]);
+    expect(page.order()).toEqual(['morning', 'evening']);
+    page.unmount();
+    const other = open('user-2');
+    await other.settled();
+    expect(other.order()).toEqual(['evening', 'morning']);
+    other.unmount();
+    // As the place in a run is, it is let go when someone else signs in.
+    checkPositionOwner('user-2');
+    const back = open();
+    await back.settled();
+    expect(back.order()).toEqual(['evening', 'morning']);
   });
 
   it('goes again after a dropped request', async () => {

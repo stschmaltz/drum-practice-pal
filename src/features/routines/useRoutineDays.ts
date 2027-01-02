@@ -4,7 +4,7 @@
  * answered, and safe to send twice. It goes beside the session it came from, never with
  * it, so nothing that happens to it can hold up or lose the practice.
  */
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import {
   skipToken,
   useMutationState,
@@ -25,13 +25,19 @@ import { useSignedInUser } from '@/lib/auth';
 import { queuedWriteRetry, useOnline } from '@/lib/network';
 import { sendRefreshingToken } from '@/lib/tokenRefresh';
 import {
-  playedLast,
+  playedFirst,
   playedRoutines,
   routineDayKey,
   type Played,
   type RoutineDay,
   type SavedRoutineDay,
 } from './routineDays';
+import {
+  lastPlayedOf,
+  lastPlayedRaw,
+  rememberLastPlayed,
+  watchLastPlayed,
+} from './routinePosition';
 import { fetchRoutineDays, saveRoutineDay } from './routinesApi';
 import { routineKeys } from './savedRoutine';
 
@@ -110,6 +116,7 @@ export function routineDayPractised(
   played: RoutineDay,
   signedInAt: number,
 ): void {
+  rememberLastPlayed(userId, played);
   const same = isSameDay(played);
   const known = [routineKeys.days(userId), routineKeys.daysSent(userId)].flatMap(
     (key) => queryClient.getQueryData<SavedRoutineDay[] | null>(key) ?? [],
@@ -131,21 +138,37 @@ interface Plan {
   id: string;
 }
 
+/** What the list was last put in order by, kept for as long as it is open. */
+interface Held {
+  order: readonly string[];
+  /** Those that say what they have been played. */
+  lines: readonly string[];
+  here: readonly string[];
+  lastHere: string | null;
+  today: string;
+}
+
 /**
- * What each routine has been played, and the one that comes first. `checking` until the days
+ * The routines as they are listed, and what each has been played. `checking` until the days
  * have been read afresh, or have had their time. Once the routines have been too
- * (`checkingPlans`), the order is held for as long as the list is open, so no late answer
- * moves a routine from under a finger. Only a day practised here, or midnight, chooses
- * again. The counts themselves are never held.
+ * (`checkingPlans`), the order and which of them have a line are held for as long as the
+ * list is open, so that no late answer moves a button from under a finger. Only practice
+ * here, or midnight, puts them in order again. A count already on show is never held.
  *
  * A failed read shows what the device holds, or no counts. It says nothing: they are no
  * part of playing a routine.
  */
 export function usePlayedRoutines<T extends Plan>(
   plans: readonly T[],
-  unfinishedId: string | null,
   checkingPlans = false,
-): { played: ReadonlyMap<string, Played>; first: T | null; checking: boolean; loading: boolean } {
+): {
+  played: ReadonlyMap<string, Played>;
+  order: T[];
+  /** The one played last, which heads the list; null with none played. */
+  first: T | null;
+  checking: boolean;
+  loading: boolean;
+} {
   const { id } = useSignedInUser();
   const queryClient = useQueryClient();
   const now = useToday();
@@ -166,9 +189,10 @@ export function usePlayedRoutines<T extends Plan>(
     queryKey: routineKeys.daysSent(id),
     queryFn: skipToken,
   }).data;
+  const lastHere = useSyncExternalStore(watchLastPlayed, lastPlayedRaw);
   // Practised here, whether or not the history read has them yet.
   const ours = [...(sent ?? []), ...waiting];
-  const played = playedRoutines(query.data, ours, now);
+  const all = playedRoutines(query.data, ours, now);
 
   const reading = online && query.isFetching;
   const gaveUp = useGaveUpWaiting(reading ? id : null);
@@ -176,22 +200,34 @@ export function usePlayedRoutines<T extends Plan>(
 
   const today = now.toDateString();
   const here = ours.map(routineDayKey);
-  const [held, hold] = useState<{ id: string | null; here: string[]; today: string } | null>(null);
+  const [held, hold] = useState<Held | null>(null);
+  const top = held?.order.find((planId) => plans.some((plan) => plan.id === planId));
   const holds =
     held !== null &&
     held.today === today &&
+    held.lastHere === lastHere &&
     here.every((key) => held.here.includes(key)) &&
-    // Deleted, or its only day was refused: there is nothing left to put first.
-    (held.id === null || (played.has(held.id) && plans.some((plan) => plan.id === held.id)));
-  const first = holds
-    ? (plans.find((plan) => plan.id === held.id) ?? null)
-    : playedLast(plans, played, unfinishedId);
+    // Its only day was refused: it has nothing to be on top for.
+    (!top || !held.lines.includes(top) || all.has(top));
+
+  const played = holds ? new Map([...all].filter(([key]) => held.lines.includes(key))) : all;
+  const place = (plan: T) => {
+    const index = held?.order.indexOf(plan.id) ?? -1;
+    // Saved since: after the rest, as a new routine is.
+    return index < 0 ? plans.length + (held?.order.length ?? 0) : index;
+  };
+  const order = holds
+    ? [...plans].sort((a, b) => place(a) - place(b))
+    : playedFirst(plans, all, lastPlayedOf(lastHere, id));
   // The days can come before the routines they are of.
   const known = plans.length > 0 && !checkingPlans;
-  if (known && !checking && !holds) hold({ id: first?.id ?? null, here, today });
+  if (known && !checking && !holds)
+    hold({ order: order.map((plan) => plan.id), lines: [...all.keys()], here, lastHere, today });
+  const first = order[0];
   return {
     played,
-    first,
+    order,
+    first: first && played.has(first.id) ? first : null,
     checking: checking && !held,
     loading: checking && !held && query.data === undefined,
   };

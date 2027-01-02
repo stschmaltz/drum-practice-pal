@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import Dexie from 'dexie';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clearOfflineData } from '@/features/offline/offlineData';
+import { leftBehind } from '@/features/offline/leftBehind';
 import { offlineDb } from '@/features/offline/offlineDb';
 import { routineKeys } from '@/features/routines/savedRoutine';
 import { type Navigation, VisitContext } from '@/features/routines/visit';
@@ -87,6 +89,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.useRealTimers();
   await offlineDb.outbox.clear();
+  localStorage.clear();
 });
 
 it('counts the day its session began, once, however many sessions follow', async () => {
@@ -188,6 +191,20 @@ it('counts the day the routine’s own share began, when the session had been op
   across.play(40);
   across.stop();
   await waitFor(() => expect(days()).toEqual([['evening', '2026-11-24']]));
+});
+
+it('has the session and the day safe on the device before the event that took the page away is over', async () => {
+  // The browser never gets to the writes it was asked for.
+  const put = vi.spyOn(offlineDb.outbox, 'put');
+  put.mockImplementation(() => new Dexie.Promise<string>(() => {}));
+  const page = open(visitOf('morning'), () => new Promise<FakeResult>(() => {}));
+  page.play(40);
+  act(() => void window.dispatchEvent(new Event('pagehide')));
+  const kept = leftBehind().map((entry) => entry.kind);
+  put.mockRestore();
+  expect(kept.sort()).toEqual(['routineDay', 'session']);
+  expect(await offlineDb.outbox.count()).toBe(0);
+  page.hook.unmount();
 });
 
 it('never holds up or loses the session: a day that hangs or is refused changes nothing for it', async () => {

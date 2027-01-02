@@ -273,7 +273,7 @@ function SavedRoutineItem({
         <div
           role="group"
           aria-label="Confirm deletion"
-          className={`${dangerPanelClass} space-y-2 text-sm wrap-anywhere`}
+          className={`${dangerPanelClass} space-y-2 text-sm wrap-anywhere ${playAgain ? 'mt-3' : ''}`}
         >
           <p>
             Delete {deleting.name}? {days && 'The days it was played go with it. '}Your music and
@@ -292,7 +292,8 @@ function SavedRoutineItem({
             <button
               type="button"
               ref={deletion.cancelRef}
-              className={buttonClass}
+              // It takes focus, which brings it, and Delete beside it, over a phone's tab bar.
+              className={`${buttonClass} max-md:scroll-mb-[calc(6rem+env(safe-area-inset-bottom))]`}
               onClick={() => deletion.cancel(plan.id)}
             >
               Cancel
@@ -306,7 +307,8 @@ function SavedRoutineItem({
 
 /**
  * The card's own buttons. One of them is the main one: Resume, where this is the routine
- * that was left part way, and Play again otherwise. Another routine left part way is a
+ * that was left part way, and Play again otherwise, which takes in one left at its last
+ * step: most likely it was finished there. Another routine left part way is a
  * line under them, so the card is still the one place to go on from.
  */
 function PlayAgain({
@@ -323,6 +325,7 @@ function PlayAgain({
   disabledAt: (plan: SavedRoutine, index: number) => boolean;
 } & Pick<Props, 'onStart' | 'onResume'>) {
   const own = unfinished?.plan.id === plan.id;
+  const goesOn = own && unfinished.index < plan.steps.length - 1;
   const leftAt = unfinished && (
     <>
       Step {unfinished.index + 1} of {unfinished.plan.steps.length} ·{' '}
@@ -332,7 +335,7 @@ function PlayAgain({
   const resume = unfinished && (
     <button
       type="button"
-      className={own ? primaryButtonClass : buttonClass}
+      className={goesOn ? primaryButtonClass : buttonClass}
       aria-describedby={own ? describedBy : 'routine-left'}
       disabled={disabledAt(unfinished.plan, unfinished.index)}
       onClick={() => onResume(unfinished.plan, unfinished.index)}
@@ -344,16 +347,17 @@ function PlayAgain({
     <div className={`mt-2 text-sm ${own ? '' : 'sm:flex sm:items-center sm:gap-4'}`}>
       {own && <p className="mb-2 text-ink-soft wrap-anywhere">{leftAt}</p>}
       <div className="flex flex-wrap gap-2">
-        {own && resume}
+        {goesOn && resume}
         <button
           type="button"
-          className={own ? buttonClass : primaryButtonClass}
+          className={goesOn ? buttonClass : primaryButtonClass}
           aria-describedby={describedBy}
           disabled={disabledAt(plan, 0)}
           onClick={() => onStart(plan, 0)}
         >
           Play again
         </button>
+        {own && !goesOn && resume}
       </div>
       {unfinished && !own && (
         <div className="flex min-w-0 flex-1 items-center gap-3 border-line max-sm:mt-3 max-sm:border-t max-sm:pt-3 sm:border-l sm:pl-4">

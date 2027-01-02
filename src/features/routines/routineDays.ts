@@ -93,25 +93,25 @@ export function playedLine({ days, last }: Played, now: Date): string {
 }
 
 /**
- * The routine played last, or null when none has been. Of several played on the same day,
- * the one left unfinished here, then the one begun last.
+ * The routines as they are listed: those that have been played first, the last played on
+ * top, then the others in the order they came. Of several played last on one day, `lastHere`
+ * says which was the last on this device, and then the one begun last is.
  */
-export function playedLast<T extends { id: string }>(
+export function playedFirst<T extends { id: string }>(
   plans: readonly T[],
   played: ReadonlyMap<string, Played>,
-  unfinishedId: string | null,
-): T | null {
-  let best: { plan: T; played: Played } | null = null;
-  for (const plan of plans) {
-    const own = played.get(plan.id);
-    if (!own) continue;
-    const later =
-      !best ||
-      own.last > best.played.last ||
-      (own.last === best.played.last &&
-        best.plan.id !== unfinishedId &&
-        (plan.id === unfinishedId || own.since > best.played.since));
-    if (later) best = { plan, played: own };
-  }
-  return best?.plan ?? null;
+  lastHere: RoutineDay | null,
+): T[] {
+  const wasLastHere = (id: string, { last }: Played) =>
+    Number(lastHere?.routineId === id && lastHere.day === last);
+  // The sort is stable, so those with nothing to tell them apart stay as they were.
+  return [...plans].sort((a, b) => {
+    const [one, other] = [played.get(a.id), played.get(b.id)];
+    if (!one || !other) return Number(!!other) - Number(!!one);
+    return (
+      other.last.localeCompare(one.last) ||
+      wasLastHere(b.id, other) - wasLastHere(a.id, one) ||
+      (other.since > one.since ? 1 : other.since < one.since ? -1 : 0)
+    );
+  });
 }
