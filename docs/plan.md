@@ -1003,23 +1003,32 @@ None yet.
 
 ### 37 A routine worth repeating
 
-Shane (2027-01-01), from the kit: do "the same routine for like a week until you've gotten really solid at it", then the next. Planned in outline; detail it with `/design`.
+Shane (2027-01-01), from the kit: do "the same routine for like a week until you've gotten really solid at it", then the next. And: "make it really easy to sub things out… an easy swap that you can just do. And then it's like sort of saved going forward. So now I've established my own routine."
 
-**Goal:** the routine being worked on is the first thing in Routines, one press from playing again, and says how the work on it is going.
+**Goal:** a routine is the drummer's own. It is played again and again, changed in the middle of playing it, and says how the work on it is going.
 
-**What is there today.** A saved routine can be played any number of times, and its named click steps open at the tempo they were last played at. But the list treats every routine alike, so a month imported as 16 sessions reads as 16 things to do once. Nothing says which one is being worked on or how often it has been played. A drill can't be a step.
+**What is there today.** A saved routine can be played any number of times, and its named click steps open at the tempo they were last played at. But a step can be changed only in the routine's editor, away from playing it. A replacement made while playing lasts for that pass. The list treats every routine alike, so a month imported as 16 sessions reads as 16 things to do once. A drill can't be a step.
 
-**Scope, in outline**
+**37a, change a step while playing it.** Standard, no migration. First.
+
+- **Change** is on the step being played. It opens, in the step's own card, the exercise's name, its instruction and its minutes, filled in. "One bar of singles, one of doubles" becomes "Just doubles" without leaving the kit
+- **Swap for** lists the drummer's own named exercises and the drills, with a search. Choosing one fills the name and instruction, and nothing has to be typed. Another exercise brings its own last tempo; one that isn't named yet gets a name of its own, so its tempo is remembered from then on. Editing the words alone keeps the exercise and its tempo
+- **Save to routine** is the main button: this routine has the change from now on. **Just this time** is beside it. A song, loop or recording step's Replace has the same two
+- New words alone never stop the sound or restart the step's clock. Another exercise opens paused, as any step does
+- The change is in this run at once, whatever the network does. Offline, or when the save is refused, the step says it is changed for this run and not saved, and offers the save again. A routine changed on another device is never overwritten
+- It changes one step of one routine. The same exercise elsewhere is left alone
+
+**37b, play it again.** Full: a migration, and something newly recorded. After 37a and 38.
 
 - The routine played last comes first with **Play again**, and the others follow. Each says "Played on 3 days · last on Tuesday"
+- A day counts once practice from that routine has been logged on it, never for opening a routine and leaving. It is the same on every device, and a day played offline arrives later
 - Its steps show where each tempo started and is now, from sessions already recorded
-- A drill can be a step, so a week's rudiments carry their notation and sticking
 - The drummer decides when it is solid and moves on. No week is counted down, nothing is locked and no day is marked missed
 - The import page and `docs/portable-plan.md` say that one routine can be played for a week, so a coach writes four to repeat, not 16 to do once
 
-**The main question:** a routine played is recorded nowhere but on the device. "Played on 3 days" needs a record that is true on another device and never counts a routine opened and left. Work out first whether the sessions its steps already log are enough.
+**37c, a drill as a step.** Full: a migration. With or after 37b. A step can be a drill, with its notation, sticking and last tempo, and a swap for a drill then brings its notation too.
 
-**Acceptance:** a month of four routines each played four times, and a second player with one homemade pad routine and nothing imported, each find and start the right one within two presses of Routines.
+**Acceptance:** a month of four routines each played four times, and a second player with one homemade pad routine and nothing imported, each find and start the right one within two presses of Routines. Each can turn a singles-and-doubles step into doubles alone while playing, and find it so the next day on another device.
 
 ### 38 A backing under a drill
 
