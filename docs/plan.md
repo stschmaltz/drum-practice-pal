@@ -2,7 +2,7 @@
 
 Source doc: https://claude.ai/artifact/SAx3ua9hELu16AjJQcbPbo (Nov 22, 2026). This file is the in-repo copy agents read.
 
-[Practice roadmap and dispatch order for Units 24–32](#running-the-practice-roadmap)
+[Practice roadmap for Units 24–32](#running-the-practice-roadmap)
 
 ## Vision and MVP scope
 
@@ -158,9 +158,9 @@ A unit runs through the stages its size needs, each agent starting cold and pick
 1. **Build**: implements the unit to its acceptance criteria, with the tests that prove each one.
 2. **Test** (Full only: a migration, something newly recorded, or shared machinery): attacks the risky pieces.
 3. **QA** (Standard and Full): runs the app at phone, tablet and desktop sizes and tries to break it.
-4. **Review** (Standard and Full; by hand at Small): reviews the full branch diff at PR-reviewer level (ignored errors, pagination, partial failures, test teardown), fixes what it confirms and tidies as it goes. Only the January stack has a separate Readability stage between QA and Review.
+4. **Review** (Standard and Full; by hand at Small): reviews the full branch diff at PR-reviewer level (ignored errors, pagination, partial failures, test teardown), fixes what it confirms and tidies as it goes.
 
-If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA checks those issues again before Review. For Units 24–32 and any follow-up stacked on them, leave the reviewed PR open with checks green until Shane says to merge the stack. The usual merge step applies elsewhere.
+If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA checks those issues again before Review.
 
 **Repo conventions**
 
@@ -393,8 +393,6 @@ Shane, 2027-01-01, of grouping by band or genre: "I don't want to build somethin
 **The product goal.** Learn a cover accurately, hold a part when the band calls something unfamiliar and give a repeating riff somewhere to go. A drummer should be able to work on all three in a sitting, put down the sticks and know where to pick up. Only the player decides when a cover is ready. Jobs 8 and 9 in [product.md](product.md) and the 2026-12-31 entries in [product-evidence.md](product-evidence.md) explain why. The designs below are proposals to test at the kit.
 
 **Planning a practice feature.** State the decision Shane needs to make and the work the feature saves him at the kit. Change the repertoire, time available or structure of practice. Write one observable check for each case. Keep an ordinary song and a plain click easy to start. See [the product test](product.md#general-purpose-built-for-shanes-needs) and [the review of all nine units](units/practice-flow.md#whole-stack-review).
-
-**Dispatch one unit at a time.** For this review stack, base the January docs revision on #66 (`docs/practice-roadmap`), Unit 24 on that revision, and each later unit on the previous unit. Use one branch and one open PR per unit. Run the stages in `.claude/commands/unit.md` against that parent, checking overlap outside the stack. Repair a missing dependency on its owning branch and carry the fix through descendants. Keep the numbered handoffs below. Finish review and green CI before starting the next unit. For every unit in this stack, delegate full QA at phone, tablet and desktop sizes, then a separate readability pass with no behaviour changes, then final Review. Request and confirm Copilot review on each PR, verify and address every comment, resolve the threads and check CI on the final head before advancing. Record conservative defaults under “Decisions for Shane” and leave the kit checks unchecked in the PR. Proceed without waiting for them. Leave all PRs open. No merges, deployments, hosted migrations or live data changes.
 
 **Schema release.** In 24, 25 and 29 include the additive migration, generated types, database tests and application together. Workers Builds can reach users before the migration. Test the previous app on the updated schema and the new app against the preceding schema. Keep existing screens and writes working while the new schema is absent. Gate the new controls until their data is available and preserve queued work for retry. Never treat a network or access error as a missing column. Verify recovery after a refresh on the updated schema. Run these checks locally and in CI only. Flag migration ordering and the hosted migration check for the human releasing each PR.
 
@@ -859,9 +857,9 @@ So YouTube isn't wrong; it is the one that works for every song today. The queue
 
 - _All songs with a recording, or only some?_ The Spotify playlist was picked by hand. Default: all of them. If songs not yet learned get in the way, a switch "Only songs I've started" (the Songs list's "Started" section) is the next step. If the named lists proposed in `docs/units/songs-list.md` are built, "shuffle this list" is the hand-picked playlist, with nothing more to make here
 
-**What it bets on:** bet 17 in `docs/product-evidence.md` (12 to 16 are the open January stack's).
+**What it bets on:** bet 17 in `docs/product-evidence.md` (12 to 16 are Units 24–32's).
 
-**Size:** Standard. **When:** the proof on the iPhone can run now; the screen waits for the January stack, which changes the practice tracker, the Songs page and the routes it touches.
+**Size:** Standard. **When:** the proof on the iPhone comes first.
 
 **Carried forward**
 

@@ -166,7 +166,7 @@ test('drums only mutes every channel but the drums in the synth, and unmutes the
   await expect.poll(() => barNumber(page), { timeout: 10_000 }).toBeGreaterThan(barBefore);
 });
 
-test('drums only pressed before the sounds have loaded holds once the song is ready and playing', async ({
+test('drums only pressed before the sounds have loaded holds once the song is ready and playing @one-size', async ({
   user,
   page,
 }) => {
@@ -211,7 +211,7 @@ test('drums only pressed before the sounds have loaded holds once the song is re
   await expect(playButton(page)).toHaveText('Pause');
 });
 
-test('drums only is off again when the song is opened again, with nothing muted', async ({
+test('drums only is off again when the song is opened again, with nothing muted @one-size', async ({
   user,
   page,
 }) => {
@@ -233,7 +233,7 @@ test('drums only is off again when the song is opened again, with nothing muted'
   expect(await mutedChannels(page)).toEqual([]);
 });
 
-test('a song that is only drums plays on with drums only on', async ({ user, page }) => {
+test('a song that is only drums plays on with drums only on @one-size', async ({ user, page }) => {
   await recordSynthMessages(page);
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await expect(drumsOnlyButton(page)).toBeEnabled();
@@ -257,7 +257,7 @@ test('a song that is only drums plays on with drums only on', async ({ user, pag
 });
 
 // Two percussion tracks: a tambourine, which keeps the drum channel, then the kit.
-test('with a tambourine in the song too, drums only leaves the kit alone sounding, and mute drums the tambourine', async ({
+test('with a tambourine in the song too, drums only leaves the kit alone sounding, and mute drums the tambourine @one-size', async ({
   user,
   page,
 }) => {

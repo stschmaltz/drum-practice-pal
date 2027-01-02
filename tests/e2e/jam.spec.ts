@@ -193,7 +193,7 @@ test('the cursor stays on screen through a tempo change, and BPM follows it', as
   expect(longestOffScreen).toBeLessThan(1000);
 });
 
-test('every song opens at 100%', async ({ user, page }) => {
+test('every song opens at 100% @one-size', async ({ user, page }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await speedSlider(page).fill('150');
   await expect(speed(page)).toHaveText('150%');

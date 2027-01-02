@@ -170,7 +170,7 @@ test('a band plays and counts with the click off, stops counting in silence and 
   await expect(controls(page)).toHaveCount(0);
 });
 
-test('changing backing during the count-in replaces its meter and only the final click counts', async ({
+test('changing backing during the count-in replaces its meter and only the final click counts @one-size', async ({
   page,
   user,
 }) => {

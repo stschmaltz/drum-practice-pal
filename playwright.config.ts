@@ -3,6 +3,10 @@ import { defineConfig } from '@playwright/test';
 // E2E_PORT: a second checkout (a worktree) can run e2e while another serves 4173.
 const PORT = Number(process.env.E2E_PORT ?? 4173);
 
+// A test about what is saved, sent or played, not where anything is drawn, is the same
+// at every size: it runs on the phone alone, the tightest of the three.
+const ONE_SIZE = /@one-size/;
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
@@ -30,6 +34,7 @@ export default defineConfig({
     },
     {
       name: 'tablet',
+      grepInvert: ONE_SIZE,
       use: {
         browserName: 'chromium',
         viewport: { width: 820, height: 1180 },
@@ -39,6 +44,7 @@ export default defineConfig({
     },
     {
       name: 'desktop',
+      grepInvert: ONE_SIZE,
       use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
     },
   ],

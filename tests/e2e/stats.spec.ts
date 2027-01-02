@@ -693,7 +693,7 @@ async function expectWholePage(page: Page, sessions: Session[], loops: LoopRow[]
   await page.getByRole('button', { name: 'Show fewer badges' }).click();
 }
 
-test('every number on the seed user’s page is what their sessions in the database add up to', async ({
+test('every number on the seed user’s page is what their sessions in the database add up to @one-size', async ({
   page,
 }) => {
   const [id] = await findUserIdsByEmail(admin, DEMO_EMAIL);
@@ -828,7 +828,7 @@ async function seedPractice(user: E2eUser) {
 
 // Unit 23: free practice (the metronome with no song) counts in everything about time,
 // and has a row of its own where the time went; nothing about loops moves.
-test('free practice counts in the time, the days and the streak, in a row of its own', async ({
+test('free practice counts in the time, the days and the streak, in a row of its own @one-size', async ({
   page,
   user,
 }) => {
@@ -886,7 +886,7 @@ test('free practice counts in the time, the days and the streak, in a row of its
 
 // The latest Sunday and the Saturday before it are one Monday week and two Sunday weeks,
 // whatever day this runs on: so the weekly streak is there only once the week starts on Sunday.
-test('with the week set to start on Sunday, every weekly number is counted in Sunday weeks, on every device', async ({
+test('with the week set to start on Sunday, every weekly number is counted in Sunday weeks, on every device @one-size', async ({
   page,
   user,
   browser,
@@ -1271,7 +1271,7 @@ test('seven songs and loops: five songs then Other (a lone sixth by name), six l
 
 // 17 QA (after fix round 1), issue 1: longest left first, loops dropped months
 // ago held "Not practised lately" for good and one left last week never showed.
-test('the loop that slipped last week is named before ones dropped months ago, three at most', async ({
+test('the loop that slipped last week is named before ones dropped months ago, three at most @one-size', async ({
   page,
   user,
 }) => {
@@ -1702,7 +1702,7 @@ for (const { locale, june8, thousand } of [
   test.describe(`in a browser set to ${locale}`, () => {
     test.use({ locale });
 
-    test('every sentence on the Stats page is English with one full stop, and every count from 1,000 is grouped', async ({
+    test('every sentence on the Stats page is English with one full stop, and every count from 1,000 is grouped @one-size', async ({
       page,
       user,
     }) => {

@@ -41,7 +41,7 @@ test('a guarded deep link returns to itself after the magic link', async ({ user
   await expect(page.getByRole('heading', { name: 'Songs' })).toBeVisible();
 });
 
-test('signs in with the emailed code', async ({ user, page }) => {
+test('signs in with the emailed code @one-size', async ({ user, page }) => {
   await page.goto('/login?next=/settings');
   await page.getByLabel('Email').fill(user.email);
   await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
@@ -55,7 +55,7 @@ test('signs in with the emailed code', async ({ user, page }) => {
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 });
 
-test('a wrong code shows an error and stays signed out', async ({ user, page }) => {
+test('a wrong code shows an error and stays signed out @one-size', async ({ user, page }) => {
   await page.goto('/login');
   await page.getByLabel('Email').fill(user.email);
   await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
@@ -87,7 +87,7 @@ test('nav is bottom tabs on phone and a sidebar from 768 px', async ({ user, pag
   await expect(page.getByRole('heading', { name: 'Songs' })).toBeVisible();
 });
 
-test('sign-out returns to login and guards the app again', async ({ user, page }) => {
+test('sign-out returns to login and guards the app again @one-size', async ({ user, page }) => {
   await signIn(page, user, '/settings');
   // Settings has a sign-out button at every size; the sidebar adds one from 768 px.
   await page.getByRole('main').getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -96,7 +96,7 @@ test('sign-out returns to login and guards the app again', async ({ user, page }
   await expect(page).toHaveURL(/\/login\?next=%2Fsettings$/);
 });
 
-test('the session survives a reload, and /login sends a signed-in user on', async ({
+test('the session survives a reload, and /login sends a signed-in user on @one-size', async ({
   user,
   page,
 }) => {
@@ -108,7 +108,11 @@ test('the session survives a reload, and /login sends a signed-in user on', asyn
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 });
 
-test('a used magic link explains itself on the login page', async ({ user, browser, page }) => {
+test('a used magic link explains itself on the login page @one-size', async ({
+  user,
+  browser,
+  page,
+}) => {
   const { link } = await signInEmailFor(user.email, appUrl('/library'));
   await page.goto(link);
   await page.waitForURL((url) => url.pathname === '/library' && url.hash === '');
@@ -126,7 +130,11 @@ test('a used magic link explains itself on the login page', async ({ user, brows
   }
 });
 
-test('signing out on one device leaves the other signed in', async ({ user, browser, page }) => {
+test('signing out on one device leaves the other signed in @one-size', async ({
+  user,
+  browser,
+  page,
+}) => {
   const other = await browser.newContext();
   try {
     const phone = await other.newPage();
@@ -178,7 +186,10 @@ test.describe('a read the server refuses for its token', () => {
     body: JSON.stringify({ code: 'PGRST303', message: 'JWT expired', details: null, hint: null }),
   };
 
-  test('recovers by itself: one refresh, then the screen reads again', async ({ user, page }) => {
+  test('recovers by itself: one refresh, then the screen reads again @one-size', async ({
+    user,
+    page,
+  }) => {
     await signIn(page, user, '/');
     await expect(page.getByText('No songs yet.', { exact: false })).toBeVisible();
 
@@ -211,7 +222,7 @@ test.describe('a read the server refuses for its token', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
-  test('sends the user to sign in, and back, when the server will not refresh the session', async ({
+  test('sends the user to sign in, and back, when the server will not refresh the session @one-size', async ({
     user,
     page,
   }) => {
@@ -314,7 +325,7 @@ test.describe('a sign-out the server forces with a loop speed still unsent', () 
       () => (window as unknown as { __sameDocument?: boolean }).__sameDocument === true,
     );
 
-  test('stays on the device, and is saved once when the same user signs in again after a page load', async ({
+  test('stays on the device, and is saved once when the same user signs in again after a page load @one-size', async ({
     user,
     page,
     context,
@@ -440,7 +451,7 @@ test.describe('a sign-out the server forces with a loop speed still unsent', () 
   // 20 batch 6 Test, bug 1, fixed: when the server refuses the token to writes as well, as a
   // real one does, the queued write meets the dead session itself. It signs the device out
   // before it fails (sessionRefresh.ts), so its row is still there for the next sign-in.
-  test('is kept when the write itself is the first thing refused for the token', async ({
+  test('is kept when the write itself is the first thing refused for the token @one-size', async ({
     user,
     page,
     context,
@@ -469,7 +480,7 @@ test.describe('a sign-out the server forces with a loop speed still unsent', () 
   // 20 batch 6, QA issue 1: the practice being played when the sign-out is forced. The loop's
   // own speed save meets the dead session, the play screen unmounts after the sign-out, and
   // the session still in the tracker used to go out as nobody and be dropped as refused.
-  test('keeps the practice being played, sends it as nobody never, and logs it once when the same user signs in again', async ({
+  test('keeps the practice being played, sends it as nobody never, and logs it once when the same user signs in again @one-size', async ({
     user,
     page,
     context,
