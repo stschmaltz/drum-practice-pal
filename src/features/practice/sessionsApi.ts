@@ -10,6 +10,7 @@ import { PG } from '@/lib/postgresCodes';
 import { supabase } from '@/lib/supabase';
 import { throwIfError, unwrap } from '@/lib/supabaseResult';
 import {
+  BACKED_FREE_SELECT,
   freeSessionInsert,
   FREE_SESSION_SELECT,
   LEGACY_FREE_SELECT,
@@ -126,34 +127,35 @@ export function isMissingSessionColumn(error: unknown): boolean {
   );
 }
 
+// A rollout can land the UI before an additive migration. Each read after the first drops
+// the newest migration's columns, so what the schema already holds is read whatever it lacks.
+const FREE_SELECTS = [
+  FREE_SESSION_SELECT,
+  BACKED_FREE_SELECT,
+  NAMED_FREE_SELECT,
+  LEGACY_FREE_SELECT,
+] as const;
+
 async function fetchAllFreeSessions(userId: string) {
-  let groovesReady = true;
+  // The first read the schema has answered to. Later pages start there.
+  let has = 0;
   const rows = await fetchAllPages(async (from, to) => {
-    const read = <
-      T extends typeof FREE_SESSION_SELECT | typeof NAMED_FREE_SELECT | typeof LEGACY_FREE_SELECT,
-    >(
-      fields: T,
-    ) =>
-      supabase
+    for (;;) {
+      const page = await supabase
         .from('free_sessions')
-        .select(fields)
+        // Typed as the columns every one of them reads: the rest are optional on a FreeSession.
+        .select(FREE_SELECTS[has] as typeof LEGACY_FREE_SELECT)
         .eq('user_id', userId)
         .order('started_at')
         .order('id')
         .range(from, to);
-    // A rollout can land the UI before the additive migration. Keep the
-    // previous version's attribution fields whenever they are available.
-    if (groovesReady) {
-      const current = await read(FREE_SESSION_SELECT);
-      if (!isMissingSessionColumn(current.error)) return unwrap(current, 'free practice sessions');
-      groovesReady = false;
+      if (!isMissingSessionColumn(page.error) || has === FREE_SELECTS.length - 1)
+        return unwrap(page, 'free practice sessions');
+      has += 1;
     }
-    const named = await read(NAMED_FREE_SELECT);
-    if (!isMissingSessionColumn(named.error)) return unwrap(named, 'free practice sessions');
-    return unwrap(await read(LEGACY_FREE_SELECT), 'free practice sessions');
   });
   return {
-    groovesReady,
+    groovesReady: has <= FREE_SELECTS.indexOf(BACKED_FREE_SELECT),
     rows: uniqueById(rows).map((row): FreeSession => ({ ...row, kind: 'free' })),
   };
 }

@@ -67,6 +67,7 @@ export class FakePlayerEngine implements PlayerEngine {
   loadScore = vi.fn<PlayerEngine['loadScore']>(() => this.loadScoreResult);
   loadSoundFont = vi.fn<PlayerEngine['loadSoundFont']>(() => this.soundFont);
   setLayout = vi.fn();
+  setScale = vi.fn();
   setCursorScroll = vi.fn<PlayerEngine['setCursorScroll']>();
   /**
    * Whether alphaTab's synth would be sounding: the last `stateChanged` fired

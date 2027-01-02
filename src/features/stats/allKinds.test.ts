@@ -116,8 +116,8 @@ const SONG_SESSIONS = [
 ];
 const FREE_SESSIONS = [
   freeStatsSession(at(0, 8), { duration_seconds: 300 }),
-  // Yesterday: free practice and nothing else.
-  freeStatsSession(at(1), { duration_seconds: 1200 }),
+  // Yesterday: free practice on a drill (Unit 33) and nothing else.
+  freeStatsSession(at(1), { duration_seconds: 1200, drill: 'single-paradiddle' }),
   // Sunday the 13th: free practice and practice added by hand, nothing else.
   freeStatsSession(at(3), { duration_seconds: 400 }),
   // Wednesday 2 December: the only practice of its week.
@@ -447,6 +447,11 @@ describe('the records, with all four kinds', () => {
       { kind: 'song', songId: 's4', source: 'tab', title: 'Song 4' },
     ],
     ['free practice’s', freeStatsSession(at(8), { duration_seconds: 6000 }), { kind: 'free' }],
+    [
+      'a drill’s',
+      freeStatsSession(at(8), { duration_seconds: 6000, drill: 'flam-tap' }),
+      { kind: 'free', drill: 'flam-tap' },
+    ],
     [
       'one added by hand',
       outsideStatsSession(dateOf(8), 100, { note: 'Rehearsal' }),

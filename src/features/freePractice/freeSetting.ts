@@ -53,7 +53,7 @@ export function lastFreeSetting(sessions: readonly MaybeFree[] | undefined): Fre
   return { bpm: clampBpm(last.bpm), meter: meter ?? DEFAULT_FREE_METER };
 }
 
-/** Free practice logged on `now`'s local day, in seconds. */
+/** Free practice logged on `now`'s local day, in seconds: to the metronome alone and on drills. */
 export function freeSecondsToday(sessions: readonly MaybeFree[] | undefined, now: Date): number {
   const today = dayKeyOf(now);
   let seconds = 0;

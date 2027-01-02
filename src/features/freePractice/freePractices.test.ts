@@ -42,6 +42,16 @@ it('does not double count a session in transit or let an older replay displace t
   expect(rows).toEqual([session, old]);
   expect(recentPractices([{ ...row, id: 'second' }, row], rows)[0]).toEqual(row);
 });
+it('leaves drills (Unit 33) out, read back or still queued: no name, opening or history here is theirs', () => {
+  const alone = { ...session, id: 'alone', drill: null };
+  const drill = { ...session, practice_id: null, drill: 'flam-tap', started_at: '2027-01-01' };
+  const rows = practiceRows(
+    [session, alone, { ...drill, id: 'read' }],
+    [{ ...drill, id: 'queued' }],
+  );
+  expect(rows.map((kept) => kept.id).sort()).toEqual(['alone', 's']);
+});
+
 describe('where a day ended, beside its most-played BPM', () => {
   const at = (hour: number, over = {}) => ({
     ...session,

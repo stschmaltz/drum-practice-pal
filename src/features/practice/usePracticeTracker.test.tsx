@@ -1833,7 +1833,13 @@ describe('free practice (Unit 23)', () => {
       strict = false,
       countsUntil,
       silent: silentAtFirst = false,
-    }: { strict?: boolean; countsUntil?: () => number | null; silent?: boolean } = {},
+      drill: drillAtFirst,
+    }: {
+      strict?: boolean;
+      countsUntil?: () => number | null;
+      silent?: boolean;
+      drill?: string;
+    } = {},
   ) {
     const { engine, player } = loopPlayer();
     const queryClient = testQueryClient();
@@ -1843,26 +1849,30 @@ describe('free practice (Unit 23)', () => {
         silent = false,
         groove,
         practiceId,
+        drill,
       }: {
         click: Click;
         silent?: boolean;
         groove?: string;
         practiceId?: string;
+        drill?: string | null;
       }) =>
         usePracticeTracker(player, usePlayerSnapshot(player), null, null, {
           click: now,
           groove,
           silent,
           practiceId,
+          drill,
           countsUntil,
         }),
       {
         wrapper: wrapperFor(queryClient, signedInAs(USER)),
-        initialProps: { click: initial, silent: silentAtFirst } as {
+        initialProps: { click: initial, silent: silentAtFirst, drill: drillAtFirst } as {
           click: Click;
           groove?: string;
           silent?: boolean;
           practiceId?: string;
+          drill?: string | null;
         },
         reactStrictMode: strict,
       },
@@ -2095,6 +2105,26 @@ describe('free practice (Unit 23)', () => {
     expect(view.hook.result.current.lastLogged).toMatchObject({ kind: 'free', bpm: 96 });
   });
 
+  it('on a drill (Unit 33), the row has its key; another drill mid-click is a session of its own', async () => {
+    const view = renderFree(click(92), { drill: 'single-paradiddle' });
+    view.play();
+    view.seconds(40);
+    act(() => view.hook.rerender({ click: click(70), drill: 'flam-tap' }));
+    view.seconds(45);
+    act(() => view.hook.rerender({ click: click(70), drill: null }));
+    view.seconds(50);
+    view.pause();
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(3));
+    expect(freeLogged()).toMatchObject([
+      { drill: 'single-paradiddle', bpm: 92, duration_seconds: 40 },
+      { drill: 'flam-tap', bpm: 70, duration_seconds: 45 },
+      { bpm: 70, duration_seconds: 50 },
+    ]);
+    expect(freeLogged()[2]).not.toHaveProperty('drill');
+    expect(new Set(freeLogged().map((row) => row.id)).size).toBe(3);
+  });
+
   it('20 seconds logs nothing until it is added to', async () => {
     const view = renderFree();
     view.play();
@@ -2289,6 +2319,45 @@ describe('free practice (Unit 23)', () => {
       beat_unit: 4,
     });
     await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]));
+  });
+
+  it('a drill’s session waits in the outbox while the server has no column for it, and is sent once it has', async () => {
+    const record = {
+      kind: 'free' as const,
+      id: 'drill-left',
+      startedAt: '2026-11-22T18:00:00.000Z',
+      durationSeconds: 300,
+      bpm: 88,
+      beatsPerBar: 4,
+      beatUnit: 4,
+      drill: 'flam-tap',
+      lastClick: click(96),
+    };
+    await offlineDb.outbox.put({
+      kind: 'session',
+      id: record.id,
+      userId: USER,
+      queuedAt: T0,
+      record,
+    });
+    let migrated = false;
+    const respond = queryResult.getMockImplementation()!;
+    queryResult.mockImplementation(async (call) =>
+      !migrated && call.table === 'free_sessions' && opArgs(call, 'upsert')
+        ? { data: null, error: { code: 'PGRST204', message: 'no drill column' } }
+        : respond(call),
+    );
+    const queryClient = testQueryClient();
+    renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(queryClient, signedInAs(USER)) });
+
+    await waitFor(() => expect(freeLogged()).toHaveLength(1));
+    await settle();
+    expect(await outboxEntries(USER)).toHaveLength(1);
+
+    migrated = true;
+    // The next try is a second later, in real time.
+    await waitFor(async () => expect(await outboxEntries(USER)).toEqual([]), { timeout: 4000 });
+    expect(freeLogged().at(-1)).toMatchObject({ drill: 'flam-tap', last_click_bpm: 96 });
   });
 
   // 23 Test, round 2 (after the merge with Unit 22): one outbox, every kind of session in it.

@@ -8,6 +8,8 @@ import { isUuid } from './randomUuid';
 export const SONGS_PATH = '/';
 /** Free practice (Unit 23): practice with no song. One page, a zone its tools are panels of. */
 export const FREE_PRACTICE_PATH = '/practice';
+/** The drills (Unit 33), a level below free practice: the list, then one drill. */
+export const DRILLS_PATH = `${FREE_PRACTICE_PATH}/drills`;
 export const STATS_PATH = '/stats';
 export const SETTINGS_PATH = '/settings';
 
@@ -24,6 +26,49 @@ export function asksForSignOutAnyway(state: unknown): boolean {
     typeof state === 'object' &&
     state !== null &&
     (state as { show?: unknown }).show === SIGN_OUT_ANYWAY_STATE.show
+  );
+}
+
+/** The query parameters the list of drills keeps its group filter and its search in. */
+export const DRILL_GROUP_PARAM = 'group';
+export const DRILL_SEARCH_PARAM = 'q';
+
+/** What the list of drills is showing: one group (null for all), and a search. */
+export interface DrillsShown {
+  group?: string | null;
+  query?: string;
+}
+
+function drillsSearch({ group = null, query = '' }: DrillsShown): string {
+  const params = new URLSearchParams();
+  if (group !== null) params.set(DRILL_GROUP_PARAM, group);
+  if (query !== '') params.set(DRILL_SEARCH_PARAM, query);
+  const search = params.toString();
+  return search === '' ? '' : `?${search}`;
+}
+
+/** The list of drills, showing that. */
+export const drillsPath = (shown: DrillsShown = {}) => `${DRILLS_PATH}${drillsSearch(shown)}`;
+
+/**
+ * One drill, by its key in the catalogue. `from` is what the list was
+ * showing, carried along so the way back is to the same list.
+ */
+export const drillPath = (drillKey: string, from: DrillsShown = {}) =>
+  `${DRILLS_PATH}/${drillKey}${drillsSearch(from)}`;
+
+/**
+ * Router state on a drill opened from the list: the browser's last entry is
+ * then the list as it was left, so the way back is the browser's own Back,
+ * which also finds the place in it (33 QA issue 6).
+ */
+export const FROM_DRILLS_STATE = { from: 'drills' } as const;
+
+export function cameFromDrills(state: unknown): boolean {
+  return (
+    typeof state === 'object' &&
+    state !== null &&
+    (state as { from?: unknown }).from === FROM_DRILLS_STATE.from
   );
 }
 
@@ -77,12 +122,15 @@ export function legacyLoopRedirect(songId: string, params: URLSearchParams): str
 export const libraryRedirect = (search: string) => `${SONGS_PATH}${search}`;
 
 /**
- * Whether a path is a screen that draws the score (the whole song or a loop's
- * practice screen). Those take the whole width beside the sidebar; other
+ * Whether a path is a screen that draws the score (the whole song, a loop's
+ * practice screen or a drill). Those take the whole width beside the sidebar; other
  * pages, the song's overview included, keep a readable line length.
  */
 export function showsScore(pathname: string): boolean {
-  return /^\/songs\/[^/]+\/(play|loops\/[^/]+)\/?$/.test(pathname);
+  return (
+    /^\/songs\/[^/]+\/(play|loops\/[^/]+)\/?$/.test(pathname) ||
+    /^\/practice\/drills\/[^/]+\/?$/.test(pathname)
+  );
 }
 
 /**

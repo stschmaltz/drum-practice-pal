@@ -153,3 +153,20 @@ it('qualifies daily tempos and setup time in both preview modes', () => {
       'Setup totals and daily tempos use the full saved session duration, even if settings changed during play.',
     );
 });
+
+it('says drills (Unit 33) as their own source, so every minute is in the breakdown and no drill is named', () => {
+  const sessions = [
+    free(1, 100),
+    free(2, 80, { practice_id: null, drill: 'flam-tap', duration_seconds: 600 }),
+    free(2, 90, { practice_id: null, drill: 'a-drill-from-later', duration_seconds: 300 }),
+    free(2, 120, { practice_id: null, drill: null, duration_seconds: 120 }),
+  ];
+  const review = practiceReview({ sessions, loops: [] }, names, 'week', now);
+  const text = summaryText(review, true);
+  expect(text).toContain('2 days practised · 25 min');
+  expect(text).toContain('Free practice on drills · 15 min');
+  expect(text).toContain('Free practice with click · 10 min');
+  // Only the named practice has a tempo row, without the drills' time in it.
+  expect(text).toMatch(/Private singles.*8 min.*100 BPM/);
+  expect(text).not.toMatch(/flam|later/i);
+});

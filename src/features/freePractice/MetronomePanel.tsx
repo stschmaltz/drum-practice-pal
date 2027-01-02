@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { buttonClass } from '@/components/styles';
 import { RoutineLibrary, ResumeRoutine } from '@/features/routines/RoutineLibrary';
 import { RoutineRunner } from '@/features/routines/RoutineRunner';
@@ -6,7 +6,7 @@ import { useRoutineVisit } from '@/features/routines/visit';
 import { useRoutine } from '@/features/routines/useRoutine';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
-import { canChangeOptions, canPlay } from '@/features/player/controlGates';
+import { canChangeOptions } from '@/features/player/controlGates';
 import type { PlayerOptions } from '@/features/player/playerOptions';
 import { isRunning } from '@/features/player/PlayerService';
 import { usePracticeTracker } from '@/features/practice/usePracticeTracker';
@@ -14,7 +14,6 @@ import { useAllSessions, useGroovesReady } from '@/features/practice/useSessions
 import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay';
 import { useOnline } from '@/lib/network';
 import { useToday } from '@/features/stats/useToday';
-import { NOTHING_SAID, saying } from '@/lib/announcement';
 import { practiceRows, recentPractices } from './freePractices';
 import { useFreePractices, useQueuedPractices } from './useFreePractices';
 import { PracticePicker } from './PracticePicker';
@@ -33,8 +32,8 @@ import {
   resumeSetting,
   type PracticeSetting,
 } from './backing';
-import { BPM_STEP } from './freeTempo';
 import {
+  DrillsLink,
   RoutinesButton,
   RoutineHeader,
   PracticeScore,
@@ -43,16 +42,14 @@ import {
   TapAndPlay,
   VolumeAndSounds,
 } from './MetronomeParts';
-import { tappedBpm, withTap } from './tapTempo';
 import { useClickBeat } from './useClickBeat';
+import { useClickControls, useIdlePause } from './useClickControls';
 import { useClickPlayer } from './useClickPlayer';
 import {
   BACKING_SHORTCUTS,
   FREE_PRACTICE_SHORTCUTS,
   FREE_PRACTICE_SHORTCUTS_NOTE,
-  useFreePracticeShortcuts,
 } from './useFreePracticeShortcuts';
-import { useIdleStop } from './useIdleStop';
 
 /**
  * A late session read may choose the initial setup only until a press claims it.
@@ -92,12 +89,7 @@ export function MetronomePanel({
 
   const { scoreRef, scrollRef, player, snapshot } = useClickPlayer(initialOptions, setting);
 
-  const [idlePaused, setIdlePaused] = useState(false);
-  const onIdle = useCallback(() => {
-    player?.stop();
-    setIdlePaused(true);
-  }, [player]);
-  const { countsUntil } = useIdleStop(player, onIdle);
+  const { idlePaused, clearIdlePause, countsUntil } = useIdlePause(player);
 
   const silent = practiceIsSilent(snapshot, !!groove);
   const tracker = usePracticeTracker(player, snapshot, null, null, {
@@ -122,10 +114,10 @@ export function MetronomePanel({
     readingHistory: sessions.isPending && sessions.fetchStatus === 'fetching',
     readingPractices: practices.isPending && practices.fetchStatus === 'fetching',
     apply(id, next) {
-      taps.current = [];
+      forgetTaps();
       setSelection({ id, naming: false });
       setChosen(next);
-      setIdlePaused(false);
+      clearIdlePause();
     },
   });
   const { run, editing } = routine;
@@ -155,64 +147,26 @@ export function MetronomePanel({
       bpm: limitTempo(next(current.bpm), current.groove),
     }));
 
-  /**
-   * Play/Pause, for the button and Space. Pausing stops the click and goes
-   * back to the start of its bars, so the next Play begins on beat one. Called
-   * straight from the press with nothing awaited: iOS starts audio only there.
-   */
-  const togglePlay = () => {
-    if (!player || blocked) return;
-    const now = player.getSnapshot();
-    if (!canPlay(player, now)) return;
-    if (isRunning(now.status)) {
-      player.stop();
-      return;
-    }
-    // What is on show is what plays, and what the session is logged at.
-    setSelection((current) => current ?? { id: active?.id ?? null, naming: false });
-    setChosen((current) => current ?? remembered);
-    setIdlePaused(false);
-    if (groove && now.countInBars && now.range) player.seekToBar(now.range.startBar);
-    player.play();
-  };
-
-  // The BPM on show, kept ahead of the render for the keys: a held arrow steps from the last step.
-  const shownBpm = useRef(bpm);
-  useLayoutEffect(() => {
-    shownBpm.current = bpm;
+  const { togglePlay, tap, forgetTaps, shortcuts, announcement } = useClickControls({
+    player,
+    bpm,
+    changeBpm,
+    onStart() {
+      // What is on show is what plays, and what the session is logged at.
+      setSelection((current) => current ?? { id: active?.id ?? null, naming: false });
+      setChosen((current) => current ?? remembered);
+      clearIdlePause();
+      const now = player?.getSnapshot();
+      if (groove && now?.countInBars && now.range) player?.seekToBar(now.range.startBar);
+    },
+    limit: (next) => limitTempo(next, groove),
+    blocked,
+    keysOff: editing,
+    withBand: !!groove,
   });
-  // A key's change is said: focus is rarely on the stepper when an arrow is pressed.
-  const [announcement, setAnnouncement] = useState(NOTHING_SAID);
-  const stepTempo = (direction: 1 | -1) => {
-    if (blocked || !player || !canChangeOptions(player, player.getSnapshot())) return;
-    const next = limitTempo(shownBpm.current + direction * BPM_STEP, groove);
-    if (next === shownBpm.current) return;
-    shownBpm.current = next;
-    changeBpm(() => next);
-    setAnnouncement((last) => saying(last, `${next} BPM`));
-  };
-  function toggleMetronome() {
-    if (blocked || !player || !groove || !canChangeOptions(player, player.getSnapshot())) return;
-    const on = !player.getSnapshot().metronomeOn;
-    player.setMetronomeOn(on);
-    setAnnouncement((last) => saying(last, on ? 'Metronome on' : 'Metronome off'));
-  }
-  const shortcuts = useFreePracticeShortcuts({
-    disabled: editing,
-    togglePlay,
-    stepTempo,
-    toggleMetronome: groove ? toggleMetronome : undefined,
-  });
-
-  const taps = useRef<number[]>([]);
-  const tap = () => {
-    taps.current = withTap(taps.current, Date.now());
-    const tapped = tappedBpm(taps.current);
-    if (tapped !== null) changeBpm(() => tapped);
-  };
 
   function choose(id: string | null, naming: boolean) {
-    taps.current = [];
+    forgetTaps();
     setSelection({ id, naming });
     const previous = rows.filter((row) => row.practice_id === id);
     const switching = id !== (active?.id ?? null);
@@ -225,7 +179,7 @@ export function MetronomePanel({
   function chooseBacking(key: string) {
     const next = grooveFor(key);
     if (key && (!next || !ready)) return;
-    taps.current = [];
+    forgetTaps();
     changeSetting((current) => {
       const previousClick = current.groove
         ? current.previousClick
@@ -243,7 +197,12 @@ export function MetronomePanel({
   const playerError = snapshot.status === 'error' && snapshot.error && (
     <ErrorAlert>{FREE_PLAYER_ERROR_MESSAGES[snapshot.error]}</ErrorAlert>
   );
-  const routinesButton = <RoutinesButton routine={routine} />;
+  const waysIn = (
+    <>
+      <RoutinesButton routine={routine} />
+      <DrillsLink />
+    </>
+  );
   // During a step it is drawn under Play, so it comes after Play for Tab too. The key moves
   // the same lines between the two places, and nothing is said again.
   const status = (
@@ -301,7 +260,7 @@ export function MetronomePanel({
                   list={practices.data ? list : null}
                   active={active}
                   choose={choose}
-                  routines={routinesButton}
+                  routines={waysIn}
                 />
                 <ResumeRoutine routine={routine} />
               </>

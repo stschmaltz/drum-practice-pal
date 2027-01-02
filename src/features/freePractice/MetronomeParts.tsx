@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { Link } from 'react-router';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { Icon } from '@/components/icons';
 import { buttonClass, focusRing, pressedButtonClass, quietButtonClass } from '@/components/styles';
@@ -14,6 +15,7 @@ import type { PracticeTracker } from '@/features/practice/usePracticeTracker';
 import type { useRoutine } from '@/features/routines/useRoutine';
 import { SessionNotice } from '@/features/song/playerScreen';
 import { announcementText, type Announcement } from '@/lib/announcement';
+import { DRILLS_PATH } from '@/lib/routes';
 import { METRONOME_VOLUME_MAX, METRONOME_VOLUME_MIN } from '@/lib/schema';
 import { FREE_METERS, meterLabel, type FreeMeter } from './clickScore';
 import { statusRowsClass, stepStatusRowsClass } from './freeLayout';
@@ -39,15 +41,28 @@ type Routine = ReturnType<typeof useRoutine>;
 export function RoutinesButton({ routine }: { routine: Routine }) {
   return (
     <button
-      className={`${buttonClass} mr-auto px-1! text-sm tall:gap-2 tall:px-3!`}
+      className={`${buttonClass} px-1! text-sm sm:tall:gap-2 sm:tall:px-3!`}
       type="button"
       ref={routine.trigger}
       disabled={!routine.canOpenLibrary}
       onClick={routine.openLibrary}
     >
-      <Icon name="calendar" className="hidden size-5 text-brand tall:block" />
+      <Icon name="calendar" className="hidden size-5 text-brand sm:tall:block" />
       Routines
     </button>
+  );
+}
+
+/** Beside Routines, as small as it is there: with a name to work on, the row is full on a phone. */
+export function DrillsLink() {
+  return (
+    <Link
+      to={DRILLS_PATH}
+      className={`${buttonClass} mr-auto min-w-touch px-1! text-sm sm:tall:gap-2 sm:tall:px-3! short:px-0! short:text-xs`}
+    >
+      <Icon name="loop" className="hidden size-5 text-brand sm:tall:block" />
+      Drills
+    </Link>
   );
 }
 

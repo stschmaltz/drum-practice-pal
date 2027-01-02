@@ -3,7 +3,8 @@
  * them; the page keeps the query and sort in the URL.
  */
 import { COPY_LOCALE } from '@/lib/copyLocale';
-import { foldText } from './foldText';
+import { foldText } from '@/lib/foldText';
+import { hasEveryWord, searchWords } from '@/lib/textSearch';
 import type { LibrarySong, Song } from './songForm';
 
 export const LIBRARY_SORTS = ['practiced', 'artist', 'title', 'added'] as const;
@@ -22,12 +23,11 @@ export function searchSongs<T extends Pick<Song, 'id' | 'title' | 'artist'>>(
   query: string,
   keep: ReadonlySet<string> = new Set(),
 ): T[] {
-  const words = foldText(query).split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   if (words.length === 0) return [...songs];
   return songs.filter((song) => {
     if (keep.has(song.id)) return true;
-    const haystack = foldText(`${song.title} ${song.artist}`);
-    return words.every((word) => haystack.includes(word));
+    return hasEveryWord(`${song.title} ${song.artist}`, words);
   });
 }
 

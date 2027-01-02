@@ -28,9 +28,24 @@ const FreePracticePage = lazy(() =>
   })),
 );
 
+// A drill plays, with its notation (Unit 33); the list of them has no player in it, so it is
+// a chunk of its own: the drills' texts are not needed on any other first screen.
+const DrillPage = lazy(() =>
+  import('./features/drills/DrillPage').then((m) => ({ default: m.DrillPage })),
+);
+const DrillsPage = lazy(() =>
+  import('./features/drills/DrillsPage').then((m) => ({ default: m.DrillsPage })),
+);
+
 const playerFallback = (
   <div className="p-6">
     <LoadingLine>Loading player…</LoadingLine>
+  </div>
+);
+
+const drillsFallback = (
+  <div className="p-6">
+    <LoadingLine>Loading the drills…</LoadingLine>
   </div>
 );
 
@@ -71,6 +86,15 @@ export function App() {
           <Route path="songs/:id/loops/:loopId" element={withPlayer(<LoopPracticePage />)} />
           <Route path="practice" element={withPlayer(<FreePracticePage />)} />
         </Route>
+        <Route
+          path="practice/drills"
+          element={
+            <Suspense fallback={drillsFallback}>
+              <DrillsPage />
+            </Suspense>
+          }
+        />
+        <Route path="practice/drills/:drillKey" element={withPlayer(<DrillPage />)} />
         <Route path="stats" element={<StatsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />

@@ -3434,6 +3434,24 @@ describe('free practice on the Stats page (Unit 23)', () => {
     expect(progressRows()[0]).toHaveTextContent('2 days');
   });
 
+  it.each([
+    ['single-paradiddle', 'Free practice · Single paradiddle, '],
+    ['a-drill-from-later', 'Free practice · A drill no longer in the app, '],
+  ])('names the drill the longest session was on (Unit 33): %s', async (drill, words) => {
+    serve({
+      sessions: [today, yesterday],
+      loops,
+      freeSessions: [{ ...free(daysAgo(2), 1800, 'free-1'), drill }],
+    });
+    await openStats('/stats?range=all');
+
+    expect(screen.getByTestId('record-session-when').textContent).toContain(words);
+    // Its time is free practice's like any other: one row, never one a drill.
+    const list = screen.getByRole('list', { name: 'Practice time by song' });
+    expect(within(list).getByRole('link', { name: 'Free practice' })).toBeInTheDocument();
+    expect(within(list).queryByText(/paradiddle|no longer/)).not.toBeInTheDocument();
+  });
+
   it('is stats enough on its own: a user with no song and no loop sees their practice', async () => {
     serve({
       sessions: [],

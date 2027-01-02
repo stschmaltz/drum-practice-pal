@@ -5,8 +5,13 @@ import {
   libraryRedirect,
   loopPracticePath,
   newLoopPath,
+  cameFromDrills,
+  drillPath,
+  drillsPath,
+  DRILLS_PATH,
   fillsWindow,
   FREE_PRACTICE_PATH,
+  FROM_DRILLS_STATE,
   showsScore,
   songPath,
   songPlayPath,
@@ -40,6 +45,27 @@ it.each([
   expect(legacyLoopRedirect(songId, new URLSearchParams(search))).toBeNull();
 });
 
+it('builds the drills’ paths under free practice (Unit 33)', () => {
+  expect(DRILLS_PATH).toBe('/practice/drills');
+  expect(drillPath('flam-tap')).toBe('/practice/drills/flam-tap');
+  expect(drillPath('flam-tap', { group: 'flams' })).toBe('/practice/drills/flam-tap?group=flams');
+  expect(drillPath('flam-tap', { group: null, query: 'flam & tap' })).toBe(
+    '/practice/drills/flam-tap?q=flam+%26+tap',
+  );
+  expect(drillsPath({ group: 'flams', query: 'tap' })).toBe('/practice/drills?group=flams&q=tap');
+  expect(drillsPath({ group: null, query: '' })).toBe(DRILLS_PATH);
+  expect(drillsPath()).toBe(DRILLS_PATH);
+});
+
+it.each([
+  [FROM_DRILLS_STATE, true],
+  [null, false],
+  ['drills', false],
+  [{ show: 'signOutAnyway' }, false],
+])('a drill with router state %j came from the list: %s', (state, came) => {
+  expect(cameFromDrills(state)).toBe(came);
+});
+
 it('keeps the library’s search and sort on its way to the songs list', () => {
   expect(libraryRedirect('?q=fill&sort=added')).toBe('/?q=fill&sort=added');
   expect(libraryRedirect('')).toBe('/');
@@ -54,6 +80,11 @@ it.each([
   ['/stats', false],
   ['/settings', false],
   [`${songPath(SONG)}/loops`, false],
+  [drillPath('flam-tap'), true],
+  [`${drillPath('flam-tap')}/`, true],
+  [DRILLS_PATH, false],
+  [`${DRILLS_PATH}/`, false],
+  [FREE_PRACTICE_PATH, false],
 ])('%s draws the score: %s', (pathname, expected) => {
   expect(showsScore(pathname)).toBe(expected);
 });
@@ -67,7 +98,8 @@ it.each([
   [songPath(SONG), false],
   [songPlayPath(SONG), false],
   [loopPracticePath(SONG, LOOP), false],
-  ['/practice/more', false],
+  [DRILLS_PATH, false],
+  [drillPath('flam-tap'), false],
 ])('%s is laid out as one window: %s', (pathname, expected) => {
   expect(fillsWindow(pathname)).toBe(expected);
 });
