@@ -27,6 +27,7 @@ import {
   backingSetting,
   clickSetting,
   grooveFor,
+  lastClickMeter,
   limitTempo,
   practiceIsSilent,
   resumeSetting,
@@ -119,6 +120,7 @@ export function MetronomePanel({
       setChosen(next);
       clearIdlePause();
     },
+    nameCurrent: (id) => setSelection({ id, naming: true }),
   });
   const { run, editing } = routine;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -251,6 +253,10 @@ export function MetronomePanel({
                 ready={ready}
                 bpm={bpm}
                 name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
+                exercises={{
+                  practices: list,
+                  lastMeter: (id) => lastClickMeter(rows.filter((row) => row.practice_id === id)),
+                }}
                 running={running}
               />
             )}

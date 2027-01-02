@@ -10,6 +10,13 @@ Planned work lives here, not on Free practice's first screen or on Songs: Songs 
 - A step's clock moves only with time that counts as practice (`eligibleMs()` from the tracker). It writes nothing, never stops a take at zero and never changes step.
 - A named click step opens at its last played tempo, ahead of the plan's suggestion, and counts a session still on its way to the server. A history that hasn't been read yet is not an empty one: wait for it, with an end to the wait.
 
+## Changing a step while playing it
+
+- `StepChanges` (`stepChanges.ts`, above the players) holds what a run has changed, over the plan and never in it: `kept` is from now on, `once` is for this run. Read a run's steps through `playedSteps` or `stepsOfVisit`, and its plan through `latestPlan`, or a save that has landed is missed.
+- New words or minutes change `run.step` and leave `run.entry` alone: nothing stops, no clock starts again and focus stays. A swap goes through `enter`.
+- One save is out at a time. A lost answer is asked for again whole before anything newer goes, and a run never waits for a save, so nothing in `enter` may check `saving`.
+- A name typed for a step sets `ownLabel`, or a draft and a retry would let it follow its exercise's name again.
+
 ## Songs and loops as steps
 
 - `songStep.ts` maps a step to a screen and to what it records. `RoutineRoutes` carries the run between screens; ordinary navigation or a reload ends it, and pedal or source detours don't.

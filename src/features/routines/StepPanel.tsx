@@ -25,11 +25,14 @@ export function StepHeading({
   steps,
   title,
   target,
+  mark,
   children,
 }: Position & {
   heading: RefObject<HTMLHeadingElement | null>;
   title: string;
   target?: string;
+  /** What became of a change to the step. The notice says it aloud. */
+  mark?: string | null;
   children: ReactNode;
 }) {
   return (
@@ -47,6 +50,11 @@ export function StepHeading({
                   className={`h-1 flex-1 rounded-full ${i === index ? 'bg-brand' : 'bg-line-strong'}`}
                 />
               ))}
+            </span>
+          )}
+          {mark && (
+            <span aria-hidden="true" className="shrink-0 font-medium text-ink-soft">
+              {mark}
             </span>
           )}
         </span>
@@ -124,7 +132,7 @@ export function StepNavigation({
   move,
   end,
   repeat,
-  replace,
+  change,
   retry,
   ready,
   preview = true,
@@ -132,7 +140,14 @@ export function StepNavigation({
   move: (index: number) => void;
   end: () => void;
   repeat?: () => void;
-  replace?: () => void;
+  change?: {
+    /** A step with nothing to play opens on the choices at once. */
+    label: 'Change' | 'Replace';
+    open: () => void;
+    /** Open: the button keeps its room, so that End stays under the finger. */
+    opened: boolean;
+    button: RefObject<HTMLButtonElement | null>;
+  };
   retry?: () => void;
   ready: boolean;
   preview?: boolean;
@@ -160,8 +175,8 @@ export function StepNavigation({
           disabled={index === 0}
           onClick={() => move(index - 1)}
         >
-          <Icon name="chevronDown" className="rotate-90 @[20rem]:hidden" />
-          <span className="@max-[20rem]:sr-only">Previous</span>
+          <Icon name="chevronDown" className="rotate-90 @[23rem]:hidden" />
+          <span className="@max-[23rem]:sr-only">Previous</span>
         </button>
         {retry && (
           <button type="button" className={control} onClick={retry}>
@@ -170,13 +185,18 @@ export function StepNavigation({
         )}
         {repeat && (
           <button type="button" className={control} title="Repeat" onClick={repeat}>
-            <Icon name="loop" className="@[20rem]:hidden" />
-            <span className="@max-[20rem]:sr-only">Repeat</span>
+            <Icon name="loop" className="@[23rem]:hidden" />
+            <span className="@max-[23rem]:sr-only">Repeat</span>
           </button>
         )}
-        {replace && (
-          <button type="button" className={control} onClick={replace}>
-            Replace
+        {change && (
+          <button
+            ref={change.button}
+            type="button"
+            className={`${control} ${change.opened ? 'invisible' : ''}`}
+            onClick={change.open}
+          >
+            {change.label}
           </button>
         )}
         <button type="button" className={control} onClick={end}>

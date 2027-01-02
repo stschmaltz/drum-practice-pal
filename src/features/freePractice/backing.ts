@@ -54,6 +54,12 @@ export function clickSetting(history: readonly FreeSession[]): FreeSetting {
   return row ? recallSetting(row) : DEFAULT_FREE_SETTING;
 }
 
+/** The meter a practice was last played to a click in, or null before it ever was. */
+export function lastClickMeter(history: readonly FreeSession[]) {
+  const row = history.find(hasClick);
+  return row ? recallSetting(row).meter : null;
+}
+
 // Review groups sessions and resolves a return visit by the same identity.
 // Navigation carries no tempo. Only this account's history supplies it.
 export function practiceSetupKey(

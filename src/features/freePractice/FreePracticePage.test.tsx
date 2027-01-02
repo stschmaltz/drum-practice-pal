@@ -1,6 +1,7 @@
 import { act, cleanup, render, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { onlineManager } from '@tanstack/react-query';
+import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { AuthContext } from '@/lib/auth';
 import { MemoryRouter, Route } from 'react-router';
 import type { BarTicks } from '@/features/player/barTicks';
@@ -27,6 +28,9 @@ import {
   signedInAs,
   wrapperFor,
 } from '@/test/render';
+import { RoutineRoutes } from '@/features/routines/RoutineRoutes';
+import { clearPosition, positionFor } from '@/features/routines/routinePosition';
+import type { RoutineStep } from '@/features/routines/routine';
 import { stepToRow } from '@/features/routines/savedRoutine';
 import { clickSectionOf, clickSections, type FreeMeter } from './clickScore';
 import { GROOVES } from './grooves/catalogue';
@@ -186,11 +190,17 @@ const idleLine = () => screen.getByTestId('idle-paused');
 const beatDisplay = () => screen.getByTestId('beat-display');
 
 /** Opens the page; `loaded` false leaves the player still loading its sounds. */
-async function openPage({ loaded = true, queryClient = testQueryClient() } = {}) {
-  const view = renderRoutes(<Route path="/practice" element={<FreePracticePage />} />, {
-    path: '/practice',
-    queryClient,
-  });
+async function openPage({
+  loaded = true,
+  queryClient = testQueryClient(),
+  layout,
+}: { loaded?: boolean; queryClient?: QueryClient; layout?: ReactNode } = {}) {
+  const view = renderRoutes(
+    <Route element={layout}>
+      <Route path="/practice" element={<FreePracticePage />} />
+    </Route>,
+    { path: '/practice', queryClient },
+  );
   await waitFor(() => expect(engines[0]?.loadScore).toHaveBeenCalled());
   const engine = engines[0]!;
   if (loaded) {
@@ -3901,5 +3911,376 @@ describe('Timed routines', () => {
     expect(playButton()).toBeEnabled();
     await settle();
     expect(logged()).toHaveLength(0);
+  });
+});
+
+describe('changing a step while it is played', () => {
+  const show = (name: string) => fireEvent.click(step(name));
+  const current = () => screen.getByRole('region', { name: 'Current step' });
+  const field = (name: string) => screen.getByRole('textbox', { name });
+  const timer = () => screen.getByRole('timer');
+  const notice = () => screen.getByTestId('step-change');
+  const pick = (name: RegExp) =>
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Swap for' })).getByRole('button', { name }),
+    );
+  const mixed: RoutineStep = {
+    id: 'one',
+    practiceId: null,
+    label: 'Singles and doubles',
+    grooveKey: null,
+    meter: FOUR_FOUR,
+    suggestedBpm: 80,
+    minutes: 5,
+    cue: 'One bar of each',
+  };
+  const accents: RoutineStep = { ...mixed, id: 'two', label: 'Accents', suggestedBpm: 70, cue: '' };
+
+  interface Saved {
+    p_revision: number;
+    p_write_id: string;
+    p_steps: { label: string; practice_id: string | null; suggested_bpm: number | null }[];
+  }
+  const saves = () =>
+    queryResult.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.table === 'rpc:save_routine')
+      .map((call) => opArgs(call, 'rpc')?.[0] as Saved);
+  const named = () =>
+    queryResult.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.table === 'free_practices' && opArgs(call, 'insert'))
+      .map((call) => (opArgs(call, 'insert')?.[0] as { name: string }).name);
+
+  /** Starts the saved routine "Hands". `onSave` and `onName` answer in the server's place. */
+  async function startHands({
+    steps = [mixed, accents],
+    onSave,
+    onName,
+    ...data
+  }: {
+    steps?: RoutineStep[];
+    onSave?: () => Promise<FakeResult>;
+    onName?: () => Promise<FakeResult>;
+  } & Parameters<typeof serve>[0] = {}) {
+    serve(data);
+    const answered = queryResult.getMockImplementation()!;
+    queryResult.mockImplementation(async (call: QueryCall) => {
+      if (call.table === 'routines')
+        return ok([
+          {
+            id: 'plan',
+            name: 'Hands',
+            revision: 1,
+            routine_steps: steps.map((s, position) => ({ ...stepToRow(s), position })),
+          },
+        ]);
+      if (call.table === 'rpc:save_routine')
+        return onSave?.() ?? ok((opArgs(call, 'rpc')?.[0] as Saved).p_revision + 1);
+      if (onName && call.table === 'free_practices' && opArgs(call, 'insert')) return onName();
+      return answered(call);
+    });
+    const page = await openPage({ layout: <RoutineRoutes /> });
+    show('Routines');
+    const hands = await screen.findByRole('button', { name: 'Hands' });
+    await waitFor(() => expect(hands).toBeEnabled());
+    fireEvent.click(hands);
+    await waitFor(() => expect(playButton()).toBeEnabled());
+    return page;
+  }
+  /** An answer the test lets go of when it likes. */
+  function held() {
+    let release: (answer: FakeResult) => void = () => {};
+    const answer = new Promise<FakeResult>((resolve) => (release = resolve));
+    return { answer: () => answer, release: (result: FakeResult) => release(result) };
+  }
+  afterEach(() => {
+    clearPosition();
+    act(() => onlineManager.setOnline(true));
+  });
+
+  it('new words save without stopping the click, its clock or its keys’ silence in a field', async () => {
+    const { engine, user, play, seconds, pause } = await startHands();
+    await play();
+    seconds(40);
+    await waitFor(() => expect(timer()).toHaveTextContent('4:20'));
+    const stops = engine.stop.mock.calls.length;
+    await user.click(step('Change'));
+    await user.clear(field('Name'));
+    await user.type(field('Name'), 'Just doubles ?');
+    await user.type(field('Instruction (optional)'), '{ArrowUp} m');
+    fireEvent.click(screen.getByText('10 min'));
+    seconds(5);
+    await user.click(step('Save to routine'));
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Just doubles ?');
+    expect(current()).toHaveTextContent('One bar of each m');
+    await waitFor(() => expect(timer()).toHaveTextContent('9:15'));
+    expect(step('Change')).toHaveFocus();
+    await waitFor(() => expect(notice()).toHaveTextContent('Saved'));
+    expect(engine.stop).toHaveBeenCalledTimes(stops);
+    expect(engine.play).toHaveBeenCalledOnce();
+    expect(playButton()).toHaveAccessibleName('Pause');
+    expect(bpm()).toHaveTextContent('80');
+    expect(saves()).toHaveLength(1);
+    expect(saves()[0]?.p_steps.map((s) => s.label)).toEqual(['Just doubles ?', 'Accents']);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 45, bpm: 80 });
+  });
+
+  it('just this time lasts for the run, back and forth, and reaches no server', async () => {
+    await startHands();
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Just doubles' } });
+    show('Just this time');
+    show('Next');
+    show('Previous');
+    expect(current()).toHaveTextContent('Just doubles');
+    expect(current()).toHaveTextContent('This run only');
+    await settle();
+    expect(saves()).toEqual([]);
+  });
+
+  it('another exercise opens paused on a fresh clock at its own last tempo and meter', async () => {
+    const { play, seconds, answer } = await startHands({
+      practices: [{ id: 'ghosts', name: 'Ghost notes' }],
+      free: [freeRow({ practice_id: 'ghosts', bpm: 91, beats_per_bar: 3, beat_unit: 4 })],
+    });
+    await play();
+    seconds(40);
+    show('Change');
+    show('Swap for');
+    pick(/^Ghost notes/);
+    // Nothing has changed until it is pressed: the old one still plays.
+    expect(playButton()).toHaveAccessibleName('Pause');
+    expect(field('Instruction (optional)')).toHaveValue('');
+    show('Save to routine');
+    answer(false);
+    expect(playButton()).toHaveAccessibleName('Play');
+    expect(timer()).toHaveTextContent('5:00');
+    expect(bpm()).toHaveTextContent('91');
+    expect(current()).toHaveTextContent('3/4 · Last click');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.p_steps[0]).toMatchObject({ label: 'Ghost notes', practice_id: 'ghosts' });
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ duration_seconds: 40, bpm: 80 });
+    expect(logged()[0]?.practice_id).toBeUndefined();
+  });
+
+  it('a drill starts at its own tempo at once, and the click already going takes its name when that comes', async () => {
+    const name = held();
+    const made = { id: 'made', name: 'Single paradiddle' };
+    const practices: (typeof made)[] = [];
+    const { engine, play, pause, seconds } = await startHands({ onName: name.answer, practices });
+    show('Change');
+    show('Swap for');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'single paradiddle' } });
+    pick(/^Single paradiddle [A-Z]/);
+    show('Save to routine');
+    await waitFor(() => expect(named()).toEqual(['Single paradiddle']));
+    const start = bpm().textContent;
+    expect(current()).toHaveTextContent('Suggested');
+    await play();
+    seconds(20);
+    const stops = engine.stop.mock.calls.length;
+    practices.push(made);
+    name.release(ok(made));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.p_steps[0]).toMatchObject({
+      practice_id: 'made',
+      suggested_bpm: Number(start),
+    });
+    await waitFor(() => expect(current()).not.toHaveTextContent('Just practising'));
+    seconds(20);
+    expect(engine.stop).toHaveBeenCalledTimes(stops);
+    await waitFor(() => expect(timer()).toHaveTextContent('4:20'));
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ practice_id: 'made', duration_seconds: 40 });
+  });
+
+  it('a name already taken on another device brings its tempo to a drill not started yet', async () => {
+    const name = held();
+    const practices: { id: string; name: string }[] = [];
+    await startHands({
+      onName: name.answer,
+      practices,
+      free: [freeRow({ practice_id: 'theirs', bpm: 99, beats_per_bar: 4, beat_unit: 4 })],
+    });
+    show('Change');
+    show('Swap for');
+    pick(/^Single paradiddle [A-Z]/);
+    show('Save to routine');
+    await waitFor(() => expect(named()).toHaveLength(1));
+    expect(bpm()).not.toHaveTextContent('99');
+    practices.push({ id: 'theirs', name: 'Single Paradiddle' });
+    name.release(ok(practices[0]));
+    await waitFor(() => expect(bpm()).toHaveTextContent('99'));
+    expect(current()).toHaveTextContent('Last click');
+  });
+
+  it('a drill that cannot be named is played unnamed for this run, and says so', async () => {
+    let refuse = true;
+    const made = { id: 'made', name: 'Single paradiddle' };
+    const practices: (typeof made)[] = [];
+    await startHands({
+      practices,
+      onName: async () => {
+        if (refuse) return { data: null, error: { message: 'secret detail', code: '42501' } };
+        practices.push(made);
+        return ok(made);
+      },
+    });
+    show('Change');
+    show('Swap for');
+    pick(/^Single paradiddle [A-Z]/);
+    show('Save to routine');
+    await waitFor(() => expect(notice()).toHaveTextContent(/not saved.*no exercise name yet/));
+    expect(current()).toHaveTextContent('Single paradiddle');
+    expect(current()).toHaveTextContent('Just practising');
+    expect(current()).not.toHaveTextContent('secret detail');
+    expect(playButton()).toBeEnabled();
+    expect(saves()).toEqual([]);
+    refuse = false;
+    show('Save again');
+    await waitFor(() => expect(notice()).toHaveTextContent(/^Saved$/));
+    expect(saves()[0]?.p_steps[0]?.practice_id).toBe('made');
+  });
+
+  it('just this time makes no exercise for a drill', async () => {
+    await startHands();
+    show('Change');
+    show('Swap for');
+    pick(/^Single paradiddle [A-Z]/);
+    show('Just this time');
+    await settle();
+    expect(current()).toHaveTextContent('Single paradiddle');
+    expect(named()).toEqual([]);
+    expect(saves()).toEqual([]);
+  });
+
+  it('Next, Previous and End stay alive while a save travels, and Resume finds the new revision', async () => {
+    const save = held();
+    await startHands({ onSave: save.answer });
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Just doubles' } });
+    show('Save to routine');
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    show('Next');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Accents');
+    show('Previous');
+    show('Next');
+    expect(positionFor(USER)).toMatchObject({ revision: 1, stepId: 'two' });
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Loud accents' } });
+    show('Save to routine');
+    save.release(ok(2));
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    expect(saves()[1]).toMatchObject({ p_revision: 2 });
+    expect(saves()[1]?.p_steps.map((s) => s.label)).toEqual(['Just doubles', 'Loud accents']);
+    await waitFor(() => expect(positionFor(USER)).toMatchObject({ stepId: 'two' }));
+    expect(positionFor(USER)!.revision).toBeGreaterThan(1);
+  });
+
+  it('End works while a save travels, and the routine starts again with the change once it is in', async () => {
+    const save = held();
+    await startHands({ onSave: save.answer });
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Just doubles' } });
+    show('Save to routine');
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    show('End');
+    expect(screen.queryByRole('region', { name: 'Current step' })).toBeNull();
+    show('Routines');
+    await settle();
+    expect(await screen.findByRole('button', { name: 'Hands' })).toBeDisabled();
+    save.release(ok(2));
+    await waitFor(() => expect(step('Hands')).toBeEnabled());
+    expect(positionFor(USER)).toBeNull();
+  });
+
+  it('a routine changed on another device is left alone, and only this run keeps the change', async () => {
+    await startHands({
+      onSave: async () => ({ data: null, error: { message: 'Routine changed', code: 'PT409' } }),
+    });
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Just doubles' } });
+    show('Save to routine');
+    await waitFor(() => expect(notice()).toHaveTextContent(/not saved.*another device/));
+    expect(screen.queryByRole('button', { name: 'Save again' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Just doubles');
+    show('Change');
+    expect(screen.queryByRole('button', { name: 'Save to routine' })).toBeNull();
+    show('Just this time');
+    expect(saves()).toHaveLength(1);
+  });
+
+  it('offline it changes the run and offers the save again once back', async () => {
+    await startHands();
+    act(() => onlineManager.setOnline(false));
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Just doubles' } });
+    show('Save to routine');
+    await waitFor(() => expect(notice()).toHaveTextContent(/not saved.*back online/));
+    expect(screen.queryByRole('button', { name: 'Save again' })).toBeNull();
+    show('Next');
+    expect(notice()).toHaveTextContent('“Just doubles” is changed for this run, not saved.');
+    act(() => onlineManager.setOnline(true));
+    show('Save again');
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    await waitFor(() => expect(notice()).toBeEmptyDOMElement());
+  });
+
+  it('an unsaved draft takes the change with nothing sent, past a rename of its exercise', async () => {
+    serve({ practices: [{ id: 'a', name: 'Doubles' }] });
+    await openPage({ layout: <RoutineRoutes /> });
+    await screen.findByRole('button', { name: 'Doubles' });
+    show('Doubles');
+    show('Routines');
+    show('Add current');
+    show('Start');
+    show('Change');
+    expect(screen.queryByRole('button', { name: 'Save to routine' })).toBeNull();
+    fireEvent.change(field('Name'), { target: { value: 'Slow doubles' } });
+    fireEvent.change(field('Instruction (optional)'), { target: { value: 'Even' } });
+    show('Update draft');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Slow doubles');
+    show('End');
+    show('Routines');
+    expect(field('Instruction (optional)')).toHaveValue('Even');
+    expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent('Slow doubles');
+    await settle();
+    expect(saves()).toEqual([]);
+  });
+
+  it('the ready-made exercise has no Change, and Next puts an open editor away', async () => {
+    await startHands();
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Unsaved' } });
+    show('Next');
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    show('Previous');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Singles and doubles');
+    show('End');
+    show('Routines');
+    show('Try it: One riff, three feels');
+    expect(current()).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+  });
+
+  it('a step that lost its exercise is matched to another, for good', async () => {
+    await startHands({
+      practices: [{ id: 'ghosts', name: 'Ghost notes' }],
+      steps: [accents, { ...mixed, unavailable: 'click' }],
+    });
+    show('Next');
+    show('Replace');
+    pick(/^Ghost notes/);
+    expect(field('Name')).toHaveValue('Singles and doubles');
+    show('Save to routine');
+    expect(playButton()).toBeEnabled();
+    expect(current()).toHaveTextContent('One bar of each');
+    await waitFor(() => expect(saves()[0]?.p_steps[1]?.practice_id).toBe('ghosts'));
   });
 });

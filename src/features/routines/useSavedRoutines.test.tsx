@@ -5,7 +5,7 @@ import { AuthContext } from '@/lib/auth';
 import { queryResult, resetFakeSupabase, type FakeResult } from '@/test/fakeSupabase';
 import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import { hasUnsentWrites } from '@/features/offline/unsentWrites';
-import { clearPosition, positionFor, rememberPosition } from './routinePosition';
+import { clearPosition, movePositionOn, positionFor, rememberPosition } from './routinePosition';
 import { routineKeys } from './savedRoutine';
 import { useSavedRoutines } from './useSavedRoutines';
 
@@ -116,4 +116,19 @@ it('failed writes belong to one account and a retry clears only its own notice',
   await waitFor(() => expect(back.result.current.write.isSuccess).toBe(true));
   await settle();
   expect(back.result.current.failures.map((f) => f.id)).toEqual(['second']);
+});
+
+it('a save moves the remembered place on only for its routine, at the revision it was made from', () => {
+  const at = (id: string, revision: number) => ({ id, revision, name: 'Hands' });
+  try {
+    rememberPosition('one', at('plan', 3), 'step');
+    movePositionOn('one', at('other', 3), at('other', 4));
+    movePositionOn('two', at('plan', 3), at('plan', 4));
+    movePositionOn('one', at('plan', 2), at('plan', 3));
+    expect(positionFor('one')).toEqual({ routineId: 'plan', revision: 3, stepId: 'step' });
+    movePositionOn('one', at('plan', 3), at('plan', 4));
+    expect(positionFor('one')).toEqual({ routineId: 'plan', revision: 4, stepId: 'step' });
+  } finally {
+    clearPosition();
+  }
 });

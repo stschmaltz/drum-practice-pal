@@ -512,13 +512,14 @@ test('recover unmatched clicks and grooves with a named practice for this run', 
   await saved(page).getByRole('button', { name: 'Recover', exact: true }).click();
   for (const sound of ['6/8', 'Straight-eighths rock']) {
     await press(page, 'Replace');
-    const choices = step(page).getByRole('region', { name: 'Match practice' });
+    const choices = step(page).getByRole('group', { name: 'Swap for' });
     await expect(choices).toBeVisible();
     await choices.getByRole('button', { name: 'Cancel' }).press('Enter');
     const replace = step(page).getByRole('button', { name: 'Replace' });
     await expect(replace).toBeFocused();
     await replace.press('Enter');
     await choices.getByRole('button', { name: 'Double strokes' }).click();
+    await press(page, 'Just this time');
     await expect(step(page).getByRole('heading')).toContainText('Double strokes');
     await expect(step(page)).toContainText(sound);
     if (sound === '6/8') {

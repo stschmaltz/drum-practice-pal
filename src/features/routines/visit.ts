@@ -1,10 +1,13 @@
 import { createContext, useContext, useState } from 'react';
 import type { FreeSession } from '@/features/practice/freeSessions';
 import { useGaveUpWaiting } from '@/features/song/useGaveUpWaiting';
-import type { RoutineIdentity, RoutineWrite } from './savedRoutine';
+import { latestPlan, playedSteps, type ChangesSnapshot } from './stepChanges';
+import type { RoutineIdentity, RoutineWrite, SavedRoutine } from './savedRoutine';
 import type { RoutineStep } from './routine';
+import { useStepChanges } from './useStepChanges';
 
 export interface RoutineVisit {
+  /** As planned. What was changed while playing lies over them (`stepsOfVisit`). */
   steps: readonly RoutineStep[];
   saved?: RoutineIdentity;
   /** A saved run crossing players leaves the separate in-memory draft untouched. */
@@ -13,8 +16,7 @@ export interface RoutineVisit {
   draftEdit?: { editor: RoutineIdentity; previousWrite: RoutineWrite | null };
   /** End returns the draft to the metronome without selecting a step. */
   index: number | null;
-  replacement?: RoutineStep;
-  /** Only Retry carries time into the replacement player for this occurrence. */
+  /** Only Retry carries time into the next player for this occurrence. */
   retryMs?: number;
   /** A free session can still be entering the outbox when the song opens. */
   pending: readonly FreeSession[];
@@ -50,10 +52,23 @@ export function useRoutineVisit() {
 }
 
 export function usePlannedSong() {
-  return selectedStep(useRoutineVisit()?.visit)?.song;
+  const { snapshot } = useStepChanges();
+  return selectedStep(useRoutineVisit()?.visit, snapshot)?.song;
 }
 
-export function selectedStep(visit: RoutineVisit | null | undefined) {
+/** The plan under a visit, as last saved from this run. A draft has only its steps. */
+export function planOfVisit(visit: RoutineVisit, snapshot: ChangesSnapshot) {
+  const { steps, saved } = visit;
+  if (!saved) return { saved, steps };
+  const plan: SavedRoutine = latestPlan({ ...saved, steps }, snapshot);
+  return { saved: plan, steps: plan.steps };
+}
+
+export function stepsOfVisit(visit: RoutineVisit, snapshot: ChangesSnapshot) {
+  return playedSteps(planOfVisit(visit, snapshot).steps, snapshot);
+}
+
+export function selectedStep(visit: RoutineVisit | null | undefined, snapshot: ChangesSnapshot) {
   if (!visit || visit.index === null) return null;
-  return visit.replacement ?? visit.steps[visit.index] ?? null;
+  return stepsOfVisit(visit, snapshot)[visit.index] ?? null;
 }

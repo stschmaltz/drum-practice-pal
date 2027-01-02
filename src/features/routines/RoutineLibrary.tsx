@@ -451,7 +451,7 @@ export function RoutineLibrary({
               steps={steps}
               current={current}
               onChange={routine.setSteps}
-              onStart={() => routine.enter(0)}
+              onStart={routine.startDraft}
               startDisabled={saving || locked}
               saveControls={saveControls}
             />

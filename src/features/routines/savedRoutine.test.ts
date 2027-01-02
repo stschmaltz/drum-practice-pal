@@ -115,6 +115,14 @@ describe('retrying a save whose answer was lost', () => {
     expect(writeFor(renamed, sent)).toBe(sent);
   });
 
+  it('makes a new write when a name typed for a step was typed again', () => {
+    const typed = (label: string) => [{ ...click, label, ownLabel: true as const }, loop];
+    const before = writeFor({ ...sent, steps: typed('Slow doubles') }, null);
+    expect(writeFor({ ...sent, steps: typed('Slow doubles') }, before)).toBe(before);
+    const next = writeFor({ ...sent, steps: typed('Even doubles') }, before);
+    expect(next.writeId).not.toBe(before.writeId);
+  });
+
   it.each([
     ['the name', { name: 'Feet' }],
     ['an instruction', { steps: [{ ...click, cue: 'Louder' }, loop] }],

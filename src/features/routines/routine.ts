@@ -20,6 +20,8 @@ export interface RoutineStep {
   id: string;
   practiceId: string | null;
   label: string;
+  /** The label was typed for this step: it no longer follows its practice's or song's name. */
+  ownLabel?: true;
   grooveKey: string | null;
   meter: FreeMeter;
   /** The disabled suggestion must survive closing the draft while on a backing. */

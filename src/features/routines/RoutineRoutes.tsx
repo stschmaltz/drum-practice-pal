@@ -4,18 +4,25 @@ import { useSignedInUser } from '@/lib/auth';
 import { randomUuid } from '@/lib/randomUuid';
 import { clearPosition, rememberPosition } from './routinePosition';
 import { pathFor } from './songStep';
+import { StepChangesProvider } from './StepChangesProvider';
+import { useStepChanges } from './useStepChanges';
 import { selectedStep, VisitContext, type RoutineVisit } from './visit';
 
 /** The steps live only in memory, above the three players. A reload has no matching visit. */
 export function RoutineRoutes() {
   const user = useSignedInUser();
-  return <AccountRoutes key={user.id} />;
+  return (
+    <StepChangesProvider key={user.id}>
+      <AccountRoutes />
+    </StepChangesProvider>
+  );
 }
 
 function AccountRoutes() {
   const { id } = useSignedInUser();
   const location = useLocation();
   const navigate = useNavigate();
+  const { store } = useStepChanges();
   const [transition, setTransition] = useState<{
     token: string;
     from: string;
@@ -32,7 +39,11 @@ function AccountRoutes() {
     }
     const token = randomUuid();
     setTransition({ token, from: location.key, visit });
-    void navigate(pathFor(selectedStep(visit)?.song), { replace: true, state: { routine: token } });
+    // The store, not the last render: a swap and the move to it are one press.
+    void navigate(pathFor(selectedStep(visit, store.getSnapshot())?.song), {
+      replace: true,
+      state: { routine: token },
+    });
   }
 
   // Unmount the outgoing player immediately, even if the destination's chunk is still loading.

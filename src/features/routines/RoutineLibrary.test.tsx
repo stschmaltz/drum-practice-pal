@@ -9,7 +9,9 @@ import { renderRoutes, testQueryClient } from '@/test/render';
 import { RoutineLibrary } from './RoutineLibrary';
 import { positionFor, rememberPosition } from './routinePosition';
 import { routineKeys, stepToRow } from './savedRoutine';
+import { StepChanges } from './stepChanges';
 import { useRoutine } from './useRoutine';
+import { StepChangesContext } from './useStepChanges';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
 
@@ -43,6 +45,7 @@ function Library() {
     checkingBacking: false,
     readingHistory: false,
     readingPractices: false,
+    nameCurrent: vi.fn(),
     apply: vi.fn(),
   });
   return routine.run ? (
@@ -67,7 +70,7 @@ async function advance(ms: number) {
   });
 }
 
-function open() {
+function open(store = new StepChanges()) {
   const queryClient = testQueryClient();
   queryClient.setQueryData(routineKeys.list('user-1'), [plan]);
   rememberPosition('user-1', plan, 'two');
@@ -77,7 +80,17 @@ function open() {
       answer = resolve;
     }),
   );
-  renderRoutes(<Route path="/" element={<Library />} />, { queryClient });
+  renderRoutes(
+    <Route
+      path="/"
+      element={
+        <StepChangesContext value={store}>
+          <Library />
+        </StepChangesContext>
+      }
+    />,
+    { queryClient },
+  );
   return answer;
 }
 
@@ -184,4 +197,25 @@ it('puts the drummer’s own routines before the ready-made one, and keeps the f
   expect(screen.getByLabelText('Import a plan file')).toBe(file);
   expect(follows(file, button(plan.name))).toBe(true);
   expect(file).not.toHaveAccessibleDescription();
+});
+
+it('editing a routine shows it as saved, without what a run left by another page had changed', async () => {
+  const store = new StepChanges();
+  store.start(plan);
+  store.change({ ...click, label: 'Only then', cue: 'Loud' }, { keep: false });
+  const answer = open(store);
+  answer({
+    data: [{ ...plan, routine_steps: plan.steps.map(stepToRow) }],
+    error: null,
+  });
+  await advance(50);
+  fireEvent.click(button('More actions for Morning routine'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+  expect(screen.getByRole('heading', { name: /^1\. Doubles/ })).toBeVisible();
+  const [cue] = screen.getAllByRole('textbox', { name: 'Instruction (optional)' });
+  fireEvent.change(cue!, { target: { value: 'Soft' } });
+  expect(cue).toHaveValue('Soft');
+  // Started from here, it is the routine again, not that run.
+  fireEvent.click(button('Morning routine'));
+  expect(screen.getByText('Doubles')).toBeVisible();
 });
