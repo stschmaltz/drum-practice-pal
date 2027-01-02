@@ -19,12 +19,12 @@ import {
 import { useSignedInAt } from '@/features/offline/useSignedInAt';
 import { useSignedInUser } from '@/lib/auth';
 import { queuedWriteRetry } from '@/lib/network';
+import { isMissingColumn } from '@/lib/postgresCodes';
 import { sendRefreshingToken } from '@/lib/tokenRefresh';
 import { sessionKeys } from './sessionKeys';
 import {
   fetchAllSessions,
   fetchLoopSessions,
-  isMissingSessionColumn,
   logSession,
   type LogSessionResult,
 } from './sessionsApi';
@@ -223,7 +223,7 @@ function logSessionOptions(queryClient: QueryClient, userId: string, signedInAt:
     ...queuedWriteRetry,
     // A queued named or backed write can meet the old schema while a release propagates.
     retry: (count: number, error: Error) =>
-      queuedWriteRetry.retry(count, error) || isMissingSessionColumn(error),
+      queuedWriteRetry.retry(count, error) || isMissingColumn(error),
     onSuccess: (result: LogSessionResult, record: TrackedRecord) => {
       if (result !== 'loopGone') sessionLogged(queryClient, userId, record, result);
       else sessionTargetGone(queryClient, userId, record);

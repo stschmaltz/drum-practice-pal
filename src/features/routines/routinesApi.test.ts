@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
+import { opArgs, queryResult, resetFakeSupabase } from '@/test/fakeSupabase';
 import { PAGE_SIZE } from '@/lib/fetchAllPages';
-import { fetchRoutines, deleteRoutine, isConflict } from './routinesApi';
+import { fetchRoutines, deleteRoutine, isConflict, ROUTINES_SELECT } from './routinesApi';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
 
@@ -70,4 +70,18 @@ it.each([
   ['23503', false],
 ])('reads %s from the save as a competing edit: %s', (code, conflict) => {
   expect(isConflict({ code })).toBe(conflict);
+});
+
+it('reads the routines of a schema whose steps cannot be drills yet', async () => {
+  const click = { id: 's', position: 0, kind: 'click', label: 'Doubles', captured_bpm: null };
+  const row = { id: 'r', revision: 1, name: 'Hands', routine_steps: [click] };
+  queryResult
+    .mockResolvedValueOnce({ data: null, error: { code: '42703', message: 'missing' } })
+    .mockResolvedValueOnce({ data: [row], error: null });
+  const plans = await fetchRoutines('owner');
+  expect(plans?.[0]?.steps[0]?.label).toBe('Doubles');
+  const selects = queryResult.mock.calls.map(([call]) => opArgs(call, 'select')?.[0] as string);
+  expect(selects[0]).toBe(ROUTINES_SELECT);
+  expect(selects[0]).toContain('drill');
+  expect(selects[1]).toBe(ROUTINES_SELECT.replace(',drill', ''));
 });

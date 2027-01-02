@@ -8,9 +8,11 @@ import { endingClick } from '@/features/freePractice/freePractices';
 import { clampBpm } from '@/features/freePractice/freeTempo';
 import { drillKeyOf, type FreeSession } from '@/features/practice/freeSessions';
 import { practiceDateLabel } from '@/features/practice/sessions';
+import type { AnySession } from '@/features/practice/songSessions';
 import { dayKeyOf } from '@/features/stats/days';
 import { isFreePractice, sessionDay } from '@/features/stats/sessionDay';
 import { minutesLabel } from '@/features/stats/statLabels';
+import { uniqueById } from '@/lib/fetchAllPages';
 
 /** A session as these sums need it; anything that isn't free practice on a drill is skipped. */
 export type MaybeDrillSession =
@@ -57,6 +59,14 @@ export interface DrillMemory {
  */
 export function reopensAtBpm(memory: DrillMemory | null, startBpm: number): number {
   return clampBpm(memory?.last.endedAtBpm ?? memory?.last.bpm ?? startBpm);
+}
+
+/** The sessions read, with those the device still has to send: the drill was played in them too. */
+export function withUnsent(
+  sessions: readonly AnySession[] | undefined,
+  unsent: readonly FreeSession[],
+): readonly AnySession[] | undefined {
+  return unsent.length > 0 ? uniqueById([...(sessions ?? []), ...unsent]) : sessions;
 }
 
 /** How many drills "Lately" lists. */

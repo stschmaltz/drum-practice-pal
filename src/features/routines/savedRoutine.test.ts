@@ -3,6 +3,7 @@ import { DEFAULT_FREE_METER } from '@/features/freePractice/clickScore';
 import {
   stepFromRow,
   stepToRow,
+  stepUnavailable,
   routineHints,
   planSummary,
   validatePlan,
@@ -61,7 +62,16 @@ describe('saved routines', () => {
         kindName: 'original' as const,
       },
     };
-    for (const step of [click, loop, rec, { ...click, suggestedBpm: null, capturedBpm: 115 }])
+    const drill = { ...click, practiceId: null, drillKey: 'flam-tap' };
+    const gone = { ...drill, drillKey: 'not-in-the-app', suggestedBpm: null };
+    for (const step of [
+      click,
+      loop,
+      rec,
+      drill,
+      gone,
+      { ...click, suggestedBpm: null, capturedBpm: 115 },
+    ])
       expect(stepFromRow(stepToRow(step))).toEqual(step);
     expect(planSummary(plan.steps)).toBe('2 steps · 5 min · 1 untimed');
   });
@@ -70,6 +80,15 @@ describe('saved routines', () => {
     expect(slot).toMatchObject({ id: loop.id, unavailable: 'loop', label: loop.label });
     expect(stepFromRow(stepToRow(slot))).toEqual(slot);
     expect(stepFromRow({ ...stepToRow(click), practice_id: null }).unavailable).toBe('click');
+  });
+  it('a drill the app no longer has is a labelled step that can still be saved', () => {
+    const drill = { ...click, practiceId: null, drillKey: 'flam-tap' };
+    const gone = { ...drill, drillKey: 'not-in-the-app' };
+    expect([drill, gone].map(stepUnavailable)).toEqual([false, true]);
+    expect(validatePlan('Hands', [gone])).toBeNull();
+    expect(stepToRow(gone)).toMatchObject({ kind: 'drill', drill: 'not-in-the-app' });
+    for (const drillKey of ['', 'Flam tap', 'x'.repeat(65)])
+      expect(validatePlan('Hands', [{ ...drill, drillKey }]), drillKey).toBeTruthy();
   });
   it('validates bounds and occurrence identity before a write', () => {
     expect(validatePlan(plan.name, plan.steps)).toBeNull();

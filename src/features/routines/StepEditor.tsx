@@ -1,17 +1,15 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   buttonClass,
   focusRing,
   inputClass,
   primaryButtonClass,
   quietButtonClass,
-  smallHeadingClass,
 } from '@/components/styles';
-import type { FreeMeter } from '@/features/freePractice/clickScore';
-import type { FreePractice } from '@/features/freePractice/freePractices';
-import { randomUuid } from '@/lib/randomUuid';
+import { Choice, ChoiceList, Choices, ChoiceSearch } from './Choices';
 import { SongStepPicker } from './SongStepPicker';
 import { DurationField, InstructionField } from './StepFields';
+import type { Exercises } from './exercises';
 import type { RoutineStep } from './routine';
 import {
   swapChoices,
@@ -21,13 +19,6 @@ import {
   type StepEdit,
   type Swap,
 } from './stepEdit';
-
-/** What a click or backing step can be swapped for. Left out for a song's step. */
-export interface Exercises {
-  practices: readonly FreePractice[];
-  /** The meter an exercise's click was last played in. */
-  lastMeter: (practiceId: string) => FreeMeter | null;
-}
 
 /**
  * Changes the step being played, in its own card. Nothing happens to the run until one
@@ -44,6 +35,7 @@ export function StepEditor({
   onCancel,
 }: {
   step: RoutineStep;
+  /** What a click, backing or drill step can be swapped for. Left out for a song's. */
   exercises?: Exercises;
   /** Opens on the choices: the step has nothing to play. */
   swapping?: boolean;
@@ -176,27 +168,13 @@ function SwapList({
   const found = swapChoices(step, practices, query);
   return (
     <>
-      <div className="flex items-center gap-2">
-        <input
-          type="search"
-          className={`${inputClass} min-w-0 flex-1`}
-          aria-label="Find an exercise or drill"
-          placeholder="Find an exercise or drill"
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-        />
-        <button type="button" className={`${quietButtonClass} px-2!`} onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-      <div
-        className="max-h-72 space-y-1 overflow-y-auto overscroll-contain p-0.5 short:max-h-48"
-        onKeyDown={(event) => {
-          // These scroll the list. The page's tempo keys would take them.
-          if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(event.key))
-            event.stopPropagation();
-        }}
-      >
+      <ChoiceSearch
+        label="Find an exercise or drill"
+        query={query}
+        onChange={setQuery}
+        onCancel={onCancel}
+      />
+      <ChoiceList>
         {found.practices.length > 0 && (
           <Choices title="Your exercises">
             {found.practices.map((practice) => (
@@ -220,36 +198,14 @@ function SwapList({
                     key={drill.key}
                     name={drill.name}
                     about={drill.trains}
-                    onPick={() => onPick(swapToDrill(step, drill, practices, randomUuid))}
+                    onPick={() => onPick(swapToDrill(drill))}
                   />
                 ))}
               </Choices>
             ),
         )}
         {!found.practices.length && !found.drills.length && <p>No matches.</p>}
-      </div>
+      </ChoiceList>
     </>
-  );
-}
-
-function Choices({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div role="group" aria-label={title} className="space-y-1">
-      <p className={`${smallHeadingClass} pt-1`}>{title}</p>
-      {children}
-    </div>
-  );
-}
-
-function Choice({ name, about, onPick }: { name: string; about?: string; onPick: () => void }) {
-  return (
-    <button
-      type="button"
-      className={`${buttonClass} w-full min-w-0 flex-col items-start! gap-0! px-3! py-1.5! text-left`}
-      onClick={onPick}
-    >
-      <span className="max-w-full wrap-anywhere">{name}</span>
-      {about && <span className="text-sm font-normal text-ink-soft">{about}</span>}
-    </button>
   );
 }

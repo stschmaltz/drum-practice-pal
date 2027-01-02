@@ -61,10 +61,13 @@ export function useRoutineVisit() {
   return useContext(VisitContext);
 }
 
-export function usePlannedSong() {
+/** The step this screen is open on, or null off a routine. */
+export function usePlannedStep() {
   const { snapshot } = useStepChanges();
-  return selectedStep(useRoutineVisit()?.visit, snapshot)?.song;
+  return selectedStep(useRoutineVisit()?.visit, snapshot);
 }
+
+export const usePlannedSong = () => usePlannedStep()?.song;
 
 /** The plan under a visit, as last saved from this run. A draft has only its steps. */
 export function planOfVisit(visit: Pick<RunMemory, 'steps' | 'saved'>, snapshot: ChangesSnapshot) {

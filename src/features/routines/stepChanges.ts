@@ -8,7 +8,7 @@
  */
 import { isOnline } from '@/lib/network';
 import type { RoutineStep } from './routine';
-import { isConflict, isTargetGone } from './routinesApi';
+import { isConflict, isDrillRefused, isTargetGone } from './routinesApi';
 import {
   sameSteps,
   validatePlan,
@@ -18,24 +18,12 @@ import {
   type SavedRoutine,
 } from './savedRoutine';
 
-/** A named exercise still to be made, under an id of its own so that a retry makes no second one. */
-export interface NewPractice {
-  id: string;
-  name: string;
-}
-
-interface StepChange {
-  step: RoutineStep;
-  /** What the step is, while it has no exercise of its own. One is made only for `kept`. */
-  create?: NewPractice;
-}
-
 /**
  * Why a change isn't in the routine. `conflict`: changed on another device, so it never
- * will be. `gone`: something else in the routine was deleted. Only `offline` and `failed`
- * can come right by asking again.
+ * will be. `gone`: something else in the routine was deleted. `drill`: the database takes no
+ * drill in a routine yet. `canRetry` says which can come right by asking again.
  */
-export type SaveProblem = 'offline' | 'failed' | 'gone' | 'conflict';
+export type SaveProblem = 'offline' | 'failed' | 'gone' | 'drill' | 'conflict';
 
 /** A change asked for from now on, in a run that isn't on show any more. */
 export interface UnsavedChange {
@@ -50,8 +38,8 @@ export interface UnsavedChange {
 export interface ChangesSnapshot {
   /** The routine being run, as last saved from here. Null for a draft and for the riff. */
   plan: SavedRoutine | null;
-  kept: Readonly<Record<string, StepChange>>;
-  once: Readonly<Record<string, StepChange>>;
+  kept: Readonly<Record<string, RoutineStep>>;
+  once: Readonly<Record<string, RoutineStep>>;
   /** Steps whose change has reached the routine in this run. */
   savedIds: readonly string[];
   saving: boolean;
@@ -64,8 +52,6 @@ export interface ChangesSnapshot {
 
 interface Connection {
   save: (write: RoutineWrite) => Promise<SavedRoutine>;
-  /** Answers with the exercise that has the name, made now or already there. */
-  name: (practice: NewPractice) => Promise<{ id: string }>;
   /** A save landed: whatever remembers the routine by its revision moves on. */
   landed: (before: RoutineIdentity, saved: SavedRoutine) => void;
 }
@@ -90,7 +76,7 @@ export function playedSteps(
   steps: readonly RoutineStep[],
   { kept, once }: Pick<ChangesSnapshot, 'kept' | 'once'>,
 ): readonly RoutineStep[] {
-  return steps.map((step) => (once[step.id] ?? kept[step.id])?.step ?? step);
+  return steps.map((step) => once[step.id] ?? kept[step.id] ?? step);
 }
 
 /** The steps with only what was asked for from now on: what the draft takes when its run ends. */
@@ -98,7 +84,7 @@ export function keptSteps(
   steps: readonly RoutineStep[],
   { kept }: Pick<ChangesSnapshot, 'kept'>,
 ): RoutineStep[] {
-  return steps.map((step) => kept[step.id]?.step ?? step);
+  return steps.map((step) => kept[step.id] ?? step);
 }
 
 /** The routine as this run last saved it, or as it was given. */
@@ -114,7 +100,7 @@ export const canKeep = ({ problem }: Pick<ChangesSnapshot, 'problem'>) => proble
 
 /** Whether asking again can help. Offline it waits for the connection, which the caller knows. */
 export const canRetry = ({ problem }: Pick<ChangesSnapshot, 'problem'>) =>
-  problem === 'offline' || problem === 'failed';
+  problem === 'offline' || problem === 'failed' || problem === 'drill';
 
 /** An answer with a code is the server's no: nothing was written. Without one, nobody knows. */
 function wasRefused(error: unknown) {
@@ -127,9 +113,10 @@ function wasRefused(error: unknown) {
   );
 }
 
-function problemOf(error: unknown): SaveProblem {
+function problemOf(error: unknown, steps: readonly RoutineStep[]): SaveProblem {
   if (isConflict(error)) return 'conflict';
   if (isTargetGone(error)) return 'gone';
+  if (isDrillRefused(error, steps)) return 'drill';
   return !isOnline() && !wasRefused(error) ? 'offline' : 'failed';
 }
 
@@ -195,12 +182,11 @@ export class StepChanges {
   }
 
   /** Changes one step of this run, at once. `keep` is "from now on". */
-  change(step: RoutineStep, { keep, create }: { keep: boolean; create?: NewPractice }) {
+  change(step: RoutineStep, { keep }: { keep: boolean }) {
     const { run } = this;
     const { id } = step;
-    const change = create ? { step, create } : { step };
     if (!keep) {
-      run.once = { ...run.once, [id]: change };
+      run.once = { ...run.once, [id]: step };
       this.publish();
       return;
     }
@@ -209,13 +195,13 @@ export class StepChanges {
     const saved = run.plan?.steps.find((planned) => planned.id === id);
     // Put back as it is saved, there is nothing to send, unless a save that was sent may
     // have changed that meanwhile.
-    if (saved && !create && !run.saving && !run.unanswered && sameSteps([saved], [step])) {
+    if (saved && !run.saving && !run.unanswered && sameSteps([saved], [step])) {
       run.kept = without(run.kept, id);
       if (!Object.keys(run.kept).length && run.problem !== 'conflict') run.problem = null;
       this.publish();
       return;
     }
-    run.kept = { ...run.kept, [id]: change };
+    run.kept = { ...run.kept, [id]: step };
     if (!run.plan) run.savedIds = [...run.savedIds, id];
     this.publish();
     void this.send(run);
@@ -257,21 +243,11 @@ export class StepChanges {
       if (!isOnline()) return 'offline';
       const steps = keptSteps(run.plan.steps, run);
       const lost = run.unanswered;
-      const toName = waiting.find(([, change]) => change.create);
       try {
         if (lost && !sameSteps(lost.steps, steps)) {
           // It may have landed. Asked again whole it is answered with its revision either
           // way, and only then can anything newer be saved on top of it.
           await this.deliver(run, lost, connection);
-        } else if (toName) {
-          const [id, change] = toName;
-          const create = change.create!;
-          const practice = await connection.name(create);
-          // The step may have been changed again while the name was on its way, for now or
-          // from now on. New words on the same drill take it, and another swap doesn't.
-          run.kept = withPractice(run.kept, id, create, practice.id);
-          run.once = withPractice(run.once, id, create, practice.id);
-          this.publish();
         } else {
           // Refused here it was never sent, and must not wait as if it might have landed.
           if (validatePlan(run.plan.name, steps)) return 'failed';
@@ -284,7 +260,7 @@ export class StepChanges {
           this.publish();
         }
       } catch (error) {
-        return problemOf(error);
+        return problemOf(error, steps);
       }
     }
   }
@@ -309,19 +285,8 @@ const hasKept = (run: Run) => Object.keys(run.kept).length > 0;
 function unsavedOf(run: Run): UnsavedChange[] {
   const { plan, problem, saving } = run;
   if (!plan || !problem || saving || !hasKept(run)) return [];
-  const labels = Object.values(run.kept).map(({ step }) => step.label);
+  const labels = Object.values(run.kept).map((step) => step.label);
   return [{ planId: plan.id, name: plan.name, labels, problem }];
-}
-
-function withPractice(
-  changes: Readonly<Record<string, StepChange>>,
-  id: string,
-  { id: made }: NewPractice,
-  practiceId: string,
-) {
-  const change = changes[id];
-  if (change?.create?.id !== made) return changes;
-  return { ...changes, [id]: { step: { ...change.step, practiceId } } };
 }
 
 function without<T>(record: Readonly<Record<string, T>>, id: string): Record<string, T> {

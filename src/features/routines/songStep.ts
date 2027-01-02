@@ -1,4 +1,5 @@
 import {
+  drillPath,
   FREE_PRACTICE_PATH,
   firstListenPath,
   loopPracticePath,
@@ -9,6 +10,7 @@ import { loopTarget, wholeSongTarget } from '@/features/practice/sessionTracker'
 import type { Song } from '@/features/library/songForm';
 import { barsLabel, type Loop } from '@/features/loops/loopForm';
 import { SONG_LINK_KIND_LABELS, type RecordingSource } from '@/features/recordings/songLinks';
+import type { RoutineStep } from './routine';
 
 /** A recording can be replaced without changing the link row's id. Keep both identities. */
 export type SongTarget = { songId: string } & (
@@ -45,7 +47,10 @@ export function currentSongLabel(
   }
 }
 
-export function pathFor(target: SongTarget | undefined) {
+/** The screen a step is played on. */
+export function pathFor(step: Pick<RoutineStep, 'song' | 'drillKey'> | null | undefined) {
+  if (step?.drillKey) return drillPath(step.drillKey);
+  const target = step?.song;
   if (!target) return FREE_PRACTICE_PATH;
   switch (target.kind) {
     case 'tab':

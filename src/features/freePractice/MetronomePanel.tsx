@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { buttonClass } from '@/components/styles';
 import { RoutineLibrary, ResumeRoutine } from '@/features/routines/RoutineLibrary';
+import { exercisesOf } from '@/features/routines/exercises';
 import { RoutineRunner } from '@/features/routines/RoutineRunner';
 import { useRoutineVisit } from '@/features/routines/visit';
 import { useRoutine } from '@/features/routines/useRoutine';
@@ -27,7 +28,6 @@ import {
   backingSetting,
   clickSetting,
   grooveFor,
-  lastClickMeter,
   limitTempo,
   practiceIsSilent,
   resumeSetting,
@@ -121,7 +121,6 @@ export function MetronomePanel({
       setChosen(next);
       clearIdlePause();
     },
-    nameCurrent: (id) => setSelection({ id, naming: true }),
   });
   const { run, editing } = routine;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -254,10 +253,7 @@ export function MetronomePanel({
                 ready={ready}
                 bpm={bpm}
                 name={list.find((p) => p.id === run.step.practiceId)?.name ?? null}
-                exercises={{
-                  practices: list,
-                  lastMeter: (id) => lastClickMeter(rows.filter((row) => row.practice_id === id)),
-                }}
+                exercises={exercisesOf(list, rows)}
                 running={running}
               />
             )}

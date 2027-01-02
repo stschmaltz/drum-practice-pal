@@ -11,7 +11,7 @@ export function useStepBack() {
   const before = stepsOfVisit(visit, snapshot)[visit.index - 1];
   return {
     label: before?.label ?? 'Routines',
-    to: pathFor(before?.song),
+    to: pathFor(before),
     go: () => {
       if (before) navigation.open(visit.index - 1);
       else navigation.leave();

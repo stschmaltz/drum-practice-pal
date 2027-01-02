@@ -11,9 +11,12 @@ import { grooveLabel } from '@/features/freePractice/backing';
 import { DEFAULT_FREE_METER, meterLabel } from '@/features/freePractice/clickScore';
 import { randomUuid } from '@/lib/randomUuid';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
+import { DrillPicker } from './DrillPicker';
 import { SongStepPicker } from './SongStepPicker';
 import { DurationField, InstructionField } from './StepFields';
-import type { RoutineStep } from './routine';
+import { hasOwnScreen, type RoutineStep } from './routine';
+import { isGoneDrill } from './savedRoutine';
+import { drillFields } from './stepEdit';
 
 type Setup = Omit<RoutineStep, 'id'>;
 
@@ -27,8 +30,12 @@ interface Props {
 }
 
 function setupLabel(step: Setup) {
-  if (step.unavailable) return step.label + ' · Unavailable';
+  if (step.unavailable || isGoneDrill(step)) return step.label + ' · Unavailable';
   if (step.song) return step.label;
+  if (step.drillKey) {
+    const suggested = step.suggestedBpm === null ? '' : ` · ${step.suggestedBpm} BPM if new`;
+    return step.label + ' · Drill' + suggested;
+  }
   const sound = step.grooveKey ? grooveLabel(step.grooveKey) : 'Click';
   return step.label + ' · ' + sound + ' · ' + meterLabel(step.meter);
 }
@@ -43,8 +50,9 @@ export function RoutineDraft({
 }: Props) {
   const draft = useRef<HTMLElement>(null);
   const add = useRef<HTMLButtonElement>(null);
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState<'song' | 'drill' | null>(null);
   const songs = useRef<HTMLButtonElement>(null);
+  const drills = useRef<HTMLButtonElement>(null);
   const focusWhenReady = useFocusWhenReady();
   const canStart = steps.length > 0 && !startDisabled;
 
@@ -103,10 +111,19 @@ export function RoutineDraft({
           type="button"
           ref={songs}
           className={buttonClass}
-          aria-expanded={choosing}
-          onClick={() => setChoosing(!choosing)}
+          aria-expanded={choosing === 'song'}
+          onClick={() => setChoosing(choosing === 'song' ? null : 'song')}
         >
           Add song
+        </button>
+        <button
+          type="button"
+          ref={drills}
+          className={buttonClass}
+          aria-expanded={choosing === 'drill'}
+          onClick={() => setChoosing(choosing === 'drill' ? null : 'drill')}
+        >
+          Add drill
         </button>
         <button
           type="button"
@@ -120,14 +137,29 @@ export function RoutineDraft({
         </button>
       </div>
       {saveControls}
-      {choosing && (
+      {choosing === 'drill' && (
+        <DrillPicker
+          onCancel={() => {
+            setChoosing(null);
+            focusWhenReady(() => drills.current);
+          }}
+          onPick={(drill) => {
+            setChoosing(null);
+            insert(
+              { ...drillFields(drill), label: drill.name, minutes: null, cue: '' },
+              steps.length,
+            );
+          }}
+        />
+      )}
+      {choosing === 'song' && (
         <SongStepPicker
           onCancel={() => {
-            setChoosing(false);
+            setChoosing(null);
             focusWhenReady(() => songs.current);
           }}
           onPick={(song, label) => {
-            setChoosing(false);
+            setChoosing(null);
             insert(
               {
                 song,
@@ -211,7 +243,7 @@ function StepFields({
   return (
     <>
       <DurationField minutes={step.minutes} onChange={(minutes) => update({ minutes })} />
-      {!step.song && !step.unavailable && !step.grooveKey && bpm !== null && (
+      {!hasOwnScreen(step) && !step.unavailable && !step.grooveKey && bpm !== null && (
         <label className="flex min-h-touch cursor-pointer items-center gap-2 text-ink-soft">
           <input
             type="checkbox"

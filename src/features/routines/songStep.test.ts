@@ -21,14 +21,15 @@ const target = {
 
 it('routes by identity while keeping First listen on the tab clock', () => {
   expect(pathFor(undefined)).toBe('/practice');
-  expect(pathFor({ kind: 'tab', songId: 'song' })).toBe('/songs/song/play');
+  expect(pathFor({ drillKey: 'single-paradiddle' })).toBe('/practice/drills/single-paradiddle');
+  expect(pathFor({ song: { kind: 'tab', songId: 'song' } })).toBe('/songs/song/play');
   const first = { kind: 'first', songId: 'song' } as const;
-  expect(pathFor(first)).toBe('/songs/song/play?listen=1');
+  expect(pathFor({ song: first })).toBe('/songs/song/play?listen=1');
   expect(practiceFor(first)).toEqual({ kind: 'song', songId: 'song', source: 'tab' });
   const loop = { kind: 'loop', songId: 'song', loopId: 'loop' } as const;
-  expect(pathFor(loop)).toBe('/songs/song/loops/loop');
+  expect(pathFor({ song: loop })).toBe('/songs/song/loops/loop');
   expect(practiceFor(loop)).toEqual({ kind: 'loop', loopId: 'loop' });
-  expect(pathFor(target)).toBe('/songs/song/play?source=drumless');
+  expect(pathFor({ song: target })).toBe('/songs/song/play?source=drumless');
   expect(practiceFor(target)).toEqual({ kind: 'song', songId: 'song', source: 'drumless' });
 });
 

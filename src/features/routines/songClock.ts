@@ -11,6 +11,8 @@ import { currentSongLabel, practiceFor } from './songStep';
 export interface SongClock {
   label: string | null;
   eligibleMs: () => number;
+  /** Counts from the press where the tracker banks sound after the fact. `eligibleMs` else. */
+  startTimer?: () => number;
   stop: () => void;
   onTarget: boolean;
   inJamBar: boolean;
@@ -65,4 +67,35 @@ export function useSongClock({
     });
     return () => attach(null);
   }, [attach, song, label, eligibleMs, player, video, running, onTarget, available, inJamBar]);
+}
+
+/** The same for a drill, whose screen practises nothing else: all the time it counts is the step's. */
+export function useDrillClock({
+  name,
+  tracker,
+  player,
+  available,
+  running,
+}: {
+  name: string;
+  tracker: PracticeTracker;
+  player: PlayerService | null;
+  available: boolean;
+  running: boolean;
+}) {
+  const attach = useContext(SongClockContext);
+  const { eligibleMs, startTimer } = tracker;
+  useLayoutEffect(() => {
+    if (!attach || !available) return;
+    attach({
+      label: name,
+      eligibleMs: () => eligibleMs(),
+      startTimer,
+      stop: () => player?.stopForStep(),
+      running,
+      inJamBar: true,
+      onTarget: true,
+    });
+    return () => attach(null);
+  }, [attach, name, eligibleMs, startTimer, player, running, available]);
 }

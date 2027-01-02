@@ -3963,12 +3963,6 @@ describe('changing a step while it is played', () => {
       .map(([call]) => call)
       .filter((call) => call.table === 'rpc:save_routine')
       .map((call) => opArgs(call, 'rpc')?.[0] as Saved);
-  const named = () =>
-    queryResult.mock.calls
-      .map(([call]) => call)
-      .filter((call) => call.table === 'free_practices' && opArgs(call, 'insert'))
-      .map((call) => (opArgs(call, 'insert')?.[0] as { name: string }).name);
-
   const withStats = (
     <RoutineRunProvider>
       <BackToRoutine />
@@ -3982,11 +3976,10 @@ describe('changing a step while it is played', () => {
     </RoutineRunProvider>
   );
 
-  /** Starts the saved routine "Hands". `onSave` and `onName` answer in the server's place. */
+  /** Starts the saved routine "Hands". `onSave` answers in the server's place. */
   async function startHands({
     steps = [mixed, accents],
     onSave,
-    onName,
     onDelete,
     layout = inRun,
     ...data
@@ -3995,7 +3988,6 @@ describe('changing a step while it is played', () => {
     layout?: ReactNode;
     onDelete?: () => Promise<FakeResult>;
     onSave?: () => Promise<FakeResult>;
-    onName?: () => Promise<FakeResult>;
   } & Parameters<typeof serve>[0] = {}) {
     serve(data);
     const answered = queryResult.getMockImplementation()!;
@@ -4012,7 +4004,6 @@ describe('changing a step while it is played', () => {
         ]);
       if (call.table === 'rpc:save_routine')
         return onSave?.() ?? ok((opArgs(call, 'rpc')?.[0] as Saved).p_revision + 1);
-      if (onName && call.table === 'free_practices' && opArgs(call, 'insert')) return onName();
       return answered(call);
     });
     const page = await openPage({ layout });
@@ -4101,127 +4092,6 @@ describe('changing a step while it is played', () => {
     await waitFor(() => expect(logged()).toHaveLength(1));
     expect(logged()[0]).toMatchObject({ duration_seconds: 40, bpm: 80 });
     expect(logged()[0]?.practice_id).toBeUndefined();
-  });
-
-  it('a drill starts at its own tempo at once, and the click already going takes its name when that comes', async () => {
-    const name = held();
-    const made = { id: 'made', name: 'Single paradiddle' };
-    const practices: (typeof made)[] = [];
-    const { engine, play, pause, seconds } = await startHands({ onName: name.answer, practices });
-    show('Change');
-    show('Swap for');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'single paradiddle' } });
-    pick(/^Single paradiddle [A-Z]/);
-    show('Save to routine');
-    await waitFor(() => expect(named()).toEqual(['Single paradiddle']));
-    const start = bpm().textContent;
-    expect(current()).toHaveTextContent('Suggested');
-    await play();
-    seconds(20);
-    const stops = engine.stop.mock.calls.length;
-    practices.push(made);
-    name.release(ok(made));
-    await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]?.p_steps[0]).toMatchObject({
-      practice_id: 'made',
-      suggested_bpm: Number(start),
-    });
-    await waitFor(() => expect(current()).not.toHaveTextContent('Just practising'));
-    seconds(20);
-    expect(engine.stop).toHaveBeenCalledTimes(stops);
-    await waitFor(() => expect(timer()).toHaveTextContent('4:20'));
-    await pause();
-    await waitFor(() => expect(logged()).toHaveLength(1));
-    expect(logged()[0]).toMatchObject({ practice_id: 'made', duration_seconds: 40 });
-  });
-
-  it('a name already taken on another device brings its tempo to a drill not started yet', async () => {
-    const name = held();
-    const practices: { id: string; name: string }[] = [];
-    await startHands({
-      onName: name.answer,
-      practices,
-      free: [freeRow({ practice_id: 'theirs', bpm: 99, beats_per_bar: 4, beat_unit: 4 })],
-    });
-    show('Change');
-    show('Swap for');
-    pick(/^Single paradiddle [A-Z]/);
-    show('Save to routine');
-    await waitFor(() => expect(named()).toHaveLength(1));
-    expect(bpm()).not.toHaveTextContent('99');
-    practices.push({ id: 'theirs', name: 'Single Paradiddle' });
-    name.release(ok(practices[0]));
-    await waitFor(() => expect(bpm()).toHaveTextContent('99'));
-    expect(current()).toHaveTextContent('Last click');
-  });
-
-  it('a drill that cannot be named is played unnamed for this run, and says so', async () => {
-    let refuse = true;
-    const made = { id: 'made', name: 'Single paradiddle' };
-    const practices: (typeof made)[] = [];
-    await startHands({
-      practices,
-      onName: async () => {
-        if (refuse) return { data: null, error: { message: 'secret detail', code: '42501' } };
-        practices.push(made);
-        return ok(made);
-      },
-    });
-    show('Change');
-    show('Swap for');
-    pick(/^Single paradiddle [A-Z]/);
-    show('Save to routine');
-    await waitFor(() => expect(notice()).toHaveTextContent(/not saved.*no exercise name yet/));
-    expect(current()).toHaveTextContent('Single paradiddle');
-    expect(current()).toHaveTextContent('Just practising');
-    expect(current()).not.toHaveTextContent('secret detail');
-    expect(playButton()).toBeEnabled();
-    expect(saves()).toEqual([]);
-    refuse = false;
-    show('Save again');
-    await waitFor(() => expect(notice()).toHaveTextContent(/^Saved$/));
-    expect(saves()[0]?.p_steps[0]?.practice_id).toBe('made');
-  });
-
-  it('just this time makes no exercise for a drill', async () => {
-    await startHands();
-    show('Change');
-    show('Swap for');
-    pick(/^Single paradiddle [A-Z]/);
-    show('Just this time');
-    await settle();
-    expect(current()).toHaveTextContent('Single paradiddle');
-    expect(named()).toEqual([]);
-    expect(saves()).toEqual([]);
-  });
-
-  it('a drill first tried just this time has its exercise once it is saved', async () => {
-    const made = { id: 'made', name: 'Single paradiddle' };
-    const practices: (typeof made)[] = [];
-    const { play, seconds, pause } = await startHands({
-      practices,
-      onName: async () => {
-        practices.push(made);
-        return ok(made);
-      },
-    });
-    show('Change');
-    show('Swap for');
-    pick(/^Single paradiddle [A-Z]/);
-    show('Just this time');
-    await play();
-    seconds(20);
-    expect(named()).toEqual([]);
-    show('Change');
-    fireEvent.change(field('Name'), { target: { value: 'Slow paradiddle' } });
-    show('Save to routine');
-    await waitFor(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]?.p_steps[0]).toMatchObject({ label: 'Slow paradiddle', practice_id: 'made' });
-    await waitFor(() => expect(current()).toHaveTextContent('Single paradiddle'));
-    seconds(20);
-    await pause();
-    await waitFor(() => expect(logged()).toHaveLength(1));
-    expect(logged()[0]).toMatchObject({ practice_id: 'made', duration_seconds: 40 });
   });
 
   it('Next, Previous and End stay alive while a save travels, and Resume finds the new revision', async () => {

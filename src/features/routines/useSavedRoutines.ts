@@ -14,7 +14,14 @@ import {
   type RoutineWrite,
   type SavedRoutine,
 } from './savedRoutine';
-import { deleteRoutine, fetchRoutines, isConflict, isTargetGone, saveRoutine } from './routinesApi';
+import {
+  deleteRoutine,
+  fetchRoutines,
+  isConflict,
+  isDrillRefused,
+  isTargetGone,
+  saveRoutine,
+} from './routinesApi';
 
 type Edit = { kind: 'delete'; plan: RoutineIdentity } | { kind: 'save'; plan: RoutineWrite };
 
@@ -69,7 +76,8 @@ export function useSavedRoutines(enabled: boolean) {
   const failures = useMutationState({
     filters: { mutationKey, status: 'error' },
     select: ({ state }) => {
-      const { kind, plan } = state.variables as Edit;
+      const edit = state.variables as Edit;
+      const { kind, plan } = edit;
       const { error } = state;
       return {
         kind,
@@ -77,6 +85,7 @@ export function useSavedRoutines(enabled: boolean) {
         name: plan.name,
         conflict: isConflict(error),
         targetGone: isTargetGone(error),
+        drillRefused: edit.kind === 'save' && isDrillRefused(error, edit.plan.steps),
       };
     },
   });

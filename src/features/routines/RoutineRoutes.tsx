@@ -4,7 +4,7 @@ import { pathFor } from './songStep';
 import { useStepChanges } from './useStepChanges';
 import { selectedStep, useRoutineVisit } from './visit';
 
-/** The three players a routine's steps open. Each song step is mounted afresh. */
+/** The players a routine's steps open. Each song and drill step is mounted afresh. */
 export function RoutineRoutes() {
   const navigation = useRoutineVisit();
   const { snapshot } = useStepChanges();
@@ -13,7 +13,7 @@ export function RoutineRoutes() {
   if (navigation?.moving) return null;
   const visit = navigation?.visit;
   const step = selectedStep(visit, snapshot);
-  const path = pathFor(step?.song);
+  const path = pathFor(step);
   // Come back to, an entry can still have the address of a song swapped for another since,
   // or of a loop the pedal had moved on to. The step is what it plays now. Its editor
   // closing is no coming back: the page stays on whatever it was playing.

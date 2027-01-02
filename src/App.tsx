@@ -88,6 +88,7 @@ export function App() {
           <Route path="songs/:id/play" element={withPlayer(<SongPage />)} />
           <Route path="songs/:id/loops/:loopId" element={withPlayer(<LoopPracticePage />)} />
           <Route path="practice" element={withPlayer(<FreePracticePage />)} />
+          <Route path="practice/drills/:drillKey" element={withPlayer(<DrillPage />)} />
         </Route>
         <Route
           path="practice/drills"
@@ -97,7 +98,6 @@ export function App() {
             </Suspense>
           }
         />
-        <Route path="practice/drills/:drillKey" element={withPlayer(<DrillPage />)} />
         <Route path="stats" element={<StatsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />

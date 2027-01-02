@@ -1,9 +1,11 @@
 import { isPortableText as plain } from '@/lib/portableText';
 import { offeredMeter } from '@/features/freePractice/clickScore';
 import { isRecordingSource, type RecordingSource } from '@/features/recordings/songLinks';
+import { drillOf } from '@/features/drills/catalogue';
 import { FREE_BPM_MAX, FREE_BPM_MIN, isValidBarRange } from '@/lib/schema';
 import type { RoutineStep } from './routine';
 import {
+  isGoneDrill,
   MAX_CUE,
   MAX_MINUTES,
   MAX_ROUTINE_NAME,
@@ -26,7 +28,7 @@ export interface PortableRoutine {
 }
 
 export interface PortableStep {
-  kind: 'click' | 'groove' | 'loop' | 'tab' | 'first' | 'recording';
+  kind: 'click' | 'groove' | 'drill' | 'loop' | 'tab' | 'first' | 'recording';
   label: string;
   cue?: string;
   minutes?: number;
@@ -35,6 +37,7 @@ export interface PortableStep {
   beatUnit?: number;
   suggestedBpm?: number;
   grooveKey?: string;
+  drillKey?: string;
   startBar?: number;
   endBar?: number;
   source?: RecordingSource;
@@ -60,12 +63,14 @@ function key(value: unknown): value is string {
 }
 
 const extraFields = {
-  click: ['beatsPerBar', 'beatUnit', 'suggestedBpm'],
-  groove: ['grooveKey'],
-  tab: [],
-  first: [],
-  loop: ['startBar', 'endBar'],
-  recording: ['source'],
+  click: ['targetKey', 'beatsPerBar', 'beatUnit', 'suggestedBpm'],
+  groove: ['targetKey', 'grooveKey'],
+  // A drill is the app's own, so there is nothing of the drummer's to match it to.
+  drill: ['drillKey', 'suggestedBpm'],
+  tab: ['targetKey'],
+  first: ['targetKey'],
+  loop: ['targetKey', 'startBar', 'endBar'],
+  recording: ['targetKey', 'source'],
 } satisfies Record<PortableStep['kind'], string[]>;
 
 function checkStep(step: unknown, where: string): asserts step is PortableStep {
@@ -76,7 +81,6 @@ function checkStep(step: unknown, where: string): asserts step is PortableStep {
     'label',
     'cue',
     'minutes',
-    'targetKey',
     ...extraFields[step.kind as PortableStep['kind']],
   ];
   if (Object.keys(step).some((k) => !allowed.includes(k)))
@@ -91,6 +95,8 @@ function checkStep(step: unknown, where: string): asserts step is PortableStep {
   if (step.targetKey !== undefined && !key(step.targetKey))
     throw new PortableError(where + 'Use a short file-local key starting with a letter.');
   const { beatsPerBar, beatUnit, suggestedBpm, startBar, endBar, source } = step;
+  if (suggestedBpm !== undefined && !whole(suggestedBpm, FREE_BPM_MIN, FREE_BPM_MAX))
+    throw new PortableError(where + 'Use a suggestion from 30 to 240 BPM or omit it.');
   switch (step.kind) {
     case 'click':
       if (
@@ -99,8 +105,11 @@ function checkStep(step: unknown, where: string): asserts step is PortableStep {
         !offeredMeter({ beatsPerBar, beatUnit })
       )
         throw new PortableError(where + 'Choose a supported click meter.');
-      if (suggestedBpm !== undefined && !whole(suggestedBpm, FREE_BPM_MIN, FREE_BPM_MAX))
-        throw new PortableError(where + 'Use a suggestion from 30 to 240 BPM or omit it.');
+      break;
+    case 'drill':
+      // Unlike a backing's key, there is nothing to replace yet: a mistyped one is put right now.
+      if (typeof step.drillKey !== 'string' || !drillOf(step.drillKey))
+        throw new PortableError(where + 'No drill in the app has this drillKey.');
       break;
     case 'groove':
       // An absent catalogue entry remains a visible, replaceable slot.
@@ -200,7 +209,8 @@ export function parsePortablePlan(text: string): PortablePlan {
 // IDs are only used to group equal targets in memory. Missing targets have no
 // surviving identity, so give each one its own slot even if labels happen to match.
 function targetIdentity(step: RoutineStep) {
-  if (step.unavailable) return Symbol();
+  // A drill the app no longer has is exported as an exercise to be matched or replaced.
+  if (step.unavailable || isGoneDrill(step)) return Symbol();
   const song = step.song;
   if (!song) return step.practiceId ? 'practice:' + step.practiceId : undefined;
   if (song.kind === 'loop') return 'loop:' + song.loopId;
@@ -210,7 +220,9 @@ function targetIdentity(step: RoutineStep) {
 }
 
 function portableStep(step: RoutineStep, keys: Map<string | symbol, string>): PortableStep {
-  const kind = step.unavailable ?? step.song?.kind ?? (step.grooveKey ? 'groove' : 'click');
+  const gone = isGoneDrill(step);
+  const own = step.drillKey && !gone ? 'drill' : step.grooveKey ? 'groove' : 'click';
+  const kind = step.unavailable ?? step.song?.kind ?? own;
   const result: PortableStep = { kind, label: step.label };
   if (step.cue) result.cue = step.cue;
   if (step.minutes !== null) result.minutes = step.minutes;
@@ -223,8 +235,10 @@ function portableStep(step: RoutineStep, keys: Map<string | symbol, string>): Po
   if (kind === 'click') {
     result.beatsPerBar = step.meter.beatsPerBar;
     result.beatUnit = step.meter.beatUnit;
-    if (step.suggestedBpm !== null) result.suggestedBpm = step.suggestedBpm;
   }
+  if (kind === 'drill') result.drillKey = step.drillKey;
+  if ((kind === 'click' || kind === 'drill') && step.suggestedBpm !== null)
+    result.suggestedBpm = step.suggestedBpm;
   if (kind === 'groove' && step.grooveKey) result.grooveKey = step.grooveKey;
   if (step.song?.kind === 'recording') result.source = step.song.kindName;
   return result;

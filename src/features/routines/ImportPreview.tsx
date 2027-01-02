@@ -2,6 +2,7 @@ import { useId, useRef, useState, type RefObject } from 'react';
 import { buttonClass, quietButtonClass, primaryButtonClass, focusRing } from '@/components/styles';
 import { Icon } from '@/components/icons';
 import { importDuration, importSelection } from './importSelection';
+import { drillName } from '@/features/drills/drillNames';
 import { grooveFor } from '@/features/freePractice/backing';
 import { useFocusWhenReady } from '@/lib/useFocusWhenReady';
 import { materialKey, prepareImport, type Binding, type Material } from './planImport';
@@ -28,6 +29,7 @@ const kinds = {
   recording: 'Recording',
   click: 'Click',
   groove: 'Backing',
+  drill: 'Drill',
 };
 
 export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
@@ -290,6 +292,10 @@ function stepSound(step: PortableStep) {
     return step.suggestedBpm ? `${meter} · Suggested ${step.suggestedBpm} BPM` : meter;
   }
   if (step.kind === 'groove') return grooveFor(step.grooveKey)?.name ?? 'Backing unavailable';
+  if (step.kind === 'drill') {
+    const drill = 'Drill · ' + drillName(step.drillKey ?? '');
+    return step.suggestedBpm ? `${drill} · Suggested ${step.suggestedBpm} BPM if new` : drill;
+  }
   if (step.source) return step.source === 'original' ? 'Original' : 'Drumless';
   return kinds[step.kind];
 }

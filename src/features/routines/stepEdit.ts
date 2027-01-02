@@ -1,7 +1,6 @@
 /** Changing a step while it is played: what a swap sets and fills in, as pure rules. */
-import { grooveFor } from '@/features/freePractice/backing';
-import { offeredMeter, type FreeMeter } from '@/features/freePractice/clickScore';
-import { matchingPractice, type FreePractice } from '@/features/freePractice/freePractices';
+import { DEFAULT_FREE_METER, type FreeMeter } from '@/features/freePractice/clickScore';
+import type { FreePractice } from '@/features/freePractice/freePractices';
 import { DRILLS } from '@/features/drills/catalogue';
 import type { Drill } from '@/features/drills/drill';
 import { searchDrills } from '@/features/drills/drillList';
@@ -9,19 +8,17 @@ import { foldText } from '@/lib/foldText';
 import { hasEveryWord, searchWords } from '@/lib/textSearch';
 import type { RoutineStep } from './routine';
 import type { SongTarget } from './songStep';
-import type { NewPractice } from './stepChanges';
 
 /** What the drummer reads on a step, and can rewrite without touching what it plays. */
 export type StepWords = Pick<RoutineStep, 'label' | 'cue' | 'minutes'>;
 
-/** Another exercise or song for the step. Its own name is what the step shows until renamed. */
+/** Another exercise, drill or song for the step. Its own name is what the step shows until renamed. */
 export interface Swap {
   name: string;
   fields: Partial<Omit<RoutineStep, 'id' | 'label' | 'cue' | 'minutes' | 'ownLabel'>>;
   /** What the name and instruction become in the editor. */
   label: string;
   cue: string;
-  create?: NewPractice;
 }
 
 export interface StepEdit {
@@ -60,6 +57,7 @@ export function swapToPractice(
     name: practice.name,
     fields: {
       practiceId: practice.id,
+      drillKey: undefined,
       unavailable: undefined,
       // A suggestion was for the exercise that has gone.
       ...(!step.unavailable && {
@@ -72,41 +70,25 @@ export function swapToPractice(
   };
 }
 
-/** Whether a drill's bars fit the backing's: a bar of 2 goes twice into one of 4, a bar of 3 doesn't. */
-export function fitsBacking(drill: Pick<Drill, 'beatsPerBar'>, grooveKey: string) {
-  const meter = grooveFor(grooveKey)?.meter;
-  return !!meter && meter.beatUnit === 4 && meter.beatsPerBar % drill.beatsPerBar === 0;
+/**
+ * One of the app's drills, on its own screen: that has its notation and says how it is
+ * played, so the step needs no instruction. It opens at the drill's own last tempo.
+ */
+export function swapToDrill(drill: Pick<Drill, 'key' | 'name'>): Swap {
+  return { name: drill.name, fields: drillFields(drill), label: drill.name, cue: '' };
 }
 
-/** A drill, under the exercise that has its name or one to be made when the change is saved. */
-export function swapToDrill(
-  step: RoutineStep,
-  drill: Drill,
-  practices: readonly FreePractice[],
-  newId: () => string,
-): Swap {
-  const named = matchingPractice(practices, drill.name);
-  const keepsBacking = !!step.grooveKey && fitsBacking(drill, step.grooveKey);
-  const meter = offeredMeter({ beatsPerBar: drill.beatsPerBar, beatUnit: 4 }) ?? step.meter;
-  // A plan's own tempo and meter still stand for the step it lost the exercise of.
-  const lost = step.unavailable === 'click';
+/** What makes a step that drill, whatever it was before. */
+export function drillFields({ key }: Pick<Drill, 'key'>) {
   return {
-    name: drill.name,
-    fields: {
-      practiceId: named?.id ?? null,
-      unavailable: undefined,
-      capturedBpm: undefined,
-      ...(keepsBacking
-        ? { suggestedBpm: null }
-        : {
-            grooveKey: null,
-            suggestedBpm: (lost ? step.suggestedBpm : null) ?? drill.startBpm,
-            meter: lost ? step.meter : meter,
-          }),
-    },
-    ...wordsAfter(step, drill.name, drill.how),
-    ...(!named && { create: { id: newId(), name: drill.name } }),
-  };
+    drillKey: key,
+    unavailable: undefined,
+    practiceId: null,
+    grooveKey: null,
+    meter: DEFAULT_FREE_METER,
+    suggestedBpm: null,
+    capturedBpm: undefined,
+  } satisfies Swap['fields'];
 }
 
 /** Another song, loop or recording. An instruction about the same song still fits. */
@@ -152,18 +134,17 @@ function closestDrills(drills: readonly Drill[], label: string) {
 
 /**
  * What a step can be swapped for: the drummer's exercises as they come, then the drills.
- * Left out are the exercise it already is and a drill they have under its own name, which
- * would be the same choice twice. Before anything is typed, the drills like this step lead.
+ * Left out is what it already is. An exercise and a drill of one name are two choices: a
+ * drill has its notation, and each has a tempo of its own. Before anything is typed, the
+ * drills like this step lead.
  */
 export function swapChoices(
-  step: Pick<RoutineStep, 'practiceId' | 'label'>,
+  step: Pick<RoutineStep, 'practiceId' | 'drillKey' | 'label'>,
   practices: readonly FreePractice[],
   query: string,
 ) {
   const words = searchWords(query);
-  const drills = searchDrills(DRILLS, query).filter(
-    (drill) => !matchingPractice(practices, drill.name),
-  );
+  const drills = searchDrills(DRILLS, query).filter((drill) => drill.key !== step.drillKey);
   const close = words.length ? [] : closestDrills(drills, step.label);
   return {
     practices: practices.filter(

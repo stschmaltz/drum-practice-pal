@@ -139,6 +139,30 @@ export const KIT: readonly Drill[] = [
     ],
   },
   {
+    key: 'triple-kicks-eighths',
+    name: 'Triple kicks in eighths',
+    group: 'kit',
+    trains: 'Three kicks in a row with one foot, evenly.',
+    how: 'Eighths on the hi-hat, snare on two and four. After each snare the foot plays three in a row, across the bar line too. Make the third as loud as the first.',
+    startBpm: 80,
+    beatsPerBar: 4,
+    bars: [
+      drillBar(4, kitBeats(2, { hat: 'xx xx xx xx', snare: '.. x. .. x.', kick: 'xx .x xx .x' })),
+    ],
+  },
+  {
+    key: 'triple-kicks-sixteenths',
+    name: 'Triple kicks in sixteenths',
+    group: 'kit',
+    trains: 'Three fast kicks in a row under steady hands.',
+    how: 'The hands stay the same in both bars. The foot plays three sixteenths from beat one, then from beat three. Stay relaxed, and slow down if the third one fades.',
+    startBpm: 60,
+    beatsPerBar: 4,
+    bars: ['xxx. .... x... ....', 'x... .... xxx. ....'].map((kick) =>
+      drillBar(4, kitBeats(4, { hat: 'x.x. x.x. x.x. x.x.', snare: '.... x... .... x...', kick })),
+    ),
+  },
+  {
     key: 'funk-beat',
     name: 'Funk beat with ghost notes',
     group: 'kit',
