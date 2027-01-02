@@ -399,10 +399,7 @@ test('edit a loop’s name and bars; delete it after confirming', async ({ user,
   await expect(loopPanel(page).getByRole('listitem')).toHaveCount(1);
 });
 
-test('Exit loop goes back to the whole song without stopping playback @one-size', async ({
-  user,
-  page,
-}) => {
+test('Exit loop goes back to the whole song without stopping playback', async ({ user, page }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await setSpeed(page, 200);
   await saveNewLoop(page, { name: 'One bar', firstBar: 5, lastBar: 5 });
@@ -832,7 +829,7 @@ test('switching, editing and deleting the playing loop never stop playback @one-
   expect((await recordedStatuses(page)).length).toBeGreaterThan(1);
 });
 
-test('in a song with a repeat, taps seek by bar number and a loop out of the repeat plays it as written @one-size', async ({
+test('in a song with a repeat, taps seek by bar number and a loop out of the repeat plays it as written', async ({
   user,
   page,
 }) => {

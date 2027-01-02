@@ -358,7 +358,7 @@ test('the count-in follows the speed, and the tempo after a tempo change @one-si
   expect(countInsIn((await recording(page)).statuses)).toHaveLength(4);
 });
 
-test('tapping a bar during the count-in starts the count again for that bar @one-size', async ({
+test('tapping a bar during the count-in starts the count again for that bar', async ({
   user,
   page,
 }) => {

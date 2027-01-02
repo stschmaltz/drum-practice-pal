@@ -73,7 +73,7 @@ test('saved settings come back after signing out and in again @one-size', async 
 
 // Unit 20 batch 6 (13.05b): behind a connection that reports online and never answers,
 // a write never lands and Sign out stays off. "Sign out anyway" says what is lost first.
-test('with a save that never answers, Sign out anyway asks first, then signs out @one-size', async ({
+test('with a save that never answers, Sign out anyway asks first, then signs out', async ({
   user,
   page,
 }) => {
@@ -112,7 +112,7 @@ test('with a save that never answers, Sign out anyway asks first, then signs out
 // Unit 20 batch 6 (13.05b), with queued writes of every kind left by an earlier page: the
 // list says each in its own words, nothing goes before the confirm, and the confirm takes
 // only this device's copy of them.
-test('Sign out anyway names every kind of write waiting, deletes nothing until it is confirmed, and is locked offline @one-size', async ({
+test('Sign out anyway names every kind of write waiting, deletes nothing until it is confirmed, and is locked offline', async ({
   user,
   page,
   context,

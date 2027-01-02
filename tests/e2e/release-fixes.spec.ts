@@ -102,7 +102,7 @@ test('a settings save that never reaches the server says so in fixed copy @one-s
   await expect(alert).not.toContainText('Failed to fetch');
 });
 
-test('a shortcut says what it changed, for a screen reader @one-size', async ({ page, user }) => {
+test('a shortcut says what it changed, for a screen reader', async ({ page, user }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   const said = page.getByTestId('shortcut-announcement');
   await expect(said).toHaveAttribute('role', 'status');

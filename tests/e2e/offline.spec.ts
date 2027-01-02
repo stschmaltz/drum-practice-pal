@@ -236,7 +236,7 @@ test('offline, the tab’s whole song is kept on the device and reaches the serv
   expect(await sessionsOf(user)).toEqual([]);
 });
 
-test('offline, free practice opens and plays with no request, and its session reaches the server once, also after the page was closed offline @one-size', async ({
+test('offline, free practice opens and plays with no request, and its session reaches the server once, also after the page was closed offline', async ({
   page,
   context,
   user,

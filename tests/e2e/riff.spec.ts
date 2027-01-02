@@ -43,7 +43,7 @@ test('start from an empty library, jump, repeat and change feels at the chosen t
   await expect(page.getByRole('button', { name: 'Routines', exact: true })).toBeFocused();
 });
 
-test('arrow keys keep choosing feels until focus moves to the step heading @one-size', async ({
+test('arrow keys keep choosing feels until focus moves to the step heading', async ({
   page,
   user,
 }) => {
@@ -152,7 +152,7 @@ test.describe('cached exercise', () => {
   });
 });
 
-test('a lost save allows feel changes, keeps the closed draft and retries as one copy @one-size', async ({
+test('a lost save allows feel changes, keeps the closed draft and retries as one copy', async ({
   page,
   user,
 }) => {
@@ -229,7 +229,7 @@ test('a lost save allows feel changes, keeps the closed draft and retries as one
   await expect(muteDrumsButton(page)).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('End restores keyboard focus while the saved copy is still in flight @one-size', async ({
+test('End restores keyboard focus while the saved copy is still in flight', async ({
   page,
   user,
 }) => {

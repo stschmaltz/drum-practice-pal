@@ -83,7 +83,7 @@ test('a preview can be cancelled and both fresh clicks retain their own meter wh
   expect(await freeSessionsOf(user)).toEqual([]);
 });
 
-test('one match binds repeated loops and a lost second response retries only the unfinished write @one-size', async ({
+test('one match binds repeated loops and a lost second response retries only the unfinished write', async ({
   page,
   user,
 }) => {
@@ -483,7 +483,7 @@ test('a copy saved without an answer and then edited elsewhere counts as saved, 
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('recover unmatched clicks and grooves with a named practice for this run @one-size', async ({
+test('recover unmatched clicks and grooves with a named practice for this run', async ({
   page,
   user,
 }) => {

@@ -274,7 +274,7 @@ test('a pause shows nothing and the score stays put', async ({ page, user }) => 
   await expect(sessionCompleteLeftovers(page)).toHaveCount(0);
 });
 
-test('going back to the song sums the sitting up once, with its session in the database @one-size', async ({
+test('going back to the song sums the sitting up once, with its session in the database', async ({
   page,
   user,
 }) => {
@@ -332,7 +332,7 @@ test('going back to the song sums the sitting up once, with its session in the d
   await expect(visitSummary(page)).toHaveCount(0);
 });
 
-test('Back and Forward walk the three levels; a loop key and an old ?loop= link replace their entry @one-size', async ({
+test('Back and Forward walk the three levels; a loop key and an old ?loop= link replace their entry', async ({
   page,
   user,
 }) => {

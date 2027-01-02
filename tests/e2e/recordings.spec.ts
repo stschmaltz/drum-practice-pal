@@ -236,7 +236,7 @@ test('a Spotify link opens Spotify in a new tab, says it can’t be slowed, and 
   await expect(recordingFrame(page)).toHaveCount(0);
 });
 
-test('a link that isn’t one is refused with fixed copy, and nothing is saved @one-size', async ({
+test('a link that isn’t one is refused with fixed copy, and nothing is saved', async ({
   user,
   page,
   context,
@@ -1145,7 +1145,7 @@ test.describe('the tab follows the video (Unit 19)', () => {
     }
   });
 
-  test('a link that isn’t lined up plays as before: no bar marked, a tap and Space change nothing saved @one-size', async ({
+  test('a link that isn’t lined up plays as before: no bar marked, a tap and Space change nothing saved', async ({
     user,
     page,
     context,
@@ -1380,7 +1380,7 @@ test.describe('the tab follows the video (Unit 19)', () => {
     expect(await video.playing()).toBe(true);
   });
 
-  test('a video already playing when YouTube’s script arrives is followed, with no pause and play @one-size', async ({
+  test('a video already playing when YouTube’s script arrives is followed, with no pause and play', async ({
     user,
     page,
     context,
@@ -1431,7 +1431,7 @@ test.describe('the tab follows the video (Unit 19)', () => {
     await expect.poll(() => markedBars(page)).toEqual([1, 1]);
   });
 
-  test('“Bar 1 starts now” before the video has been played says why, and a failed save moves nothing @one-size', async ({
+  test('“Bar 1 starts now” before the video has been played says why, and a failed save moves nothing', async ({
     user,
     page,
     context,
@@ -1634,7 +1634,7 @@ test.describe('the tab follows the video (Unit 19)', () => {
     });
   }
 
-  test('a song with only a Spotify link asks YouTube for nothing on its play screen and has no line-up; Space plays its tab @one-size', async ({
+  test('a song with only a Spotify link asks YouTube for nothing on its play screen and has no line-up; Space plays its tab', async ({
     user,
     page,
     context,

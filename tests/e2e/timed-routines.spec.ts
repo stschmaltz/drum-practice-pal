@@ -107,7 +107,7 @@ test('unnamed click offline keeps the cue, Play and clock within reach and allow
   }
 });
 
-test('Next and End cancel an in-flight count-in even for two copies of the same backing @one-size', async ({
+test('Next and End cancel an in-flight count-in even for two copies of the same backing', async ({
   page,
   user,
 }) => {

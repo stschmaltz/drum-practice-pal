@@ -5,7 +5,7 @@ import { bpm, meterGroup } from './freePracticePage';
 import { playButton } from './playerPage';
 import { addFreeSession, freeSessionCount } from './practicePage';
 
-test('review opens the chosen meter of an earlier named practice without starting a session @one-size', async ({
+test('review opens the chosen meter of an earlier named practice without starting a session', async ({
   page,
   user,
 }) => {

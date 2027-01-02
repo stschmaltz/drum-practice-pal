@@ -39,7 +39,7 @@ type PracticePlayer = {
   on(type: 'position', fn: (event: { seek: boolean; barNumber: number }) => void): () => void;
 };
 
-test('every local backing loops from its last bar into its first, including live changes @one-size', async ({
+test('every local backing loops from its last bar into its first, including live changes', async ({
   page,
   user,
   context,
@@ -104,7 +104,7 @@ test('every local backing loops from its last bar into its first, including live
   }
 });
 
-test('a band plays and counts with the click off, stops counting in silence and reopens by name @one-size', async ({
+test('a band plays and counts with the click off, stops counting in silence and reopens by name', async ({
   page,
   user,
 }) => {
@@ -241,7 +241,7 @@ test('the paused drum guide is a named tab stop and its arrows scroll without ch
   await expect(viewport(page)).not.toHaveAttribute('tabindex', '0');
 });
 
-test('shortcut help stays reachable without character keys on a click and a backing @one-size', async ({
+test('shortcut help stays reachable without character keys on a click and a backing', async ({
   page,
   user,
 }) => {

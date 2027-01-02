@@ -215,7 +215,7 @@ test('a stale edit keeps the draft and can be saved as a separate routine @one-s
   expect(await freeSessionsOf(user)).toEqual([]);
 });
 
-test('a deleted loop remains an unplayable slot, and deleting the plan keeps music and practice @one-size', async ({
+test('a deleted loop remains an unplayable slot, and deleting the plan keeps music and practice', async ({
   page,
   user,
 }) => {
@@ -621,7 +621,7 @@ for (const kind of ['save', 'delete'] as const) {
   });
 }
 
-test('a saved click session leaves the draft intact until explicitly discarded @one-size', async ({
+test('a saved click session leaves the draft intact until explicitly discarded', async ({
   page,
   user,
 }) => {

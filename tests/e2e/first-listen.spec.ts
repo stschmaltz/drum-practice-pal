@@ -137,10 +137,7 @@ test('First listen conceals the chart, reveals the playing bar and counts only t
   expect(await sessionsOf(user)).toEqual([]);
 });
 
-test('a drum-only tab needs an explicit move to normal playback @one-size', async ({
-  page,
-  user,
-}) => {
+test('a drum-only tab needs an explicit move to normal playback', async ({ page, user }) => {
   test.setTimeout(45_000);
   await signIn(page, user);
   await uploadFixture(page, 'groove-120', 'Groove 120');
@@ -161,7 +158,7 @@ test('a drum-only tab needs an explicit move to normal playback @one-size', asyn
   expect(await songSessionsOf(user)).toEqual([]);
 });
 
-test('leaving while the sounds load cannot start playback or reveal the score @one-size', async ({
+test('leaving while the sounds load cannot start playback or reveal the score', async ({
   page,
   user,
 }) => {
@@ -202,7 +199,7 @@ test('leaving while the sounds load cannot start playback or reveal the score @o
 
 test.describe('a cached tab', () => {
   test.use({ serviceWorkers: 'allow' });
-  test('a fresh offline visit starts paused with the same concealed chart @one-size', async ({
+  test('a fresh offline visit starts paused with the same concealed chart', async ({
     page,
     user,
     context,
@@ -238,7 +235,7 @@ test.describe('a cached tab', () => {
   });
 });
 
-test('the ending stays concealed until Reveal, then the final bar can be replayed @one-size', async ({
+test('the ending stays concealed until Reveal, then the final bar can be replayed', async ({
   page,
   user,
 }) => {
@@ -281,7 +278,7 @@ test('the ending stays concealed until Reveal, then the final bar can be replaye
   expect(await songSessionsOf(user)).toEqual([]);
 });
 
-test('Reveal during the count-in cancels the start and hands keyboard control back to Jam @one-size', async ({
+test('Reveal during the count-in cancels the start and hands keyboard control back to Jam', async ({
   page,
   user,
 }) => {

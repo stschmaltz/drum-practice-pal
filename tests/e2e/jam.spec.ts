@@ -442,7 +442,7 @@ for (const size of [null, { name: 'landscape phone', width: 844, height: 390 }])
   });
 }
 
-test('Play/Pause in the sticky bar works from the keyboard @one-size', async ({ user, page }) => {
+test('Play/Pause in the sticky bar works from the keyboard', async ({ user, page }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await playButton(page).focus();
   await page.keyboard.press('Space');
