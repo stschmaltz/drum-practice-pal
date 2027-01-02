@@ -289,6 +289,17 @@ describe('stickings', () => {
   });
 });
 
+describe('plain doubles', () => {
+  it('come first in their group: sixteenths, led by each hand in turn, with no accent', () => {
+    const drill = drillsInGroup('doubles')[0]!;
+    expect(drill.key).toBe('doubles-in-sixteenths');
+    expect(beatsByBar(scoreOf(drill)).map(written)).toEqual([
+      '16 R R L L R R L L R R L L R R L L',
+      '16 L L R R L L R R L L R R L L R R',
+    ]);
+  });
+});
+
 describe('the 40 rudiments', () => {
   it('are all here, by their usual names and in their families', () => {
     const counts = Object.values(RUDIMENTS).map((family) => Object.keys(family).length);

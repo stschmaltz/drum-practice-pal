@@ -399,7 +399,7 @@ test('the drills: the list and a drill’s screen', async ({ user, page }) => {
   await signIn(page, user, DRILLS_PATH);
   await expect(lately(page)).toBeVisible();
   await expectWellDrawn(page, 'drills');
-  // One group: a ring check on every one of the drills' links would say the same 95 times.
+  // One group: a ring check on every one of the drills' links would say the same a hundred times.
   await groupSelect(page).selectOption({ value: 'diddles' });
   await expectFocusRings(page, 'drills, one group');
 

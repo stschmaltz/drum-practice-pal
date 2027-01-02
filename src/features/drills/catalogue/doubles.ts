@@ -42,6 +42,16 @@ const FOUR = [[1, 2, 3, 4]];
 /** Doubles, and the diddle put in every place of a beat of sixteenths. */
 export const DOUBLES: readonly Drill[] = [
   {
+    key: 'doubles-in-sixteenths',
+    name: 'Doubles in sixteenths',
+    group: 'doubles',
+    trains: 'A second stroke as loud as the first, from both hands.',
+    how: 'Two strokes from each hand, all at one volume. The right hand leads the first bar and the left leads the second. Slow down if the second stroke fades.',
+    startBpm: 70,
+    beatsPerBar: 4,
+    bars: ['R R L L', 'L L R R'].map((pair) => strokeBar(4, '16', times(4, pair))),
+  },
+  {
     key: 'one-diddle',
     name: 'One diddle in the beat',
     group: 'doubles',

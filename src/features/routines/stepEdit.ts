@@ -3,9 +3,9 @@ import { DEFAULT_FREE_METER, type FreeMeter } from '@/features/freePractice/clic
 import type { FreePractice } from '@/features/freePractice/freePractices';
 import { DRILLS } from '@/features/drills/catalogue';
 import type { Drill } from '@/features/drills/drill';
-import { searchDrills } from '@/features/drills/drillList';
+import { plainestFirst, searchDrills } from '@/features/drills/drillList';
 import { foldText } from '@/lib/foldText';
-import { hasEveryWord, searchWords } from '@/lib/textSearch';
+import { exerciseWords, hasEveryWord, singular } from '@/lib/textSearch';
 import type { RoutineStep } from './routine';
 import type { SongTarget } from './songStep';
 
@@ -108,22 +108,17 @@ export function swapToSong(step: RoutineStep, song: SongTarget, label: string): 
 }
 
 /** The words of a name that say what it is, "doubles" and "double" alike. */
-const stems = (name: string) =>
-  new Set((foldText(name).match(/[a-z]{4,}/g) ?? []).map((word) => word.replace(/s$/, '')));
+const stems = (name: string) => new Set((foldText(name).match(/[a-z]{4,}/g) ?? []).map(singular));
 
 const CLOSEST = 8;
 
-/** The groups of plain rudiments, as against the exercises built on them. */
-const RUDIMENTS: readonly Drill['group'][] = ['rolls', 'diddles', 'flams', 'drags'];
-
 /**
  * The drills whose names share a word with the step's: most swaps are for a near one. Each
- * word has its turn, plain rudiments first, so that "singles and doubles" leads to the roll
- * of each before anything made of them.
+ * word has its turn, the plainest drills first, so that "singles and doubles" leads to one of
+ * each before anything made of them.
  */
 function closestDrills(drills: readonly Drill[], label: string) {
-  const plain = (drill: Drill) => RUDIMENTS.includes(drill.group);
-  const ranked = [...drills.filter(plain), ...drills.filter((drill) => !plain(drill))];
+  const ranked = plainestFirst(drills);
   const turns = [...stems(label)].map((stem) =>
     ranked.filter((drill) => stems(drill.name).has(stem)),
   );
@@ -143,7 +138,7 @@ export function swapChoices(
   practices: readonly FreePractice[],
   query: string,
 ) {
-  const words = searchWords(query);
+  const words = exerciseWords(query);
   const drills = searchDrills(DRILLS, query).filter((drill) => drill.key !== step.drillKey);
   const close = words.length ? [] : closestDrills(drills, step.label);
   return {

@@ -16,7 +16,8 @@
 
 - `RoutineStep.drillKey`, `hasOwnScreen` and `pathFor(step)` are the one rule for where a step is played. `DrillPage` sits in `SongRoutine` and under `RoutineRoutes`, as a loop's screen does. `DrillPanel` gives the step its clock (`useDrillClock`) and its place in the band.
 - **Gone:** the exercise made for a drill, and all that waited for its name (`NewPractice`, `awaitsName`, `useNamePractice`). Steps saved as a named exercise stay as they are.
-- `20270102000000_routine_step_drill.sql`, `"kind": "drill"` in plan files, `DrillPicker`, and the drills `triple-kicks-eighths` and `triple-kicks-sixteenths`.
+- `20270102000000_routine_step_drill.sql`, `"kind": "drill"` in plan files, `DrillPicker`, and the drills `triple-kicks-eighths`, `triple-kicks-sixteenths` and `doubles-in-sixteenths`.
+- Searching exercises and drills takes a plural for its singular and lists the plainest first. Song search is as it was. On the drills' list the matches keep their group headings, the group of the best match on top.
 - A drill opened by hand now counts a session still on its way to the server for its tempo too.
 
 ### Found on the way
@@ -33,7 +34,7 @@ Two sends of one new routine at the same moment (a retry while the first is stil
 - Replace on a song's step still offers songs only (drills too)
 - "Add to a routine" on a drill's screen was not built
 - A plan file with an unknown `drillKey` is refused whole (an open slot, as for a backing). A gone drill is exported as an exercise to match, or its own file couldn't be read back
-- Start tempos of the new drills: 80 and 60 BPM
+- Start tempos of the new drills: 80 and 60 BPM for the kicks, 70 for the doubles
 
 ### An older copy of the app
 

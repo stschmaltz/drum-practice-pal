@@ -19,6 +19,7 @@ Exercises and rudiments written out and played to the click: `/practice/drills` 
 ## The screen
 
 - A drill opens where it ended (`reopensAtBpm`); every line on show says the BPM most of a session was played at. Both leave out this visit's own sessions (`drillMemoryBefore`), or they would change under someone at the kit.
+- A search for an exercise or a drill goes through `exerciseWords` ("doubles" is "double") and `plainestFirst`, a song's through `searchWords` alone. A new drill that is a plain stroke joins `PLAINEST`.
 - On a routine's step it opens at the step's suggested BPM when it has no history, and the group's Previous and Next are left out: the routine has its own.
 - Share the metronome's presses rather than copy them: `useIdlePause`, `useClickControls`, `useOpeningOptions`.
 - The way back is the browser's Back when the drill was opened from the list (`FROM_DRILLS_STATE`), which finds the place in it. The filter and search are in the address, written with `replace`.

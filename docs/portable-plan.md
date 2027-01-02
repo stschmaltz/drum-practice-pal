@@ -82,7 +82,7 @@ A `drill` step opens that exercise on its own screen, with its notation and its 
 
 - **Hand builders:** `three-on-a-hand`, `four-on-a-hand`, `eight-on-a-hand`, `twelve-on-a-hand`, `sixteen-on-a-hand`, `sixteen-on-a-hand-accents`, `hands-in-unison`, `hand-to-hand-fours`, `eight-eight-sixteen`
 - **Singles and bursts:** `burst-one-beat`, `burst-two-beats`, `burst-three-beats`, `five-note-bursts`, `herta`, `triplet-singles`, `sixteenths-to-sextuplets`, `singles-doubling-up`
-- **Doubles and diddle grids:** `one-diddle`, `two-diddles-together`, `two-diddles-apart`, `three-diddles`, `all-fifteen-diddles`, `doubles-doubling-up`, `doubles-second-stroke`, `paradiddle-inversions`, `six-stroke-triplets`, `paradiddle-diddle-chain`
+- **Doubles and diddle grids:** `doubles-in-sixteenths`, `one-diddle`, `two-diddles-together`, `two-diddles-apart`, `three-diddles`, `all-fifteen-diddles`, `doubles-doubling-up`, `doubles-second-stroke`, `paradiddle-inversions`, `six-stroke-triplets`, `paradiddle-diddle-chain`
 - **Accents and taps:** `one-accent-moved`, `two-accents-moved`, `triplet-accents-moved`, `accent-tap`, `one-hand-triplets`, `paradiddle-accents-moved`
 - **Timing:** `subdivision-ladder`, `fours-fives-sixes`, `on-and-off-the-beat`, `one-sixteenth-at-a-time`, `one-sixteenth-missing`, `two-bars-in-two-bars-out`, `three-over-two`, `four-over-three`
 - **Around the kit:** `linear-three`, `linear-five`, `paradiddle-beat`, `hi-hat-foot`, `kick-on-every-sixteenth`, `rock-beat`, `triple-kicks-eighths`, `triple-kicks-sixteenths`, `funk-beat`, `shuffle`, `half-time-shuffle`, `bossa-nova`, `train-beat`, `fill-sixteenths-round-the-kit`, `fill-hands-and-kick`, `six-stroke-round-the-kit`

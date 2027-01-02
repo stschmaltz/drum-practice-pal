@@ -18,7 +18,7 @@ import {
 } from '@/lib/routes';
 import { DRILLS, drillOf, drillsInGroup } from './catalogue';
 import { DRILL_GROUPS, type Drill, type DrillGroupKey } from './drill';
-import { drillGroupFrom, searchDrills } from './drillList';
+import { drillGroupFrom, drillGroupName, searchDrills } from './drillList';
 import { drillMemories, lastLine, latelyDrillKeys, type DrillMemory } from './drillMemory';
 
 /**
@@ -170,9 +170,13 @@ function DrillSections({
       })}
     </ul>
   );
-  const found = DRILL_GROUPS.filter(({ key }) => group === null || key === group)
-    .map(({ key, name }) => ({ key, name, drills: searchDrills(drillsInGroup(key), query) }))
-    .filter(({ drills }) => drills.length > 0);
+  const matches = searchDrills(group === null ? DRILLS : drillsInGroup(group), query);
+  // Under their groups still, the group of the first match first.
+  const found = [...new Set(matches.map((drill) => drill.group))].map((key) => ({
+    key,
+    name: drillGroupName(key),
+    drills: matches.filter((drill) => drill.group === key),
+  }));
   if (found.length === 0) {
     return (
       <p className="text-ink-muted">

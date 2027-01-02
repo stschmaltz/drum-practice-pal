@@ -140,9 +140,9 @@ it('offers the drummer’s exercises in their order, then the drills, near ones 
   const all = swapChoices(singles, mine, '');
   expect(all.practices.map((p) => p.id)).toEqual(['p']);
   for (const [label, first] of [
-    ['Singles and doubles', ['Single stroke roll', 'Double stroke open roll']],
-    ['Doubles', ['Double stroke open roll', 'Double paradiddle']],
-    ['Even doubles', ['Double stroke open roll', 'Double paradiddle']],
+    ['Singles and doubles', ['Single stroke roll', 'Doubles in sixteenths']],
+    ['Doubles', ['Doubles in sixteenths', 'Double stroke open roll']],
+    ['Even doubles', ['Doubles in sixteenths', 'Double stroke open roll']],
   ] as const)
     expect(
       swapChoices({ practiceId: null, label }, [], '')
@@ -161,4 +161,17 @@ it('offers the drummer’s exercises in their order, then the drills, near ones 
   const others = swapChoices(from, mine, '');
   expect([...others.close, ...others.drills]).toHaveLength(DRILLS.length - 1);
   expect(others.close).not.toContain(paradiddle);
+});
+
+it('a plural typed finds an exercise and a drill named in the singular, and the other way round', () => {
+  const mine = [practice('a', 'Double strokes'), practice('b', 'Left hand doubles')];
+  const from = { practiceId: null, label: 'Anything' };
+  for (const query of ['doubles', 'double']) {
+    const found = swapChoices(from, mine, query);
+    expect(found.practices.map((p) => p.id)).toEqual(['a', 'b']);
+    expect(found.drills.slice(0, 2).map((d) => d.name)).toEqual([
+      'Doubles in sixteenths',
+      'Double stroke open roll',
+    ]);
+  }
 });

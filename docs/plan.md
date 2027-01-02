@@ -1039,7 +1039,8 @@ Shane (2027-01-01), from the kit: do "the same routine for like a week until you
 - It opens at the drill's last tempo, else the step's suggestion, else the drill's own start. It is recorded as the drill, as when opened by hand
 - Swap for a drill makes the step that drill. No exercise is made for it any more. A draft has Add drill, and a plan file `"kind": "drill"`
 - A drill the app no longer has leaves its step's name, to be replaced or skipped
-- Two drills for three kicks in a row on one foot, in eighths and in sixteenths
+- Two drills for three kicks in a row on one foot, in eighths and in sixteenths, and plain doubles in sixteenths
+- A search for "doubles" finds every double, the plainest drills first
 
 **Acceptance:** a month of four routines each played four times, and a second player with one homemade pad routine and nothing imported, each find and start the right one within two presses of Routines. Each can turn a singles-and-doubles step into doubles alone while playing, and find it so the next day on another device.
 

@@ -21,6 +21,11 @@ const song = (overrides: Partial<LibrarySong> = {}): LibrarySong => ({
 });
 
 describe('searchSongs', () => {
+  it('takes a title as it is spelled: a plural typed is no singular', () => {
+    const songs = [song({ title: 'Double Time' }), song({ title: 'Seeing Doubles' })];
+    expect(searchSongs(songs, 'doubles').map((s) => s.title)).toEqual(['Seeing Doubles']);
+  });
+
   const songs = [
     song({ id: '1', title: 'Little Sister', artist: 'Queens of the Stone Age' }),
     song({ id: '2', title: 'Halo', artist: 'Beyoncé' }),

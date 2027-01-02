@@ -1,5 +1,5 @@
 /** The list of drills (Unit 33) as pure rules: its filter, its groups' names, and a drill's neighbours. */
-import { hasEveryWord, searchWords } from '@/lib/textSearch';
+import { exerciseWords, hasEveryWord } from '@/lib/textSearch';
 import { DRILL_GROUPS, type Drill, type DrillGroupKey } from './drill';
 
 /** The group named in the address, or null for every group: anything that isn't one is no filter. */
@@ -20,10 +20,27 @@ export function graceHandLine(drill: Drill): string | null {
     : null;
 }
 
-/** The drills with every word of the query in their name; all of them for none. */
+/** The groups of plain rudiments, as against the exercises built on them. */
+const RUDIMENTS: readonly DrillGroupKey[] = ['rolls', 'diddles', 'flams', 'drags'];
+
+/** Plainer still: a stroke alone, in the note value it is first practised in. */
+const PLAINEST: readonly string[] = ['doubles-in-sixteenths'];
+
+/**
+ * The plain strokes, then the rudiments, then what is made of them, each as they came: what
+ * someone who asks for "doubles" means, before the drills that only have it in their name.
+ */
+export function plainestFirst(drills: readonly Drill[]): Drill[] {
+  const rank = ({ key, group }: Drill) =>
+    PLAINEST.includes(key) ? 0 : RUDIMENTS.includes(group) ? 1 : 2;
+  return [...drills].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The drills with every word of the query in their name, the plainest first; all as they are for none. */
 export function searchDrills(drills: readonly Drill[], query: string): Drill[] {
-  const words = searchWords(query);
-  return drills.filter((drill) => hasEveryWord(drill.name, words));
+  const words = exerciseWords(query);
+  if (words.length === 0) return [...drills];
+  return plainestFirst(drills.filter((drill) => hasEveryWord(drill.name, words)));
 }
 
 /**
