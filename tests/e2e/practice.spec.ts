@@ -59,7 +59,7 @@ import {
 // has a history, a loop at full speed asks "Mark finished?", and a song's
 // overview lists what is on the go and what is mastered (Unit 16).
 
-test('a minute of loop practice is logged as one session with its speed and duration', async ({
+test('a minute of loop practice is logged as one session with its speed and duration @one-size', async ({
   page,
   user,
 }) => {
@@ -96,7 +96,10 @@ test('a minute of loop practice is logged as one session with its speed and dura
   expect(await sessionsOf(user)).toHaveLength(1);
 });
 
-test('a short go is not logged, on a loop or on the whole song', async ({ page, user }) => {
+test('a short go is not logged, on a loop or on the whole song @one-size', async ({
+  page,
+  user,
+}) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await saveNewLoop(page, { name: 'Short', firstBar: 1, lastBar: 2 });
 
@@ -271,7 +274,7 @@ test('a pause shows nothing and the score stays put', async ({ page, user }) => 
   await expect(sessionCompleteLeftovers(page)).toHaveCount(0);
 });
 
-test('going back to the song sums the sitting up once, with its session in the database', async ({
+test('going back to the song sums the sitting up once, with its session in the database @one-size', async ({
   page,
   user,
 }) => {
@@ -329,7 +332,7 @@ test('going back to the song sums the sitting up once, with its session in the d
   await expect(visitSummary(page)).toHaveCount(0);
 });
 
-test('Back and Forward walk the three levels; a loop key and an old ?loop= link replace their entry', async ({
+test('Back and Forward walk the three levels; a loop key and an old ?loop= link replace their entry @one-size', async ({
   page,
   user,
 }) => {
@@ -381,7 +384,10 @@ test('Back and Forward walk the three levels; a loop key and an old ?loop= link 
   await expect(page).toHaveURL(/\/stats$/);
 });
 
-test('leaving the page mid-practice still logs the session, once', async ({ page, user }) => {
+test('leaving the page mid-practice still logs the session, once @one-size', async ({
+  page,
+  user,
+}) => {
   await shortSessions(page, 2);
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await saveNewLoop(page, { name: 'Leaving', firstBar: 1, lastBar: 2 });
@@ -408,7 +414,7 @@ test('leaving the page mid-practice still logs the session, once', async ({ page
   await sessionCount(user, { timeout: 10_000 }).toBe(2);
 });
 
-test('a session whose answer is lost is sent again by itself and logged once', async ({
+test('a session whose answer is lost is sent again by itself and logged once @one-size', async ({
   page,
   user,
 }) => {
@@ -448,7 +454,7 @@ test('a session whose answer is lost is sent again by itself and logged once', a
   await expect(history.getByRole('listitem')).toHaveCount(1);
 });
 
-test('a hidden page logs with keepalive, counts none of the hidden time, and starts again when it is back', async ({
+test('a hidden page logs with keepalive, counts none of the hidden time, and starts again when it is back @one-size', async ({
   page,
   user,
 }) => {
@@ -488,7 +494,7 @@ test('a hidden page logs with keepalive, counts none of the hidden time, and sta
   expect((await sentSessions(page)).at(-1)).toEqual({ id: second!.id, keepalive: false });
 });
 
-test('with a count-in before every repeat, a sitting is one session of play time alone', async ({
+test('with a count-in before every repeat, a sitting is one session of play time alone @one-size', async ({
   page,
   user,
 }) => {
@@ -620,7 +626,7 @@ function durationText(seconds: number): string {
 // Unit 20, batch 5 (17.1): what each place says of one sitting. The session and
 // the History say the speed most of it was played at; the overview's summary
 // says where the speed started and where it was left; the loop keeps the speed left at.
-test('a sitting mostly at 80% with a last try at 100% is logged at 80%, summed up as 80% → 100%', async ({
+test('a sitting mostly at 80% with a last try at 100% is logged at 80%, summed up as 80% → 100% @one-size', async ({
   page,
   user,
 }) => {

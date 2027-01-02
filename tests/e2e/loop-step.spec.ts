@@ -34,7 +34,10 @@ async function prepareLoop(
   return page.getByRole('region', { name: 'Current step' });
 }
 
-test('a parsed loop can still be retried while the sounds are loading', async ({ page, user }) => {
+test('a parsed loop can still be retried while the sounds are loading @one-size', async ({
+  page,
+  user,
+}) => {
   const current = await prepareLoop(page, user);
   let release!: () => void;
   const held = new Promise<void>((resolve) => {

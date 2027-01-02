@@ -88,7 +88,7 @@ test('same-name routines show the differing step in the list and delete confirma
   await pausedAt(page, 'Accent every fourth stroke');
 });
 
-test('before the migration the draft still plays and saves practice, then refresh enables plans', async ({
+test('before the migration the draft still plays and saves practice, then refresh enables plans @one-size', async ({
   page,
   user,
 }) => {
@@ -114,7 +114,7 @@ test('before the migration the draft still plays and saves practice, then refres
   expect(await freeSessionsOf(user)).toHaveLength(1);
 });
 
-test('the saved order follows the account, but the playing position stays on this device', async ({
+test('the saved order follows the account, but the playing position stays on this device @one-size', async ({
   page,
   browser,
   user,
@@ -176,7 +176,7 @@ test('the saved order follows the account, but the playing position stays on thi
   expect(await freeSessionsOf(user)).toEqual([]);
 });
 
-test('a stale edit keeps the draft and can be saved as a separate routine', async ({
+test('a stale edit keeps the draft and can be saved as a separate routine @one-size', async ({
   page,
   browser,
   user,
@@ -215,7 +215,7 @@ test('a stale edit keeps the draft and can be saved as a separate routine', asyn
   expect(await freeSessionsOf(user)).toEqual([]);
 });
 
-test('a deleted loop remains an unplayable slot, and deleting the plan keeps music and practice', async ({
+test('a deleted loop remains an unplayable slot, and deleting the plan keeps music and practice @one-size', async ({
   page,
   user,
 }) => {
@@ -295,7 +295,7 @@ test('a deleted loop remains an unplayable slot, and deleting the plan keeps mus
   expect(await loopsOf(user)).toEqual(loops);
 });
 
-test('the same browser never offers another account’s plans or restores a signed-out position', async ({
+test('the same browser never offers another account’s plans or restores a signed-out position @one-size', async ({
   page,
   user,
 }) => {
@@ -337,7 +337,7 @@ test('the same browser never offers another account’s plans or restores a sign
 
 test.describe('cached routine', () => {
   test.use({ serviceWorkers: 'allow' });
-  test('offline restart restores a paused step and permits playback without permitting remote edits', async ({
+  test('offline restart restores a paused step and permits playback without permitting remote edits @one-size', async ({
     page,
     context,
     user,
@@ -378,7 +378,7 @@ test.describe('cached routine', () => {
   });
 });
 
-test('a lost save response reuses the same identities, while Duplicate creates a separate plan', async ({
+test('a lost save response reuses the same identities, while Duplicate creates a separate plan @one-size', async ({
   page,
   user,
 }) => {
@@ -438,7 +438,7 @@ test('a lost save response reuses the same identities, while Duplicate creates a
   ]);
 });
 
-test('trying a mixed draft keeps the edited plan and write identity through End', async ({
+test('trying a mixed draft keeps the edited plan and write identity through End @one-size', async ({
   page,
   user,
 }) => {
@@ -487,7 +487,7 @@ test('trying a mixed draft keeps the edited plan and write identity through End'
   await expect(savedButton(page, 'Edited band')).toHaveCount(1);
 });
 
-test('skipping a missing step closes its replacement picker before the next missing step', async ({
+test('skipping a missing step closes its replacement picker before the next missing step @one-size', async ({
   page,
   user,
 }) => {
@@ -522,7 +522,7 @@ test('skipping a missing step closes its replacement picker before the next miss
   await expect(current(page).getByRole('region', { name: 'Choose a song' })).toHaveCount(0);
 });
 
-test('a failed first resume check offers Try again without cached plans', async ({
+test('a failed first resume check offers Try again without cached plans @one-size', async ({
   page,
   user,
 }) => {
@@ -576,7 +576,7 @@ test('a failed first resume check offers Try again without cached plans', async 
 });
 
 for (const kind of ['save', 'delete'] as const) {
-  test(`a late routine ${kind} failure survives navigation until dismissed`, async ({
+  test(`a late routine ${kind} failure survives navigation until dismissed @one-size`, async ({
     page,
     user,
   }) => {
@@ -621,7 +621,7 @@ for (const kind of ['save', 'delete'] as const) {
   });
 }
 
-test('a saved click session leaves the draft intact until explicitly discarded', async ({
+test('a saved click session leaves the draft intact until explicitly discarded @one-size', async ({
   page,
   user,
 }) => {
@@ -659,7 +659,7 @@ test('a saved click session leaves the draft intact until explicitly discarded',
   expect(await freeSessionsOf(user)).toEqual([]);
 });
 
-test('a stalled online refresh still lets the drummer resume a cached step', async ({
+test('a stalled online refresh still lets the drummer resume a cached step @one-size', async ({
   page,
   user,
 }) => {
@@ -695,7 +695,10 @@ test('a stalled online refresh still lets the drummer resume a cached step', asy
   expect(await freeSessionsOf(user)).toEqual([]);
 });
 
-test('a cached plan still resumes and starts when its refresh fails', async ({ page, user }) => {
+test('a cached plan still resumes and starts when its refresh fails @one-size', async ({
+  page,
+  user,
+}) => {
   await openFreePractice(page, user);
   await savePair(page, 'Morning');
   await savedButton(page, 'Morning').click();
@@ -718,7 +721,7 @@ test('a cached plan still resumes and starts when its refresh fails', async ({ p
   expect(await freeSessionsOf(user)).toEqual([]);
 });
 
-test('saving a draft whose practice was deleted elsewhere says to remove that step', async ({
+test('saving a draft whose practice was deleted elsewhere says to remove that step @one-size', async ({
   page,
   user,
 }) => {
@@ -740,7 +743,7 @@ test('saving a draft whose practice was deleted elsewhere says to remove that st
   await expect(cues(page).first()).toHaveValue('Softer');
 });
 
-test('a save whose answer was lost is retried unchanged after its practice is renamed', async ({
+test('a save whose answer was lost is retried unchanged after its practice is renamed @one-size', async ({
   page,
   user,
 }) => {

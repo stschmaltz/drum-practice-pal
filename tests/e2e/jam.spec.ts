@@ -193,7 +193,7 @@ test('the cursor stays on screen through a tempo change, and BPM follows it', as
   expect(longestOffScreen).toBeLessThan(1000);
 });
 
-test('every song opens at 100%', async ({ user, page }) => {
+test('every song opens at 100% @one-size', async ({ user, page }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await speedSlider(page).fill('150');
   await expect(speed(page)).toHaveText('150%');
@@ -442,7 +442,7 @@ for (const size of [null, { name: 'landscape phone', width: 844, height: 390 }])
   });
 }
 
-test('Play/Pause in the sticky bar works from the keyboard', async ({ user, page }) => {
+test('Play/Pause in the sticky bar works from the keyboard @one-size', async ({ user, page }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await playButton(page).focus();
   await page.keyboard.press('Space');

@@ -14,7 +14,7 @@ import {
 } from './freePracticePage';
 import { freeSessionCount, freeSessionsOf, navLink, shortSessions } from './practicePage';
 
-test('a named warm-up follows the drummer to another device and keeps its time after deletion', async ({
+test('a named warm-up follows the drummer to another device and keeps its time after deletion @one-size', async ({
   page,
   browser,
   user,

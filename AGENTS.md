@@ -39,7 +39,7 @@ Hosted on Cloudflare Workers static assets (`wrangler.jsonc`) at `https://practi
 
 - `npm run dev`: dev server, on the LAN too
 - `npm run check`: typecheck, lint, format, unit tests. Green at the end of every stage
-- `npm run e2e`: Playwright at phone, tablet and desktop sizes. Needs `npm run db:start`. It reuses whatever server holds the port, another worktree's included: set `E2E_PORT` to a free one, and rebuild first (`npm run build -- --mode development`) if an old server is up
+- `npm run e2e`: Playwright at phone, tablet and desktop sizes, or on the phone alone for a title ending `@one-size`. Needs `npm run db:start`. It reuses whatever server holds the port, another worktree's included: set `E2E_PORT` to a free one, and rebuild first (`npm run build -- --mode development`) if an old server is up
 - `npm run test:db`: RLS and constraint tests against the local stack
 - `npm run db:start` / `db:reset` / `db:seed` / `db:types`: the local stack. It is shared between worktrees, so read `docs/agents/supabase.md` before a reset or a seed
 - `npm run format`, and `fixtures`, `click-score`, `drum-kit`, `drills`, `icons` to rebuild generated files
@@ -65,6 +65,8 @@ A new worktree needs `npm ci` first.
 - Comments say why, not what.
 - To check that a test fails without its code, break the code and put it back by reversing the edit, never with `git checkout` of a folder, which takes other uncommitted work with it.
 - A test that says nothing happened first proves the thing it waited for did.
+- A test earns its place by failing for a bug no other test would catch. Prove a rule's cases in the plain module, then show once that the screen uses it. A rule over many values is one test that loops and names the value that broke, not a listed test each.
+- End an e2e title with `@one-size` when it is about what is saved, sent or played, not where anything is drawn. A screen's main path, and anything about layout, focus order or touch, runs at all three.
 
 ## Area guides
 
@@ -95,8 +97,6 @@ Everything ships this way, unit or not. It is finished when it is merged and Git
 4. Push, `gh pr create`, and request Copilot's review (`.claude/commands/unit.md`, step 8, has the command and its fallback).
 5. Verify each comment, fix it with a failing test first, reply and resolve. Add a checklist row for a class no row covers.
 6. Merge once CI is green, and confirm it on GitHub.
-
-**Practice stack exception (Shane, 2026-12-31).** For the January roadmap revision, Units 24–32 and any follow-up stacked on them, [the stack instructions](docs/plan.md#running-the-practice-roadmap) replace the base, overlap and merge steps above: compare each branch with its immediate parent, and leave every PR open. No agent merges, deploys, runs a hosted migration or changes live data. It ends when Shane says to merge the stack; whoever merges the last of it removes this paragraph and the matching lines in `.claude/`.
 
 Never publish a personal practice plan, its wording or its screenshots. The repo is public.
 

@@ -56,7 +56,7 @@ function expectAbout(seconds: number, playedMs: number) {
 
 const DRUMLESS_URL = 'https://www.youtube.com/watch?v=aBcDeFgHiJk';
 
-test('the tab’s whole song: a short go is kept and added to, a count-in adds nothing, and the song moves up', async ({
+test('the tab’s whole song: a short go is kept and added to, a count-in adds nothing, and the song moves up @one-size', async ({
   page,
   user,
 }) => {
@@ -114,7 +114,7 @@ test('the tab’s whole song: a short go is kept and added to, a count-in adds n
   await expect.poll(() => songTitles(page)).toEqual(['Groove 120', 'Waltz 3-4']);
 });
 
-test('moving between a loop and the whole song while playing logs each under its own kind; “Show whole song” counts to the loop', async ({
+test('moving between a loop and the whole song while playing logs each under its own kind; “Show whole song” counts to the loop @one-size', async ({
   page,
   user,
 }) => {
@@ -169,7 +169,7 @@ test('moving between a loop and the whole song while playing logs each under its
 });
 
 test.describe('a recording in the app', () => {
-  test('a video played along to is logged by its source and rate; pausing or switching source ends it; a hidden page doesn’t, and the tab’s does', async ({
+  test('a video played along to is logged by its source and rate; pausing or switching source ends it; a hidden page doesn’t, and the tab’s does @one-size', async ({
     page,
     context,
     user,

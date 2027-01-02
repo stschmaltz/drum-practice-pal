@@ -43,7 +43,7 @@ test('start from an empty library, jump, repeat and change feels at the chosen t
   await expect(page.getByRole('button', { name: 'Routines', exact: true })).toBeFocused();
 });
 
-test('arrow keys keep choosing feels until focus moves to the step heading', async ({
+test('arrow keys keep choosing feels until focus moves to the step heading @one-size', async ({
   page,
   user,
 }) => {
@@ -63,7 +63,7 @@ test('arrow keys keep choosing feels until focus moves to the step heading', asy
   await expect(step.getByRole('heading')).toBeFocused();
 });
 
-test('a cold start opens the chosen feel paused once the backing is available', async ({
+test('a cold start opens the chosen feel paused once the backing is available @one-size', async ({
   page,
   user,
 }) => {
@@ -92,7 +92,10 @@ test('a cold start opens the chosen feel paused once the backing is available', 
   await expect(muteDrumsButton(page)).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('compare the click alone, full silence and the band alone', async ({ page, user }) => {
+test('compare the click alone, full silence and the band alone @one-size', async ({
+  page,
+  user,
+}) => {
   await openFreePractice(page, user);
   await startRiff(page);
   const band = controls(page).getByRole('slider', { name: 'Song volume' });
@@ -113,7 +116,7 @@ test('compare the click alone, full silence and the band alone', async ({ page, 
 
 test.describe('cached exercise', () => {
   test.use({ serviceWorkers: 'allow' });
-  test('starter and ordinary saved copy work offline after reload', async ({
+  test('starter and ordinary saved copy work offline after reload @one-size', async ({
     page,
     context,
     user,
@@ -149,7 +152,7 @@ test.describe('cached exercise', () => {
   });
 });
 
-test('a lost save allows feel changes, keeps the closed draft and retries as one copy', async ({
+test('a lost save allows feel changes, keeps the closed draft and retries as one copy @one-size', async ({
   page,
   user,
 }) => {
@@ -226,7 +229,7 @@ test('a lost save allows feel changes, keeps the closed draft and retries as one
   await expect(muteDrumsButton(page)).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('End restores keyboard focus while the saved copy is still in flight', async ({
+test('End restores keyboard focus while the saved copy is still in flight @one-size', async ({
   page,
   user,
 }) => {

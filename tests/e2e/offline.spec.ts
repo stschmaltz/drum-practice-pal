@@ -139,7 +139,7 @@ function recordWritesWhileOffline(context: BrowserContext, method: string, path:
 const settingsSignOut = (page: Page) =>
   page.getByRole('main').getByRole('button', { name: 'Sign out', exact: true });
 
-test('offline, a song opened before plays its loops, and the practice syncs once with no duplicates', async ({
+test('offline, a song opened before plays its loops, and the practice syncs once with no duplicates @one-size', async ({
   page,
   context,
   user,
@@ -192,7 +192,7 @@ test('offline, a song opened before plays its loops, and the practice syncs once
   expect(sessions[0]).toMatchObject({ speed_ratio: 1 });
 });
 
-test('offline, the tab’s whole song is kept on the device and reaches the server once, also after the page was closed offline', async ({
+test('offline, the tab’s whole song is kept on the device and reaches the server once, also after the page was closed offline @one-size', async ({
   page,
   context,
   user,
@@ -236,7 +236,7 @@ test('offline, the tab’s whole song is kept on the device and reaches the serv
   expect(await sessionsOf(user)).toEqual([]);
 });
 
-test('offline, free practice opens and plays with no request, and its session reaches the server once, also after the page was closed offline', async ({
+test('offline, free practice opens and plays with no request, and its session reaches the server once, also after the page was closed offline @one-size', async ({
   page,
   context,
   user,
@@ -322,7 +322,7 @@ test('offline, free practice opens and plays with no request, and its session re
 // 23 Test, bug 4 (fixed in QA fix round 1): the banner takes its room from the page's spare
 // height, so the page is one window offline too and Play is where it was.
 // Unit 33: every drill is in the app's own files, one never opened included.
-test('offline, a drill never opened before opens and plays, and its session reaches the server once', async ({
+test('offline, a drill never opened before opens and plays, and its session reaches the server once @one-size', async ({
   page,
   context,
   user,
@@ -403,7 +403,7 @@ test('offline on a phone the Free practice page is still one screen, with the �
   expect(only(await placedParts(page), FREE_CONTROLS)).toEqual(only(online, FREE_CONTROLS));
 });
 
-test('offline, the library is readable and uploads are off, and the app opens on any route', async ({
+test('offline, the library is readable and uploads are off, and the app opens on any route @one-size', async ({
   page,
   context,
   user,
@@ -425,7 +425,7 @@ test('offline, the library is readable and uploads are off, and the app opens on
   await expect(page.getByLabel('Upload a Guitar Pro file')).toBeEnabled();
 });
 
-test('a start without a connection keeps the user signed in when the access token has expired', async ({
+test('a start without a connection keeps the user signed in when the access token has expired @one-size', async ({
   page,
   context,
   user,
@@ -470,7 +470,7 @@ test('a start without a connection keeps the user signed in when the access toke
 });
 
 // What a forced sign-out keeps (writes still unsent, for the next sign-in) is auth.spec.ts's.
-test("the user's own sign-out, with nothing left unsent, leaves nothing of theirs on the device: no song files, no cache kept for offline, an empty outbox", async ({
+test("the user's own sign-out, with nothing left unsent, leaves nothing of theirs on the device: no song files, no cache kept for offline, an empty outbox @one-size", async ({
   page,
   context,
   user,
@@ -510,7 +510,7 @@ test("the user's own sign-out, with nothing left unsent, leaves nothing of their
   await expect(page.getByText('Groove 120')).toHaveCount(0);
 });
 
-test('the service worker never answers a missing file with the app page, and serves what it holds', async ({
+test('the service worker never answers a missing file with the app page, and serves what it holds @one-size', async ({
   page,
   context,
   user,
@@ -551,7 +551,7 @@ test('the service worker never answers a missing file with the app page, and ser
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 });
 
-test('offline, a loop opens from the home page and every control that needs the network is off with a reason; a finish made offline syncs', async ({
+test('offline, a loop opens from the home page and every control that needs the network is off with a reason; a finish made offline syncs @one-size', async ({
   page,
   context,
   user,

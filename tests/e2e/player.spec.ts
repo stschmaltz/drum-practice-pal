@@ -171,7 +171,7 @@ const lastVolumePerChannel = (messages: VolumeWindow['__channelVolumes']) =>
 const channelVolumeCount = (page: Page) =>
   page.evaluate(() => (window as unknown as VolumeWindow).__channelVolumes.length);
 
-test('the song volume opens at 100% and turns the song down mid-play, not the metronome', async ({
+test('the song volume opens at 100% and turns the song down mid-play, not the metronome @one-size', async ({
   user,
   page,
 }) => {
@@ -235,7 +235,7 @@ test('the song volume opens at 100% and turns the song down mid-play, not the me
   expect(await recordedStatuses(page)).toEqual(['playing']);
 });
 
-test('starts with the metronome and drum mute from settings', async ({ user, page }) => {
+test('starts with the metronome and drum mute from settings @one-size', async ({ user, page }) => {
   const { error } = await admin
     .from('user_settings')
     .update({ metronome_on: false, metronome_volume: 0.4, drums_muted_default: true })
@@ -252,12 +252,15 @@ test('starts with the metronome and drum mute from settings', async ({ user, pag
   await expect(controls(page).getByRole('slider', { name: 'Speed' })).toHaveValue('100');
 });
 
-test('a song without drums disables drum mute', async ({ user, page }) => {
+test('a song without drums disables drum mute @one-size', async ({ user, page }) => {
   await openFixture(page, user, 'no-drums', 'No Drums');
   await expect(muteDrumsButton(page)).toBeDisabled();
 });
 
-test('a song without drums disables drums only, with the reason', async ({ user, page }) => {
+test('a song without drums disables drums only, with the reason @one-size', async ({
+  user,
+  page,
+}) => {
   await openFixture(page, user, 'no-drums', 'No Drums');
   const drumsOnly = drumsOnlyButton(page);
   await expect(drumsOnly).toBeDisabled();
@@ -311,7 +314,7 @@ test('drums only and mute drums exclude each other and change live on a multi-tr
   await expect.poll(() => barNumber(page), { timeout: 10_000 }).toBeGreaterThan(before);
 });
 
-test('leaving the song page mid-play releases the player', async ({ user, page }) => {
+test('leaving the song page mid-play releases the player @one-size', async ({ user, page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await trackAudioContexts(page);
@@ -331,7 +334,7 @@ test('leaving the song page mid-play releases the player', async ({ user, page }
   expect(errors).toEqual([]);
 });
 
-test('a damaged file in Storage shows the score error, not a stray score', async ({
+test('a damaged file in Storage shows the score error, not a stray score @one-size', async ({
   user,
   page,
 }) => {
@@ -359,12 +362,12 @@ test('a damaged file in Storage shows the score error, not a stray score', async
   await expect(playButton(page)).toBeDisabled();
 });
 
-test('an unknown song id shows not found', async ({ user, page }) => {
+test('an unknown song id shows not found @one-size', async ({ user, page }) => {
   await signIn(page, user, '/songs/00000000-0000-4000-8000-000000000000');
   await expect(page.getByRole('heading', { level: 1, name: 'Song not found' })).toBeVisible();
 });
 
-test('pause and play resume from the same bar, not the start', async ({ user, page }) => {
+test('pause and play resume from the same bar, not the start @one-size', async ({ user, page }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await controls(page).getByRole('slider', { name: 'Speed' }).fill('200');
   await playButton(page).click();

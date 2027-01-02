@@ -54,7 +54,7 @@ async function pressMAndSeeMetronomeFlip(page: Page): Promise<void> {
   await expect(metronomeButton(page)).not.toHaveAttribute('aria-pressed', was ?? '');
 }
 
-test('Space plays and pauses; the arrows, M, D, S and C work the controls', async ({
+test('Space plays and pauses; the arrows, M, D, S and C work the controls @one-size', async ({
   user,
   page,
 }) => {
@@ -85,7 +85,7 @@ test('Space plays and pauses; the arrows, M, D, S and C work the controls', asyn
   await expect(checkedCountIn(page)).toHaveValue(String((countInWas + 1) % 3));
 });
 
-test('a pedal’s Page Up and Page Down, or the arrows, switch loops without stopping playback', async ({
+test('a pedal’s Page Up and Page Down, or the arrows, switch loops without stopping playback @one-size', async ({
   user,
   page,
 }) => {
@@ -119,7 +119,10 @@ test('a pedal’s Page Up and Page Down, or the arrows, switch loops without sto
   expect((await recordedStatuses(page)).length).toBeGreaterThan(1);
 });
 
-test('paused, a pedal sets the next loop up without playing it', async ({ user, page }) => {
+test('paused, a pedal sets the next loop up without playing it @one-size', async ({
+  user,
+  page,
+}) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await saveNewLoop(page, { name: 'Verse', firstBar: 5, lastBar: 8 });
   await exitLoop(page);
@@ -132,7 +135,7 @@ test('paused, a pedal sets the next loop up without playing it', async ({ user, 
   await expect(playButton(page)).toHaveText('Play');
 });
 
-test('with no loops, the right and left arrows step a bar', async ({ user, page }) => {
+test('with no loops, the right and left arrows step a bar @one-size', async ({ user, page }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await focusNothing(page);
 
@@ -259,7 +262,7 @@ for (const by of ['a click', 'Enter'] as const) {
   });
 }
 
-test('with a loop playing, the speed keys, M, D, S and C work it and playback never stops', async ({
+test('with a loop playing, the speed keys, M, D, S and C work it and playback never stops @one-size', async ({
   user,
   page,
 }) => {
@@ -393,7 +396,7 @@ test('Mark finished and Reopen keep focus on the loop while the write is on its 
 const letterShortcutsToggle = (page: Page) =>
   page.getByRole('checkbox', { name: 'Single-letter shortcuts' });
 
-test('with single-letter shortcuts off in Settings, M, D, S, C and ? do nothing; Space and the arrows still work', async ({
+test('with single-letter shortcuts off in Settings, M, D, S, C and ? do nothing; Space and the arrows still work @one-size', async ({
   user,
   page,
 }) => {

@@ -250,9 +250,9 @@ describe('LoopEditorForm for a new loop', () => {
     await waitFor(() => expect(view.table.sent('insert')).toHaveLength(1));
   });
 
+  // loopForm.test.ts has every range and name the form takes or refuses; these are how it
+  // shows each answer.
   it.each([
-    ['one bar', '5', '5'],
-    ['the first bar alone', '1', '1'],
     ['the last bar alone', '16', '16'],
     ['the whole song', '1', '16'],
   ])('accepts %s as a range', async (_what, first, last) => {
@@ -268,11 +268,7 @@ describe('LoopEditorForm for a new loop', () => {
 
   it.each([
     ['no bars', '', '', 'Choose the first and last bar.'],
-    ['only a first bar', '5', '', 'Choose the first and last bar.'],
-    ['a last bar before the first', '8', '5', "The last bar can't come before the first."],
     ['a bar past the end of the song', '9', '17', 'Bars go from 1 to 16 in this song.'],
-    ['bar 0', '0', '4', 'Bars go from 1 to 16 in this song.'],
-    ['half a bar', '2.5', '4', 'Choose the first and last bar.'],
   ])('refuses %s, saying why, and saves nothing', async (_what, first, last, message) => {
     const view = await renderForm();
     await fill(view, { first: first || undefined, last: last || undefined, name: 'Loop' });
@@ -292,7 +288,6 @@ describe('LoopEditorForm for a new loop', () => {
 
   it.each([
     ['no name', '', 'Give the loop a name.'],
-    ['a name of spaces', '    ', 'Give the loop a name.'],
     [
       'a name over the limit',
       'x'.repeat(LOOP_NAME_MAX_LENGTH + 1),

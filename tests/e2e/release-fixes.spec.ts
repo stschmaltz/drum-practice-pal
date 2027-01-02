@@ -34,7 +34,7 @@ async function loseFirstAnswer(page: Page, table: string, method: string) {
   return lost;
 }
 
-test('an upload whose save answer is lost is still added, with its file', async ({
+test('an upload whose save answer is lost is still added, with its file @one-size', async ({
   page,
   user,
 }) => {
@@ -55,7 +55,10 @@ test('an upload whose save answer is lost is still added, with its file', async 
   await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
 });
 
-test('Save loop pressed again after a lost answer saves one loop', async ({ page, user }) => {
+test('Save loop pressed again after a lost answer saves one loop @one-size', async ({
+  page,
+  user,
+}) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   const lost = await loseFirstAnswer(page, 'loops', 'POST');
 
@@ -80,7 +83,7 @@ test('Save loop pressed again after a lost answer saves one loop', async ({ page
   expect(await loopsOf(user)).toHaveLength(1);
 });
 
-test('a settings save that never reaches the server says so in fixed copy', async ({
+test('a settings save that never reaches the server says so in fixed copy @one-size', async ({
   page,
   user,
 }) => {
@@ -99,7 +102,7 @@ test('a settings save that never reaches the server says so in fixed copy', asyn
   await expect(alert).not.toContainText('Failed to fetch');
 });
 
-test('a shortcut says what it changed, for a screen reader', async ({ page, user }) => {
+test('a shortcut says what it changed, for a screen reader @one-size', async ({ page, user }) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   const said = page.getByTestId('shortcut-announcement');
   await expect(said).toHaveAttribute('role', 'status');

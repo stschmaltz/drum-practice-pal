@@ -136,7 +136,7 @@ test('the click on a one-bar drill is even all the way round: no hesitation at t
   }
 });
 
-test('the account’s count-in comes at a start only, and the next drill has a player of its own', async ({
+test('the account’s count-in comes at a start only, and the next drill has a player of its own @one-size', async ({
   page,
   user,
 }) => {
@@ -394,7 +394,7 @@ test('the way back from a drill is to the same place in the list, the search kep
   await expect(page.getByText('No drills match your search.')).toBeVisible();
 });
 
-test('the list’s filter is in the address and is there again on the way back from a drill', async ({
+test('the list’s filter is in the address and is there again on the way back from a drill @one-size', async ({
   page,
   user,
 }) => {

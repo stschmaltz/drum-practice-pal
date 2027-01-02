@@ -212,7 +212,7 @@ test('a warm-up, a saved loop twice, a tab and First listen keep distinct cues, 
   });
 });
 
-test('a pedal changes the playing loop but the timer belongs only to the prepared bars', async ({
+test('a pedal changes the playing loop but the timer belongs only to the prepared bars @one-size', async ({
   page,
   user,
 }) => {
@@ -246,7 +246,7 @@ test('a pedal changes the playing loop but the timer belongs only to the prepare
   expect(await songSessionsOf(user)).toEqual([]);
 });
 
-test('a late Drumless player cannot steal the tab or start the following Original', async ({
+test('a late Drumless player cannot steal the tab or start the following Original @one-size', async ({
   page,
   context,
   user,
@@ -311,7 +311,7 @@ test('a late Drumless player cannot steal the tab or start the following Origina
 
 test.describe('offline routine', () => {
   test.use({ serviceWorkers: 'allow' });
-  test('reconnecting a cached loop keeps the player and the timer running during verification', async ({
+  test('reconnecting a cached loop keeps the player and the timer running during verification @one-size', async ({
     page,
     context,
     user,
@@ -360,7 +360,7 @@ test.describe('offline routine', () => {
     await sessionCount(user).toBe(1);
   });
 
-  test('skip an unavailable recording to play a cached loop, then replay its save once', async ({
+  test('skip an unavailable recording to play a cached loop, then replay its save once @one-size', async ({
     page,
     context,
     user,
@@ -406,7 +406,7 @@ test.describe('offline routine', () => {
   });
 });
 
-test('remote deletion leaves a recoverable slot, never a playable fallback', async ({
+test('remote deletion leaves a recoverable slot, never a playable fallback @one-size', async ({
   page,
   user,
 }) => {
@@ -446,7 +446,7 @@ test('remote deletion leaves a recoverable slot, never a playable fallback', asy
   expect(await songSessionsOf(user)).toEqual([]);
 });
 
-test('an edited recording slot never opens the replacement video, and Retry checks again', async ({
+test('an edited recording slot never opens the replacement video, and Retry checks again @one-size', async ({
   page,
   context,
   user,
@@ -485,7 +485,7 @@ test('an edited recording slot never opens the replacement video, and Retry chec
   expect(await songSessionsOf(user)).toEqual([]);
 });
 
-test('skipping a pending loop check discards its late answer, and Repeat never splits the tab session', async ({
+test('skipping a pending loop check discards its late answer, and Repeat never splits the tab session @one-size', async ({
   page,
   user,
 }) => {
@@ -576,7 +576,7 @@ test('Pause anchors the score as the step returns above the player', async ({ pa
   await songSessionCount(user).toBe(1);
 });
 
-test('temporary replacements keep the authored instructions and planned minutes', async ({
+test('temporary replacements keep the authored instructions and planned minutes @one-size', async ({
   page,
   user,
 }) => {
@@ -662,7 +662,7 @@ test('temporary replacements keep the authored instructions and planned minutes'
   await songSessionCount(user).toBe(0);
 });
 
-test('a connection that never answers cannot keep a step off a loop or video the device holds', async ({
+test('a connection that never answers cannot keep a step off a loop or video the device holds @one-size', async ({
   page,
   context,
   user,
@@ -698,7 +698,7 @@ test('a connection that never answers cannot keep a step off a loop or video the
   }
 });
 
-test('opening the normal tab from a First listen that cannot start keeps the routine', async ({
+test('opening the normal tab from a First listen that cannot start keeps the routine @one-size', async ({
   page,
   user,
 }) => {

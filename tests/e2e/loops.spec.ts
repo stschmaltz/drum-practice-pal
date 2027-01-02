@@ -223,7 +223,7 @@ test('a mouse drag across bars picks them for a new loop, and never seeks', asyn
   await expect(status(page)).toHaveText('Bar 2 of 16');
 });
 
-test('a saved loop opens on another device at the same range and speed, with BPM from its first bar', async ({
+test('a saved loop opens on another device at the same range and speed, with BPM from its first bar @one-size', async ({
   user,
   page,
   browser,
@@ -399,7 +399,10 @@ test('edit a loop’s name and bars; delete it after confirming', async ({ user,
   await expect(loopPanel(page).getByRole('listitem')).toHaveCount(1);
 });
 
-test('Exit loop goes back to the whole song without stopping playback', async ({ user, page }) => {
+test('Exit loop goes back to the whole song without stopping playback @one-size', async ({
+  user,
+  page,
+}) => {
   await openFixture(page, user, 'groove-120', 'Groove 120');
   await setSpeed(page, 200);
   await saveNewLoop(page, { name: 'One bar', firstBar: 5, lastBar: 5 });
@@ -477,7 +480,7 @@ test('a tap on a bar outside the playing loop moves nothing, paused or playing',
   await expect(status(page)).toHaveText('Bar 3 of 16');
 });
 
-test('in a song with a repeat, a loop inside the repeat plays just its bars', async ({
+test('in a song with a repeat, a loop inside the repeat plays just its bars @one-size', async ({
   user,
   page,
 }) => {
@@ -573,7 +576,7 @@ test('on a tablet in portrait the score fits two bars a line', async ({ user, pa
   );
 });
 
-test('a loop across the tempo change opens on another device with BPM from its first bar, and keeps it past the change', async ({
+test('a loop across the tempo change opens on another device with BPM from its first bar, and keeps it past the change @one-size', async ({
   user,
   page,
   browser,
@@ -776,7 +779,7 @@ test('the highlight stays on the loop’s bars when the score is laid out again'
   await expect.poll(coversTheLoop).toBe(true);
 });
 
-test('switching, editing and deleting the playing loop never stop playback', async ({
+test('switching, editing and deleting the playing loop never stop playback @one-size', async ({
   user,
   page,
 }) => {
@@ -829,7 +832,7 @@ test('switching, editing and deleting the playing loop never stop playback', asy
   expect((await recordedStatuses(page)).length).toBeGreaterThan(1);
 });
 
-test('in a song with a repeat, taps seek by bar number and a loop out of the repeat plays it as written', async ({
+test('in a song with a repeat, taps seek by bar number and a loop out of the repeat plays it as written @one-size', async ({
   user,
   page,
 }) => {
