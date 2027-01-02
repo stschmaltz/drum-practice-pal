@@ -10,6 +10,13 @@ Planned work lives here, not on Free practice's first screen or on Songs: Songs 
 - A step's clock moves only with time that counts as practice (`eligibleMs()` from the tracker). It writes nothing, never stops a take at zero and never changes step.
 - A named click step opens at its last played tempo, ahead of the plan's suggestion, and counts a session still on its way to the server. A history that hasn't been read yet is not an empty one: wait for it, with an end to the wait.
 
+## Going back
+
+- Each step opened is a history entry holding ids only. `trail.ts` mirrors those entries and `RoutineRunProvider`, above every page, keeps the run in memory. Move through a run with its `begin`, `open`, `leave` and `finish`, never with `navigate`.
+- The browser says which step is open. `useRoutine` follows it, so a click step opened by Back goes the same way as one opened by Next. All click steps share one mounted page, and each song step is mounted afresh.
+- A way back drawn on a step's screen goes through `useStepBack`, so no two of them differ. On a page that isn't a step, `offersRoutine` decides whether `BackToRoutine` is drawn.
+- A change to the draft or the saved routine behind a run that isn't on show calls `drop`: it can't be gone back to.
+
 ## Changing a step while playing it
 
 - `StepChanges` (`stepChanges.ts`, above the players) holds what a run has changed, over the plan and never in it: `kept` is from now on, `once` is for this run. Read a run's steps through `playedSteps` or `stepsOfVisit`, and its plan through `latestPlan`, or a save that has landed is missed.
@@ -19,7 +26,7 @@ Planned work lives here, not on Free practice's first screen or on Songs: Songs 
 
 ## Songs and loops as steps
 
-- `songStep.ts` maps a step to a screen and to what it records. `RoutineRoutes` carries the run between screens; ordinary navigation or a reload ends it, and pedal or source detours don't.
+- `songStep.ts` maps a step to a screen and to what it records. A reload ends the run, and pedal or source detours don't.
 - A step checks its song, loop or video afresh on entry, and goes by the copy on the device after `FRESH_READ_WAIT_MS`. Once a step is playing, a reconnect never remounts its player.
 - The same song twice in a queue is two steps: each opens paused with a clock of its own.
 

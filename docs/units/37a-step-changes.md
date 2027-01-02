@@ -49,6 +49,29 @@ Presses, hands on sticks: Change, Swap for, the drill, Save to routine. No typin
 - A deleted exercise or song elsewhere in the routine refuses the save. The step says so and sends the drummer to Routines.
 - Only Chromium was run, and nothing was heard by ear or tried at a kit.
 
+### Going back (added while 37a was being built)
+
+Shane, at the kit: "I need the ability to go back, like when doing routines."
+
+- **Built:** `trail.ts` (the run's place in the browser's history, pure), `RoutineRunProvider` (the run, above every page), `BackToRoutine`, `useStepBack` and `SongBackLink`. `RoutineRoutes` only draws the step's screen now. Previous has Next's fill, edge and weight, and its arrow.
+- **Walk-through:** day one with a song, its page is as it was. In a routine with no song, Back and Previous do the same. Offline nothing of it asks the network. From Stats, one press on the line or one Back opens the step again.
+
+Decisions (the other option in brackets):
+
+- Previous uses the entry behind when that is the step before, so Back afterwards goes one further back, not forward again (always a new entry)
+- End steps back out of the run's entries to where it was started, so Back never walks through a routine that is over (leave them). With another page in between, only the last entry goes
+- On Free practice the way back is the Resume card for a saved routine, which now keeps what was changed for this run. An unsaved draft, which has no card, gets the line (the line for both)
+- The line is not on a page that plays (a song, a loop, a drill). It is on the drills' list
+- The link above the title names the step before in the routine's order, as Previous does, even after a jump to this step. Back returns to where the jump was made
+- First listen's Cancel is left off a routine's step: it led to the song
+- The Free practice tab, pressed on a click step, leaves the click playing, as before
+- "One riff, three feels" is a run like any other here, so Back returns to the last feel
+- Changing the draft, or saving or deleting the routine, ends a run that was left
+
+**Async windows:** two quick presses each count from the last, before the browser has moved. A move to another screen takes the old one off at once. Back during a save, a drill's naming or a tempo still being read opens the step before, and the answer lands as it does after Next. A count-in is stopped by Back.
+
+**Gaps:** after a reload the old entries are still in the browser. A song's opens as an ordinary song, and a click's as the metronome. In a container under 320 px (a phone narrower than about 385 px, or the card on a phone's side) Previous is its arrow without the word.
+
 ### How to verify
 
-`npm run check`; `step-changes.spec.ts`, and `saved-routines`, `mixed-routines` and `portable-plans`. By hand: play a step, press Change, type over the name and save, and listen for a gap. Swap it for a drill, change the tempo, End, and start the routine again. Then the same in airplane mode.
+`npm run check`; `step-changes.spec.ts` and `routine-back.spec.ts`, and `saved-routines`, `mixed-routines` and `portable-plans`. By hand: play a step, press Change, type over the name and save, and listen for a gap. Swap it for a drill, change the tempo, End, and start the routine again. Then the same in airplane mode. On a phone, swipe back from step 3 to the routines and forward again, and look at Stats in between.

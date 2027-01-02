@@ -1016,6 +1016,14 @@ Shane (2027-01-01), from the kit: do "the same routine for like a week until you
 - The change is in this run at once, whatever the network does. Offline, or when the save is refused, the step says it is changed for this run and not saved, and offers the save again. A routine changed on another device is never overwritten
 - It changes one step of one routine. The same exercise elsewhere is left alone
 
+**37a also: going back.** Shane (2027-01-01), at the kit: "I need the ability to go back, like when doing routines."
+
+- Back (the browser's, a phone's gesture) opens the step before, paused, as Previous does, and Forward the next. From the first step it leads to where the routine was started, which can be resumed
+- The link above a song's title belongs to the routine while a step is open: the step before by name, or Routines
+- Songs, Stats, Settings and a song's overview keep the run, and say "Back to routine" with its name and step. End, another routine or a reload ends it
+- A step left is logged as Next logs it, and a step returned to starts a fresh clock
+- Previous is as plain to see as Next
+
 **37b, play it again.** Full: a migration, and something newly recorded. After 37a and 38.
 
 - The routine played last comes first with **Play again**, and the others follow. Each says "Played on 3 days · last on Tuesday"
