@@ -160,7 +160,16 @@ it('offers the drummer’s exercises in their order, then the drills, near ones 
   const mine = [practice('mixed', 'Singles and doubles'), practice('p', paradiddle.name)];
   const all = swapChoices(singles, mine, '');
   expect(all.practices.map((p) => p.id)).toEqual(['p']);
-  expect(all.close.map((d) => d.name)).toContain('Double stroke open roll');
+  for (const [label, first] of [
+    ['Singles and doubles', ['Single stroke roll', 'Double stroke open roll']],
+    ['Doubles', ['Double stroke open roll', 'Double paradiddle']],
+    ['Even doubles', ['Double stroke open roll', 'Double paradiddle']],
+  ] as const)
+    expect(
+      swapChoices({ practiceId: null, label }, [], '')
+        .close.slice(0, 2)
+        .map((d) => d.name),
+    ).toEqual(first);
   expect([...all.close, ...all.drills]).toHaveLength(DRILLS.length - 1);
   const found = swapChoices(singles, mine, 'PARA did');
   expect(found.practices.map((p) => p.id)).toEqual(['p']);

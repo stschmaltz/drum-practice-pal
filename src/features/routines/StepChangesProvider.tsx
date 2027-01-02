@@ -1,6 +1,7 @@
-import { useLayoutEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useNamePractice } from '@/features/freePractice/useFreePractices';
 import { useSignedInUser } from '@/lib/auth';
+import { useOnline } from '@/lib/network';
 import { movePositionOn } from './routinePosition';
 import { StepChanges } from './stepChanges';
 import { useRoutineWrite } from './useSavedRoutines';
@@ -24,5 +25,9 @@ export function StepChangesProvider({ children }: { children: ReactNode }) {
     });
     return () => store.connect(null);
   });
+  const online = useOnline();
+  useEffect(() => {
+    if (online) store.reconnected();
+  }, [online, store]);
   return <StepChangesContext value={store}>{children}</StepChangesContext>;
 }

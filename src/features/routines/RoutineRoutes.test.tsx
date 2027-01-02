@@ -24,6 +24,8 @@ const privateCue = 'Listen to the bass in the turnaround';
 const visit: RoutineVisit = {
   id: 'run',
   entry: 'here',
+  panel: false,
+  returned: false,
   fromLibrary: true,
   index: 0,
   pending: [],

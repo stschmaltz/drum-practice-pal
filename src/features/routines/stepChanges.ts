@@ -37,6 +37,16 @@ interface StepChange {
  */
 export type SaveProblem = 'offline' | 'failed' | 'gone' | 'conflict';
 
+/** A change asked for from now on, in a run that isn't on show any more. */
+export interface UnsavedChange {
+  planId: string;
+  /** The routine's. */
+  name: string;
+  /** The steps', as changed. */
+  labels: readonly string[];
+  problem: SaveProblem;
+}
+
 export interface ChangesSnapshot {
   /** The routine being run, as last saved from here. Null for a draft and for the riff. */
   plan: SavedRoutine | null;
@@ -48,6 +58,8 @@ export interface ChangesSnapshot {
   problem: SaveProblem | null;
   /** Any run's save is under way, an ended one's too. */
   busy: boolean;
+  /** What the routines still lack, of this run and of those that have ended. */
+  unsaved: readonly UnsavedChange[];
 }
 
 interface Connection {
@@ -58,7 +70,7 @@ interface Connection {
   landed: (before: RoutineIdentity, saved: SavedRoutine) => void;
 }
 
-interface Run extends Omit<ChangesSnapshot, 'busy'> {
+interface Run extends Omit<ChangesSnapshot, 'busy' | 'unsaved'> {
   /** Sent, and never answered: it may be in the routine. */
   unanswered: RoutineWrite | null;
 }
@@ -123,10 +135,12 @@ function problemOf(error: unknown): SaveProblem {
 
 export class StepChanges {
   private run = newRun(null);
+  /** Ended with something asked for and not known to be saved. Kept until it is, or let go. */
+  private ended: Run[] = [];
   private sending = 0;
   private connection: Connection | null = null;
   private listeners = new Set<() => void>();
-  private snapshot: ChangesSnapshot = { ...this.run, busy: false };
+  private snapshot: ChangesSnapshot = { ...this.run, busy: false, unsaved: [] };
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -139,9 +153,44 @@ export class StepChanges {
     this.connection = connection;
   }
 
-  /** A run begins, or ends with null. A save the last one asked for is still sent. */
+  /**
+   * A run begins, or ends with null. What the last one asked for from now on is still sent,
+   * or waits here. Started again as it was, its routine has it in the run from the first step.
+   */
   start(plan: SavedRoutine | null) {
-    this.run = newRun(plan);
+    if (this.run.plan && hasKept(this.run)) this.ended.push(this.run);
+    const waiting = this.ended.find(
+      (run) =>
+        run.plan?.id === plan?.id &&
+        run.plan?.revision === plan?.revision &&
+        !run.saving &&
+        canRetry(run),
+    );
+    if (waiting) {
+      this.ended = this.ended.filter((run) => run !== waiting);
+      waiting.once = {};
+      waiting.savedIds = [];
+    }
+    this.run = waiting ?? newRun(plan);
+    this.publish();
+  }
+
+  /** The connection is back. A run on show offers its save: these have nowhere to. */
+  reconnected() {
+    for (const run of this.ended) if (canRetry(run)) void this.send(run);
+  }
+
+  /** Sends again what this routine still lacks, or lets it go. */
+  retryPlan(planId: string) {
+    for (const run of [...this.ended, this.run])
+      if (run.plan?.id === planId && canRetry(run)) void this.send(run);
+  }
+  discard(planId: string) {
+    this.ended = this.ended.filter((run) => run.plan?.id !== planId);
+    if (this.run.plan?.id === planId) {
+      this.run.kept = {};
+      if (canRetry(this.run)) this.run.problem = null;
+    }
     this.publish();
   }
 
@@ -178,8 +227,11 @@ export class StepChanges {
   }
 
   private publish() {
+    this.ended = this.ended.filter(hasKept);
     const { plan, kept, once, savedIds, saving, problem } = this.run;
-    this.snapshot = { plan, kept, once, savedIds, saving, problem, busy: this.sending > 0 };
+    const unsaved = [...this.ended, this.run].flatMap(unsavedOf);
+    const busy = this.sending > 0;
+    this.snapshot = { plan, kept, once, savedIds, saving, problem, busy, unsaved };
     for (const listener of this.listeners) listener();
   }
 
@@ -250,6 +302,15 @@ export class StepChanges {
       throw error;
     }
   }
+}
+
+const hasKept = (run: Run) => Object.keys(run.kept).length > 0;
+
+function unsavedOf(run: Run): UnsavedChange[] {
+  const { plan, problem, saving } = run;
+  if (!plan || !problem || saving || !hasKept(run)) return [];
+  const labels = Object.values(run.kept).map(({ step }) => step.label);
+  return [{ planId: plan.id, name: plan.name, labels, problem }];
 }
 
 function withPractice(

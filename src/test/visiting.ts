@@ -12,6 +12,8 @@ export function visiting(visit: RoutineVisit | null, patch: Partial<Navigation> 
     moving: false,
     begin: nowhere,
     open: nowhere,
+    openPanel: nowhere,
+    closePanel: nowhere,
     leave: nowhere,
     finish: nowhere,
     remember: nowhere,

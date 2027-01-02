@@ -194,6 +194,69 @@ describe('a save that did not work', () => {
   });
 });
 
+describe('what was asked for and not saved, once the run has ended', () => {
+  const other: SavedRoutine = { ...plan, id: 'other', name: 'Feet' };
+  async function endedOffline() {
+    const all = connected();
+    onlineManager.setOnline(false);
+    all.store.change(step('a', { label: 'Doubles' }), { keep: true });
+    await vi.waitFor(() => expect(all.now().problem).toBe('offline'));
+    all.store.start(null);
+    return all;
+  }
+
+  it('is kept through another routine, and sent by itself when the connection is back', async () => {
+    const { store, writes, answer, landed, labels, now } = await endedOffline();
+    store.start(other);
+    expect(now().unsaved).toEqual([
+      { planId: 'plan', name: 'Hands', labels: ['Doubles'], problem: 'offline' },
+    ]);
+    onlineManager.setOnline(true);
+    store.reconnected();
+    await answer('ok');
+    expect(labels(writes[0])).toEqual(['Doubles', 'Step b']);
+    expect(landed).toHaveBeenCalledOnce();
+    expect(now()).toMatchObject({ unsaved: [], plan: { id: 'other' }, savedIds: [] });
+  });
+
+  it('is there, still to be saved, when its routine is started again', async () => {
+    const { store, writes, answer, now } = await endedOffline();
+    store.start(plan);
+    expect(playedSteps(plan.steps, now())[0]?.label).toBe('Doubles');
+    expect(now()).toMatchObject({ problem: 'offline' });
+    onlineManager.setOnline(true);
+    store.retry();
+    await answer('ok');
+    expect(writes).toHaveLength(1);
+    expect(now()).toMatchObject({ unsaved: [], savedIds: ['a'] });
+  });
+
+  it('says it cannot be saved over another device’s change, and goes only when discarded', async () => {
+    const { store, writes, answer, now } = await endedOffline();
+    onlineManager.setOnline(true);
+    store.reconnected();
+    await answer(coded('PT409'));
+    expect(now().unsaved).toMatchObject([{ planId: 'plan', problem: 'conflict' }]);
+    store.reconnected();
+    store.start({ ...plan, revision: 9 });
+    expect(now().kept).toEqual({});
+    expect(now().unsaved).toHaveLength(1);
+    store.discard('plan');
+    expect(now().unsaved).toEqual([]);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('is heard of when a save that was out at the end fails, and not what was just for now', async () => {
+    const { store, answer, now } = connected();
+    store.change(step('b', { label: 'Only today' }), { keep: false });
+    store.change(step('a', { label: 'Doubles' }), { keep: true });
+    store.start(null);
+    expect(now().unsaved).toEqual([]);
+    await answer(new TypeError('Failed to fetch'));
+    expect(now().unsaved).toMatchObject([{ labels: ['Doubles'], problem: 'failed' }]);
+  });
+});
+
 describe('a drill with no exercise of its own', () => {
   const create = { id: 'new', name: 'Single paradiddle' };
 

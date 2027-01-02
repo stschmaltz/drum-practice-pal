@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   buttonClass,
   focusRing,
@@ -74,10 +74,22 @@ export function StepEditor({
   function apply(keep: boolean) {
     if (named) onApply({ words, swap }, keep);
   }
+  /** From the fields too: whatever was typed is let go, as by Cancel. */
+  function closeOnEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    onCancel();
+  }
 
   if (choosing && !exercises)
     return (
-      <div ref={panel} tabIndex={-1} className={`${focusRing} rounded-control`}>
+      <div
+        ref={panel}
+        tabIndex={-1}
+        className={`${focusRing} rounded-control`}
+        onKeyDown={closeOnEscape}
+      >
         <SongStepPicker
           onCancel={leaveChoices}
           onPick={(song, label) => choose(swapToSong(step, song, label))}
@@ -91,6 +103,7 @@ export function StepEditor({
       aria-label={choosing ? 'Swap for' : 'Change this step'}
       tabIndex={-1}
       className={`${focusRing} min-w-0 space-y-2 rounded-control`}
+      onKeyDown={closeOnEscape}
     >
       {choosing && exercises ? (
         <SwapList step={step} exercises={exercises} onPick={choose} onCancel={leaveChoices} />

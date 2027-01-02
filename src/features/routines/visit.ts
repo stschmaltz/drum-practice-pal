@@ -19,6 +19,9 @@ export interface Navigation {
   moving: boolean;
   begin: (run: Omit<RunMemory, 'id'>) => RoutineVisit | null;
   open: (index: number, retryMs?: number) => RoutineVisit | null;
+  /** The step's editor has a history entry, so that Back closes it and not the step. */
+  openPanel: () => void;
+  closePanel: () => void;
   /** To the routines, with the run kept: the first step's way back. */
   leave: () => void;
   /** End. The draft goes home to the metronome's page. */

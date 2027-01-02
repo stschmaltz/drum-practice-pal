@@ -23,7 +23,7 @@ Presses, hands on sticks: Change, Swap for, the drill, Save to routine. No typin
 - "Just this time" with a drill that isn't an exercise yet makes none, so that time is unnamed (name it anyway). The same goes for a draft, which is written nowhere
 - A swap keeps the backing. A drill whose bars don't fit it (3 in 4) plays to the click (always keep it). Over a backing a drill opens at the backing's tempo, not its own
 - Another exercise brings the meter of its last click too, since its BPM counts clicks (keep the step's)
-- The drills whose names share a word with the step come first, as "Drills like this step" (catalogue order only)
+- The drills whose names share a word with the step come first, as "Drills like this step", each word in turn and plain rudiments before the exercises made of them (catalogue order only)
 - One button, Change, with Replace inside it on a song's step (both in the row, which then wraps on a phone). With nothing to play the button is Replace and opens the choices
 - A step matched again to an exercise it had lost keeps its words, tempo and meter (fill in the new ones)
 - Another song clears the instruction. Another part of the same song keeps it
@@ -38,11 +38,11 @@ Presses, hands on sticks: Change, Swap for, the drill, Save to routine. No typin
 - **A drill's exercise being made:** the drill is open and playable unnamed, at its own tempo. When the name comes, a click that is going takes it in place. If nothing was touched or played, the step opens as the exercise would (its last tempo, if another device had it).
 - **The answer lost:** the same write goes again under its id, first, even when something newer waits.
 - **The song's screen opening meanwhile, or the run left by the nav:** the place to resume moves on to the new revision either way.
-- **The editor open:** Next and Previous close it and drop what was typed. The click plays on.
+- **The editor open:** Next, Previous, Back and Escape close it and drop what was typed. The click plays on, and Back or Escape leaves the step as it was.
 
 ### Known gaps
 
-- Changes still unsaved when the run ends are gone, as the step says ("for this run").
+- A change that never reached its routine is kept after End in memory only: a reload or a sign-out loses it.
 - A drill's name that arrives late covers the whole unnamed click that is open. That can include up to 30 seconds from an unnamed step just before it, the same rule as New on the metronome.
 - In a phone on its side the editor is taller than the window: Play stays in view, the clock and Next are a scroll away.
 - In the sticky bar over a playing score an unsaved change is heard, not drawn, until Pause.
@@ -88,3 +88,13 @@ From Copilot on #100 and its first CI run. Each has a test that failed first.
 - **`SettingsPage.test.tsx`** gives its first find four seconds: the page was still loading after the default one on a slow runner. Nothing in this unit touches it.
 
 **Async windows:** a library save that is out locks "Back to routine" for the draft on that page, as it locks Resume. From another page the draft can be gone back to, and it then stays until End.
+
+From QA on the same build, each with a test that failed first:
+
+- **Next then Back before the move was drawn** left a blank page for good on a song's step, and the wrong step on a click's. Two moves in one render can end where they began, so React's `location` never changed and nothing heard of the second. The trail now goes by the browser's own history, moves are made one at a time, and a page is only taken off while a move to another is known to be on its way. Tested with Next and Back, Back and Forward, and Previous and Next, 0, 10, 50 and 120 ms apart, from click and song steps, at full speed and six times slower.
+- **Back with the editor open** left the step. The editor has a history entry of its own now: Back closes it with the sound going, and so does Escape, from its fields too. Forward opens it again.
+- **"Singles and doubles" opened on exercises made of them.** Single stroke roll and Double stroke open roll now lead the list.
+- **End threw away a "Save to routine" that had not got through.** It is kept, sent by itself when the connection is back, and said at the top of Routines with Save again and Discard. Another routine doesn't drop it, and its own, started again, has it from the first step. A routine changed elsewhere is never written over: it then says it couldn't be saved.
+- **Copy:** several steps are "them".
+
+Decisions: what was asked for is also kept when the run ends any other way, by starting another for one. While its run is still going the step offers the save and nothing is sent unasked, as before. Deleting the routine lets its unsaved change go with it.

@@ -139,10 +139,12 @@ test('swaps a step for a drill with no typing, and the drill comes back at the t
   await startHands(page);
   await press(page, 'Change');
   await press(page, 'Swap for');
-  await choices(page)
+  const roll = choices(page)
     .getByRole('group', { name: 'Drills like this step' })
-    .getByRole('button', { name: /^Double stroke open roll/ })
-    .click();
+    .getByRole('button', { name: /^Double stroke open roll/ });
+  // On show as the list opens, in the window and in its own box.
+  await expect(roll).toBeInViewport({ ratio: 1 });
+  await roll.click();
   await expect(nameField(page)).toHaveValue('Double stroke open roll');
   await expect(current(page).getByLabel('Instruction (optional)')).toHaveValue(/\S/);
   await press(page, 'Save to routine');
@@ -204,6 +206,32 @@ test('a change made offline holds for the run and is saved when asked for again 
   await expect(notice).toHaveText('');
   await press(page, 'Previous');
   await expect(heading(page)).toContainText('Just doubles');
+});
+
+test('a change asked for offline is saved by itself after End, once the connection is back @one-size', async ({
+  page,
+  context,
+  user,
+}) => {
+  const routine = await makeHands(user);
+  await openFreePractice(page, user);
+  await startHands(page);
+  await context.setOffline(true);
+  try {
+    await press(page, 'Change');
+    await nameField(page).fill('Just doubles');
+    await press(page, 'Save to routine');
+    await expect(page.getByTestId('step-change')).toContainText('not saved');
+    await press(page, 'End');
+    await press(page, 'Routines');
+    await expect(page.getByText(/“Just doubles” in “Hands” isn’t saved yet/)).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
+  await expect
+    .poll(async () => (await stepsOf(routine))[0]?.label, { timeout: 15_000 })
+    .toBe('Just doubles');
+  await expect(page.getByText(/isn’t saved yet/)).toHaveCount(0);
 });
 
 test('the editor and its choices fit the window, with the clock, Play and Next in reach', async ({

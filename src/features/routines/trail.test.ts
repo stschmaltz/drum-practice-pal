@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   arrive,
   begin,
+  closePanel,
   finish,
   forget,
   goHome,
   isAtHome,
   NO_TRAIL,
   open,
+  openPanel,
   placeOf,
   visitOf,
   type RunMemory,
@@ -15,13 +17,13 @@ import {
 } from './trail';
 
 const run: RunMemory = { id: 'run', steps: [], index: 0, pending: [], fromLibrary: true };
-const start = () => begin(run, 'home', 'e0');
+const start = () => begin(run, 'home', 'e0').trail;
 const at = (trail: Trail) => visitOf(trail)?.index ?? null;
 const place = (entry: string, step: number, routine = 'run') => ({ routine, entry, step });
 
 /** Next, Next…: the trail after opening each of these steps in turn. */
 const walk = (...steps: number[]) =>
-  steps.reduce((trail, step, i) => open(trail, step, `e${i + 1}`).trail, start());
+  steps.reduce<Trail>((trail, step, i) => open(trail, step, `e${i + 1}`).trail, start());
 
 it('a step opened is a new entry, and Back returns to the one it was opened from', () => {
   const jumped = open(walk(1), 4, 'far');
@@ -35,11 +37,11 @@ it('a step opened is a new entry, and Back returns to the one it was opened from
 
 it('Previous goes back where that is the step behind, and opens it where it is not', () => {
   const previous = open(walk(1, 2), 1, 'new');
-  expect(previous.go).toEqual({ back: 1 });
+  expect(previous.go).toEqual({ back: 1, to: 'e1' });
   expect(visitOf(previous.trail)?.entry).toBe('e1');
   // Two presses before the browser has made the first.
   const twice = open(previous.trail, 0, 'new');
-  expect(twice.go).toEqual({ back: 1 });
+  expect(twice.go).toEqual({ back: 1, to: 'e0' });
   expect(at(twice.trail)).toBe(0);
   expect(open(walk(4), 3, 'new').go).toEqual({ replace: false });
   // Reopened from another page: that page is what is behind.
@@ -60,13 +62,53 @@ it('a step opened again keeps its place, with the time only Retry brings', () =>
   expect(visitOf(back)?.retryMs).toBeUndefined();
 });
 
+describe('the editor over a step', () => {
+  const opened = () => openPanel(walk(1), 'p1')!.trail;
+
+  it('is closed by Back, with the step as it was, and opened by Forward', () => {
+    const panel = opened();
+    expect(visitOf(panel)).toMatchObject({ entry: 'e1', index: 1, panel: true });
+    const closed = arrive(panel, 'k', place('e1', 1), 'POP');
+    expect(visitOf(closed)).toMatchObject({ entry: 'e1', panel: false, returned: false });
+    expect(visitOf(arrive(closed, 'k', { ...place('p1', 1), panel: true }, 'POP'))).toMatchObject({
+      entry: 'e1',
+      panel: true,
+    });
+  });
+
+  it('is stepped out of before anything else, and by the end of the run', () => {
+    const closed = closePanel(opened())!;
+    expect(closed.go).toEqual({ back: 1, to: 'e1' });
+    expect(closePanel(closed.trail)).toBeNull();
+    expect(open(closed.trail, 0, 'new').go).toEqual({ back: 1, to: 'e0' });
+    expect(finish(opened(), []).go).toEqual({ back: 3, to: 'home' });
+    expect(openPanel(opened(), 'p2')).toBeNull();
+  });
+});
+
+it('wherever it was, the trail goes to the entry the browser is on', () => {
+  const trail = walk(1, 2);
+  for (const type of ['POP', 'PUSH', 'REPLACE'] as const)
+    for (const [entry, step] of [
+      ['e0', 0],
+      ['e1', 1],
+      ['e2', 2],
+    ] as const)
+      expect(visitOf(arrive(trail, 'k', place(entry, step), type))).toMatchObject({
+        entry,
+        index: step,
+      });
+  // There already, it is the same trail: nothing is drawn again for it.
+  expect(arrive(trail, 'k', place('e2', 2), 'PUSH')).toBe(trail);
+});
+
 it('Back from the first step is home, with the run still there to go forward to', () => {
   const home = arrive(walk(), 'home', null, 'POP');
   expect(at(home)).toBeNull();
   expect(isAtHome(home)).toBe(true);
   expect(home.run?.index).toBe(0);
   expect(at(arrive(home, 'k', place('e0', 0), 'POP'))).toBe(0);
-  expect(goHome(walk())).toMatchObject({ go: { back: 1 } });
+  expect(goHome(walk())).toMatchObject({ go: { back: 1, to: 'home' } });
   expect(goHome(walk(1))).toBeNull();
 });
 
@@ -81,7 +123,7 @@ it('a page on the way rewriting its own address keeps its place, home included',
 
 describe('the end', () => {
   it('steps out of every entry of the run, back to where it was started', () => {
-    expect(finish(walk(1, 2), []).go).toEqual({ back: 3 });
+    expect(finish(walk(1, 2), []).go).toEqual({ back: 3, to: 'home' });
     const { trail } = finish(walk(1), []);
     expect(trail.run).toBeNull();
     expect(at(trail)).toBeNull();
@@ -104,7 +146,7 @@ describe('the end', () => {
 
 describe('a routine saved or deleted from the library', () => {
   const saved = { id: 'plan', name: 'Hands', revision: 1 };
-  const began = (patch: Partial<RunMemory>) => begin({ ...run, ...patch }, 'home', 'e0');
+  const began = (patch: Partial<RunMemory>) => begin({ ...run, ...patch }, 'home', 'e0').trail;
   const left = (patch: Partial<RunMemory>) => arrive(began(patch), 'home', null, 'POP');
   const draftEdit = { editor: saved, previousWrite: null };
 

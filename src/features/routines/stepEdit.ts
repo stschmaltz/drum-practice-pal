@@ -4,7 +4,7 @@ import { offeredMeter, type FreeMeter } from '@/features/freePractice/clickScore
 import { matchingPractice, type FreePractice } from '@/features/freePractice/freePractices';
 import { DRILLS } from '@/features/drills/catalogue';
 import type { Drill } from '@/features/drills/drill';
-import { drillGroupName, searchDrills } from '@/features/drills/drillList';
+import { searchDrills } from '@/features/drills/drillList';
 import { foldText } from '@/lib/foldText';
 import { hasEveryWord, searchWords } from '@/lib/textSearch';
 import type { RoutineStep } from './routine';
@@ -131,20 +131,23 @@ const stems = (name: string) =>
 
 const CLOSEST = 8;
 
-/** The drills whose names share a word with the step's: most swaps are for a near one. */
+/** The groups of plain rudiments, as against the exercises built on them. */
+const RUDIMENTS: readonly Drill['group'][] = ['rolls', 'diddles', 'flams', 'drags'];
+
+/**
+ * The drills whose names share a word with the step's: most swaps are for a near one. Each
+ * word has its turn, plain rudiments first, so that "singles and doubles" leads to the roll
+ * of each before anything made of them.
+ */
 function closestDrills(drills: readonly Drill[], label: string) {
-  const wanted = stems(label);
-  const shared = (name: string) => [...stems(name)].filter((stem) => wanted.has(stem)).length;
-  return drills
-    .map((drill) => ({
-      drill,
-      named: shared(drill.name),
-      group: shared(drillGroupName(drill.group)),
-    }))
-    .filter(({ named }) => named > 0)
-    .sort((a, b) => b.named + b.group - (a.named + a.group))
-    .slice(0, CLOSEST)
-    .map(({ drill }) => drill);
+  const plain = (drill: Drill) => RUDIMENTS.includes(drill.group);
+  const ranked = [...drills.filter(plain), ...drills.filter((drill) => !plain(drill))];
+  const turns = [...stems(label)].map((stem) =>
+    ranked.filter((drill) => stems(drill.name).has(stem)),
+  );
+  const longest = Math.max(0, ...turns.map((found) => found.length));
+  const inTurn = Array.from({ length: longest }, (_, i) => turns.map((found) => found[i])).flat();
+  return [...new Set(inTurn)].filter((drill) => !!drill).slice(0, CLOSEST);
 }
 
 /**

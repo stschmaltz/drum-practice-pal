@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { buttonClass, quietButtonClass, inputClass } from '@/components/styles';
 import { isOnline, useOnline } from '@/lib/network';
 import { grooveFor, grooveLabel } from '@/features/freePractice/backing';
@@ -13,6 +13,7 @@ import { useEditorFocus } from './useEditorFocus';
 import { StepCue, StepHeading, StepNavigation, StepTime, stepCardClass } from './StepPanel';
 import type { RoutineRun, useRoutine } from './useRoutine';
 import { useStepChanges } from './useStepChanges';
+import { useStepPanel } from './useStepPanel';
 
 type Routine = ReturnType<typeof useRoutine>;
 
@@ -42,12 +43,10 @@ export function RoutineRunner({
   const { index, step, prepared } = run;
   const { riff, steps } = routine;
   const { snapshot: changes } = useStepChanges();
-  // Kept by the step it was opened on, so that Next closes it.
-  const [editor, setEditor] = useState<{ entry: number; swapping: boolean } | null>(null);
-  const editing = editor?.entry === run.entry ? editor : null;
+  const editor = useStepPanel(run.entry);
+  const editing = editor.panel;
   const changeButton = useRef<HTMLButtonElement>(null);
   useEditorFocus(!!editing, changeButton);
-  const openEditor = (swapping: boolean) => setEditor({ entry: run.entry, swapping });
   const practiceLabel = name ?? (prepared ? 'Just practising' : null);
   // Draft labels follow a rename.
   const title = steps[index]?.label ?? step.label;
@@ -114,9 +113,9 @@ export function RoutineRunner({
           swapping={editing.swapping}
           draft={!changes.plan}
           keepable={canKeep(changes)}
-          onCancel={() => setEditor(null)}
+          onCancel={editor.close}
           onApply={(edit, keep) => {
-            setEditor(null);
+            editor.close();
             routine.change(edit, keep);
           }}
         />
@@ -143,7 +142,7 @@ export function RoutineRunner({
             practiceGone={practiceGone}
             canRetry={canRetry}
             ready={ready}
-            replace={() => openEditor(true)}
+            replace={() => editor.open(true)}
             replaceButton={changeButton}
           />
         )}
@@ -162,7 +161,7 @@ export function RoutineRunner({
             ? undefined
             : {
                 label: 'Change',
-                open: () => openEditor(false),
+                open: () => editor.open(false),
                 opened: !!editing,
                 button: changeButton,
               }

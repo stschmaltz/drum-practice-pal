@@ -3230,6 +3230,8 @@ describe('Timed routines', () => {
         ],
         id: 'run',
         entry: 'here',
+        panel: false,
+        returned: false,
         fromLibrary: true,
         index: 0,
         pending: [{ ...freeRow({ bpm: 125, practice_id: null }), kind: 'free' }],
@@ -4292,6 +4294,49 @@ describe('changing a step while it is played', () => {
     show('Save again');
     await waitFor(() => expect(saves()).toHaveLength(1));
     await waitFor(() => expect(notice()).toBeEmptyDOMElement());
+  });
+
+  it('End keeps a change asked for offline, says so in Routines, and saves it once back', async () => {
+    await startHands();
+    act(() => onlineManager.setOnline(false));
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Just doubles' } });
+    show('Save to routine');
+    await waitFor(() => expect(notice()).toHaveTextContent(/not saved/));
+    show('End');
+    show('Routines');
+    expect(await screen.findByText(/“Just doubles” in “Hands” isn’t saved yet/)).toBeVisible();
+    expect(step('Discard')).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Save again' })).toBeNull();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.p_steps[0]?.label).toBe('Just doubles');
+    await waitFor(() => expect(screen.queryByText(/isn’t saved yet/)).toBeNull());
+  });
+
+  it('a change that failed can be sent again or let go of after End, and is said once', async () => {
+    let refuse = true;
+    await startHands({
+      onSave: async () =>
+        refuse ? { data: null, error: { message: 'secret detail', code: '42501' } } : ok(2),
+    });
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Just doubles' } });
+    show('Save to routine');
+    await waitFor(() => expect(notice()).toHaveTextContent(/not saved/));
+    show('End');
+    show('Routines');
+    await screen.findByText(/“Just doubles” in “Hands” isn’t saved yet/);
+    expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
+    show('Save again');
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    await screen.findByText(/isn’t saved yet/);
+    refuse = false;
+    show('Discard');
+    expect(screen.queryByText(/isn’t saved yet/)).toBeNull();
+    expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
+    await settle();
+    expect(saves()).toHaveLength(2);
   });
 
   it('an unsaved draft takes the change with nothing sent, past a rename of its exercise', async () => {

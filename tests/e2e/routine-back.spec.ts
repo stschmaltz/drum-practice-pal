@@ -3,7 +3,13 @@ import type { Page } from '@playwright/test';
 import { createAdminClient } from '../../scripts/supabase-admin.ts';
 import { expect, signIn, test, type E2eUser } from './auth';
 import { bpm, FREE_PRACTICE_PATH, openFreePractice, startClick } from './freePracticePage';
-import { openSongOverview, playButton, uploadFixture } from './playerPage';
+import {
+  openSongOverview,
+  playButton,
+  recordedStatuses,
+  recordStatuses,
+  uploadFixture,
+} from './playerPage';
 import {
   addLoops,
   freeSessionCount,
@@ -440,4 +446,147 @@ test('Previous keeps its word and the row its one line on a phone whose font is 
   await expect(playButton(page)).toHaveText('Pause');
   await expect(current(page).getByText('Next: Doubles')).toHaveCount(0);
   await expectRoom('the sticky bar');
+});
+
+// Presses quicker than a screen is drawn. Wherever they end, that step is what is on show.
+for (const [cpu, slowdown] of [
+  ['a quick machine', 1],
+  ['a slow one', 6],
+] as const)
+  test(`any two quick presses settle on the step the browser is on, on ${cpu} @one-size`, async ({
+    page,
+    user,
+  }) => {
+    test.setTimeout(240_000);
+    await signIn(page, user);
+    await uploadFixture(page, 'multi-track', 'Multi Track');
+    const song = await admin.from('songs').select('id').eq('user_id', user.id).single();
+    if (song.error) throw song.error;
+    const song_id = song.data.id;
+    await makeEvening(user, [
+      { label: 'Singles', ...click },
+      { label: 'Doubles', ...click },
+      { label: 'Accents', ...click },
+      { label: 'Play it through', kind: 'tab', song_id },
+      { label: 'Hear it first', kind: 'first', song_id },
+      { label: 'Cool down', ...click },
+    ]);
+    const labels = [
+      'Singles',
+      'Doubles',
+      'Accents',
+      'Play it through',
+      'Hear it first',
+      'Cool down',
+    ];
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: slowdown });
+
+    type Press = 'Next' | 'Previous' | 'Back' | 'Forward';
+    const quickly = (presses: Press[], gapMs: number) =>
+      page.evaluate(
+        async ([names, gap]) => {
+          for (const [index, name] of names.entries()) {
+            if (index > 0) await new Promise((done) => setTimeout(done, gap));
+            if (name === 'Back') history.back();
+            else if (name === 'Forward') history.forward();
+            else
+              Array.from(document.querySelectorAll('section[aria-label="Current step"] button'))
+                .find((button) => (button.textContent ?? '').trim() === name)
+                ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          }
+        },
+        [presses, gapMs] as const,
+      );
+    /** The step the browser's own entry names is drawn, and can be played. */
+    async function settled(what: string) {
+      await page.waitForTimeout(150 * slowdown);
+      const step = () =>
+        page.evaluate(() => (history.state as { usr?: { step?: number } } | null)?.usr?.step);
+      await expect
+        .poll(
+          async () => {
+            const at = await step();
+            const shown = await heading(page)
+              .textContent({ timeout: 500 })
+              .catch(() => 'nothing');
+            return at !== undefined && shown?.includes(labels[at]!)
+              ? 'the same'
+              : `${at}: ${shown}`;
+          },
+          { message: what, timeout: 10_000 },
+        )
+        .toBe('the same');
+      await expect(playButton(page), what).toBeEnabled({ timeout: 20_000 });
+      return (await step())!;
+    }
+
+    await page.goto(FREE_PRACTICE_PATH);
+    await expect(playButton(page)).toBeEnabled({ timeout: 30_000 });
+    // From a click with clicks around it, a click before a song, and a song before a song.
+    for (const from of [1, 2, 3]) {
+      await startEvening(page);
+      for (let index = 1; index <= from; index++) {
+        await press(page, 'Next');
+        await settled(`on to ${labels[index]}`);
+      }
+      for (const gap of [0, 10, 50, 120])
+        for (const [presses, lands] of [
+          [['Next', 'Back'], from],
+          [['Back', 'Forward'], from],
+          [['Previous', 'Next'], from],
+        ] as const) {
+          const what = `${presses.join(' then ')}, ${gap} ms apart, from ${labels[from]}`;
+          await quickly([...presses], gap);
+          const at = await settled(what);
+          // A press can find its button gone with the screen it was on. Nothing else differs.
+          if (at !== lands) {
+            expect(Math.abs(at - lands), what).toBe(1);
+            await press(page, at < lands ? 'Next' : 'Previous');
+            expect(await settled(`${what}, put right`)).toBe(lands);
+          }
+        }
+      await press(page, 'End');
+      await expect(current(page)).toHaveCount(0);
+    }
+  });
+
+test('Back or Escape closes a step’s editor, and the step plays on', async ({ page, user }) => {
+  test.setTimeout(90_000);
+  await signIn(page, user);
+  await uploadFixture(page, 'multi-track', 'Multi Track');
+  const song = await admin.from('songs').select('id').eq('user_id', user.id).single();
+  if (song.error) throw song.error;
+  await makeEvening(user, [
+    { label: 'Singles', ...click },
+    { label: 'Doubles', ...click },
+    { label: 'Play it through', kind: 'tab', song_id: song.data.id },
+  ]);
+  await page.goto(FREE_PRACTICE_PATH);
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  await startEvening(page);
+  const change = page.getByRole('button', { name: 'Change', exact: true });
+  const name = current(page).getByRole('textbox', { name: 'Name' });
+  for (const label of ['Doubles', 'Play it through']) {
+    await press(page, 'Next');
+    await pausedOn(page, label);
+    await playButton(page).click();
+    await expect(playButton(page)).toHaveText('Pause');
+    await recordStatuses(page);
+    await change.click();
+    await name.fill('Never kept');
+    await page.goBack();
+    await expect(name).toHaveCount(0);
+    await expect(change).toBeFocused();
+    await change.click();
+    await name.press('Escape');
+    await expect(name).toHaveCount(0);
+    await expect(change).toBeFocused();
+    await expect(heading(page)).toContainText(label);
+    await expect(playButton(page)).toHaveText('Pause');
+    expect(await recordedStatuses(page)).toEqual(['playing']);
+  }
+  // The next Back is the step before, as if no editor had been open.
+  await page.goBack();
+  await pausedOn(page, 'Doubles');
 });

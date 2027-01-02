@@ -8,6 +8,7 @@ import { canKeep, keptSteps } from './stepChanges';
 import { applyEdit, type StepEdit } from './stepEdit';
 import { useEditorFocus } from './useEditorFocus';
 import { useStepChanges } from './useStepChanges';
+import { useStepPanel } from './useStepPanel';
 import { selectedStep, stepsOfVisit, useRoutineVisit } from './visit';
 
 // Snapshot the tracker at detachment. A failed player no longer ticks, but
@@ -73,7 +74,7 @@ export function SongRoutine({ children }: { children: ReactNode }) {
   const { store, snapshot } = useStepChanges();
   const step = selectedStep(visit, snapshot);
   const { clock, attach, startMs, setStartMs, frozen } = useStepClock(visit?.retryMs ?? 0);
-  const [editor, setEditor] = useState<{ swapping: boolean } | null>(null);
+  const { panel: editor, open: openEditor, close: closeEditor } = useStepPanel(visit?.entry);
   // While the tab scrolls into view, move this same step into the player's sticky bar.
   const compact = !!clock?.running && clock.inJamBar && !editor;
   const { panel: section, heading } = useFocusKeptInStep(compact);
@@ -111,7 +112,7 @@ export function SongRoutine({ children }: { children: ReactNode }) {
   /** At once. Another song opens as any step does, and words alone leave the player alone. */
   function change(edit: StepEdit, keep: boolean) {
     const current = visit && selectedStep(visit, store.getSnapshot());
-    setEditor(null);
+    closeEditor();
     if (!current) return;
     store.change(applyEdit(current, edit), { keep });
     if (edit.swap) open(index);
@@ -174,7 +175,7 @@ export function SongRoutine({ children }: { children: ReactNode }) {
               draft={!visit.saved}
               keepable={canKeep(snapshot)}
               onApply={change}
-              onCancel={() => setEditor(null)}
+              onCancel={closeEditor}
             />
           ) : (
             <StepCue step={step} />
@@ -197,7 +198,7 @@ export function SongRoutine({ children }: { children: ReactNode }) {
           repeat={clock && step.minutes !== null ? () => setStartMs(clock.eligibleMs()) : undefined}
           change={{
             label: clock ? 'Change' : 'Replace',
-            open: () => setEditor({ swapping: !clock }),
+            open: () => openEditor(!clock),
             opened: !!editor,
             button: changeButton,
           }}

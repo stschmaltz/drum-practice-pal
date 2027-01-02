@@ -22,6 +22,8 @@ import { Icon } from '@/components/icons';
 import { SavedRoutineList } from './SavedRoutineList';
 import { PlanTransfer } from './PlanTransfer';
 import { RoutineDraft } from './RoutineDraft';
+import { UnsavedChanges } from './UnsavedChanges';
+import { useStepChanges } from './useStepChanges';
 import {
   resumeIndex,
   validatePlan,
@@ -234,6 +236,8 @@ export function RoutineLibrary({
     write.mutateAsync({ kind: 'delete', plan }).then(
       () => {
         routine.forgetRun(plan.id);
+        // With the routine gone there is nothing for a change to it to be saved in.
+        store.discard(plan.id);
         if (routine.position?.routineId === plan.id) {
           clearPosition(id, plan.id);
           routine.forgetPosition();
@@ -367,7 +371,11 @@ export function RoutineLibrary({
       {error && <ErrorAlert>{error}</ErrorAlert>}
     </>
   );
+  const { store, snapshot: changes } = useStepChanges();
   const notices = failures.map((failure) => {
+    // A change made while playing says its own failure, with a way to save it again.
+    if (failure.kind === 'save' && changes.unsaved.some(({ planId }) => planId === failure.id))
+      return null;
     if (conflict && editor?.id === failure.id && failure.kind === 'save') return null;
     return (
       <div key={failure.id} className="flex flex-wrap items-center gap-1 wrap-anywhere">
@@ -439,6 +447,12 @@ export function RoutineLibrary({
       }
     >
       <fieldset ref={fieldset} disabled={locked} className="min-w-0 space-y-5">
+        <UnsavedChanges
+          onDiscard={(planId) => {
+            dismissFailure(planId);
+            focusPlan(planId);
+          }}
+        />
         {notices}
         {routine.usingCachedPlans && <CachedPlansNotice />}
         <ResumeRoutine routine={routine} disabled={!!deleting || locked} />
