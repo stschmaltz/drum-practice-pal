@@ -390,3 +390,54 @@ test('Previous is as plain to see as Next, at every size and over a playing scor
     }
   }
 });
+
+test('Previous keeps its word and the row its one line on a phone whose font is wide', async ({
+  page,
+  user,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'The widths are set here: one project is enough');
+  await signIn(page, user);
+  await uploadFixture(page, 'multi-track', 'Multi Track');
+  const song = await admin.from('songs').select('id').eq('user_id', user.id).single();
+  if (song.error) throw song.error;
+  await makeEvening(user, [
+    { label: 'Singles', ...click },
+    { label: 'Accents', ...click },
+    { label: 'Play it through', kind: 'tab', song_id: song.data.id },
+    { label: 'Doubles', ...click },
+  ]);
+  await page.goto(FREE_PRACTICE_PATH);
+  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
+  // Verdana has DejaVu Sans's widths, the widest a system is likely to draw the app in.
+  await page.addStyleTag({
+    content: '* { font-family: Verdana, "DejaVu Sans" !important; }',
+  });
+  await startEvening(page);
+
+  async function expectRoom(where: string) {
+    for (const width of [390, 375, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      const row = await current(page)
+        .getByRole('button', { name: 'Previous', exact: true })
+        .evaluate((previous) => {
+          const word = previous.querySelector('span')!.getBoundingClientRect();
+          const buttons = Array.from(previous.parentElement!.querySelectorAll('button'));
+          return {
+            word: Math.round(word.width) > 40,
+            lines: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size,
+          };
+        });
+      expect(row, `${where} at ${width}`).toEqual({ word: true, lines: 1 });
+    }
+  }
+  await press(page, 'Next');
+  await pausedOn(page, 'Accents');
+  await expectRoom('the card');
+  await press(page, 'Next');
+  await pausedOn(page, 'Play it through');
+  await expectRoom('a song’s card');
+  await playButton(page).click();
+  await expect(playButton(page)).toHaveText('Pause');
+  await expect(current(page).getByText('Next: Doubles')).toHaveCount(0);
+  await expectRoom('the sticky bar');
+});

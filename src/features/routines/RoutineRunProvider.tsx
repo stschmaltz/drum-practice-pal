@@ -121,9 +121,18 @@ function Trail({ children }: { children: ReactNode }) {
       latest.current = keep(latest.current);
       setTrail(keep);
     },
-    drop() {
+    dropDraft() {
+      const { run } = latest.current;
+      if (!run || run.saved || run.riff || trails.visitOf(latest.current)) return;
       commit(trails.NO_TRAIL);
       store.start(null);
+    },
+    forget(planId) {
+      const next = trails.forget(latest.current, planId);
+      const ended = latest.current.run && !next.run;
+      if (next !== latest.current) commit(next);
+      if (ended) store.start(null);
+      return !!next.run?.over && !next.run.saved;
     },
   };
 

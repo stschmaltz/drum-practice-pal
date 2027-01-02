@@ -3,6 +3,7 @@ import {
   arrive,
   begin,
   finish,
+  forget,
   goHome,
   isAtHome,
   NO_TRAIL,
@@ -98,6 +99,35 @@ describe('the end', () => {
     expect(arrive(arrived, 'songs', null, 'PUSH').left).toBeNull();
     // Forward into a run that has ended finds no run.
     expect(at(arrive(arrived, 'k', place('e0', 0), 'POP'))).toBeNull();
+  });
+});
+
+describe('a routine saved or deleted from the library', () => {
+  const saved = { id: 'plan', name: 'Hands', revision: 1 };
+  const began = (patch: Partial<RunMemory>) => begin({ ...run, ...patch }, 'home', 'e0');
+  const left = (patch: Partial<RunMemory>) => arrive(began(patch), 'home', null, 'POP');
+  const draftEdit = { editor: saved, previousWrite: null };
+
+  it('cannot be gone back to, and no other run is touched', () => {
+    expect(forget(left({ saved }), 'plan').run).toBeNull();
+    expect(forget(left({ draftEdit }), 'plan').run).toBeNull();
+    const other = left({ saved: { ...saved, id: 'other' } });
+    expect(forget(other, 'plan')).toBe(other);
+    expect(forget(NO_TRAIL, 'plan')).toBe(NO_TRAIL);
+  });
+
+  it('gone back to before the answer, plays on until its step is left', () => {
+    const open = forget(began({ saved }), 'plan');
+    expect(at(open)).toBe(0);
+    expect(arrive(open, 'stats', null, 'PUSH').run).toBeNull();
+  });
+
+  it('is no longer the draft waiting under another run', () => {
+    const under = forget(
+      left({ saved: { ...saved, id: 'other' }, draftEdit, draftSteps: [] }),
+      'plan',
+    );
+    expect(under.run).toMatchObject({ saved: { id: 'other' }, draftEdit: undefined });
   });
 });
 

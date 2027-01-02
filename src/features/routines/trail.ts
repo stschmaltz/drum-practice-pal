@@ -27,6 +27,8 @@ export interface RunMemory {
   pending: readonly FreeSession[];
   /** It was started from the routines, so the way back from its first step is to them. */
   fromLibrary: boolean;
+  /** Its routine was saved or deleted from the library while it was open: gone once left. */
+  over?: boolean;
 }
 
 /** A step the screen is open on. */
@@ -166,6 +168,19 @@ export function finish(trail: Trail, draft: readonly RoutineStep[]): { trail: Tr
   };
 }
 
+/**
+ * The library saved or deleted this routine, so its steps are not to be gone back to. The
+ * answer can come on any page, and after the drummer has gone back in: an open step stays.
+ */
+export function forget(trail: Trail, planId: string): Trail {
+  const { run } = trail;
+  if (!run) return trail;
+  const draftOf = run.draftEdit?.editor.id === planId;
+  const itsOwn = run.saved ? run.saved.id === planId : draftOf && !run.riff;
+  if (itsOwn) return visitOf(trail) ? { ...trail, run: { ...run, over: true } } : NO_TRAIL;
+  return draftOf ? { ...trail, run: { ...run, draftEdit: undefined, draftSteps: [] } } : trail;
+}
+
 /** The browser is somewhere else: a link, Back or Forward, or the end of a move made here. */
 export function arrive(
   trail: Trail,
@@ -179,6 +194,7 @@ export function arrive(
   }
   const ours = place?.routine === trail.run.id ? place : null;
   const spot: Spot = { id: ours?.entry ?? key, index: ours?.step ?? null };
+  if (trail.run.over && !ours) return NO_TRAIL;
   const { spots } = trail;
   const found = spots.findIndex(({ id }) => id === spot.id);
   if (type === 'POP') {

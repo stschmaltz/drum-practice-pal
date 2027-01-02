@@ -173,22 +173,23 @@ export function useRoutine({
   // A save that lands after its run was left moves the remembered place on with it.
   const savedRevision = changes.plan?.revision;
   useLayoutEffect(() => setPosition(positionFor(id)), [id, savedRevision]);
-  /** A draft changed after its run was left is not that run any more. */
-  function dropDraftRun() {
-    if (live && !live.saved && !live.riff && !visit) navigation?.drop();
-  }
+  // A write can be answered after this page has gone: its draft is then nobody's to clear.
+  const gone = useRef(false);
+  useLayoutEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true);
+  }, []);
   function setSteps(steps: readonly RoutineStep[]) {
-    dropDraftRun();
+    navigation?.dropDraft();
     setDraft(steps);
   }
   function edit(plan: SavedRoutine | null) {
+    if (gone.current) return;
     setSteps(plan?.steps ?? []);
     setEditor(plan ? { id: plan.id, name: plan.name, revision: plan.revision } : null);
   }
   /** Saved or deleted from the library, a routine has to be started again. */
-  function forgetRun(planId: string) {
-    if (live?.saved?.id === planId && !visit) navigation?.drop();
-  }
+  const forgetRun = (planId: string) => navigation?.forget(planId) ?? false;
   function canStartSaved(plan: SavedRoutine, index: number) {
     return !saving && !waitingForPlans && !!plan.steps[index];
   }
@@ -205,7 +206,7 @@ export function useRoutine({
     else startSaved(plan, index);
   }
   function reopen(followed = false) {
-    if (!live) return;
+    if (!live || (saving && !followed)) return;
     const owner = live.saved && { ...live.saved, steps: live.steps };
     setActivePlan(owner);
     setRiff(live.riff ?? null);
@@ -297,6 +298,13 @@ export function useRoutine({
     return prepared;
   }
 
+  /** An exercise is being made for the step, since what it plays was asked for from now on. */
+  function awaitsName({ id, practiceId }: RoutineStep) {
+    const { kept, once } = store.getSnapshot();
+    const create = kept[id]?.create;
+    return !practiceId && !!create && (!once[id] || once[id].create?.id === create.id);
+  }
+
   function enter(
     index: number,
     /** Recovery's way on, for this pass: the same step without what it lacks. */
@@ -356,7 +364,7 @@ export function useRoutine({
       place: entry ?? null,
       step: opened,
       entry: (run?.entry ?? 0) + (run?.step === opened ? 0 : 1),
-      awaitsName: !step.practiceId && !!now.kept[step.id]?.create,
+      awaitsName: awaitsName(step),
       prepared,
       waitingForBacking: !!step.grooveKey && checkingBacking,
       waitingForHistory,
@@ -389,12 +397,15 @@ export function useRoutine({
     store.change(changed, {
       keep,
       // A draft is written nowhere yet, so nothing is named for it either.
-      create: activePlan ? (edit.swap ?? now.kept[step.id])?.create : undefined,
+      create: activePlan
+        ? (edit.swap ?? now.once[step.id] ?? now.kept[step.id])?.create
+        : undefined,
     });
     if (edit.swap) enter(run.index);
     else {
       const { label, cue, minutes, ownLabel } = changed;
-      setRun({ ...run, step: { ...run.step, label, cue, minutes, ownLabel } });
+      const named = { ...run.step, label, cue, minutes, ownLabel };
+      setRun({ ...run, step: named, awaitsName: awaitsName(named) });
     }
   }
 

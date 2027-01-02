@@ -203,17 +203,17 @@ export function RoutineLibrary({
     setError('');
     const plan = writeFor({ ...editor, steps }, previousWrite.current);
     previousWrite.current = plan;
-    write.mutate(
-      { kind: 'save', plan },
-      {
-        onSuccess: () => {
-          routine.forgetRun(plan.id);
-          load(null);
-          focusPlan(plan.id);
-        },
-        onError: (e) => {
-          if (isConflict(e)) setConflict(true);
-        },
+    // The promise, not mutate's callbacks: those go with the page, and a routine left in the
+    // middle is offered from every other one.
+    write.mutateAsync({ kind: 'save', plan }).then(
+      () => {
+        // Gone back into meanwhile, the draft is being played: it is put away at the end.
+        if (routine.forgetRun(plan.id)) return;
+        load(null);
+        if (active.current) focusPlan(plan.id);
+      },
+      (e: unknown) => {
+        if (isConflict(e)) setConflict(true);
       },
     );
   }
@@ -231,20 +231,17 @@ export function RoutineLibrary({
   function remove(plan: SavedRoutine) {
     if (locked || !writable || !isOnline() || hasDraft) return;
     setError('');
-    write.mutate(
-      { kind: 'delete', plan },
-      {
-        onSuccess: () => {
-          if (routine.position?.routineId === plan.id) {
-            clearPosition(id, plan.id);
-            routine.forgetPosition();
-          }
-          routine.forgetRun(plan.id);
-          focusPlan();
-          confirmDelete(null);
-        },
-        onError: () => confirmDelete(null),
+    write.mutateAsync({ kind: 'delete', plan }).then(
+      () => {
+        routine.forgetRun(plan.id);
+        if (routine.position?.routineId === plan.id) {
+          clearPosition(id, plan.id);
+          routine.forgetPosition();
+        }
+        if (active.current) focusPlan();
+        confirmDelete(null);
       },
+      () => confirmDelete(null),
     );
   }
   function discard() {

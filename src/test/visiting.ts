@@ -15,7 +15,8 @@ export function visiting(visit: RoutineVisit | null, patch: Partial<Navigation> 
     leave: nowhere,
     finish: nowhere,
     remember: nowhere,
-    drop: nowhere,
+    dropDraft: nowhere,
+    forget: () => false,
     ...patch,
   };
 }

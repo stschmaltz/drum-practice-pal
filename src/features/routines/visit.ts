@@ -25,8 +25,13 @@ export interface Navigation {
   finish: (draft: readonly RoutineStep[]) => void;
   /** What a page leaves with the run as it goes. */
   remember: (kept: (run: RunMemory) => Partial<RunMemory>) => void;
-  /** The run can't be gone back to: its routine or its draft has been changed. */
-  drop: () => void;
+  /** The draft was changed: a run of it that isn't open can't be gone back to. */
+  dropDraft: () => void;
+  /**
+   * The library saved or deleted this routine, and its run can't be gone back to. Answers
+   * whether its draft is being played now, which has to keep it.
+   */
+  forget: (planId: string) => boolean;
 }
 
 export const VisitContext = createContext<Navigation | null>(null);

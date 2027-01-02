@@ -70,8 +70,21 @@ Decisions (the other option in brackets):
 
 **Async windows:** two quick presses each count from the last, before the browser has moved. A move to another screen takes the old one off at once. Back during a save, a drill's naming or a tempo still being read opens the step before, and the answer lands as it does after Next. A count-in is stopped by Back.
 
-**Gaps:** after a reload the old entries are still in the browser. A song's opens as an ordinary song, and a click's as the metronome. In a container under 320 px (a phone narrower than about 385 px, or the card on a phone's side) Previous is its arrow without the word.
+**Gaps:** after a reload the old entries are still in the browser. A song's opens as an ordinary song, and a click's as the metronome. On a phone narrower than about 354 px, or in the card on a phone's side, Previous is its arrow without the word.
 
 ### How to verify
 
 `npm run check`; `step-changes.spec.ts` and `routine-back.spec.ts`, and `saved-routines`, `mixed-routines` and `portable-plans`. By hand: play a step, press Change, type over the name and save, and listen for a gap. Swap it for a drill, change the tempo, End, and start the routine again. Then the same in airplane mode. On a phone, swipe back from step 3 to the routines and forward again, and look at Stats in between.
+
+## Build (fixes)
+
+From Copilot on #100 and its first CI run. Each has a test that failed first.
+
+- **A save or delete answered after the library was left** now ends the run it was about (`forget` in `trail.ts`, called from the write's promise). If the drummer has gone back in meanwhile, the open step plays on and the run ends when it is left.
+- **Minutes changed to Untimed on a running step** show "Untimed" at once. Given minutes again, the clock counts from the same start.
+- **A drill tried "Just this time" and then saved** gets its exercise: `once` keeps which drill it is, and only `kept` has one made.
+- **New words just for now, while a drill's exercise is being made,** take the exercise when it comes. A later swap doesn't.
+- **The row of buttons wrapped on CI,** whose font is wider. It now has at least 14 px to spare at 360, 375 and 390 px in Verdana's widths (DejaVu Sans's), in the card and in the sticky bar. Next's arrow gives way before Previous's word.
+- **`SettingsPage.test.tsx`** gives its first find four seconds: the page was still loading after the default one on a slow runner. Nothing in this unit touches it.
+
+**Async windows:** a library save that is out locks "Back to routine" for the draft on that page, as it locks Resume. From another page the draft can be gone back to, and it then stays until End.

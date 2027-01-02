@@ -46,7 +46,7 @@ it('marks a changed step, and no other', () => {
     changeMark(snapshot({ kept: {}, problem: null, ...patch }), id);
   expect(mark({ saving: true, kept: { a: { step } } })).toBe('Saving…');
   expect(mark({ savedIds: ['a'] })).toBe('Saved');
-  expect(mark({ savedIds: ['a'], once: { a: step } })).toBe('This run only');
+  expect(mark({ savedIds: ['a'], once: { a: { step } } })).toBe('This run only');
   expect(mark({ savedIds: ['a'], plan: null })).toBe('Draft updated');
   expect(mark({ savedIds: ['a'] }, 'b')).toBeNull();
 });

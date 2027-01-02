@@ -24,8 +24,9 @@ export interface NewPractice {
   name: string;
 }
 
-interface KeptChange {
+interface StepChange {
   step: RoutineStep;
+  /** What the step is, while it has no exercise of its own. One is made only for `kept`. */
   create?: NewPractice;
 }
 
@@ -39,8 +40,8 @@ export type SaveProblem = 'offline' | 'failed' | 'gone' | 'conflict';
 export interface ChangesSnapshot {
   /** The routine being run, as last saved from here. Null for a draft and for the riff. */
   plan: SavedRoutine | null;
-  kept: Readonly<Record<string, KeptChange>>;
-  once: Readonly<Record<string, RoutineStep>>;
+  kept: Readonly<Record<string, StepChange>>;
+  once: Readonly<Record<string, StepChange>>;
   /** Steps whose change has reached the routine in this run. */
   savedIds: readonly string[];
   saving: boolean;
@@ -77,7 +78,7 @@ export function playedSteps(
   steps: readonly RoutineStep[],
   { kept, once }: Pick<ChangesSnapshot, 'kept' | 'once'>,
 ): readonly RoutineStep[] {
-  return steps.map((step) => once[step.id] ?? kept[step.id]?.step ?? step);
+  return steps.map((step) => (once[step.id] ?? kept[step.id])?.step ?? step);
 }
 
 /** The steps with only what was asked for from now on: what the draft takes when its run ends. */
@@ -148,8 +149,9 @@ export class StepChanges {
   change(step: RoutineStep, { keep, create }: { keep: boolean; create?: NewPractice }) {
     const { run } = this;
     const { id } = step;
+    const change = create ? { step, create } : { step };
     if (!keep) {
-      run.once = { ...run.once, [id]: step };
+      run.once = { ...run.once, [id]: change };
       this.publish();
       return;
     }
@@ -164,7 +166,7 @@ export class StepChanges {
       this.publish();
       return;
     }
-    run.kept = { ...run.kept, [id]: create ? { step, create } : { step } };
+    run.kept = { ...run.kept, [id]: change };
     if (!run.plan) run.savedIds = [...run.savedIds, id];
     this.publish();
     void this.send(run);
@@ -211,13 +213,13 @@ export class StepChanges {
           await this.deliver(run, lost, connection);
         } else if (toName) {
           const [id, change] = toName;
-          const practice = await connection.name(change.create!);
-          // The step may have been changed again while the name was on its way.
-          if (run.kept[id] === change) {
-            const step = { ...change.step, practiceId: practice.id };
-            run.kept = { ...run.kept, [id]: { step } };
-            this.publish();
-          }
+          const create = change.create!;
+          const practice = await connection.name(create);
+          // The step may have been changed again while the name was on its way, for now or
+          // from now on. New words on the same drill take it, and another swap doesn't.
+          run.kept = withPractice(run.kept, id, create, practice.id);
+          run.once = withPractice(run.once, id, create, practice.id);
+          this.publish();
         } else {
           // Refused here it was never sent, and must not wait as if it might have landed.
           if (validatePlan(run.plan.name, steps)) return 'failed';
@@ -248,6 +250,17 @@ export class StepChanges {
       throw error;
     }
   }
+}
+
+function withPractice(
+  changes: Readonly<Record<string, StepChange>>,
+  id: string,
+  { id: made }: NewPractice,
+  practiceId: string,
+) {
+  const change = changes[id];
+  if (change?.create?.id !== made) return changes;
+  return { ...changes, [id]: { step: { ...change.step, practiceId } } };
 }
 
 function without<T>(record: Readonly<Record<string, T>>, id: string): Record<string, T> {

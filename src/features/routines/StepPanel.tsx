@@ -1,18 +1,11 @@
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { buttonClass, cardClass, focusRing, quietButtonClass } from '@/components/styles';
 import { grooveLabel } from '@/features/freePractice/backing';
 import { timerLabel, type RoutineStep } from './routine';
 import type { RoutineRun } from './useRoutine';
 
-export const stepCardClass = `${cardClass} min-w-0 space-y-1.5 px-3 py-2 text-sm tall:space-y-3 tall:p-4 short:p-2`;
+export const stepCardClass = `${cardClass} min-w-0 space-y-1.5 px-3 py-2 text-sm tall:space-y-3 tall:py-4 sm:tall:px-4 short:p-2`;
 
 interface Position {
   index: number;
@@ -124,9 +117,11 @@ function Instruction({ cue, compact }: { cue: string; compact: boolean }) {
   );
 }
 
-const control = `${quietButtonClass} min-w-touch px-1! @[24rem]:px-2!`;
-// Previous and Next, as plain to see as each other. In the narrowest row Previous is its arrow.
-const step = `${buttonClass} min-w-touch gap-1! px-2! text-sm font-semibold! ring-1 ring-line-strong ring-inset @[24rem]:px-3! @[28rem]:text-base`;
+const control = `${quietButtonClass} min-w-touch px-1! @max-[20.7rem]:text-[0.8125rem] @[24rem]:px-2!`;
+// Previous and Next, as plain to see as each other. The words take up to a fifth more room in
+// another system's font. What gives way first is Next's arrow with a little of the type, then
+// Previous's word: 296 px of row is a phone 354 px wide.
+const step = `${buttonClass} min-w-touch gap-1! px-1.5! text-sm font-semibold! @max-[20.7rem]:text-[0.8125rem] ring-1 ring-line-strong ring-inset @[24rem]:px-3! @[28rem]:text-base`;
 
 export function StepNavigation({
   index,
@@ -169,7 +164,7 @@ export function StepNavigation({
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-1 @max-[23rem]:gap-0.5 @max-[18rem]:gap-0">
+      <div className="flex flex-wrap items-center gap-1 @max-[23rem]:gap-0">
         <button
           type="button"
           className={step}
@@ -178,7 +173,7 @@ export function StepNavigation({
           onClick={() => move(index - 1)}
         >
           <Icon name="chevronDown" className="size-4 rotate-90 text-brand" />
-          <span className="@max-[20rem]:sr-only">Previous</span>
+          <span className="@max-[18.5rem]:sr-only">Previous</span>
         </button>
         {retry && (
           <button type="button" className={control} onClick={retry}>
@@ -207,7 +202,10 @@ export function StepNavigation({
         {next && (
           <button type="button" className={`${step} ml-auto`} onClick={() => move(index + 1)}>
             {ready ? 'Next' : 'Skip'}
-            <Icon name="chevronDown" className="size-4 -rotate-90 text-brand @max-[18rem]:hidden" />
+            <Icon
+              name="chevronDown"
+              className="size-4 -rotate-90 text-brand @max-[20.7rem]:hidden"
+            />
           </button>
         )}
       </div>
@@ -228,10 +226,13 @@ export function StepTime({
   run: Pick<RoutineRun, 'step' | 'startMs'>;
 }) {
   const { minutes } = run.step;
-  const [label, setLabel] = useState(() => timerLabel(minutes, 0));
-  useEffect(() => {
+  const [counted, setCounted] = useState(() => timerLabel(minutes, 0));
+  // Without minutes there is nothing to count. Given some again, the step has still been
+  // going since its start. Before the paint, or the count from back then shows for a moment.
+  const label = minutes === null ? timerLabel(null, 0) : counted;
+  useLayoutEffect(() => {
     if (minutes === null) return;
-    const read = () => setLabel(timerLabel(minutes, eligibleMs() - run.startMs));
+    const read = () => setCounted(timerLabel(minutes, eligibleMs() - run.startMs));
     read();
     if (!running) return;
     const timer = window.setInterval(read, 250);

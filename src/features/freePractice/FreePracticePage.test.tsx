@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { AuthContext } from '@/lib/auth';
-import { MemoryRouter, Route } from 'react-router';
+import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import type { BarTicks } from '@/features/player/barTicks';
 import type { Meter } from '@/features/player/countIn';
 import type { EngineMount } from '@/features/player/playerEngine';
@@ -31,6 +31,7 @@ import {
   signedInAs,
   wrapperFor,
 } from '@/test/render';
+import { BackToRoutine } from '@/features/routines/BackToRoutine';
 import { RoutineRoutes } from '@/features/routines/RoutineRoutes';
 import { clearPosition, positionFor } from '@/features/routines/routinePosition';
 import type { RoutineStep } from '@/features/routines/routine';
@@ -201,6 +202,7 @@ async function openPage({
   const view = renderRoutes(
     <Route element={layout}>
       <Route path="/practice" element={<FreePracticePage />} />
+      <Route path="/stats" element={null} />
     </Route>,
     { path: '/practice', queryClient },
   );
@@ -3965,20 +3967,38 @@ describe('changing a step while it is played', () => {
       .filter((call) => call.table === 'free_practices' && opArgs(call, 'insert'))
       .map((call) => (opArgs(call, 'insert')?.[0] as { name: string }).name);
 
+  const withStats = (
+    <RoutineRunProvider>
+      <BackToRoutine />
+      <Link to="/stats">Stats</Link>
+      <Routes>
+        <Route element={<RoutineRoutes />}>
+          <Route path="/practice" element={<FreePracticePage />} />
+        </Route>
+        <Route path="/stats" element={<p>Stats page</p>} />
+      </Routes>
+    </RoutineRunProvider>
+  );
+
   /** Starts the saved routine "Hands". `onSave` and `onName` answer in the server's place. */
   async function startHands({
     steps = [mixed, accents],
     onSave,
     onName,
+    onDelete,
+    layout = inRun,
     ...data
   }: {
     steps?: RoutineStep[];
+    layout?: ReactNode;
+    onDelete?: () => Promise<FakeResult>;
     onSave?: () => Promise<FakeResult>;
     onName?: () => Promise<FakeResult>;
   } & Parameters<typeof serve>[0] = {}) {
     serve(data);
     const answered = queryResult.getMockImplementation()!;
     queryResult.mockImplementation(async (call: QueryCall) => {
+      if (onDelete && call.table === 'routines' && opArgs(call, 'delete')) return onDelete();
       if (call.table === 'routines')
         return ok([
           {
@@ -3993,7 +4013,7 @@ describe('changing a step while it is played', () => {
       if (onName && call.table === 'free_practices' && opArgs(call, 'insert')) return onName();
       return answered(call);
     });
-    const page = await openPage({ layout: inRun });
+    const page = await openPage({ layout });
     show('Routines');
     const hands = await screen.findByRole('button', { name: 'Hands' });
     await waitFor(() => expect(hands).toBeEnabled());
@@ -4173,6 +4193,35 @@ describe('changing a step while it is played', () => {
     expect(saves()).toEqual([]);
   });
 
+  it('a drill first tried just this time has its exercise once it is saved', async () => {
+    const made = { id: 'made', name: 'Single paradiddle' };
+    const practices: (typeof made)[] = [];
+    const { play, seconds, pause } = await startHands({
+      practices,
+      onName: async () => {
+        practices.push(made);
+        return ok(made);
+      },
+    });
+    show('Change');
+    show('Swap for');
+    pick(/^Single paradiddle [A-Z]/);
+    show('Just this time');
+    await play();
+    seconds(20);
+    expect(named()).toEqual([]);
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Slow paradiddle' } });
+    show('Save to routine');
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]?.p_steps[0]).toMatchObject({ label: 'Slow paradiddle', practice_id: 'made' });
+    await waitFor(() => expect(current()).toHaveTextContent('Single paradiddle'));
+    seconds(20);
+    await pause();
+    await waitFor(() => expect(logged()).toHaveLength(1));
+    expect(logged()[0]).toMatchObject({ practice_id: 'made', duration_seconds: 40 });
+  });
+
   it('Next, Previous and End stay alive while a save travels, and Resume finds the new revision', async () => {
     const save = held();
     await startHands({ onSave: save.answer });
@@ -4343,6 +4392,35 @@ describe('changing a step while it is played', () => {
       fireEvent.click(hands);
       expect(title()).toHaveTextContent('Singles and doubles');
     });
+
+    it.each(['save', 'delete'] as const)(
+      'a %s answered after the page was left still ends the run of that routine',
+      async (kind) => {
+        const answer = held();
+        await startHands({
+          layout: withStats,
+          onSave: answer.answer,
+          ...(kind === 'delete' && { onDelete: answer.answer }),
+        });
+        historyBack();
+        const more = await screen.findByRole('button', { name: 'More actions for Hands' });
+        await waitFor(() => expect(more).toBeEnabled());
+        fireEvent.click(more);
+        fireEvent.click(
+          screen.getByRole('menuitem', { name: kind === 'save' ? 'Edit' : 'Delete' }),
+        );
+        if (kind === 'save') {
+          fireEvent.change(field('Routine name'), { target: { value: 'Feet' } });
+          show('Save routine');
+        } else show('Delete routine');
+        fireEvent.click(screen.getByRole('link', { name: 'Stats' }));
+        expect(await screen.findByRole('button', { name: /^Back to routine/ })).toBeVisible();
+        answer.release(kind === 'save' ? ok(2) : ok([{ id: 'plan' }]));
+        await waitFor(() =>
+          expect(screen.queryByRole('button', { name: /^Back to routine/ })).toBeNull(),
+        );
+      },
+    );
 
     it('choosing a feel further on is one step back to where it was chosen from', async () => {
       serve();
