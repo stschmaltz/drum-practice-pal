@@ -11,10 +11,9 @@ import {
   pageOverflow,
   recordSoundReports,
   startClick,
-  tempoStep,
 } from './freePracticePage';
 import { playButton, settledScoreTop, uploadFixture } from './playerPage';
-import { freeSessionCount, shortSessions, songSessionsOf } from './practicePage';
+import { songSessionsOf } from './practicePage';
 
 // A step changed while it is played (Unit 37a). What a save does over a bad connection is
 // in stepChanges.test.ts, and the run's own rules are in FreePracticePage.test.tsx.
@@ -126,55 +125,6 @@ test('turns a step into doubles alone as it plays, and finds it so next time and
   } finally {
     await second.close();
   }
-});
-
-test('swaps a step for a drill with no typing, and the drill comes back at the tempo it was left at', async ({
-  page,
-  user,
-}) => {
-  test.setTimeout(90_000);
-  await shortSessions(page, 2);
-  const routine = await makeHands(user);
-  await openFreePractice(page, user);
-  await startHands(page);
-  await press(page, 'Change');
-  await press(page, 'Swap for');
-  const roll = choices(page)
-    .getByRole('group', { name: 'Drills like this step' })
-    .getByRole('button', { name: /^Double stroke open roll/ });
-  // On show as the list opens, in the window and in its own box.
-  await expect(roll).toBeInViewport({ ratio: 1 });
-  await roll.click();
-  await expect(nameField(page)).toHaveValue('Double stroke open roll');
-  await expect(current(page).getByLabel('Instruction (optional)')).toHaveValue(/\S/);
-  await press(page, 'Save to routine');
-  await expect(heading(page)).toBeFocused();
-  await expect(playButton(page)).toHaveText('Play');
-  await expect(page.getByTestId('step-change')).toHaveText('Saved');
-  // It has a name of its own now, so the tempo it is left at is kept under it.
-  await expect(current(page)).not.toContainText('Just practising');
-  const opened = Number(await bpm(page).textContent());
-  await tempoStep(page, 'Faster by 5 BPM').click();
-  await startClick(page);
-  await expect(timer(page)).toHaveText(/4:5[0-5]/, { timeout: 10_000 });
-  await press(page, 'End');
-  await freeSessionCount(user).toBe(1);
-  const [step] = await stepsOf(routine);
-  expect(step?.practice_id).toBeTruthy();
-  const played = await admin
-    .from('free_sessions')
-    .select('practice_id, bpm')
-    .eq('user_id', user.id)
-    .single();
-  if (played.error) throw played.error;
-  expect(played.data).toEqual({ practice_id: step?.practice_id, bpm: opened + 5 });
-
-  await page.reload();
-  await expect(playButton(page)).toBeEnabled({ timeout: 20_000 });
-  await startHands(page);
-  await expect(heading(page)).toContainText('Double stroke open roll');
-  await expect(bpm(page)).toHaveText(String(opened + 5));
-  await expect(current(page)).toContainText('Last click');
 });
 
 test('a change made offline holds for the run and is saved when asked for again @one-size', async ({

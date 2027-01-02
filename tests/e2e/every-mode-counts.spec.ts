@@ -39,7 +39,7 @@ test('every way of practising saves the time it was played, once and under its o
   context,
   user,
 }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(270_000);
   await shortSessions(page, 2);
   await stubServices(context);
 
@@ -145,11 +145,20 @@ test('every way of practising saves the time it was played, once and under its o
     await expect(page.getByRole('region', { name: 'Current step' })).toBeVisible();
     await expectSaved('A routine step', 'unnamed backing', await play(page));
     await press(page, 'End');
+    await press(page, 'Routines');
+    await press(page, 'Remove');
+    await press(page, 'Add drill');
+    await page.getByRole('button', { name: /^Double stroke open roll/ }).click();
+    await press(page, 'Start');
+    await expect(page.getByRole('region', { name: 'Current step' })).toBeVisible();
+    await drillReady(page);
+    await expectSaved('A drill in a routine', 'drill', await play(page));
+    await press(page, 'End');
   });
 
-  expect(counted).toHaveLength(12);
+  expect(counted).toHaveLength(13);
   // Leaving the last screen ends whatever it still held. Once another has read the sessions
-  // back, the database has those twelve and no second row for any of them.
+  // back, the database has those thirteen and no second row for any of them.
   await navLink(page, 'Stats').click();
   await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
   await page.waitForTimeout(2_000);

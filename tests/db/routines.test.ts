@@ -368,3 +368,62 @@ describe('routine limits', () => {
       expect((await save(payload)).error?.code).toBe(PG.CHECK_VIOLATION);
   });
 });
+
+describe('a drill as a step', () => {
+  const drill = (fields: { [column: string]: Json } = {}) => ({
+    id: uuid(),
+    kind: 'drill',
+    label: 'Double strokes',
+    minutes: 5,
+    cue: '',
+    drill: 'double-stroke-open-roll',
+    ...fields,
+  });
+
+  it('is saved beside other steps, edited away again, and read by its owner alone', async () => {
+    const plain = click();
+    const steps = [plain, drill({ suggested_bpm: 70 }), drill({ drill: 'x'.repeat(64) })];
+    const request = plan(steps);
+    // Sent twice, as after a lost answer.
+    for (let i = 0; i < 2; i++) expect(await save(request)).toMatchObject({ data: 1, error: null });
+    expect((await read(request.p_id)).routine_steps).toMatchObject([
+      { ...plain, drill: null },
+      steps[1]!,
+      { ...steps[2]!, suggested_bpm: null },
+    ]);
+    const other = await b.client
+      .from('routine_steps')
+      .select('drill')
+      .eq('routine_id', request.p_id);
+    expect(other.error).toBeNull();
+    expect(other.data).toEqual([]);
+    const edit = { ...request, p_revision: 1, p_write_id: uuid(), p_steps: [plain] };
+    expect(await save(edit)).toMatchObject({ data: 2, error: null });
+    expect((await read(request.p_id)).routine_steps).toMatchObject([{ ...plain, drill: null }]);
+  });
+
+  it('refuses a key no drill can have, and what belongs to another kind of step', async () => {
+    const own = await targets(a);
+    for (const step of [
+      drill({ drill: null }),
+      drill({ drill: '' }),
+      drill({ drill: 'x'.repeat(65) }),
+      drill({ drill: 'Flam tap' }),
+      drill({ suggested_bpm: 29 }),
+      drill({ captured_bpm: 90 }),
+      drill({ beats_per_bar: 4, beat_unit: 4 }),
+      drill({ groove_key: 'rock' }),
+      drill({ practice_id: own.practice.practice_id, practice_required: true }),
+      drill({ song_id: own.tab.song_id }),
+      { ...click(), drill: 'flam-tap' },
+      { ...own.tab, drill: 'flam-tap' },
+      { ...own.tab, suggested_bpm: 90 },
+    ]) {
+      const request = plan([click(), step]);
+      expect((await save(request)).error?.code, JSON.stringify(step)).toBe(PG.CHECK_VIOLATION);
+      const parent = await a.client.from('routines').select('id').eq('id', request.p_id);
+      expect(parent.error).toBeNull();
+      expect(parent.data).toEqual([]);
+    }
+  });
+});

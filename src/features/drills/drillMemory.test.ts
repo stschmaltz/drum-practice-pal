@@ -12,6 +12,7 @@ import {
   reopensAtBpm,
   latelyDrillKeys,
   startedLine,
+  withUnsent,
 } from './drillMemory';
 
 /** Sunday 20 December 2026, the evening, in the machine's own zone. */
@@ -227,4 +228,17 @@ describe('drillLines', () => {
       today: null,
     });
   });
+});
+
+it('a session still to be sent is remembered too, once', () => {
+  const sent = { ...on('flam-tap', at(2), 60), id: 'sent' };
+  const unsent = { ...on('flam-tap', at(1), 72), id: 'unsent' };
+  const bpm = (rows: ReturnType<typeof withUnsent>) =>
+    reopensAtBpm(drillMemoryBefore(rows, 'flam-tap', NOW), 50);
+  expect(withUnsent([sent], [])).toEqual([sent]);
+  expect(withUnsent([sent, unsent], [unsent])).toHaveLength(2);
+  expect(bpm(withUnsent([sent], [unsent]))).toBe(72);
+  // Nothing read yet, offline: what the device holds is still the last time.
+  expect(bpm(withUnsent(undefined, [unsent]))).toBe(72);
+  expect(withUnsent(undefined, [])).toBeUndefined();
 });
