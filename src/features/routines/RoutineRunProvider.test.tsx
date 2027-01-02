@@ -1,10 +1,18 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
-import { Link, Outlet, Route, useLocation } from 'react-router';
+import { BrowserRouter, Link, Outlet, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_FREE_METER } from '@/features/freePractice/clickScore';
 import { resetFakeSupabase } from '@/test/fakeSupabase';
-import { historyBack, historyForward, renderRoutes } from '@/test/render';
+import { AuthContext } from '@/lib/auth';
+import {
+  historyBack,
+  historyForward,
+  renderRoutes,
+  signedInAs,
+  testQueryClient,
+} from '@/test/render';
 import { BackToRoutine } from './BackToRoutine';
 import type { RoutineStep } from './routine';
 import { clearPosition, positionFor } from './routinePosition';
@@ -67,24 +75,25 @@ function Player() {
   );
 }
 
+const pages = (
+  <Route
+    element={
+      <RoutineRunProvider>
+        <RoutinePages />
+      </RoutineRunProvider>
+    }
+  >
+    <Route element={<RoutineRoutes />}>
+      <Route path="/practice" element={<Player />} />
+      <Route path="/songs/:id/play" element={<Player />} />
+    </Route>
+    <Route path="/stats" element={<p>Stats page</p>} />
+  </Route>
+);
+
 function open() {
   mounts = 0;
-  return renderRoutes(
-    <Route
-      element={
-        <RoutineRunProvider>
-          <RoutinePages />
-        </RoutineRunProvider>
-      }
-    >
-      <Route element={<RoutineRoutes />}>
-        <Route path="/practice" element={<Player />} />
-        <Route path="/songs/:id/play" element={<Player />} />
-      </Route>
-      <Route path="/stats" element={<p>Stats page</p>} />
-    </Route>,
-    { path: '/practice', before: ['/before'] },
-  );
+  return renderRoutes(pages, { path: '/practice', before: ['/before'] });
 }
 function RoutinePages() {
   return (
@@ -152,6 +161,32 @@ it('come back to, an entry plays the song its step has now, not the one it had',
   await shown('Step b');
   historyForward();
   await shown('Step c');
+});
+
+/** jsdom's own history, whose Back is made late, as a browser's is. */
+it('the way out to the routines waits for the editor’s entry to be stepped out of', async () => {
+  window.history.replaceState(null, '', '/practice');
+  render(
+    <QueryClientProvider client={testQueryClient()}>
+      <AuthContext value={signedInAs()}>
+        <BrowserRouter>
+          <Routes>{pages}</Routes>
+        </BrowserRouter>
+      </AuthContext>
+    </QueryClientProvider>,
+  );
+  start();
+  await shown('Step a');
+  fireEvent.click(screen.getByRole('link', { name: 'Stats' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Back to routine/ }));
+  await shown('Step a');
+  act(() => navigation.openPanel());
+  await waitFor(() => expect(navigation.visit?.panel).toBe(true));
+  fireEvent.click(screen.getByRole('button', { name: '← Routines' }));
+  await shown('No step');
+  await new Promise((done) => setTimeout(done, 50));
+  expect(screen.getByTestId('step')).toHaveTextContent('No step');
+  expect(window.history.state).toMatchObject({ usr: { openRoutines: true } });
 });
 
 it('the tab of the page a click step is on leaves the step alone', async () => {

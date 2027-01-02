@@ -33,7 +33,7 @@ interface BrowserHistory {
 interface Step {
   go: trails.Go;
   path: string;
-  state: trails.Place | null;
+  state: trails.Place | { openRoutines: true } | null;
 }
 
 /** Longer than any Back takes to be made, in case one never is. */
@@ -119,7 +119,6 @@ function Trail({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [trail, setTrail] = useState(trails.NO_TRAIL);
   const [target, setTarget] = useState<string | null>(null);
-  const navigate = useNavigate();
   const moves = useMoves(land);
   const { browser } = moves;
   const visit = trails.visitOf(trail);
@@ -241,7 +240,11 @@ function Trail({ children }: { children: ReactNode }) {
       closePanel();
       const home = trails.goHome(latest.current);
       if (home) follow(home);
-      else void navigate(FREE_PRACTICE_PATH, { state: { openRoutines: true } });
+      else {
+        // In its turn, after the editor's entry. Where it lands is read as any arrival is.
+        const state = { openRoutines: true } as const;
+        moves.make({ go: { replace: false }, path: FREE_PRACTICE_PATH, state });
+      }
     },
     finish(draft) {
       const { run } = latest.current;
