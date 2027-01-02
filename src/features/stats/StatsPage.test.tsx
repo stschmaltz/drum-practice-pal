@@ -46,6 +46,12 @@ const today = session(daysAgo(0, 8), 600, 0.7, 20);
 const yesterday = session(daysAgo(1), 300, 0.8, 10);
 const weeksAgo = session(daysAgo(20), 1200, 0.6, 40);
 const sessions = [today, yesterday, weeksAgo];
+/**
+ * How many Monday weeks the days from `days` ago to today touch: it turns on
+ * the weekday this runs on, as the practice-days map's width does.
+ */
+const weeksSince = (days: number) =>
+  Math.ceil(Math.max(0, days - ((new Date().getDay() + 6) % 7)) / 7) + 1;
 
 const practiceLoop = (id: string, name: string, song: { id: string; title: string }) => ({
   ...loopRow(id, { name, song_id: song.id }),
@@ -565,6 +571,29 @@ describe('StatsPage', () => {
       expect(screen.queryByTestId('practice-heatmap')).not.toBeInTheDocument();
     });
 
+    it.each([
+      { history: 'two days', daysBack: [0, 1], squares: 2, weeks: weeksSince(1) },
+      // Full weeks back from this one, less what is left of it.
+      {
+        history: 'a year',
+        daysBack: [0, 365],
+        squares: 11 * 7 + ((new Date().getDay() + 6) % 7) + 1,
+        weeks: 12,
+      },
+    ])(
+      'draws no day before the first practice day, nor more than 12 weeks ($history)',
+      async ({ daysBack, squares, weeks }) => {
+        const user = userEvent.setup();
+        serve({ sessions: weekly(...daysBack), loops });
+        renderBadge();
+        await user.click(await screen.findByTestId('streak'));
+        const map = screen.getByTestId('practice-heatmap');
+        expect(map.querySelectorAll('title')).toHaveLength(squares);
+        const table = screen.getByRole('table', { name: 'Practice days by week' });
+        expect(within(table).getAllByRole('row')).toHaveLength(weeks + 1);
+      },
+    );
+
     it('adds the weeks in words from two, in its text and accessible name', async () => {
       serve({ sessions: weekly(0, 7, 14), loops });
       renderBadge();
@@ -602,16 +631,15 @@ describe('StatsPage', () => {
     expect(text('daily-summary')).toBe('15 min over 2 of the last 14 days.');
     expect(screen.getByRole('table', { name: 'Minutes practised per day' })).toBeInTheDocument();
 
-    // Three weeks of history: the map is its shortest, twelve weeks, and counts in weeks.
-    expect(
-      screen.getByRole('img', { name: 'Practised on 3 days in the last 12 weeks.' }),
-    ).toBeVisible();
-    expect(text('heatmap-days')).toBe('Practised on 3 days in the last 12 weeks.');
+    // The map goes back to the first practice day, twenty days ago, and counts in weeks.
+    const counts = `Practised on 3 days in the last ${weeksSince(20)} weeks.`;
+    expect(screen.getByRole('img', { name: counts })).toBeVisible();
+    expect(text('heatmap-days')).toBe(counts);
     // 20 minutes three weeks ago beats this week's 15 (or less, when a Monday falls between).
     expect(text('heatmap-best-week')).toMatch(
       /Best calendar week: 20 min over 1 day, the week of .+\.$/,
     );
-    expect(screen.getAllByTestId('heatmap-month').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByTestId('heatmap-month').length).toBeGreaterThanOrEqual(1);
   });
 
   // 17 QA issue 5: which sections follow the Period choice, and what the others cover.
@@ -625,7 +653,7 @@ describe('StatsPage', () => {
       'Where the time went Last 7 days',
       'Last two weeks',
       'Loop progress All time',
-      'Practice days Last 12 weeks',
+      `Practice days Last ${weeksSince(20)} weeks`,
       'Records All time',
       'Badges All time',
     ]);
@@ -636,7 +664,7 @@ describe('StatsPage', () => {
       'Where the time went Last 30 days',
       'Last two weeks',
       'Loop progress All time',
-      'Practice days Last 12 weeks',
+      `Practice days Last ${weeksSince(20)} weeks`,
       'Records All time',
       'Badges All time',
     ]);
@@ -664,7 +692,7 @@ describe('StatsPage', () => {
       .slice(1)
       .map((row) => Array.from(row.querySelectorAll('th, td')).map((cell) => cell.textContent));
     // A row a week, not a row a day.
-    expect(rows).toHaveLength(12);
+    expect(rows).toHaveLength(weeksSince(20));
     expect(rows.every(([week]) => /\d/.test(week ?? ''))).toBe(true);
     const practised = rows.filter(([, days]) => days !== '0');
     // Today and yesterday are one week or two (a Monday between); twenty days ago is another.
@@ -1068,8 +1096,10 @@ describe('StatsPage, edges', () => {
     ).toBeVisible();
     expect(screen.getAllByTestId('speed-point')).toHaveLength(1);
 
-    // The map is as short as it gets, and a best week of one day would only repeat the day.
-    expect(text('heatmap-days')).toBe('Practised on 1 day in the last 12 weeks.');
+    // The map is that one day, and a best week of one day would only repeat it.
+    expect(screen.getByRole('heading', { name: 'Practice days This week' })).toBeVisible();
+    expect(text('heatmap-days')).toBe('Practised on 1 day this week.');
+    expect(screen.getByTestId('practice-heatmap').querySelectorAll('title')).toHaveLength(1);
     expect(screen.queryByTestId('heatmap-best-week')).not.toBeInTheDocument();
 
     // Every record would be that one session: they wait for a second practice day.
@@ -2151,7 +2181,7 @@ describe('StatsPage, copy and locale', () => {
         expect(progressRows()).toHaveLength(7);
         const box = mapBox();
         expect(scrolledTo).toEqual([351]);
-        expect(mapHeading()).toBe('Practice days Last 12 weeks');
+        expect(mapHeading()).toBe('Practice days Last 2 weeks');
         const oldest = oldestDay();
 
         vi.setSystemTime(at(27, 0, 5));
@@ -2166,13 +2196,47 @@ describe('StatsPage, copy and locale', () => {
         expect(scrolledTo).toEqual([351]);
       });
 
+      it('on a Monday midnight with most of a year of practice the map moves on a week, as wide as it was, and is not scrolled again', async () => {
+        const weeks = 26;
+        // A Sunday.
+        vi.setSystemTime(at(29, 23, 50));
+        serve({
+          sessions: [
+            session(at(29, 20).toISOString(), 600, 0.7),
+            session(at(29 - 300, 20).toISOString(), 600, 0.6),
+          ],
+          loops: [activeGroove],
+        });
+        await openStats();
+        const map = () => screen.getByTestId('practice-heatmap');
+        const heading = `Practice days Last ${weeks} weeks`;
+        expect(mapHeading()).toBe(heading);
+        const oldest = oldestDay();
+        const viewBox = map().getAttribute('viewBox');
+        expect(map().querySelectorAll('title')).toHaveLength(weeks * 7);
+        expect(scrolledTo).toEqual([351]);
+
+        vi.setSystemTime(at(30, 0, 5));
+        lookAgain();
+        expect(dailyDays().at(-1)).toBe('2026-11-30');
+        expect(mapHeading()).toBe(heading);
+        // Its first column is now the week after.
+        expect(oldestDay()).not.toBe(oldest);
+        expect(map().getAttribute('viewBox')).toBe(viewBox);
+        // The new week has one day so far: Monday, ringed.
+        expect(within(map()).getAllByTestId('heatmap-today')).toHaveLength(1);
+        expect(map().querySelectorAll('title')).toHaveLength(weeks * 7 - 6);
+        expect(scrolledTo).toEqual([351]);
+      });
+
       it.each([
-        { history: 'two days', firstDaysBack: 1, weeks: 12 },
-        { history: 'most of a year', firstDaysBack: 300, weeks: 26 },
+        // First practised the day before, in the same week.
+        { firstDaysBack: 1, before: 'This week', after: 'Last 2 weeks' },
+        // First practised 13 weeks before this one.
+        { firstDaysBack: 7 * 13, before: 'Last 14 weeks', after: 'Last 15 weeks' },
       ])(
-        'on a Monday midnight with $history of practice the map moves on a week, as wide as it was, and is not scrolled again',
-        async ({ firstDaysBack, weeks }) => {
-          // A Sunday.
+        'on a Monday midnight that adds a week to the map ($before), opens it on the newest week again',
+        async ({ firstDaysBack, before, after }) => {
           vi.setSystemTime(at(29, 23, 50));
           serve({
             sessions: [
@@ -2182,50 +2246,18 @@ describe('StatsPage, copy and locale', () => {
             loops: [activeGroove],
           });
           await openStats();
-          const map = () => screen.getByTestId('practice-heatmap');
-          const heading = `Practice days Last ${weeks} weeks`;
-          expect(mapHeading()).toBe(heading);
-          const oldest = oldestDay();
-          const viewBox = map().getAttribute('viewBox');
-          expect(map().querySelectorAll('title')).toHaveLength(weeks * 7);
+          expect(mapHeading()).toBe(`Practice days ${before}`);
           expect(scrolledTo).toEqual([351]);
+          const oldest = oldestDay();
 
           vi.setSystemTime(at(30, 0, 5));
           lookAgain();
-          expect(dailyDays().at(-1)).toBe('2026-11-30');
-          expect(mapHeading()).toBe(heading);
-          // Its first column is now the week after.
-          expect(oldestDay()).not.toBe(oldest);
-          expect(map().getAttribute('viewBox')).toBe(viewBox);
-          // The new week has one day so far: Monday, ringed.
-          expect(within(map()).getAllByTestId('heatmap-today')).toHaveLength(1);
-          expect(map().querySelectorAll('title')).toHaveLength(weeks * 7 - 6);
-          expect(scrolledTo).toEqual([351]);
+          expect(mapHeading()).toBe(`Practice days ${after}`);
+          // The same first day, one more column on the right: today's.
+          expect(oldestDay()).toBe(oldest);
+          expect(scrolledTo).toEqual([351, 351]);
         },
       );
-
-      it('on a Monday midnight that adds a week to the map, opens it on the newest week again', async () => {
-        vi.setSystemTime(at(29, 23, 50));
-        serve({
-          // First practised 13 weeks before this one: 14 weeks on the map, 15 from Monday.
-          sessions: [
-            session(at(29, 20).toISOString(), 600, 0.7),
-            session(at(29 - 7 * 13, 20).toISOString(), 600, 0.6),
-          ],
-          loops: [activeGroove],
-        });
-        await openStats();
-        expect(mapHeading()).toBe('Practice days Last 14 weeks');
-        expect(scrolledTo).toEqual([351]);
-        const oldest = oldestDay();
-
-        vi.setSystemTime(at(30, 0, 5));
-        lookAgain();
-        expect(mapHeading()).toBe('Practice days Last 15 weeks');
-        // The same first week, one more column on the right: today's.
-        expect(oldestDay()).toBe(oldest);
-        expect(scrolledTo).toEqual([351, 351]);
-      });
     });
 
     describe('with the tab hidden', () => {
@@ -3400,6 +3432,24 @@ describe('free practice on the Stats page (Unit 23)', () => {
     // Loop progress has the one loop, at its own days: free practice is no loop's.
     expect(progressRows()).toHaveLength(1);
     expect(progressRows()[0]).toHaveTextContent('2 days');
+  });
+
+  it.each([
+    ['single-paradiddle', 'Free practice · Single paradiddle, '],
+    ['a-drill-from-later', 'Free practice · A drill no longer in the app, '],
+  ])('names the drill the longest session was on (Unit 33): %s', async (drill, words) => {
+    serve({
+      sessions: [today, yesterday],
+      loops,
+      freeSessions: [{ ...free(daysAgo(2), 1800, 'free-1'), drill }],
+    });
+    await openStats('/stats?range=all');
+
+    expect(screen.getByTestId('record-session-when').textContent).toContain(words);
+    // Its time is free practice's like any other: one row, never one a drill.
+    const list = screen.getByRole('list', { name: 'Practice time by song' });
+    expect(within(list).getByRole('link', { name: 'Free practice' })).toBeInTheDocument();
+    expect(within(list).queryByText(/paradiddle|no longer/)).not.toBeInTheDocument();
   });
 
   it('is stats enough on its own: a user with no song and no loop sees their practice', async () => {

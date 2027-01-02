@@ -31,7 +31,7 @@ The demo user has songs, loops and a practice history. `other@drumpal.test` is a
 
 ### Files to try
 
-Upload any Guitar Pro file (`.gp`, `.gpx`, `.gp5`, `.gp4`, `.gp3`, up to 20 MB). From Songsterr, use its Guitar Pro export, not MIDI. The synthetic fixtures in `tests/fixtures/gp/` work too: a 16-bar groove, a tempo change, three tracks, a waltz in 3/4, a song with a repeat, and one with no drum track.
+Upload any Guitar Pro file, one or many at once (`.gp`, `.gpx`, `.gp5`, `.gp4`, `.gp3`, up to 20 MB). From Songsterr, use its Guitar Pro export, not MIDI. The synthetic fixtures in `tests/fixtures/gp/` work too: a 16-bar groove, a tempo change, three tracks, a waltz in 3/4, a song with a repeat, and one with no drum track.
 
 ## Scripts
 

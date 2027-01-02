@@ -315,6 +315,14 @@ describe('FreePracticePage', () => {
     expect(today()).toHaveTextContent('');
   });
 
+  it('has the way to the drills (Unit 33)', async () => {
+    await openPage();
+    expect(screen.getByRole('link', { name: 'Drills' })).toHaveAttribute(
+      'href',
+      '/practice/drills',
+    );
+  });
+
   it('plays the click score through the song screens’ player: its section looped, never drawn whole', async () => {
     const { engine } = await openPage();
 

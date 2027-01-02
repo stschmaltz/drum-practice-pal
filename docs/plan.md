@@ -95,17 +95,18 @@ The following tables are owned by `user_id` with row-level security (`song_sessi
 
 **free_sessions** (Unit 23: free practice time, with no song)
 
-| Field                                                          | Type          | Notes                                                                                                                                       |
-| -------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| id                                                             | uuid          | PK, generated client-side so offline writes are idempotent                                                                                  |
-| user_id                                                        | uuid          | FK auth.users                                                                                                                               |
-| started_at                                                     | timestamptz   |                                                                                                                                             |
-| duration_seconds                                               | int           | Sounding time only                                                                                                                          |
-| bpm                                                            | int           | Most-played BPM and meter pair, later on ties. From 25 choose within the most-played backing, including click alone.                        |
-| beats_per_bar, beat_unit                                       | int           | The meter of that same setting                                                                                                              |
-| last_click_bpm, last_click_beats_per_bar, last_click_beat_unit | int, nullable | Unit 24. Last sounding click-only setting for named practice recall. All absent or all present with the same bounds as the session setting. |
-| practice_id                                                    | uuid, null    | Unit 24: FK; null for "Just practising", and set to null when the practice is deleted                                                       |
-| groove                                                         | text, null    | Unit 25: the groove most of it was played to; null for the click alone                                                                      |
+| Field                                                          | Type          | Notes                                                                                                                                                               |
+| -------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id                                                             | uuid          | PK, generated client-side so offline writes are idempotent                                                                                                          |
+| user_id                                                        | uuid          | FK auth.users                                                                                                                                                       |
+| started_at                                                     | timestamptz   |                                                                                                                                                                     |
+| duration_seconds                                               | int           | Sounding time only                                                                                                                                                  |
+| bpm                                                            | int           | Most-played BPM and meter pair, later on ties. From 25 choose within the most-played backing, including click alone.                                                |
+| beats_per_bar, beat_unit                                       | int           | The meter of that same setting                                                                                                                                      |
+| last_click_bpm, last_click_beats_per_bar, last_click_beat_unit | int, nullable | Unit 24. Last sounding click-only setting for named practice recall. All absent or all present with the same bounds as the session setting.                         |
+| practice_id                                                    | uuid, null    | Unit 24: FK; null for "Just practising", and set to null when the practice is deleted                                                                               |
+| groove                                                         | text, null    | Unit 25: the groove most of it was played to; null for the click alone                                                                                              |
+| drill                                                          | text, null    | Unit 33: the drill it was played on (its key in the app's catalogue); null for practice on the metronome's page. A drill's session has no practice_id and no groove |
 
 **free_practices** (Unit 24: something worked on in free practice)
 
@@ -213,6 +214,7 @@ If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA 
 | 33  | Shuffle                                     | 19, 21     |
 | 34  | Recordings for many songs at once           | 14         |
 | 35  | Real backing tracks                         | 25, 33     |
+| 36  | Drills and rudiments                        | 23         |
 
 ### Shipped
 
@@ -304,6 +306,51 @@ Shane, 2027-01-01, with 66 songs in the app: "since we have so many songs now, w
 **Decided by the agent:** sections from practice, not a status to set; "Not started yet" by artist, not newest first ("Recently added" still has that); two transcriptions of one song upload with the same name, since the notes that told them apart are what is taken out.
 
 **Human check:** pick a song not yet started, on the phone at the kit: is it found faster by the sections, by Artist, or by typing?
+
+### After 23: several files at once
+
+Shane, 2026-12-31: "I want you to go and collect every guitar pro file… attach these songs to my profile", of a 68-song playlist. The files come from his own Songsterr account, which he exports himself; what the app can do is take them all in one go. Branch `multi-upload`; notes in `docs/units/multi-upload.md`.
+
+**Goal:** a folder of Guitar Pro files is in the library after one pick or one drop, not one round per song.
+
+**For whom and when:** job 1 in `docs/product.md` (play the song now), a step before it: someone with a set list or a playlist to learn, once, at a laptop with the exports in a folder; and a new user's first evening, with more than one tab to hand.
+
+**What it does for a drummer, and what it can't.** Practice starts: every song on the list is two taps away the next time they sit down, where 67 more rounds of pick, wait and pick is a reason to upload three and stop. It fetches nothing: the app has no way to a tab but a file the drummer gives it, and it can't tell a good tab from a bad one. It adds no practice by itself.
+
+**Scope**
+
+- The picker takes several files, and a drop any number. One file is as it was: the same words, steps and outcomes
+- They go up one after another, in the order given: "Uploading 3 of 67", the file's name and step, a thin bar, and one Cancel. Cancel stops the current file while its insert hasn't started, and starts none of the rest; what is in stays in
+- More can be picked or dropped while some go up: they join the end of the run, and the total grows. No file goes without a word: picked or dropped while the run is stopping (Cancel, no connection), or dropped with no connection at all, it is listed as not uploaded with the reason, and "Try again" covers it
+- One file's failure (not a Guitar Pro file, too big, already in the library, one the device can't read any more, a lost connection) stops no other. What would fail all the rest stops the run: going offline, a sign-in that has run out, a sign-out, or three files in a row that the server didn't take. The rest are said as not uploaded, never tried one by one
+- One report at the end: "64 added, 2 already in your library, 1 couldn't be added", a line per file that wasn't added with its name and why (five, then "Show all"), "Try again" for the ones another try could help, on the same files, and Dismiss. Songs with no drum track are named together, once
+- A batch picked after another has ended goes on in the same report while that one still lists files not added; they stay until Dismiss, "Try again" covers them, and one picked again is listed only as it ended last
+- Songs join the list as they land; nothing above them moves while the run goes
+- Leaving Songs stops nothing: the run carries on, and its progress or its report is there on the way back. Closing or reloading the app stops it, and the page says so
+- A folder in a drop is refused by name ("Open it and pick the files inside"), and a .zip with "Unzip it and pick the files inside"
+
+**Acceptance:** every fixture, a copy of one and several files that are no tab, picked together, leave one song and one stored file per fixture and one report that names each file not added with its reason, at every size; Cancel mid-run keeps what is in and leaves no stray file; files picked or dropped mid-run go up after the rest, in the same report; offline mid-run tries nothing more, and "Try again" finishes the job without picking again; Sign out waits from the first file to the last; the list is read again once.
+
+**Not in this, and why**
+
+- Getting tabs from Songsterr or anywhere else: the files are the user's to export, from their own account
+- Reading a dropped folder: the picker and a select-all do the same, and a folder brings files that are no tab
+- A run that survives closing the app: the files would have to be kept on the device first. Picking them all again is safe, since the ones already in are duplicates
+- Uploading in parallel: each file is parsed on the page's thread, and a phone would stall
+- Songs from a link, in bulk or not: Unit 18
+
+**Decided by the agent**
+
+- Three failures in a row stop the run even while the device says it is online
+- A run carries on when Songs is left, and a report with files not added waits until it is dismissed
+- "Try again" covers the files a Cancel or a stop left, not only the ones that failed
+- A second batch joins the run under way rather than waiting for its own (from QA)
+- A report with files not added isn't replaced by the next pick: the counts run on over both batches, as they do when the second joins mid-run (from Review)
+- A file the device can't read any more isn't in "Try again": it has to be picked again, and its line says so
+
+**Asked of Shane** (asked on 2026-12-31, not built)
+
+- _Should the Songs list have an A to Z order?_ With some 70 songs it sorts by "Recently practised" and "Recently added", and a folder picked in order comes out reversed; search is the only quick way to a song. Recommendation: a "Title" order, as a small change of its own
 
 **Carried forward**
 
@@ -889,6 +936,67 @@ Left out after reading the comments: "Bossa for Breakfast" (a metronome that get
 
 **Size:** Full (a migration, and a new way for time to count).
 
+### 36 Drills and rudiments
+
+Built as Unit 33, which is what its handoff note (`docs/units/33-drills.md`) and its commits call it. Shuffle took that number in the plan the same day.
+
+Shane (2026-12-31): "I'd like us to create some sort of practice materials section and add different drills and rudiments that are known to be very good. I attached a couple from drumeo I like but would love more… Basically I want to add more content." The pages he attached: single-hand builders (three, four, eight, twelve and sixteen on a hand), 32nd-note bursts, and sixteenths with diddles moved through every position of the beat. Size: Full (a migration, and something new recorded).
+
+**Goal:** things worth practising are already in the app, written out, playing to the click, and each one opens at the tempo it was last worked at.
+
+**For whom and when** (jobs 6 and 7 in `docs/product.md`): a drummer on a pad or warming up at the kit who has ten minutes and no plan, and one who knows exactly which rudiment they are working up. A user on day one with no songs.
+
+**What it does for a drummer, and what it can't.** Practice is deliberate (a named exercise with its sticking on screen, not noodling) and seen to work (the tempo it was worked at comes back, beside where it started). It can't hear whether the diddles are even: the tempo shown is the tempo the click was set to, and nothing on screen claims more.
+
+**Scope**
+
+- **Where it is.** Inside Free practice, not a new nav item (a zone grows): `/practice` has a way to **Drills**, `/practice/drills` is the list, `/practice/drills/:drillKey` a drill. Free practice stays the current nav item on both
+- **The catalogue is code** (`src/features/drills/`, pure): each drill a key, a name, a group, one line on what it trains and one on how to play it, a starting BPM, and its bars. The bars become a Guitar Pro file each through `npm run drills` (the click score's way: alphaTex, committed `.gp`, a test that fails on any alphaTex warning or a file that has drifted from its source), inlined so all of them play offline. Every drill is in a meter over 4, so a BPM is quarter notes a minute everywhere here
+- **What is in it.** The 40 rudiments of the Percussive Arts Society's list in their four families (rolls, diddles, flams, drags), and exercises around them: hand builders, singles and bursts, doubles and diddle grids, accents and taps, timing and subdivisions, and coordination and fills on the kit. Common patterns, notated and worded for this app; nobody's page is copied
+- **The list.** Plain rows under their groups, a filter by group and a search by name (added after QA: "paradiddle" is in 12 drills over six groups), both in the address, each row the drill's name and what it trains, and for one practised before "Last: 92 BPM · 3 days ago". What was practised last comes first, as "Lately", so yesterday's drill is on top
+- **A drill's screen.** The notation with its sticking, as large as the box has room for, the following cursor, the BPM stepper (±5, ±1, tap to type), Tap, and one big Play/Pause; Space, up and down as on the metronome. It loops until paused. The click is always on. The written part is silent on open (you are the drummer) with one "Hear it" switch to have it played. A count-in from the account's setting, at the start only. Previous and next drill in the group
+- **Where it was left.** It opens at the BPM most of its last session was played at, else its starting BPM; "Last time: 92 BPM · 12 min · 3 days ago", and once there are two practice days "Started at 70 BPM". Beside it what today came to, once it is logged ("Today: 6 min"); "No practice logged yet" on a new one
+- **What is recorded.** Free practice's session, rules and guards unchanged (proof of sound, the idle stop, silent time not counted), with the drill's key on it. Changing drill ends one session and opens the next. It counts in everything free practice counts in; "Where the time went" keeps it under "Free practice". The metronome page opens where the metronome was left, so it skips drills' sessions
+- **Data:** `free_sessions.drill text null`, 1 to 64 characters, on the insert grant. Additive. Not an enum and no foreign key: a new drill needs no migration, and a key the app no longer has reads "A drill no longer in the app" wherever it is named. The build works while the column is missing and keeps drills' sessions on the device until it is there (docs/release.md)
+
+**Walk-throughs** (from the app open on Songs)
+
+- _Yesterday's paradiddles:_ Free practice (1), Drills (2), the drill at the top (3), Play (4), at yesterday's tempo
+- _Ten minutes and no plan:_ Drills, the "Bursts" filter, the first one, Play
+- _Never seen a ratamacue:_ open it, "Hear it", Play; then switch it off and play it
+- _Day one, no songs:_ a rudiment with its notation and a click, in four taps
+- _Offline at the jam space:_ every drill opens and plays; the time is sent once later
+- _Never uses it:_ the metronome page is as it was, with one more way out of it
+
+**Acceptance:**
+
+- Every drill loads with no alphaTex warning, shows its sticking where it has one, loops without a stray bar, and plays from 30 to 240 BPM
+- All 40 rudiments are there by their usual names, with stickings that are right and bars that add up
+- A drill's screen shows its notation, BPM and Play without scrolling the page to reach Play at 390 x 844, 820 x 1180, 1440 x 900 and a phone on its side; targets 44 px
+- A minute on a drill logs one `free_sessions` row with its key, BPM and duration; it next opens at the last BPM that sounded; the metronome page's own BPM hasn't moved
+- Offline a drill opens and plays, and its session reaches the server once
+- Stats' totals include it and still add up; older sessions, cached rows and outbox entries with no `drill` read as plain free practice
+- The migration is additive: the build before it runs unchanged on the new schema
+
+**Trade-offs, and the principle that decided each:** no levels, order or "complete" marks (2, the drummer's plan); what was practised last first (7); the tempo is said as set, never as mastered (1); silent on open but one tap to hear (3: a written part played at you hides your own playing); a place inside Free practice, not a fifth nav item (5).
+
+**Not in this unit, and why**
+
+- Drills the user writes or uploads: a Guitar Pro file of an exercise is already a song. Links to a lesson on a drill: the backlog's lesson link
+- A tempo that climbs or a click that drops out: the backlog's time tools, which would act on drills too
+- A drill's own rows in Stats: its screen and the list say its tempo; add "Practice tempo" with Unit 24
+- Named practices (Unit 24) are still wanted for what isn't in the catalogue; a drill needs no name typed
+
+**Decided by the agent** (each can be overruled; the others are in `docs/units/33-drills.md`)
+
+- A drill reopens as a named practice does (Unit 24): at the last BPM that sounded in its last session, or the BPM most of it was played at where that wasn't kept. Its lines and history say the most-played BPM. The choice is one function, `reopensAtBpm` in `src/features/drills/drillMemory.ts`
+- The private review (Unit 32) gives drills one source row, "Free practice on drills", and no row a drill: a tempo on a drill is on its own screen
+- Pause goes back to bar 1, as on the metronome's page
+- Previous and next go round the group; "Lately" is five drills, on the whole list only
+- The account's "Before every loop repeat" is ignored on a drill: a count-in at the start only
+
+**Human check:** by ear and by hand: are the stickings and rhythms right on the drills you know; is the notation readable from the throne on the phone; which drills are missing, and which are filler.
+
 **Carried forward**
 
 None yet.
@@ -901,7 +1009,7 @@ For Shane, on real devices; agents can't hear playback and ran only Chromium. De
 
 - **First sound on iOS.** iPhone and iPad: the first Play tap sounds on the Tab page and the practice screen, count-in off and on, ringer on silent. The screen stays on. Lock the phone and switch apps mid-play
 - **Drum sound.** Snare, hi-hat, toms and cymbals against the band. A song whose drum track uses another kit program falls back to the thinner kit
-- **Loop seam.** At 50%, 100%, 200% and a typed BPM. With a count-in before every repeat, does each repeat land on the downbeat, and is the last bar clipped? `repeats.gp` bars 4 to 5. Start delay; memory and battery on a long loop
+- **Loop seam.** At 50%, 100%, 200% and a typed BPM. With a count-in before every repeat, does each repeat land on the downbeat, and is the last bar clipped? On a short loop, is the first beat heard as late (11 to 20 ms, measured in Chromium)? `repeats.gp` bars 4 to 5. Start delay; memory and battery on a long loop
 - **Live changes.** Speed, mutes, mixer and metronome sound mid-play with no click, gap or restart. Sound stops at once on leaving the page. 20 fast Play/Pause taps
 - **Metronome.** Each sound over the kit, beat one, 2 and 4 per beat at 50% and 150%
 - **Song volume** with a YouTube video beside the app: at 50% the tab sits under it, and the metronome and count-in are as loud as before. On a phone, can the two small sliders be told apart?
@@ -909,6 +1017,7 @@ For Shane, on real devices; agents can't hear playback and ran only Chromium. De
 **At the kit**
 
 - **Files on a phone:** `.gp` isn't greyed out in the iPhone or Android picker, and uploads, on the LAN dev server too. A real `.gp5` or `.gpx`
+- **Several files at once:** a phone's picker with many files, the phone locked part way through, and a first real batch on the live app
 - **Tab page on phone and tablet:** a tap seeks and a swipe never does; scrolling is smooth; the tab opens with the clef on show (20.3d); the sticky bar clears the status bar when installed
 - **Making a loop:** picking two bars by thumb with the sheet open; on the practice screen "Show whole song", pick, hear, save. Dragging on a laptop
 - **Count-in on screen:** the number is readable from the throne, upright and on its side, and doesn't cover the bars being read (13.33b). On the Tab page the sheet closes for it in time. Is a repeat's count-in behind an open sheet, only heard, enough (D9)? Blank under the score after a Pause (20.3c)
@@ -917,6 +1026,7 @@ For Shane, on real devices; agents can't hear playback and ran only Chromium. De
 - **A real pedal** on a laptop and an iPad: switches loops with no gap and never restarts one by accident (D5). Space on a focused button in Safari; a Bluetooth keyboard on iOS
 - **A week of practice,** with Stats and the overview's summary read against what was really practised. History after a sitting that ended with a try at full speed: does 80% read as right (D10), and can the speeds be read down the list (20.5a)?
 - **Streaks** after a fortnight: is the flame clear at a glance, and is one day a week what a weekly streak should mean? Set the week to start on Sunday and read Stats again
+- **Drills:** are the stickings and rhythms right on the ones you know, is the sticking readable from the throne, and do the flams, drags and buzz roll sound right with "Hear it"? Which drills are missing or filler?
 
 **What gets recorded**
 
@@ -1083,6 +1193,13 @@ Known, real and not worth fixing now. Don't raise these again unless the "revisi
 - **23.9** A session not yet sent isn't in "Today", nor is it where the page reopens (its BPM and meter) after a reload. Revisit if Shane practises offline for whole sittings; the fix reads the outbox beside the list.
 - **23.10** Loops, the whole song and recordings count time with the laptop asleep. Shane: "a nice to have". Revisit if such a session is seen, or when the tracker is next opened; free practice's proof of sound is the model.
 
+**Several files at once** (from the change after Unit 23; evidence in `docs/units/multi-upload.md`, QA and "Build (fixes)")
+
+- **MU.1** The same song exported twice goes in twice: "Song.gp" and "Song (1).gp" whose bytes differ give two rows that look the same, and the report says only "2 added" (QA issue 3). Duplicates are told by the file's hash, which can't be wrong about a file; title and artist can, since two versions of one tab carry the same ones and both may be wanted. A row too many is deleted in three taps. Revisit if two Songsterr exports of one tab turn out to differ byte for byte: then every export repeated is a second row, and the report should name songs whose title and artist are already in the library.
+- **MU.2** Rows move down 83 px as each song lands, while the place new songs go in (above every song never practised) is on screen: at the top of the page, and until the first of those rows is scrolled away. A tap aimed at a row's "More" at that moment can open a neighbour's; a Delete names its song before anything goes (QA issue 4). Scrolled further down, Chromium keeps the rows where they are by itself (measured at 900 px down, at the three sizes); Safari wasn't checked. Holding them still at the top as well means scrolling the page for each song, and after a drop the pointer is always over the list, so the progress and its Cancel would be scrolled away in the first second; holding the new rows back would hide songs that are in. It lasts as long as the run: 9 s for 65 songs on the local stack. Revisit if a wrong row is ever tapped, or if real runs last minutes.
+- **MU.3** Cancel on an upload that hangs says "Stopping…" for as long as the request lasts, with Sign out off; a reload is the only way out (QA issue 5; the same for one file since Unit 04). Storage's upload takes no abort, so the app can't tell a slow one from a dead one, and calling it over early could leave a file nothing names. Files picked meanwhile are listed, not lost. Revisit if it is met on a real connection: the fix is a time limit on the upload request, with the file taken back after it.
+- **MU.4** On a connection where the page's first read of the list is slower than a whole run, the report can say "5 added" over "No songs yet." until the list is next read (coming back to the tab does it, or a reload) (QA issue 6; the same for one file before this change). The songs are in and the report says so. Revisit if it is seen outside a test that holds the read.
+
 ## Risks and mitigations
 
 | Risk                                                               | Mitigation                                                             |
@@ -1116,7 +1233,8 @@ Known, real and not worth fixing now. Don't raise these again unless the "revisi
 - The Tab page stops playing loops and only makes them, leaving one screen that practises a loop. A proposal only: Unit 20's D1 stands as built (keep the loop sheet and fix its faults), the other answer is sized L there, and nothing sized L is designed or built until Shane says so (audit 8)
 
 - A click that drops out in Free practice (two bars on, two bars silent) lets the drummer hear whether they kept time. Shane chooses every tempo change (2026-12-31).
-- More Free practice tools: a lesson link or video on a practice, repeating work/rest intervals and a rudiment chart. The single step timer and practice routines moved to Units 27–30.
+- More Free practice tools: a lesson link or video on a practice, and repeating work/rest intervals. Drills and rudiments are Unit 33. The single step timer and practice routines moved to Units 27–30.
+- Drills as steps in a practice routine: a step on a drill beside songs, loops and the metronome (Unit 33 left it out)
 - ~~Stats: speed over time, weekly practice time, streaks~~ (shipped in Units 16 and 17)
 - Setlists built on jam mode: a song list (After 23) with an order
 - An audio file (MP3) as a song's recording, beside its YouTube links: offline, no adverts, any speed. For a drummer who owns the files; the comparison is in Unit 33. Worth designing when Shane has files he would use, or when adverts, refused videos or no connection spoil the shuffle

@@ -1,4 +1,4 @@
-import type { FreeSession } from '@/features/practice/freeSessions';
+import { drillKeyOf, type FreeSession } from '@/features/practice/freeSessions';
 import type { AnySession } from '@/features/practice/songSessions';
 import type { DayKey } from '@/features/stats/days';
 import { practiceDays } from '@/features/stats/practiceDays';
@@ -36,15 +36,21 @@ export function matchingPractice(list: readonly FreePractice[], name: string, ex
   );
 }
 
+/** Played on the metronome's page, under a name or none. A drill's sessions are the drill's. */
+const isOnMetronome = (session: FreeSession) => drillKeyOf(session) === null;
+
 // The device may still own a copy during replay. The database wins once
 // present (it may already have cleared a deleted practice reference).
 export function practiceRows(
   sessions: readonly AnySession[] | undefined,
   queued: readonly FreeSession[],
 ) {
-  return uniqueById([...(sessions ?? []).filter(isFreePractice), ...queued]).sort(
-    (a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || b.id.localeCompare(a.id),
-  );
+  const free = uniqueById([...(sessions ?? []).filter(isFreePractice), ...queued]);
+  return free
+    .filter(isOnMetronome)
+    .sort(
+      (a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || b.id.localeCompare(a.id),
+    );
 }
 
 /**
@@ -94,7 +100,12 @@ export function recentPractices(list: readonly FreePractice[], sessions: readonl
 }
 
 // A partial ending from a legacy session cannot supply a missing meter or BPM.
-export function endingClick(row: FreeSession) {
+export function endingClick(
+  row: Pick<
+    FreeSession,
+    'practice_id' | 'last_click_bpm' | 'last_click_beats_per_bar' | 'last_click_beat_unit'
+  >,
+) {
   const {
     last_click_bpm: bpm,
     last_click_beats_per_bar: beats_per_bar,

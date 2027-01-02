@@ -3,6 +3,8 @@
 // (it needs the local stack), so what it would write is checked here against the
 // app's own limits and the page's meters, as recordings/seedData.test.ts does for links.
 import { seedFreeSessionRows, seedUsers } from '../../../scripts/seed-data';
+import { drillOf } from '@/features/drills/catalogue';
+import { drillMemories } from '@/features/drills/drillMemory';
 import { FREE_SESSION_INSERT_FIELDS } from '@/features/practice/freeSessions';
 import {
   FREE_BEAT_UNITS,
@@ -12,6 +14,7 @@ import {
   SESSION_MAX_DURATION_SECONDS,
 } from '@/lib/schema';
 import { offeredMeter } from './clickScore';
+import { practiceRows } from './freePractices';
 import { lastFreeSetting } from './freeSetting';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -67,7 +70,10 @@ describe('the seed’s free practice', () => {
     expect(rows).toHaveLength(demo.freeSessions!.length);
     for (const row of rows) {
       expect(Object.keys(row).sort()).toEqual(
-        FREE_SESSION_INSERT_FIELDS.filter((field) => field !== 'id').sort(),
+        [
+          ...FREE_SESSION_INSERT_FIELDS.filter((field) => field !== 'id'),
+          ...(row.drill ? ['drill'] : []),
+        ].sort(),
       );
       expect(row.user_id).toBe(USER);
     }
@@ -114,11 +120,40 @@ describe('the seed’s free practice', () => {
     }
   });
 
+  it('has drills the app has, one of them over more than a day (Unit 33)', () => {
+    const drills = demo.freeSessions!.flatMap((session) => session.drill ?? []);
+    expect(new Set(drills).size).toBeGreaterThan(1);
+    for (const key of drills) {
+      expect(drillOf(key), key).not.toBeNull();
+    }
+    for (const session of demo.freeSessions!) {
+      // Played in the drill's own meter, as its screen logs it.
+      const drill = session.drill && drillOf(session.drill);
+      if (drill) {
+        expect([session.beatsPerBar, session.beatUnit]).toEqual([drill.beatsPerBar, 4]);
+      }
+    }
+    const rows = seedFreeSessionRows(USER, demo.freeSessions!, NOW).map((row) => ({
+      ...row,
+      kind: 'free' as const,
+      id: row.started_at,
+    }));
+    expect(drillMemories(rows).get('single-paradiddle')).toMatchObject({
+      last: { bpm: 84 },
+      startedAtBpm: 70,
+    });
+  });
+
   it('leaves the Free practice page opening somewhere other than its default', () => {
     const rows = seedFreeSessionRows(USER, demo.freeSessions!, NOW).map((row) => ({
       ...row,
       kind: 'free' as const,
+      id: row.started_at,
     }));
-    expect(lastFreeSetting(rows)).toEqual({ bpm: 96, meter: { beatsPerBar: 6, beatUnit: 8 } });
+    // The drills after it in the list are not the page's.
+    expect(lastFreeSetting(practiceRows(rows, []))).toEqual({
+      bpm: 96,
+      meter: { beatsPerBar: 6, beatUnit: 8 },
+    });
   });
 });

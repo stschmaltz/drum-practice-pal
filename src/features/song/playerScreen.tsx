@@ -57,6 +57,11 @@ export function ShortcutsButton({
   );
 }
 
+function scoreHeightClass(fitsScore: boolean, scrollsInside: boolean): string {
+  if (!fitsScore) return 'md:h-[60dvh]';
+  return scrollsInside ? 'max-h-[45dvh] md:max-h-[60dvh]' : 'md:max-h-[60dvh]';
+}
+
 /** The scrolling box alphaTab renders the score into, with the count-in counter over it. */
 export function ScoreBox({
   scrollRef,
@@ -65,6 +70,7 @@ export function ScoreBox({
   hidden,
   concealed = false,
   fitsScore = false,
+  scrollsInside = false,
   readOnly = false,
   tappable = false,
 }: {
@@ -78,6 +84,12 @@ export function ScoreBox({
    * a loop's few bars, not a fixed 60% of the window of blank paper under them.
    */
   fitsScore?: boolean;
+  /**
+   * With `fitsScore`, below 768 px too: a score in page layout there (a drill,
+   * Unit 33) scrolls inside its box, or the bar being played would leave the
+   * window with nothing to bring it back. Leave it out for one line of music.
+   */
+  scrollsInside?: boolean;
   /**
    * The score is only read, under something else that plays (a recording,
    * Unit 14): the paused player's bar and beat cursor aren't drawn, since
@@ -114,9 +126,11 @@ export function ScoreBox({
         // Below 768 px the score is one line of music scrolling sideways, so the box is as tall
         // as that line (alphaTab sizes it) rather than a fixed height of blank paper under it.
         // At least as tall as the count-in number drawn over it.
-        className={`jam-score ${readOnly ? 'score-read-only ' : ''}${tappable ? 'score-tappable ' : ''}relative min-h-44 scroll-mb-[calc(7.5rem+env(safe-area-inset-bottom))] overflow-auto rounded-card shadow-card ${fitsScore ? 'md:max-h-[60dvh]' : 'md:h-[60dvh]'} md:scroll-mb-[calc(4rem+env(safe-area-inset-bottom))]`}
+        className={`jam-score ${readOnly ? 'score-read-only ' : ''}${tappable ? 'score-tappable ' : ''}relative min-h-44 scroll-mb-[calc(7.5rem+env(safe-area-inset-bottom))] overflow-auto rounded-card shadow-card ${scoreHeightClass(fitsScore, scrollsInside)} ${scrollsInside ? 'flex flex-col ' : ''}md:scroll-mb-[calc(4rem+env(safe-area-inset-bottom))]`}
       >
-        <div ref={scoreRef} />
+        {/* An exercise is often one line, lower than the count-in number needs: in the middle of
+            the paper, by margins, which give way (and hide nothing) when it is taller. */}
+        <div ref={scoreRef} className={scrollsInside ? 'my-auto' : undefined} />
       </div>
     </div>
   );
@@ -265,20 +279,34 @@ export function PlayerStatusLine({ snapshot }: { snapshot: PlayerSnapshot }) {
  * meta line). A failure isn't said here: the screen shows `PlayerStatusLine`'s
  * alert for it.
  */
-export function PlayerStatusText({ snapshot }: { snapshot: PlayerSnapshot }) {
+export function PlayerStatusText({
+  snapshot,
+  after,
+  oneBar = false,
+}: {
+  snapshot: PlayerSnapshot;
+  /** What stands before it on its line, with a dot between the two while it says anything. */
+  after?: string;
+  /** There is only one bar (a drill's): which one is playing says nothing. */
+  oneBar?: boolean;
+}) {
+  const text = playerStatusText(snapshot, oneBar);
   return (
-    <span aria-live="polite" data-testid="player-status">
-      {snapshot.status === 'error' ? "Can't play" : playerStatusText(snapshot)}
-    </span>
+    <>
+      {after}
+      {after && text && ' · '}
+      <span aria-live="polite" data-testid="player-status">
+        {text}
+      </span>
+    </>
   );
 }
 
-function playerStatusText(snapshot: PlayerSnapshot): string {
-  const where =
-    snapshot.status === 'loading'
-      ? 'Loading the score and sounds…'
-      : `Bar ${snapshot.barNumber ?? 1} of ${snapshot.barCount ?? '?'}`;
-  return snapshot.status === 'countingIn' ? `${where} · Counting in…` : where;
+function playerStatusText(snapshot: PlayerSnapshot, oneBar = false): string {
+  if (snapshot.status === 'error') return "Can't play";
+  if (snapshot.status === 'loading') return 'Loading the score and sounds…';
+  const where = oneBar ? [] : [`Bar ${snapshot.barNumber ?? 1} of ${snapshot.barCount ?? '?'}`];
+  return [...where, ...(snapshot.status === 'countingIn' ? ['Counting in…'] : [])].join(' · ');
 }
 
 /** A bar that sticks at the top of the window, full-bleed over the page gutter. */

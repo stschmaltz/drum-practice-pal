@@ -31,8 +31,12 @@ export type EngineEvents = {
     /** Each bar's time signature, by 0-based bar index (see countIn.ts). */
     barMeters: Meter[];
   };
-  /** The MIDI was generated, so ticks can be mapped to bars. May repeat. */
-  ticksReady: { bars: BarTicks[] };
+  /**
+   * The MIDI was generated, so ticks can be mapped to bars. May repeat.
+   * `leadInTicks` is what plays before bar 1's first beat when playback starts
+   * from the very beginning: the grace notes an exercise opens on.
+   */
+  ticksReady: { bars: BarTicks[]; leadInTicks?: number };
   /** Soundfont and MIDI are both loaded. alphaTab fires this more than once. */
   readyForPlayback: undefined;
   /**
@@ -76,6 +80,12 @@ export interface PlayerEngine {
    */
   loadSoundFont(urls: readonly string[]): Promise<void>;
   setLayout(layout: LayoutChoice): void;
+  /**
+   * How large the notation is drawn: 1 is alphaTab's own size. Only an
+   * exercise uses it (`exerciseScale`); a song stays at `NOTATION_SCALE`.
+   * A drawing only, like the layout: playback is untouched.
+   */
+  setScale(scale: number): void;
   /**
    * Whether alphaTab scrolls its box to its own cursor: while it plays, and a
    * frame after every drawing (a new width, a change of layout). On by
@@ -174,6 +184,16 @@ export interface EngineMount {
   /** The scroll container the cursor keeps in view. */
   scrollElement: HTMLElement;
   layout: LayoutChoice;
+  /**
+   * The score is an exercise, a few bars played round and round (a drill,
+   * Unit 33): its bars are put in one long repeat so the loop has no seam to
+   * hear (repeatRounds.ts), drawn once, the paper round it is slimmer, its
+   * sticking is in larger letters, and its flams and buzz strokes are played
+   * as such (ornaments.ts).
+   */
+  exercise?: boolean;
+  /** The size the notation is first drawn at (`setScale`), so it is never drawn at another first. */
+  scale?: number;
 }
 
 /**

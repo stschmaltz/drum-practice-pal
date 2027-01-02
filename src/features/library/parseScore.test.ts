@@ -5,6 +5,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
 import { fixtures } from '../../../tests/fixtures/sources';
 import { drumTrackIndex, loadScoreFile, tempoAtBar } from '../../../tests/unit/score-helpers';
 import { guitarProImporters, loadGuitarPro, parseScore } from './parseScore';
@@ -12,6 +13,38 @@ import { checkSongFile } from './songFile';
 
 const fixturesDir = join(process.cwd(), 'tests', 'fixtures');
 const read = (path: string) => new Uint8Array(readFileSync(path));
+
+/** A zip holding these files uncompressed, as zip tools keep what is compressed already. */
+function storedZip(files: { name: string; bytes: Uint8Array }[]): Uint8Array {
+  const local: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const { name, bytes } of files) {
+    const sizes = [crc32(bytes), bytes.length, bytes.length];
+    const header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50, 0);
+    header.writeUInt16LE(20, 4);
+    sizes.forEach((value, i) => header.writeUInt32LE(value, 14 + i * 4));
+    header.writeUInt16LE(name.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(20, 6);
+    sizes.forEach((value, i) => entry.writeUInt32LE(value, 16 + i * 4));
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    local.push(header, Buffer.from(name), Buffer.from(bytes));
+    central.push(entry, Buffer.from(name));
+    offset += header.length + name.length + bytes.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...local, directory, end]));
+}
 
 describe.each(fixtures)('fixture $name', ({ name, expected }) => {
   it('gives the metadata recorded in sources.ts', () => {
@@ -68,6 +101,18 @@ describe('bad bytes', () => {
     const junk = new Uint8Array(4096).map((_, i) => (i * 7919) % 256);
     junk.set([0x50, 0x4b, 0x03, 0x04]);
     expect(parseScore(junk, 'damaged.gp')).toEqual({ ok: false, reason: 'parse-error' });
+  });
+
+  // What the .zip message rests on: the archive isn't read as a tab, whatever is in it.
+  it('refuses a zip of Guitar Pro files', () => {
+    const zip = storedZip(
+      ['groove-120.gp', 'tempo-change.gp'].map((name) => ({
+        name,
+        bytes: read(join(fixturesDir, 'gp', name)),
+      })),
+    );
+    expect(checkSongFile('songs.zip', zip).ok).toBe(true);
+    expect(parseScore(zip, 'songs.zip').ok).toBe(false);
   });
 
   it('refuses junk behind a GP5 version string', () => {

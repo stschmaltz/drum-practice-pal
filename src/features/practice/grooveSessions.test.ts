@@ -150,10 +150,15 @@ it('keeps a newer schema result when the old request completes after cancellatio
     release = resolve;
   });
   let waiting = false;
+  let released = false;
   queryResult.mockImplementation(async (call) => {
     if (call.table === 'free_sessions' && !waiting) {
       waiting = true;
       await pending;
+      return { data: null, error: { code: '42703', message: 'missing' } };
+    }
+    // The old read goes on down to a select with no groove in it, still on the old schema.
+    if (released && String(opArgs(call, 'select')).includes('groove')) {
       return { data: null, error: { code: '42703', message: 'missing' } };
     }
     return { data: [], error: null };
@@ -165,6 +170,7 @@ it('keeps a newer schema result when the old request completes after cancellatio
   await client.cancelQueries({ queryKey: sessionKeys.every('user') });
   await result.current.sessions.refetch();
   await waitFor(() => expect(result.current.ready).toBe(true));
+  released = true;
   release();
   await waitFor(() =>
     expect(

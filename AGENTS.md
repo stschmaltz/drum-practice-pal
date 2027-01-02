@@ -42,7 +42,7 @@ Hosted on Cloudflare Workers static assets (`wrangler.jsonc`) at `https://practi
 - `npm run e2e`: Playwright at phone, tablet and desktop sizes. Needs `npm run db:start`. It reuses whatever server holds the port, another worktree's included: set `E2E_PORT` to a free one, and rebuild first (`npm run build -- --mode development`) if an old server is up
 - `npm run test:db`: RLS and constraint tests against the local stack
 - `npm run db:start` / `db:reset` / `db:seed` / `db:types`: the local stack. It is shared between worktrees, so read `docs/agents/supabase.md` before a reset or a seed
-- `npm run format`, and `fixtures`, `click-score`, `drum-kit`, `icons` to rebuild generated files
+- `npm run format`, and `fixtures`, `click-score`, `drum-kit`, `drills`, `icons` to rebuild generated files
 
 A new worktree needs `npm ci` first.
 
@@ -77,6 +77,7 @@ Before changing an area, read its guide. Most changes need one or two. An older 
 - [`docs/agents/loops.md`](docs/agents/loops.md): loops, picking bars, the loop sheet
 - [`docs/agents/practice.md`](docs/agents/practice.md): what is recorded as practice, and how it is sent
 - [`docs/agents/free-practice.md`](docs/agents/free-practice.md): the metronome page and what it must not record
+- [`docs/agents/drills.md`](docs/agents/drills.md): the drills and rudiments, and the exercise player they use
 - [`docs/agents/routines.md`](docs/agents/routines.md): timed, saved and imported routines
 - [`docs/agents/songs-and-stats.md`](docs/agents/songs-and-stats.md): the Songs list, the overview, the practice screen, Stats, dates and copy
 - [`docs/agents/recordings.md`](docs/agents/recordings.md): song links, the YouTube player, the tab following the video

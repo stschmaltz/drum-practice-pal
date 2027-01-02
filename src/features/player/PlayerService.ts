@@ -16,6 +16,7 @@ import {
   startTickOfBar,
   startTickOfBarWithin,
   type BarTicks,
+  TICKS_PER_QUARTER,
 } from './barTicks';
 import { webClickOutput, type ClickOutput } from './clickOutput';
 import { countsInEveryRepeat, meterAtBar, type Meter } from './countIn';
@@ -263,6 +264,8 @@ export class PlayerService {
   private barMeters: Meter[] = [];
   /** Where playback is, from the engine's last position or a seek; null until one arrives. */
   private lastTick: number | null = null;
+  /** What plays before bar 1's first beat from the very beginning (EngineEvents.ticksReady). */
+  private leadInTicks = 0;
   /** The bar a seek asked for, until the engine reports a position in it (see SEEK_SETTLE_MS). */
   private pendingSeek: { bar: BarTicks; until: number } | null = null;
   /** A showBar asked for before the song was ready, done once it is (see showBar). */
@@ -280,7 +283,7 @@ export class PlayerService {
   private haltRequested = false;
   /**
    * The engine was told to play and then, before it said it was playing,
-   * told to pause (callOffCountIn). Its "playing" for that play() may still
+   * told to pause or stop (callOffCountIn, stop). Its "playing" for that play() may still
    * be on its way, and must not end a count-in started since. Cleared by the
    * next startEngine().
    */
@@ -354,7 +357,9 @@ export class PlayerService {
     });
     this.wakeLock.setActive(false);
     this.requestSoundFont();
-    // Before the score, so the first MIDI already has the right clicks.
+    // Before the score, so the first MIDI already has the right clicks, and is made for the
+    // speed it will be played at (an exercise's flams: ornaments.ts).
+    this.engine.setSpeed(this.snapshot.speedRatio);
     this.engine.setMetronomeVoice(this.snapshot.metronomeVoice);
     // The part being practised sits on top of the band, not level with it.
     if (this.drumTrackIndex !== null) {
@@ -449,6 +454,9 @@ export class PlayerService {
   /** Stops and goes back to the start of the song, or of the range when one is set. */
   stop(): void {
     if (this.disposed || !this.isLoaded()) return;
+    // Past a count-in's downbeat the engine has been told to play but hasn't said so yet:
+    // its late "playing" must not end the count-in of a Play pressed again since.
+    if (this.handedOver()) this.playCalledOff = true;
     this.abandonCountIn();
     if (this.snapshot.status === 'playing') this.haltRequested = true;
     // The engine rewinds now, so a seek still settling no longer says where playback is.
@@ -741,6 +749,12 @@ export class PlayerService {
     this.engine.setLayout(layout);
   }
 
+  /** How large the notation is drawn (an exercise's follows its box). A redraw only, like the layout. */
+  setNotationScale(scale: number): void {
+    if (this.disposed) return;
+    this.engine.setScale(scale);
+  }
+
   /**
    * Whether the score box follows the tab's own cursor (alphaTab's scroll
    * while playing and after every drawing). Off while the score is only read
@@ -823,9 +837,10 @@ export class PlayerService {
       this.trackPlayback = tracks;
       this.update(this.tracksPatch());
     });
-    engine.on('ticksReady', ({ bars }) => {
+    engine.on('ticksReady', ({ bars, leadInTicks = 0 }) => {
       if (this.disposed) return;
       this.bars = bars;
+      this.leadInTicks = leadInTicks;
       this.applyAll();
     });
     engine.on('readyForPlayback', () => {
@@ -952,7 +967,14 @@ export class PlayerService {
     const cancel = startCountIn(
       this.clicks,
       // The metronome's volume, but not its on/off: a count-in that was asked for should be heard.
-      { bars: countInBars, meter, tempo, speedRatio, volume: metronomeVolume },
+      {
+        bars: countInBars,
+        meter,
+        tempo,
+        speedRatio,
+        volume: metronomeVolume,
+        leadInSeconds: this.leadInSeconds(tempo * speedRatio),
+      },
       {
         onBeat: ({ bar, beat }) => {
           this.update({ countIn: { bar, beat, bars: countInBars, beatsPerBar: meter.beats } });
@@ -974,6 +996,17 @@ export class PlayerService {
     this.update({ status: 'countingIn', countIn: null, countInCause: cause });
     this.wakeLock.setActive(true);
     return true;
+  }
+
+  /**
+   * How long the engine plays before bar 1's first beat, if that is where it
+   * stands: a flam's grace note comes ahead of the downbeat, and playback
+   * started on it would put beat one late.
+   */
+  private leadInSeconds(bpm: number): number {
+    const first = this.bars[0];
+    const atVeryStart = this.lastTick === null || (!!first && this.lastTick < first.start);
+    return atVeryStart ? (this.leadInTicks / TICKS_PER_QUARTER) * (60 / bpm) : 0;
   }
 
   /**
@@ -1008,11 +1041,16 @@ export class PlayerService {
    * would otherwise start under a status of ready.
    */
   private callOffCountIn(): void {
-    const handedOver = this.snapshot.status === 'countingIn' && this.cancelCountIn === null;
+    const handedOver = this.handedOver();
     this.abandonCountIn();
     if (!handedOver) return;
     this.engine.pause();
     this.playCalledOff = true;
+  }
+
+  /** Past a count-in's downbeat: the engine has been told to play and hasn't said that it plays. */
+  private handedOver(): boolean {
+    return this.snapshot.status === 'countingIn' && this.cancelCountIn === null;
   }
 
   /** Every engine.play() goes through here. */
@@ -1045,8 +1083,7 @@ export class PlayerService {
   private fail(error: PlayerError): void {
     if (this.disposed || this.snapshot.status === 'error') return;
     // Past a count-in's downbeat the engine has been told to play, though it hasn't said so yet.
-    const handedOver = this.snapshot.status === 'countingIn' && this.cancelCountIn === null;
-    const engineStarted = this.snapshot.status === 'playing' || handedOver;
+    const engineStarted = this.snapshot.status === 'playing' || this.handedOver();
     this.stopCountInClicks();
     this.update({ status: 'error', error, countIn: null });
     this.wakeLock.setActive(false);

@@ -9,16 +9,17 @@ import {
 import { loopKeys } from '@/features/loops/loopKeys';
 import { songLinkKeys } from '@/features/recordings/songLinkKeys';
 import { sessionKeys } from '@/features/practice/sessionKeys';
-import { signedInAs, testQueryClient, wrapperFor } from '@/test/render';
+import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import type { ParseResult } from './parseScore';
 import type { LibrarySong, Song } from './songForm';
+import type { UploadOne } from './driveUploadRun';
 import {
   songFileKeys,
   songKeys,
   useDeleteSong,
   useSongs,
   useUpdateSong,
-  useUploadSong,
+  useUploadSongs,
 } from './useSongs';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
@@ -54,6 +55,11 @@ const songRow = (id: string): Song => {
 const ok = (data: unknown): FakeResult => ({ data, error: null });
 const fail = (message: string): FakeResult => ({ data: null, error: { message } });
 const gpFile = () => new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 9])], 'new.gp');
+/** A run's work that uploads one file and keeps what it came to. */
+const results: string[] = [];
+const oneFile = async (upload: UploadOne) => {
+  results.push((await upload(gpFile(), {})).kind);
+};
 
 function deferred() {
   let resolve!: (value: FakeResult) => void;
@@ -66,7 +72,7 @@ function renderSongHooks(userId = 'user-1') {
   const hooks = renderHook(
     () => ({
       songs: useSongs(),
-      upload: useUploadSong(),
+      upload: useUploadSongs(),
       update: useUpdateSong(),
       remove: useDeleteSong(),
     }),
@@ -86,6 +92,7 @@ async function renderLoaded(songs: LibrarySong[]) {
 
 beforeEach(() => {
   resetFakeSupabase();
+  results.length = 0;
   parseScore.mockReset().mockReturnValue({
     ok: true,
     metadata: { title: 'New', artist: 'Band', originalTempo: 100, barCount: 8, drumTrackIndex: 0 },
@@ -123,7 +130,7 @@ describe('useSongs', () => {
   });
 });
 
-describe('useUploadSong', () => {
+describe('useUploadSongs', () => {
   it('puts a new song at the top of the list as soon as it is saved', async () => {
     const view = await renderLoaded([song('old')]);
     const inserted: Song = { ...song('new'), title: 'New' };
@@ -133,7 +140,7 @@ describe('useUploadSong', () => {
       .mockResolvedValueOnce(ok(inserted)) // insert
       .mockReturnValueOnce(refetch.promise);
 
-    act(() => view.result.current.upload.mutate({ file: gpFile() }));
+    act(() => view.result.current.upload.mutate(oneFile));
     // Before the refetch answers, the cache already has the new song.
     await waitFor(() => expect(view.cached()?.map((s) => s.id)).toEqual(['new', 'old']));
     expect(view.cached()?.[0]).toMatchObject({ title: 'New', last_practiced_at: null });
@@ -147,11 +154,72 @@ describe('useUploadSong', () => {
     queryResult.mockResolvedValueOnce(ok(song('old'))); // hash matches
     queryResult.mockResolvedValue(ok([listRow(song('old'))]));
 
-    act(() => view.result.current.upload.mutate({ file: gpFile() }));
+    act(() => view.result.current.upload.mutate(oneFile));
     await waitFor(() => expect(view.result.current.upload.isSuccess).toBe(true));
-    expect(view.result.current.upload.data?.kind).toBe('duplicate');
+    expect(results).toEqual(['duplicate']);
     expect(view.cached()?.map((s) => s.id)).toEqual(['old']);
     expect(storageResult).not.toHaveBeenCalled();
+  });
+});
+
+describe('useUploadSongs over several files', () => {
+  /** Two files saved as `first` and `second`; `list` answers every read of the list. */
+  function serveTwo(list: () => Promise<FakeResult>) {
+    const ids = ['first', 'second'];
+    queryResult.mockImplementation(async (call) => {
+      if (opArgs(call, 'range')) return list();
+      if (opArgs(call, 'insert')) return ok(song(ids.shift()!));
+      return ok(null);
+    });
+  }
+  const listReads = () => queryResult.mock.calls.filter(([call]) => opArgs(call, 'range')).length;
+
+  it('is one write from the first file to the last, and reads the list again once, at the end', async () => {
+    const view = await renderLoaded([song('old')]);
+    const rows = ok([listRow(song('second')), listRow(song('first')), listRow(song('old'))]);
+    serveTwo(async () => rows);
+    const between = deferred();
+    const pending = () => view.queryClient.isMutating({ mutationKey: songKeys.writes('user-1') });
+
+    act(() =>
+      view.result.current.upload.mutate(async (upload) => {
+        await upload(gpFile(), {});
+        await between.promise;
+        await upload(gpFile(), {});
+      }),
+    );
+    // On show as it lands, and not read for: between two files nothing is being sent.
+    await waitFor(() => expect(view.cached()?.map((s) => s.id)).toEqual(['first', 'old']));
+    await settle();
+    expect(pending()).toBe(1);
+    expect(listReads()).toBe(1);
+
+    between.resolve(ok(null));
+    await waitFor(() => expect(view.result.current.upload.isSuccess).toBe(true));
+    expect(view.cached()?.map((s) => s.id)).toEqual(['second', 'first', 'old']);
+    expect(pending()).toBe(0);
+    expect(listReads()).toBe(2);
+  });
+
+  it('a read of the list from before a song landed doesn’t take it off again', async () => {
+    const view = await renderLoaded([song('old')]);
+    const stale = deferred();
+    serveTwo(() => stale.promise);
+    const over = deferred();
+    act(() => void view.result.current.songs.refetch());
+    await waitFor(() => expect(listReads()).toBe(2));
+
+    act(() =>
+      view.result.current.upload.mutate(async (upload) => {
+        await upload(gpFile(), {});
+        await over.promise;
+      }),
+    );
+    await waitFor(() => expect(view.cached()?.map((s) => s.id)).toEqual(['first', 'old']));
+    stale.resolve(ok([listRow(song('old'))]));
+    await settle();
+    expect(view.cached()?.map((s) => s.id)).toEqual(['first', 'old']);
+    over.resolve(ok(null));
   });
 });
 
@@ -271,7 +339,7 @@ describe('useUpdateSong alongside other writes', () => {
 
     act(() => view.result.current.update.mutate({ songId: 'a', changes: { artist: 'Other' } }));
     await waitFor(() => expect(queryResult).toHaveBeenCalledTimes(2));
-    act(() => view.result.current.upload.mutate({ file: gpFile() }));
+    act(() => view.result.current.upload.mutate(oneFile));
     await waitFor(() => expect(view.result.current.upload.isSuccess).toBe(true));
     expect(view.cached()?.map((s) => s.id)).toEqual(['new', 'a']);
 

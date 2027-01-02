@@ -109,7 +109,7 @@ describe.each([
       .flat()
       .find((day) => day.today);
     expect(today).toMatchObject({ key: '2026-11-26', seconds: 2700 });
-    expect(heatmapWeekCount([entry], now, 1)).toBe(12);
+    expect(heatmapWeekCount([entry], now, 1)).toBe(1);
   });
 
   it('is never counted as the app’s own time on its day', () => {

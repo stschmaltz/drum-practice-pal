@@ -20,8 +20,18 @@ import type {
   TrackPlayback,
   WindowRect,
 } from './playerEngine';
+import {
+  buzzBounces,
+  hasOrnaments,
+  markBuzzes,
+  msToTicks,
+  ornamentsStillFit,
+  placeFlams,
+  playedBuzzes,
+} from './ornaments';
 import { movedBeyondTap, type PointerPoint } from './tapGesture';
-import { NOTATION_SCALE, SCORE_RESOURCES } from './scoreTheme';
+import { repeatRounds } from './repeatRounds';
+import { NOTATION_SCALE, SCORE_RESOURCES, STICKING_FONT } from './scoreTheme';
 import { barStartTempos } from './tempo';
 import {
   DEFAULT_METRONOME_VOICE,
@@ -49,16 +59,23 @@ interface Press {
   draggedTo: number | null;
 }
 
+/** Paper round an exercise's notation, across and down: alphaTab's own 35 px a side costs a phone a sixth of its line. */
+const EXERCISE_PADDING: [across: number, down: number] = [16, 20];
+
 export function createAlphaTabEngine({
   element,
   scrollElement,
   layout,
   backingGuide,
+  exercise = false,
+  scale = NOTATION_SCALE,
 }: EngineMount): PlayerEngine {
   // destroy() aborts it, so leaving mid-load stops the download and never feeds a destroyed api.
   const soundFontDownload = new AbortController();
   // alphaTab's own click handling is off (below), so taps are hit-tested in watchScorePointer.
   const local = createEmitter<LocalEvents>();
+  /** Paper left on show over the playing line: an exercise's own margin, or its line sits on the box's edge. */
+  const paperAbove = exercise ? EXERCISE_PADDING[1] : 0;
   const api = new alphaTab.AlphaTabApi(element, {
     // Without this, production builds look for fonts next to the lazy chunk
     // (/assets/font/) and nothing renders. The Vite plugin copies them to public/font.
@@ -76,9 +93,16 @@ export function createAlphaTabEngine({
     // Colours and size from the design tokens (scoreTheme.ts).
     display: {
       layoutMode: toLayoutMode(layout),
-      scale: NOTATION_SCALE,
-      resources: SCORE_RESOURCES,
+      scale,
+      resources: exercise ? exerciseResources() : SCORE_RESOURCES,
+      // Its last line, often its only one, is spread over the paper like the rest: alphaTab's own
+      // way leaves it as short as its notes allow, and a third of a laptop's paper blank.
+      ...(exercise ? { padding: EXERCISE_PADDING, justifyLastSystem: true } : {}),
     },
+    // How many rounds the repeat is written with says nothing to a reader ("120x").
+    notation: exercise
+      ? { elements: new Map([[alphaTab.NotationElement.RepeatCount, false]]) }
+      : {},
     player: {
       playerMode: alphaTab.PlayerMode.EnabledSynthesizer,
       // Loaded by loadSoundFont() below, so a failed fetch reaches the UI.
@@ -88,6 +112,7 @@ export function createAlphaTabEngine({
       // Keeps the playing bar in view: page layout brings its line to the top
       // of the scroll box, horizontal layout brings the bar to the left edge.
       scrollMode: alphaTab.ScrollMode.Continuous,
+      scrollOffsetY: -paperAbove,
       // alphaTab's click handling seeks and selects ranges on mousedown, behind
       // PlayerService's back and on the first touch of a scroll. Taps come
       // through watchScorePointer instead, as the barTapped event.
@@ -130,8 +155,11 @@ export function createAlphaTabEngine({
       (trackIndex) => api.score?.tracks[trackIndex]?.playbackInfo.program ?? 0,
     );
   });
-  const metronome = createMetronomeTrack(api);
+  const ornaments = exercise ? createOrnaments(api) : null;
+  const metronome = createMetronomeTrack(api, () => ornaments?.place());
   api.midiLoad.on(metronome.write);
+  // After the metronome, which looks through every note there is.
+  if (ornaments) api.midiLoad.on(ornaments.write);
   api.midiLoaded.on(metronome.applyVolume);
   api.midiLoaded.on(metronome.midiReloaded);
   api.playerReady.on(metronome.applyVolume);
@@ -209,9 +237,12 @@ export function createAlphaTabEngine({
   // boost. A microtask runs after that handler, so ours is the last word.
   api.playerReady.on(() => queueMicrotask(applyTrackVolumes));
 
+  /** What plays before bar 1's first beat: an exercise's opening grace notes. A song's is left be. */
+  const leadInTicks = () => (exercise ? api.midiTickShift : 0);
+
   return {
     on(event, handler) {
-      subscribe(api, local, metronome.hidesPlayback, event, handler);
+      subscribe(api, local, metronome.hidesPlayback, leadInTicks, event, handler);
     },
 
     loadScore(bytes, trackIndexes) {
@@ -219,7 +250,10 @@ export function createAlphaTabEngine({
       // one-bar score. Parsing with the Guitar Pro importers only refuses them.
       const score = loadGuitarPro(bytes);
       metronome.halted();
-      return score !== null && api.load(score, trackIndexes);
+      if (score === null) return false;
+      if (exercise) repeatRounds(score);
+      ornaments?.prepare(score);
+      return api.load(score, trackIndexes);
     },
 
     async loadSoundFont(urls) {
@@ -234,6 +268,12 @@ export function createAlphaTabEngine({
           throw new Error('alphaTab has no player to load sounds into');
         }
       });
+    },
+
+    setScale(next) {
+      if (api.settings.display.scale === next) return;
+      api.settings.display.scale = next;
+      redraw();
     },
 
     setLayout(next) {
@@ -281,6 +321,8 @@ export function createAlphaTabEngine({
     stop() {
       metronome.halted();
       api.stop();
+      // Stopped, so a tempo changed while it played can have its flams back for the next start.
+      if (ornaments?.outgrown()) metronome.rebuildIdle(0);
     },
     seek(tick) {
       metronome.seeked(tick);
@@ -288,6 +330,8 @@ export function createAlphaTabEngine({
     },
     setSpeed(ratio) {
       api.playbackSpeed = ratio;
+      // Never under playback: a rebuild is a stop, and a speed is changed live.
+      if (ornaments?.outgrown() && !metronome.isSounding()) metronome.rebuildIdle();
     },
     setMetronomeVolume(volume) {
       metronome.setVolume(volume);
@@ -323,7 +367,14 @@ export function createAlphaTabEngine({
     },
     scrollToBar(barIndex, nextBarIndex) {
       if (redrawing) return false;
-      return scrollBoxToBar(element, scrollElement, staffSystems(), barIndex, nextBarIndex);
+      return scrollBoxToBar(
+        element,
+        scrollElement,
+        staffSystems(),
+        barIndex,
+        nextBarIndex,
+        paperAbove,
+      );
     },
     barRectInWindow(barIndex) {
       if (redrawing) return null;
@@ -500,6 +551,8 @@ function scrollBoxToBar(
   systems: readonly SystemBoundsLike[],
   barIndex: number,
   nextBarIndex?: number,
+  /** Paper kept on show over a line that has to be scrolled to. */
+  above = 0,
 ): boolean {
   const surface = element.querySelector('.at-surface');
   if (!surface || systems.length === 0) return false;
@@ -522,8 +575,12 @@ function scrollBoxToBar(
     h: rect.h,
   });
   const next = nextBarIndex === undefined ? null : barBounds(systems, nextBarIndex);
-  const target = scrollToShow(inContent(bar), view, next && inContent(next));
-  if (!target) return true;
+  const bare = scrollToShow(inContent(bar), view, next && inContent(next));
+  if (!bare) return true;
+  const target = {
+    ...bare,
+    top: bare.top === view.top ? bare.top : Math.max(0, bare.top - above),
+  };
   // At once, not animated: a count-in may be a second long, and the bar is to be read during it.
   if (typeof scrollElement.scrollTo === 'function') {
     scrollElement.scrollTo({ ...target, behavior: 'instant' });
@@ -607,6 +664,7 @@ function subscribe<K extends keyof EngineEvents>(
   api: alphaTab.AlphaTabApi,
   local: Emitter<LocalEvents>,
   hidesPlayback: (event: { playing: boolean } | null) => boolean,
+  leadInTicks: () => number,
   event: K,
   handler: (payload: EngineEvents[K]) => void,
 ): void {
@@ -624,7 +682,7 @@ function subscribe<K extends keyof EngineEvents>(
       );
       return;
     case 'ticksReady':
-      api.midiLoaded.on(() => emit({ bars: playedBars(api) }));
+      api.midiLoaded.on(() => emit({ bars: playedBars(api), leadInTicks: leadInTicks() }));
       return;
     case 'readyForPlayback':
       // alphaTab's playerReady is the synth's readyForPlayback: soundfont and MIDI loaded.
@@ -717,6 +775,21 @@ function pointOf(event: MouseEvent): PointerPoint {
   return { x: event.clientX, y: event.clientY };
 }
 
+/** An exercise's drawing: the song's colours, and its sticking in letters to read from the kit. */
+function exerciseResources() {
+  const { families, sizePx } = STICKING_FONT;
+  const font = alphaTab.model.Font.withFamilyList(
+    [...families],
+    sizePx,
+    alphaTab.model.FontStyle.Plain,
+    alphaTab.model.FontWeight.Bold,
+  );
+  return {
+    ...SCORE_RESOURCES,
+    elementFonts: new Map([[alphaTab.NotationElement.EffectLyrics, font]]),
+  };
+}
+
 function toLayoutMode(layout: LayoutChoice): alphaTab.LayoutMode {
   return layout === 'page' ? alphaTab.LayoutMode.Page : alphaTab.LayoutMode.Horizontal;
 }
@@ -737,7 +810,7 @@ async function fetchSoundFont(url: string, signal: AbortSignal): Promise<Uint8Ar
  * midiLoad, before it goes to the synth; the notes get a channel of their
  * own, whose volume is the metronome's.
  */
-function createMetronomeTrack(api: alphaTab.AlphaTabApi) {
+function createMetronomeTrack(api: alphaTab.AlphaTabApi, beforeRebuild: () => void = () => {}) {
   let voice: MetronomeVoice = DEFAULT_METRONOME_VOICE;
   let volume = 0;
   let channel: number | null = null;
@@ -783,8 +856,29 @@ function createMetronomeTrack(api: alphaTab.AlphaTabApi) {
       if (api.playerState === alphaTab.synth.PlayerState.Playing || startRequested || restarting) {
         reload = { tick, resumed: false };
       }
+      beforeRebuild();
       api.loadMidiForScore();
       api.tickPosition = tick;
+    },
+
+    /** alphaTab plays, or has been asked to and hasn't said so yet. */
+    isSounding() {
+      return (
+        api.playerState === alphaTab.synth.PlayerState.Playing || startRequested || reload !== null
+      );
+    },
+
+    /**
+     * Makes the MIDI again for something else than the voice, with playback left at `tick`;
+     * only while `isSounding` is false.
+     */
+    rebuildIdle(tick = api.tickPosition) {
+      if (!api.score) return;
+      beforeRebuild();
+      api.loadMidiForScore();
+      // A new MIDI stands at its very start, before any grace note that leads into bar 1:
+      // setting tick 0 there would pass over it.
+      if (tick > 0) api.tickPosition = tick;
     },
 
     /** On midiLoaded: starts again a playback that a voice change stopped. */
@@ -834,6 +928,70 @@ function createMetronomeTrack(api: alphaTab.AlphaTabApi) {
       return true;
     },
   };
+}
+
+/**
+ * An exercise's flams and buzz strokes, played as a drummer would
+ * (ornaments.ts): timed for the BPM each MIDI is made at.
+ */
+function createOrnaments(api: alphaTab.AlphaTabApi) {
+  /** The score, once it is known to have any. */
+  let score: alphaTab.model.Score | null = null;
+  let placedBpm = 0;
+  const bpmNow = (of: alphaTab.model.Score) => of.tempo * api.playbackSpeed;
+
+  /** Before a MIDI is made: the flams go where they belong at the speed set now. */
+  const place = () => {
+    if (!score) return;
+    placedBpm = bpmNow(score);
+    placeFlams(score, placedBpm);
+  };
+
+  return {
+    place,
+
+    /** A score just read, before alphaTab has it: it is drawn, and its first MIDI made, from this. */
+    prepare(next: alphaTab.model.Score) {
+      markBuzzes(next);
+      score = hasOrnaments(next) ? next : null;
+      place();
+    },
+
+    /** On midiLoad: the buzz strokes, which alphaTab has left out. */
+    write(file: alphaTab.midi.MidiFile) {
+      if (score) writeBuzzes(file, playedBuzzes(score, playedBars(api)), placedBpm);
+    },
+
+    /** The speed has moved too far from the one they were timed for. */
+    outgrown: () => score !== null && !ornamentsStillFit(placedBpm, bpmNow(score)),
+  };
+}
+
+/** How long a bounce is let sound: cut off as the next one lands, all that is left of it is a tick. */
+const BOUNCE_RING_MS = 120;
+
+/** Writes each buzz stroke's bounces (`buzzBounces`, for `bpm`) into a MIDI file, on the drum channel. */
+export function writeBuzzes(
+  file: alphaTab.midi.MidiFile,
+  strokes: readonly { tick: number; ticks: number; key: number }[],
+  bpm: number,
+): void {
+  const { midi } = alphaTab;
+  const track = file.tracks[0];
+  if (!track || strokes.length === 0) return;
+  const ring = msToTicks(BOUNCE_RING_MS, bpm);
+  for (const { tick: start, ticks, key } of strokes) {
+    for (const bounce of buzzBounces(ticks, bpm)) {
+      // The file's own ticks start before the score's where a grace note comes before beat one.
+      const tick = file.tickShift + start + bounce.tick;
+      track.events.push(
+        new midi.NoteOnEvent(0, tick, PERCUSSION_CHANNEL, key, bounce.velocity),
+        new midi.NoteOffEvent(0, tick + ring, PERCUSSION_CHANNEL, key, 0),
+      );
+    }
+  }
+  // Put in order once: addEvent walks back from the file's end for each, seconds for a slow roll.
+  track.events.sort((a, b) => a.tick - b.tick);
 }
 
 /**

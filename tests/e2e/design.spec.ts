@@ -12,6 +12,15 @@ import {
   textSpillingOutOf,
 } from './designPage';
 import {
+  drillBar,
+  drillReady,
+  drillRows,
+  DRILLS_PATH,
+  groupSelect,
+  lately,
+  PARADIDDLE,
+} from './drillsPage';
+import {
   FREE_CONTROLS,
   FREE_PARTS,
   FREE_ROWS,
@@ -55,6 +64,7 @@ import {
   visibleBottom,
 } from './playerPage';
 import {
+  addFreeSession,
   addLoopLeftAlone,
   backTo,
   loopsOf,
@@ -369,6 +379,45 @@ const textSizes = (page: Page) =>
 // 23 QA issues 2, 3 and 8: the windows phones really give the page, not only an installed
 // app's 390 x 844. One window with nothing to scroll, the beat and the BPM the largest
 // things on it, Play in the lower half, and Tap a target a stick hand can hit.
+// Unit 33: the drills. The list whole and as one group, and a drill idle, playing with
+// nothing sounding, paused by itself and at the sizes a phone gives it.
+test('the drills: the list and a drill’s screen', async ({ user, page }) => {
+  await shortIdleStop(page, 2500);
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
+  await addFreeSession(user, { startedAt: ago(9), seconds: 600, bpm: 70, drill: PARADIDDLE.key });
+  await addFreeSession(user, { startedAt: ago(3), seconds: 720, bpm: 92, drill: PARADIDDLE.key });
+  await signIn(page, user, DRILLS_PATH);
+  await expect(lately(page)).toBeVisible();
+  await expectWellDrawn(page, 'drills');
+  // One group: a ring check on every one of the drills' links would say the same 95 times.
+  await groupSelect(page).selectOption({ value: 'diddles' });
+  await expectFocusRings(page, 'drills, one group');
+
+  await drillRows(page, PARADIDDLE.name).click();
+  await drillReady(page);
+  await expectWellDrawn(page, 'a drill');
+  await expectFocusRings(page, 'a drill');
+  await page.getByRole('slider', { name: 'Metronome volume' }).fill('0');
+  await playButton(page).click();
+  await expect(uncountedLine(page)).toHaveText(/isn't counted/, { timeout: 10_000 });
+  await expectWellDrawn(page, 'a drill, playing in silence');
+  await expect(idlePausedLine(page)).toHaveText(/^Paused after an hour/, { timeout: 10_000 });
+  await expectWellDrawn(page, 'a drill, paused by itself');
+
+  // Three figures, the widest the BPM gets.
+  await page.getByRole('button', { name: /^Type a tempo/ }).click();
+  await page.getByRole('textbox', { name: 'BPM' }).fill('240');
+  await page.keyboard.press('Enter');
+  for (const [width, height] of [...ONE_WINDOW_SIZES, ...SMALL_WINDOW_SIZES]) {
+    await page.setViewportSize({ width, height });
+    await expectWellDrawn(page, `a drill at ${width} x ${height}`);
+    expect(
+      await textSpillingOutOf(drillBar(page)),
+      `a drill at ${width} x ${height}: text past the band's edges`,
+    ).toEqual([]);
+  }
+});
+
 test('free practice is one window: nothing scrolls at 390 x 664, 360 x 640 or on a phone’s side, and smaller still Play and the BPM are in the window', async ({
   user,
   page,

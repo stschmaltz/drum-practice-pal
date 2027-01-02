@@ -5,6 +5,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { resetUpdateWaiting } from '@/features/offline/appUpdate';
 import { clearOfflineData } from '@/features/offline/offlineData';
 import { offlineDb } from '@/features/offline/offlineDb';
+import { resetUploadRuns } from '@/features/library/uploadRunStore';
 import { clearVisitSittings } from '@/features/practice/visitSittings';
 import { clearSignedOutReason } from '@/lib/signedOutReason';
 import { resetTokenRecoverySignal } from '@/lib/tokenRecoverySignal';
@@ -15,6 +16,8 @@ afterEach(async () => {
   resetUpdateWaiting();
   // The visit's sittings are module state: no test starts with another's practice.
   clearVisitSittings();
+  // So are the uploads under way and the last one's report.
+  resetUploadRuns();
   // Likewise "a refresh for a refused read is out": a test may leave one unanswered.
   resetTokenRecoverySignal();
   // And why the last test's page was signed out.

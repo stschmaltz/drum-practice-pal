@@ -133,7 +133,7 @@ export function PracticePicker({ list: known, active, choose, routines }: Props)
       {...(known && { role: 'group', 'aria-label': 'Working on' })}
       className="min-w-0 text-sm"
     >
-      <div className="flex flex-wrap items-center gap-1 short:gap-0.5 short:[&>button]:min-w-touch short:[&>button]:text-xs">
+      <div className="flex flex-wrap items-center gap-1 max-sm:gap-0.5 short:gap-0.5 short:[&>button]:min-w-touch short:[&>button]:text-xs">
         {routines}
         {known && (
           <>
@@ -144,7 +144,7 @@ export function PracticePicker({ list: known, active, choose, routines }: Props)
             </span>
             <button
               type="button"
-              className={`${active ? quietButtonClass : quietPressedButtonClass} max-sm:not-tall:max-w-20 max-sm:not-tall:px-1! max-sm:py-0! short:max-w-18 short:px-0! short:py-0!`}
+              className={`${active ? quietButtonClass : quietPressedButtonClass} max-sm:max-w-18 max-sm:px-0! max-sm:py-0! short:max-w-18 short:px-0! short:py-0!`}
               disabled={busy}
               aria-pressed={!active}
               onClick={() => pick(null)}
@@ -168,7 +168,7 @@ export function PracticePicker({ list: known, active, choose, routines }: Props)
               aria-label="New"
               className={
                 online
-                  ? `${buttonClass} max-sm:not-tall:px-2! short:px-2!`
+                  ? `${buttonClass} max-sm:px-2! short:px-2!`
                   : `${quietButtonClass} flex-col gap-0! px-1! py-0! short:px-0!`
               }
               aria-disabled={!writable}
@@ -184,6 +184,7 @@ export function PracticePicker({ list: known, active, choose, routines }: Props)
             </button>
             {active && !busy && (
               <OverflowMenu
+                compact
                 name={active.name}
                 items={[
                   {

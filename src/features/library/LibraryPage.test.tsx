@@ -434,7 +434,7 @@ describe('LibraryPage', () => {
 
   // Copilot review: with the upload off, its file input can't take focus, and
   // the hand-over was used up on it, leaving focus on <body>.
-  describe('the last song deleted while the upload is off', () => {
+  describe('the last song deleted while the upload is off or busy', () => {
     const uploadSection = () => screen.getByRole('region', { name: 'Add a song' });
 
     it('hands focus to the upload section when the connection went meanwhile', async () => {
@@ -457,7 +457,8 @@ describe('LibraryPage', () => {
       await waitFor(() => expect(uploadSection()).toHaveFocus());
     });
 
-    it('hands focus to the upload section while an upload is under way', async () => {
+    // The picker takes more files during an upload, so it takes focus too.
+    it('hands focus to the picker while an upload is under way', async () => {
       serveLibrary([library[0]!]);
       const answerLibrary = queryResult.getMockImplementation()!;
       queryResult.mockImplementation(async (call) =>
@@ -481,8 +482,7 @@ describe('LibraryPage', () => {
       await user.click(screen.getByRole('button', { name: 'Delete song' }));
 
       expect(await screen.findByText(/No songs yet/)).toBeInTheDocument();
-      expect(screen.getByLabelText('Upload a Guitar Pro file')).toBeDisabled();
-      await waitFor(() => expect(uploadSection()).toHaveFocus());
+      await waitFor(() => expect(screen.getByLabelText('Upload a Guitar Pro file')).toHaveFocus());
     });
   });
 
@@ -754,7 +754,7 @@ describe('LibraryPage layout (12 UX pass)', () => {
     renderLibrary();
     expect(screen.getByText('Loading your songs…')).toBeInTheDocument();
     expect(screen.queryByText(/or drop one here/)).not.toBeInTheDocument();
-    expect(screen.getByText(/or drop a Guitar Pro file anywhere here/)).toBeInTheDocument();
+    expect(screen.getByText(/or drop Guitar Pro files anywhere here/)).toBeInTheDocument();
     const picker = screen.getByLabelText('Upload a Guitar Pro file');
 
     release();
@@ -785,7 +785,7 @@ describe('LibraryPage layout (12 UX pass)', () => {
   // 20 batch 8, Test: every state but "known to be empty" draws the compact Upload, so the
   // only change of layout left is the empty library's, once.
   const bigBox = () => screen.queryByText(/or drop one here/);
-  const compactNote = () => screen.queryByText(/or drop a Guitar Pro file anywhere here/);
+  const compactNote = () => screen.queryByText(/or drop Guitar Pro files anywhere here/);
   const picker = () => screen.getByLabelText('Upload a Guitar Pro file');
   /** Holds the songs read until the returned function is called; other reads answer. */
   function holdSongsRead() {

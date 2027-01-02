@@ -3,12 +3,10 @@ import { useEffect, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { LoadingLine } from '@/components/StatusMessages';
 import { warningNoteClass } from '@/components/styles';
-import { DEFAULT_PLAYER_OPTIONS, playerOptionsFromSettings } from '@/features/player/playerOptions';
-import { useSettings } from '@/features/settings/useSettings';
 import { useSignedInUser } from '@/lib/auth';
-import { waitsForNetwork } from '@/lib/network';
 import { stackGapClass } from './freeLayout';
 import { MetronomePanel } from './MetronomePanel';
+import { useOpeningOptions } from './useOpeningOptions';
 
 /**
  * /practice: free practice (Unit 23), practice with no song. A zone: each
@@ -41,7 +39,7 @@ function reviewTarget(state: unknown) {
 }
 
 function AccountPractice() {
-  const settings = useSettings();
+  const settings = useOpeningOptions();
   const { state } = useLocation() as { state: unknown };
   const openRoutines =
     !!state && typeof state === 'object' && 'openRoutines' in state && state.openRoutines === true;
@@ -52,18 +50,12 @@ function AccountPractice() {
   useEffect(() => {
     if (reviewPractice) void navigate('.', { replace: true, state: null });
   }, [reviewPractice, navigate]);
-  // Settings are waited for only before the player first opens. Opened offline on the
-  // defaults, the settings read that starts on reconnect (pending, now fetching) must
-  // not take the click off the page (checklist: a wait that comes back after the start).
-  const [opened, setOpened] = useState(false);
-  const waiting = settings.isPending && !waitsForNetwork(settings) && !opened;
-  if (!waiting && !opened) setOpened(true);
 
   return (
     <div
       className={`flex w-full flex-1 flex-col md:mx-auto md:max-w-xl md:has-[[data-routine-workspace]]:max-w-5xl xl:has-[[data-routine-run]]:max-w-5xl short:max-w-none ${stackGapClass}`}
     >
-      {waiting ? (
+      {settings.waiting ? (
         <>
           <h1 className="sr-only text-2xl font-bold tracking-tight tall:not-sr-only md:text-3xl">
             {openRoutines ? 'Routines' : 'Free practice'}
@@ -72,7 +64,7 @@ function AccountPractice() {
         </>
       ) : (
         <>
-          {settings.isLoadingError && (
+          {settings.failed && (
             <p className={warningNoteClass}>
               <Icon name="alert" className="mt-0.5 size-4" />
               Couldn't load your settings, so the metronome is using the defaults.
@@ -81,9 +73,7 @@ function AccountPractice() {
           <MetronomePanel
             openRoutines={openRoutines}
             reviewPractice={reviewPractice}
-            initialOptions={
-              settings.data ? playerOptionsFromSettings(settings.data) : DEFAULT_PLAYER_OPTIONS
-            }
+            initialOptions={settings.options}
           />
         </>
       )}

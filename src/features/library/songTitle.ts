@@ -8,7 +8,7 @@
  * Takes out only what it knows to be a note. What makes a different recording
  * to play along with ("(Live)", "(Acoustic)", "Part 2") stays.
  */
-import { foldText } from './foldText';
+import { foldText } from '@/lib/foldText';
 
 const TUNING_NOTE = '[a-g](?:[#b♯♭]|\\s?(?:sharp|flat))?';
 /** Each is the whole of a bracket, or of what follows a dash, never a part of one. */

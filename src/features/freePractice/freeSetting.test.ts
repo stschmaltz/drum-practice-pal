@@ -92,6 +92,11 @@ describe('today’s line', () => {
     expect(freeSecondsToday([free(at(5, 23), 900)], now)).toBe(0);
   });
 
+  it('counts time on a drill (Unit 33), which is free practice too', () => {
+    const drill = { ...free(at(6, 17), 420), drill: 'flam-tap' };
+    expect(freeSecondsToday([free(at(6, 0), 300), drill], now)).toBe(720);
+  });
+
   it('never counts practice added by hand today (Unit 22): it was not played to this click', () => {
     const outside = {
       kind: 'outside' as const,

@@ -95,6 +95,60 @@ it('keeps the exit path idempotent after a remote delete', async () => {
     vi.unstubAllGlobals();
   }
 });
+it('keeps the drill of a refused session on both ways of sending it again', async () => {
+  // Never made by the tracker (a drill takes no name): whatever row it is, only the name goes.
+  const onDrill = { ...record, drill: 'flam-tap' };
+  queryResult
+    .mockResolvedValueOnce({ error: { code: '23503', message: 'gone' }, data: null })
+    .mockResolvedValueOnce({ error: null, data: null });
+  expect(await logSession('user', onDrill)).toBe('loggedUnnamed');
+  const kept = { drill: 'flam-tap', practice_id: null, last_click_bpm: 130 };
+  expect(opArgs(queryResult.mock.calls[1]![0], 'upsert')?.[0]).toMatchObject(kept);
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ code: '23503' }), { status: 409 }))
+    .mockResolvedValueOnce(new Response(null, { status: 201 }));
+  vi.stubGlobal('fetch', fetch);
+  try {
+    expect(await logSessionOnExit('token', 'user', onDrill)).toBe('loggedUnnamed');
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toMatchObject(kept);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+it('with only the drill column missing, reads names and backings as before, page after page', async () => {
+  const missing = { data: null, error: { code: '42703', message: 'missing' } };
+  const row = (id: string) => ({ ...freeSessionInsert('user', record), id, groove: 'rock' });
+  queryResult.mockImplementation(async (call) => {
+    if (call.table !== 'free_sessions') return { data: [], error: null };
+    if (String(opArgs(call, 'select')).includes('drill')) return missing;
+    const [from, to] = opArgs(call, 'range') as [number, number];
+    const all = Array.from({ length: to - from + 1 }, (_, i) => row(`${from + i}`));
+    return { data: from === 0 ? all : [row('last')], error: null };
+  });
+  const ready = vi.fn();
+  const rows = await fetchAllSessions('user', ready);
+  expect(ready).toHaveBeenCalledWith(true);
+  expect(rows.at(-1)).toMatchObject({ practice_id: 'a', groove: 'rock' });
+  const selects = queryResult.mock.calls
+    .filter(([call]) => call.table === 'free_sessions')
+    .map(([call]) => String(opArgs(call, 'select')).includes('drill'));
+  // Asked for once, not once a page.
+  expect(selects).toEqual([true, false, false]);
+});
+it.each([
+  { error: { code: '42501', message: 'permission denied for column drill' } },
+  { error: { code: '', message: 'TypeError: Failed to fetch' } },
+  { error: { code: 'PGRST301', message: 'JWT expired' } },
+])('never takes $error.message for a missing column', async ({ error }) => {
+  queryResult.mockImplementation(async (call) =>
+    call.table === 'free_sessions' && String(opArgs(call, 'select')).includes('drill')
+      ? { data: null, error }
+      : { data: [], error: null },
+  );
+  await expect(fetchAllSessions('user')).rejects.toMatchObject({ message: error.message });
+  expect(queryResult.mock.calls.filter(([call]) => call.table === 'free_sessions')).toHaveLength(1);
+});
 it('keeps old-schema sessions readable but never swallows a permissions error', async () => {
   let code = '42703';
   queryResult.mockImplementation(async (call) =>

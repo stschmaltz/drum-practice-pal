@@ -22,6 +22,8 @@ const TIMER_SLACK_SECONDS = 0.002;
 export interface CountInRun extends Omit<CountInRequest, 'startTime'> {
   /** 0 to 1. */
   volume: number;
+  /** How long playback goes on before its own first beat, which is what lands on the downbeat. */
+  leadInSeconds?: number;
 }
 
 export interface CountInHandlers {
@@ -75,7 +77,7 @@ export function startCountIn(
     if (!schedule) return;
     opened.schedule(schedule.clicks, run.volume);
     for (const click of schedule.clicks) at(click.time, () => handlers.onBeat(click));
-    at(schedule.downbeat - PLAY_START_LEAD_SECONDS, () => {
+    at(schedule.downbeat - (run.leadInSeconds ?? 0) - PLAY_START_LEAD_SECONDS, () => {
       cancelled = true;
       handlers.onDownbeat();
     });

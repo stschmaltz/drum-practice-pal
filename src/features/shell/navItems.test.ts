@@ -16,6 +16,8 @@ it.each([
   ['/songs/abc/loops/def', 'Songs'],
   ['/songs/abc/play', 'Songs'],
   ['/practice', 'Free practice'],
+  ['/practice/drills', 'Free practice'],
+  ['/practice/drills/flam-tap', 'Free practice'],
   ['/stats', 'Stats'],
   ['/settings', 'Settings'],
   ['/no-such-page', null],

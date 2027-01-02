@@ -44,13 +44,15 @@ export type SongSource = Database['public']['Enums']['song_session_source'];
 
 /**
  * What is being practised: a loop, the whole song from one source, or free
- * practice (Unit 23: the metronome with no song; one target per name, whatever its BPM
- * and meter). The tracker's key: a change of it ends the session under way.
+ * practice (Unit 23: the metronome with no song; one target per name, whatever
+ * its BPM and meter), or one of the app's drills (Unit 33: each a target of its
+ * own, by its key). The tracker's key: a change of it ends the session under way.
  */
 export type PracticeTarget =
   | { kind: 'loop'; loopId: string }
   | { kind: 'song'; songId: string; source: SongSource }
-  | { kind: 'free'; practiceId?: string };
+  /** One or neither, never both (`freeTarget`). Left off when not set, never null. */
+  | { kind: 'free'; practiceId?: string; drill?: string };
 
 export function loopTarget(loopId: string): PracticeTarget {
   return { kind: 'loop', loopId };
@@ -62,13 +64,22 @@ export function wholeSongTarget(songId: string, source: SongSource): PracticeTar
 
 const FREE_TARGET: PracticeTarget = { kind: 'free' };
 
-export function freeTarget(practiceId?: string | null): PracticeTarget {
+/**
+ * Free practice: under a practice's name, on a drill, or neither. The one rule
+ * for what a drill excludes: it is what is being worked on, so it takes no
+ * practice's name (and, in `recordOf`, no backing).
+ */
+export function freeTarget(practiceId?: string | null, drill?: string | null): PracticeTarget {
+  if (drill) return { kind: 'free', drill };
   return practiceId ? { kind: 'free', practiceId } : FREE_TARGET;
 }
 
 /** One string per target, for a dependency list or a map: equal exactly when `sameTarget` is. */
 export function targetKey(target: PracticeTarget): string {
-  if (target.kind === 'free') return target.practiceId ? `free:${target.practiceId}` : 'free';
+  if (target.kind === 'free') {
+    if (target.drill) return `free:drill:${target.drill}`;
+    return target.practiceId ? `free:${target.practiceId}` : 'free';
+  }
   return target.kind === 'loop'
     ? `loop:${target.loopId}`
     : `song:${target.songId}:${target.source}`;
@@ -208,6 +219,11 @@ export interface FreeSessionRecord {
   bpm: number;
   beatsPerBar: number;
   beatUnit: number;
+  /**
+   * The drill it was played on (Unit 33). Left off for the metronome alone, as
+   * on every record queued by a build from before drills.
+   */
+  drill?: string;
 }
 
 /**
@@ -231,7 +247,7 @@ export function isLoopSessionRecord(record: TrackedRecord): record is SessionRec
 
 /** What a finished session was practice of. */
 export function recordTarget(record: TrackedRecord): PracticeTarget {
-  if (isFreeSessionRecord(record)) return freeTarget(record.practiceId);
+  if (isFreeSessionRecord(record)) return freeTarget(record.practiceId, record.drill);
   return isSongSessionRecord(record)
     ? wholeSongTarget(record.songId, record.source)
     : loopTarget(record.loopId);
@@ -415,9 +431,11 @@ function recordOf(session: OpenSession): TrackedRecord | null {
       durationSeconds,
       ...click,
     };
-    if (groove) record.groove = groove;
-    if (target.practiceId) {
-      record.practiceId = target.practiceId;
+    if (target.drill) record.drill = target.drill;
+    else if (groove) record.groove = groove;
+    if (target.practiceId) record.practiceId = target.practiceId;
+    // What is worked on by name opens next time where it ended.
+    if (target.practiceId || target.drill) {
       // Banking puts only nonzero sounding stretches here, most recent last.
       const lastClick = session.speedTimes.filter((time) => !time.groove).at(-1)?.click;
       if (lastClick) record.lastClick = lastClick;
@@ -524,8 +542,8 @@ export function observe(
   // normally must end it, even when the previous one had no name.
   if (
     input.naming &&
-    state?.target.kind === 'free' &&
-    !state.target.practiceId &&
+    state &&
+    sameTarget(state.target, FREE_TARGET) &&
     input.target?.kind === 'free' &&
     input.target.practiceId &&
     // Muting a playing click pauses the clock but leaves the same session open.
