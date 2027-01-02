@@ -80,10 +80,13 @@ test('a step that is only words becomes the double stroke roll while it plays, a
   await play(page, 3_000);
   await press(page, 'Change');
   await press(page, 'Swap for');
-  const choice = page
-    .getByRole('group', { name: 'Drills like this step' })
-    .getByRole('button', { name: new RegExp(`^${ROLL.name}`) });
-  await expect(choice).toBeInViewport({ ratio: 1 });
+  const like = page.getByRole('group', { name: 'Drills like this step' });
+  // The plain doubles are whole in the window. The roll comes next: a phone with a wider font
+  // shows the top of it, which says the list goes on.
+  const plain = like.getByRole('button', { name: /^Doubles in sixteenths/ });
+  await expect(plain).toBeInViewport({ ratio: 1 });
+  const choice = like.getByRole('button', { name: new RegExp(`^${ROLL.name}`) });
+  await expect(choice).toBeInViewport();
   await choice.click();
   await expect(playButton(page)).toHaveText('Pause');
   await press(page, 'Save to routine');
