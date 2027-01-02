@@ -2,7 +2,7 @@
 
 Source doc: https://claude.ai/artifact/SAx3ua9hELu16AjJQcbPbo (Nov 22, 2026). This file is the in-repo copy agents read.
 
-[Practice roadmap and dispatch order for Units 24–32](#running-the-practice-roadmap)
+[Practice roadmap for Units 24–32](#running-the-practice-roadmap)
 
 ## Vision and MVP scope
 
@@ -158,9 +158,9 @@ A unit runs through the stages its size needs, each agent starting cold and pick
 1. **Build**: implements the unit to its acceptance criteria, with the tests that prove each one.
 2. **Test** (Full only: a migration, something newly recorded, or shared machinery): attacks the risky pieces.
 3. **QA** (Standard and Full): runs the app at phone, tablet and desktop sizes and tries to break it.
-4. **Review** (Standard and Full; by hand at Small): reviews the full branch diff at PR-reviewer level (ignored errors, pagination, partial failures, test teardown), fixes what it confirms and tidies as it goes. Only the January stack has a separate Readability stage between QA and Review.
+4. **Review** (Standard and Full; by hand at Small): reviews the full branch diff at PR-reviewer level (ignored errors, pagination, partial failures, test teardown), fixes what it confirms and tidies as it goes.
 
-If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA checks those issues again before Review. For Units 24–32 and any follow-up stacked on them, leave the reviewed PR open with checks green until Shane says to merge the stack. The usual merge step applies elsewhere.
+If QA finds a blocker or a major, a Build agent fixes it from QA's notes and QA checks those issues again before Review.
 
 **Repo conventions**
 
@@ -393,8 +393,6 @@ Shane, 2027-01-01, of grouping by band or genre: "I don't want to build somethin
 **The product goal.** Learn a cover accurately, hold a part when the band calls something unfamiliar and give a repeating riff somewhere to go. A drummer should be able to work on all three in a sitting, put down the sticks and know where to pick up. Only the player decides when a cover is ready. Jobs 8 and 9 in [product.md](product.md) and the 2026-12-31 entries in [product-evidence.md](product-evidence.md) explain why. The designs below are proposals to test at the kit.
 
 **Planning a practice feature.** State the decision Shane needs to make and the work the feature saves him at the kit. Change the repertoire, time available or structure of practice. Write one observable check for each case. Keep an ordinary song and a plain click easy to start. See [the product test](product.md#general-purpose-built-for-shanes-needs) and [the review of all nine units](units/practice-flow.md#whole-stack-review).
-
-**Dispatch one unit at a time.** For this review stack, base the January docs revision on #66 (`docs/practice-roadmap`), Unit 24 on that revision, and each later unit on the previous unit. Use one branch and one open PR per unit. Run the stages in `.claude/commands/unit.md` against that parent, checking overlap outside the stack. Repair a missing dependency on its owning branch and carry the fix through descendants. Keep the numbered handoffs below. Finish review and green CI before starting the next unit. For every unit in this stack, delegate full QA at phone, tablet and desktop sizes, then a separate readability pass with no behaviour changes, then final Review. Request and confirm Copilot review on each PR, verify and address every comment, resolve the threads and check CI on the final head before advancing. Record conservative defaults under “Decisions for Shane” and leave the kit checks unchecked in the PR. Proceed without waiting for them. Leave all PRs open. No merges, deployments, hosted migrations or live data changes.
 
 **Schema release.** In 24, 25 and 29 include the additive migration, generated types, database tests and application together. Workers Builds can reach users before the migration. Test the previous app on the updated schema and the new app against the preceding schema. Keep existing screens and writes working while the new schema is absent. Gate the new controls until their data is available and preserve queued work for retry. Never treat a network or access error as a missing column. Verify recovery after a refresh on the updated schema. Run these checks locally and in CI only. Flag migration ordering and the hosted migration check for the human releasing each PR.
 
@@ -859,9 +857,9 @@ So YouTube isn't wrong; it is the one that works for every song today. The queue
 
 - _All songs with a recording, or only some?_ The Spotify playlist was picked by hand. Default: all of them. If songs not yet learned get in the way, a switch "Only songs I've started" (the Songs list's "Started" section) is the next step. If the named lists proposed in `docs/units/songs-list.md` are built, "shuffle this list" is the hand-picked playlist, with nothing more to make here
 
-**What it bets on:** bet 17 in `docs/product-evidence.md` (12 to 16 are the open January stack's).
+**What it bets on:** bet 17 in `docs/product-evidence.md` (12 to 16 are Units 24–32's).
 
-**Size:** Standard. **When:** the proof on the iPhone can run now; the screen waits for the January stack, which changes the practice tracker, the Songs page and the routes it touches.
+**Size:** Standard. **When:** the proof on the iPhone comes first.
 
 **Carried forward**
 
@@ -1000,6 +998,55 @@ Shane (2026-12-31): "I'd like us to create some sort of practice materials secti
 **Carried forward**
 
 None yet.
+
+### 37 A routine worth repeating
+
+Shane (2027-01-01), from the kit: do "the same routine for like a week until you've gotten really solid at it", then the next. And: "make it really easy to sub things out… an easy swap that you can just do. And then it's like sort of saved going forward. So now I've established my own routine."
+
+**Goal:** a routine is the drummer's own. It is played again and again, changed in the middle of playing it, and says how the work on it is going.
+
+**What is there today.** A saved routine can be played any number of times, and its named click steps open at the tempo they were last played at. But a step can be changed only in the routine's editor, away from playing it. A replacement made while playing lasts for that pass. The list treats every routine alike, so a month imported as 16 sessions reads as 16 things to do once. A drill can't be a step.
+
+**37a, change a step while playing it.** Standard, no migration. First.
+
+- **Change** is on the step being played. It opens, in the step's own card, the exercise's name, its instruction and its minutes, filled in. "One bar of singles, one of doubles" becomes "Just doubles" without leaving the kit
+- **Swap for** lists the drummer's own named exercises and the drills, with a search. Choosing one fills the name and instruction, and nothing has to be typed. Another exercise brings its own last tempo; one that isn't named yet gets a name of its own, so its tempo is remembered from then on. Editing the words alone keeps the exercise and its tempo
+- **Save to routine** is the main button: this routine has the change from now on. **Just this time** is beside it. A song, loop or recording step's Replace has the same two
+- New words alone never stop the sound or restart the step's clock. Another exercise opens paused, as any step does
+- The change is in this run at once, whatever the network does. Offline, or when the save is refused, the step says it is changed for this run and not saved, and offers the save again. A routine changed on another device is never overwritten
+- It changes one step of one routine. The same exercise elsewhere is left alone
+
+**37b, play it again.** Full: a migration, and something newly recorded. After 37a and 38.
+
+- The routine played last comes first with **Play again**, and the others follow. Each says "Played on 3 days · last on Tuesday"
+- A day counts once practice from that routine has been logged on it, never for opening a routine and leaving. It is the same on every device, and a day played offline arrives later
+- Its steps show where each tempo started and is now, from sessions already recorded
+- The drummer decides when it is solid and moves on. No week is counted down, nothing is locked and no day is marked missed
+- The import page and `docs/portable-plan.md` say that one routine can be played for a week, so a coach writes four to repeat, not 16 to do once
+
+**37c, a drill as a step.** Full: a migration. With or after 37b. A step can be a drill, with its notation, sticking and last tempo, and a swap for a drill then brings its notation too.
+
+**Acceptance:** a month of four routines each played four times, and a second player with one homemade pad routine and nothing imported, each find and start the right one within two presses of Routines. Each can turn a singles-and-doubles step into doubles alone while playing, and find it so the next day on another device.
+
+### 38 A backing under a drill
+
+Shane (2027-01-01), of rudiments and doubles to the metronome: "it'd be nice to be able to just like quickly add a backing track as well". Size: Full if the exercise player changes, else Standard.
+
+**Goal:** on a drill, pick a band to play along with, in time with the click, without losing the notation.
+
+**What is there today.** The metronome's page has eight backings that follow its BPM. A drill plays its own written part and the click alone, so a backing means leaving the sticking behind.
+
+**Scope**
+
+- **Backing** on the drill's screen, beside the tempo as on the metronome's page: None by default, then the backings in the drill's meter. The one chosen is offered again on the next drill
+- Band and click follow the drill's BPM and start on its bar one. The click stays on, since it is what shows an uneven stroke
+- The backing's own drums can be taken out, as on the metronome's page
+- Recorded as the drill, as now: no new column
+- YouTube tracks (Unit 35) stay on the metronome's page: a video can't be locked to a BPM
+
+**The main question:** the drill and the backings are two scores and the player holds one. A drill of one or two bars has to repeat under a backing of four to twelve, and keep the even seam `repeatRounds.ts` gives it.
+
+**Acceptance:** every backing in the drill's meter plays with it at the lowest, starting and highest BPM with no gap heard at either's seam, offline too, and a drill with no backing sounds exactly as before.
 
 ## Open human checks
 

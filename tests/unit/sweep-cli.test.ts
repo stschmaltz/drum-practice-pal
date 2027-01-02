@@ -450,7 +450,8 @@ describe('the sweep command with no target of its own', () => {
     SUPABASE_SECRET_KEY: 'sb_secret_shared_by_the_other_scripts',
   });
 
-  it.each([[[]], [['--delete']], [['--delete', '--yes-delete-on', HOSTED_REF]], [['--dry-run']]])(
+  // Each run starts a process. orphan-files.test.ts has the whole gate without one.
+  it.each([[[]], [['--delete', '--yes-delete-on', HOSTED_REF]]])(
     'refuses the shared variables pointing at a hosted project, for %j',
     async (args) => {
       const result = await runSweepCli(args, shared(HOSTED_URL));
@@ -504,22 +505,19 @@ describe('the sweep command with no target of its own', () => {
     expect(result.stdout).toBe('');
   });
 
-  it.each([
-    [['--delete']],
-    [['--delete', '--yes-delete-on', 'another-project']],
-    [['--delete', '--yes-delete-on', HOSTED_URL]],
-    [['--delete', '--yes-delete-on', HOSTED_REF, '--older-than', '12']],
-    [['--delete', `--yes-delete-on=${HOSTED_REF}`, '--older-than=0']],
-  ])('on a hosted project, refuses %j with exit 2 and names the target first', async (args) => {
-    const result = await runSweepCli(args, {
-      SWEEP_SUPABASE_URL: HOSTED_URL,
-      SWEEP_SUPABASE_SECRET_KEY: KEY,
-    });
-    expect(result.status).toBe(2);
-    expect(result.stdout.split('\n')[0]).toBe(`Target: ${HOSTED_REF} (NOT LOCAL) ${HOSTED_URL}`);
-    expect(result.stdout).toContain('Mode: DELETE');
-    expect(result.stdout).not.toContain('file(s) read');
-    expect(result.stderr).toMatch(/--yes-delete-on drumpal-hosted\.invalid|--older-than/);
-    expectNoKey(result, KEY);
-  });
+  it.each([[['--delete']], [['--delete', `--yes-delete-on=${HOSTED_REF}`, '--older-than=0']]])(
+    'on a hosted project, refuses %j with exit 2 and names the target first',
+    async (args) => {
+      const result = await runSweepCli(args, {
+        SWEEP_SUPABASE_URL: HOSTED_URL,
+        SWEEP_SUPABASE_SECRET_KEY: KEY,
+      });
+      expect(result.status).toBe(2);
+      expect(result.stdout.split('\n')[0]).toBe(`Target: ${HOSTED_REF} (NOT LOCAL) ${HOSTED_URL}`);
+      expect(result.stdout).toContain('Mode: DELETE');
+      expect(result.stdout).not.toContain('file(s) read');
+      expect(result.stderr).toMatch(/--yes-delete-on drumpal-hosted\.invalid|--older-than/);
+      expectNoKey(result, KEY);
+    },
+  );
 });

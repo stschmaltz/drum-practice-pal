@@ -221,39 +221,49 @@ describe('only tokens', () => {
     expect(files.length).toBeGreaterThan(100);
   });
 
-  it.each(files)('%s uses no palette colour, hex or rgb colour', (file) => {
-    const text = read(file);
+  /** What each file breaks a rule with, for the files that do. */
+  const offenders = (paths: string[], find: (text: string, file: string) => string[]) =>
+    Object.fromEntries(
+      paths
+        .map((file) => [file, find(read(file), file)] as const)
+        .filter(([, found]) => found.length),
+    );
+
+  it('no file uses a palette colour, or a hex or rgb colour', () => {
     const palette = new RegExp(
       `\\b(?:${COLOR_UTILITY})-(?:${PALETTE})-\\d{2,3}\\b|\\b(?:${COLOR_UTILITY})-(?:white|black)\\b`,
       'g',
     );
-    expect(text.match(palette) ?? []).toEqual([]);
-    // Arbitrary colours in a class (`bg-[#fff]`).
-    expect(text.match(/-\[(?:#|rgb|hsl|oklch)[^\]]*\]/g) ?? []).toEqual([]);
-    // Hex colours in code, apart from the score's copy of its tokens (checked below) and tests.
-    if (!file.endsWith('scoreTheme.ts') && !/\.test\.tsx?$/.test(file)) {
-      expect(text.match(/['"`]#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
-    }
+    const found = offenders(files, (text, file) => [
+      ...(text.match(palette) ?? []),
+      // Arbitrary colours in a class (`bg-[#fff]`).
+      ...(text.match(/-\[(?:#|rgb|hsl|oklch)[^\]]*\]/g) ?? []),
+      // Hex colours in code, apart from the score's copy of its tokens (checked below) and tests.
+      ...(file.endsWith('scoreTheme.ts') || /\.test\.tsx?$/.test(file)
+        ? []
+        : (text.match(/['"`]#[0-9a-fA-F]{3,8}\b/g) ?? [])),
+    ]);
+    expect(found).toEqual({});
   });
 
-  it.each(
-    files.filter(
+  it('every colour a component names is a token that exists', () => {
+    const styled = files.filter(
       (file) =>
         (file.endsWith('.tsx') || file.endsWith('styles.ts')) && !/\.test\.tsx?$/.test(file),
-    ),
-  )('%s names only colour tokens that exist', (file) => {
-    const used = read(file).matchAll(
-      new RegExp(
-        // `border-t-brand` is a colour too: one side's border.
-        `(?<![\\w-])(?:[a-z-]+:)*((${COLOR_UTILITY})(?:-[trblxy])?-([a-z]+(?:-[a-z]+)*))(?:\\/\\d+)?(?![\\w-])`,
-        'g',
-      ),
     );
-    const unknown = [...used]
-      .map((match) => ({ utility: match[1] ?? '', name: match[3] ?? '' }))
-      .filter(({ utility, name }) => !NOT_COLORS.has(utility) && !tokens.has(name))
-      .map(({ utility }) => utility);
-    expect(unknown).toEqual([]);
+    expect(styled.length).toBeGreaterThan(50);
+    const named = new RegExp(
+      // `border-t-brand` is a colour too: one side's border.
+      `(?<![\\w-])(?:[a-z-]+:)*((${COLOR_UTILITY})(?:-[trblxy])?-([a-z]+(?:-[a-z]+)*))(?:\\/\\d+)?(?![\\w-])`,
+      'g',
+    );
+    const found = offenders(styled, (text) =>
+      [...text.matchAll(named)]
+        .map((match) => ({ utility: match[1] ?? '', name: match[3] ?? '' }))
+        .filter(({ utility, name }) => !NOT_COLORS.has(utility) && !tokens.has(name))
+        .map(({ utility }) => utility),
+    );
+    expect(found).toEqual({});
   });
 
   it('styles the stylesheet with tokens outside @theme', () => {

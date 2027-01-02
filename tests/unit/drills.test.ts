@@ -158,6 +158,19 @@ const RUDIMENTS: Record<'rolls' | 'diddles' | 'flams' | 'drags', Record<string, 
   },
 };
 
+/** One test of a rule every drill keeps, naming the drill that breaks it. */
+function everyDrill(rule: string, check: (drill: Drill) => void) {
+  it(`every drill ${rule}`, () => {
+    for (const drill of DRILLS) {
+      try {
+        check(drill);
+      } catch (error) {
+        throw new Error(drill.key, { cause: error });
+      }
+    }
+  });
+}
+
 describe('the catalogue', () => {
   it('gives every drill a key of its own that an address and the database can hold', () => {
     const keys = DRILLS.map((drill) => drill.key);
@@ -184,7 +197,7 @@ describe('the catalogue', () => {
     expect(drillOf('')).toBeNull();
   });
 
-  it.each(DRILLS)('$key says what it trains and how to play it, briefly', (drill) => {
+  everyDrill('says what it trains and how to play it, briefly', (drill) => {
     expect(drill.trains.length).toBeLessThanOrEqual(70);
     const sentences = drill.how.split(/(?<=[.?!])\s+/);
     expect(sentences.length).toBeLessThanOrEqual(3);
@@ -206,7 +219,7 @@ describe('the drills’ files', () => {
     expect(readdirSync(directory).sort()).toEqual(DRILLS.map((drill) => `${drill.key}.gp`).sort());
   });
 
-  it.each(DRILLS)('$key is what `npm run drills` would write today, with no warning', (drill) => {
+  everyDrill('is what `npm run drills` would write today, with no warning', (drill) => {
     const settings = new alphaTab.Settings();
     const importer = new alphaTab.importer.AlphaTexImporter();
     importer.initFromString(drillScoreTex(drill), settings);
@@ -222,7 +235,7 @@ describe('the drills’ files', () => {
     expect(reading(scoreOf(drill))).toEqual(reading(fresh));
   });
 
-  it.each(DRILLS)('$key has its bars, meter and tempo, each bar played once', (drill) => {
+  everyDrill('has its bars, meter and tempo, each bar played once', (drill) => {
     const score = scoreOf(drill);
     expect(score.masterBars).toHaveLength(drill.bars.length);
     for (const meter of barMeters(score)) {
@@ -234,7 +247,7 @@ describe('the drills’ files', () => {
     for (const bar of bars) expect(bar.end - bar.start).toBe(drill.beatsPerBar * QUARTER_TICKS);
   });
 
-  it.each(DRILLS)('$key fills every bar exactly', (drill) => {
+  everyDrill('fills every bar exactly', (drill) => {
     for (const beats of beatsByBar(scoreOf(drill))) {
       const ticks = beats
         .filter((beat) => !isGrace(beat))
@@ -243,7 +256,7 @@ describe('the drills’ files', () => {
     }
   });
 
-  it.each(DRILLS)('$key is one drum track with one voice, found by the app’s own rule', (drill) => {
+  everyDrill('is one drum track with one voice, found by the app’s own rule', (drill) => {
     const score = scoreOf(drill);
     expect(score.tracks).toHaveLength(1);
     expect(drumTrackIndex(score)).toBe(0);
@@ -252,7 +265,7 @@ describe('the drills’ files', () => {
     }
   });
 
-  it.each(DRILLS)('$key draws no tempo of its own: the BPM is the page’s to say', (drill) => {
+  everyDrill('draws no tempo of its own: the BPM is the page’s to say', (drill) => {
     const score = scoreOf(drill);
     const tempos = score.masterBars.flatMap((bar) => bar.tempoAutomations);
     expect(tempos.map((tempo) => tempo.isVisible)).toEqual([false]);
@@ -262,20 +275,18 @@ describe('the drills’ files', () => {
 
 describe('stickings', () => {
   // The kit's beats are read by what is hit; everything else by which hand hits it.
-  it.each(DRILLS.filter((drill) => drill.group !== 'kit'))(
-    '$key says which hand plays every note',
-    (drill) => {
-      const beats = beatsByBar(scoreOf(drill)).flat();
-      const played = beats.filter((beat) => !beat.isRest && !isGrace(beat));
-      expect(played.length).toBeGreaterThan(0);
-      for (const beat of played) expect(['R', 'L', 'B']).toContain(beat.lyrics?.[0]);
-      // Two sounds at once take both hands, and a grace note's hand is the other one's.
-      for (const beat of played.filter((each) => each.notes.length > 1)) {
-        expect(beat.lyrics?.[0]).toBe('B');
-      }
-      for (const beat of beats.filter(isGrace)) expect(beat.lyrics?.[0]).toBeUndefined();
-    },
-  );
+  everyDrill('says which hand plays every note', (drill) => {
+    if (drill.group === 'kit') return;
+    const beats = beatsByBar(scoreOf(drill)).flat();
+    const played = beats.filter((beat) => !beat.isRest && !isGrace(beat));
+    expect(played.length).toBeGreaterThan(0);
+    for (const beat of played) expect(['R', 'L', 'B']).toContain(beat.lyrics?.[0]);
+    // Two sounds at once take both hands, and a grace note's hand is the other one's.
+    for (const beat of played.filter((each) => each.notes.length > 1)) {
+      expect(beat.lyrics?.[0]).toBe('B');
+    }
+    for (const beat of beats.filter(isGrace)) expect(beat.lyrics?.[0]).toBeUndefined();
+  });
 });
 
 describe('the 40 rudiments', () => {

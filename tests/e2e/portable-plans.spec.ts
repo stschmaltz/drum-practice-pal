@@ -198,7 +198,7 @@ test('one match binds repeated loops and a lost second response retries only the
   await expect(draftCue).toHaveValue('Keep these four bars for later.');
 });
 
-test('a bad step refuses the whole file before any save and leaves a fresh pick available', async ({
+test('a bad step refuses the whole file before any save and leaves a fresh pick available @one-size', async ({
   page,
   user,
 }) => {
@@ -241,7 +241,7 @@ test('a bad step refuses the whole file before any save and leaves a fresh pick 
   expect(await routineNames(user)).toEqual([]);
 });
 
-test('export the hour and short session offline, preview in a new account and leave missing materials open', async ({
+test('export the hour and short session offline, preview in a new account and leave missing materials open @one-size', async ({
   page,
   context,
   browser,
@@ -322,7 +322,7 @@ test('export the hour and short session offline, preview in a new account and le
   }
 });
 
-test('an interrupted import belongs to one tab visit and cannot follow an account change', async ({
+test('an interrupted import belongs to one tab visit and cannot follow an account change @one-size', async ({
   page,
   user,
 }) => {
@@ -370,7 +370,7 @@ test('an interrupted import belongs to one tab visit and cannot follow an accoun
   }
 });
 
-test('same-name routines have distinct accessible choices on import and export', async ({
+test('same-name routines have distinct accessible choices on import and export @one-size', async ({
   page,
   user,
 }) => {
@@ -399,7 +399,7 @@ test('same-name routines have distinct accessible choices on import and export',
   ]);
 });
 
-test('deleted match stops a partial import and explains rematching after reload', async ({
+test('deleted match stops a partial import and explains rematching after reload @one-size', async ({
   page,
   user,
 }) => {
@@ -439,7 +439,7 @@ test('deleted match stops a partial import and explains rematching after reload'
   expect(await routineNames(user)).toEqual([{ name: 'First', revision: 1 }]);
 });
 
-test('a copy saved without an answer and then edited elsewhere counts as saved, and the import goes on', async ({
+test('a copy saved without an answer and then edited elsewhere counts as saved, and the import goes on @one-size', async ({
   page,
   user,
 }) => {

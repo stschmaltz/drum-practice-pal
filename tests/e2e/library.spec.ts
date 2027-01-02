@@ -86,7 +86,10 @@ test('uploads a Guitar Pro file with its metadata, and warns on a duplicate', as
   await expect(page.getByTestId('song-facts')).toHaveText('16 bars · 120 BPM');
 });
 
-test('a file with no drum track uploads with a null index and a note', async ({ user, page }) => {
+test('a file with no drum track uploads with a null index and a note @one-size', async ({
+  user,
+  page,
+}) => {
   await signIn(page, user, '/library');
   await upload(page, fixture('no-drums'));
   await expect(page.getByRole('status').getByText('No drum track found')).toBeVisible();
@@ -95,7 +98,10 @@ test('a file with no drum track uploads with a null index and a note', async ({ 
   expect(row?.drum_track_index).toBeNull();
 });
 
-test('refuses MIDI, non-Guitar Pro and corrupt files, creating nothing', async ({ user, page }) => {
+test('refuses MIDI, non-Guitar Pro and corrupt files, creating nothing @one-size', async ({
+  user,
+  page,
+}) => {
   await signIn(page, user, '/library');
   const alert = page.getByRole('alert');
 
@@ -114,7 +120,7 @@ test('refuses MIDI, non-Guitar Pro and corrupt files, creating nothing', async (
   expect(await userFiles(user)).toEqual([]);
 });
 
-test('accepts a dropped file', async ({ user, page }) => {
+test('accepts a dropped file @one-size', async ({ user, page }) => {
   await signIn(page, user, '/library');
   const bytes = Array.from(readFileSync(fixture('waltz-34')));
   const dataTransfer = await page.evaluateHandle((data) => {
@@ -195,7 +201,10 @@ async function addPractice(user: E2eUser, songId: string, lastPracticedAt: strin
   if (session.error) throw session.error;
 }
 
-test('every fixture uploads with the metadata its source declares', async ({ user, page }) => {
+test('every fixture uploads with the metadata its source declares @one-size', async ({
+  user,
+  page,
+}) => {
   await signIn(page, user, '/library');
   for (const { name, expected } of fixtures) {
     await upload(page, fixture(name));
@@ -224,7 +233,10 @@ test('every fixture uploads with the metadata its source declares', async ({ use
   expect((await userFiles(user)).sort()).toEqual(rows.map((row) => `${row.id}.gp`).sort());
 });
 
-test('a failed insert removes the uploaded file and lists nothing', async ({ user, page }) => {
+test('a failed insert removes the uploaded file and lists nothing @one-size', async ({
+  user,
+  page,
+}) => {
   await signIn(page, user, '/library');
   const fileUploads: string[] = [];
   page.on('request', (request) => {
@@ -251,7 +263,7 @@ test('a failed insert removes the uploaded file and lists nothing', async ({ use
   expect(await userFiles(user)).toEqual([]);
 });
 
-test('cancelling during the upload removes the file', async ({ user, page }) => {
+test('cancelling during the upload removes the file @one-size', async ({ user, page }) => {
   await signIn(page, user, '/library');
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -270,7 +282,7 @@ test('cancelling during the upload removes the file', async ({ user, page }) => 
   await expect.poll(() => userFiles(user)).toEqual([]);
 });
 
-test('sorts by recent practice, and deleting a song removes its file, loops and sessions', async ({
+test('sorts by recent practice, and deleting a song removes its file, loops and sessions @one-size', async ({
   user,
   page,
 }) => {
@@ -343,7 +355,7 @@ test('once there are songs, a song opens from anywhere on its card, and a file d
 // Unit 20, 13.14 and 13.16a: postgrest-js sent every failed read again three times under each
 // of TanStack Query's three tries, so a list with no server to reach said "Loading…" for about
 // 24 seconds before it said why.
-test('a library that can’t reach the server says so within about 5 seconds, and "Try again" reads it', async ({
+test('a library that can’t reach the server says so within about 5 seconds, and "Try again" reads it @one-size', async ({
   user,
   page,
 }) => {

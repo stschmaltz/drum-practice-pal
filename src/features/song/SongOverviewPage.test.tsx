@@ -978,47 +978,31 @@ describe('SongOverviewPage recordings (Unit 14)', () => {
       expect(linkWrites()).toEqual([]);
     });
 
-    it.each([
-      ['javascript:alert(1)', 'Only links that start with https:// can be saved.'],
-      ['the one from the lesson', "That isn't a link."],
-      [
-        `https://youtube.com.evil.test/watch?v=${VIDEO_ID}`,
-        'That address only looks like YouTube or Spotify.',
-      ],
-      [
-        `http://www.youtube.com/watch?v=${VIDEO_ID}`,
-        'Only links that start with https:// can be saved.',
-      ],
-      // 14 QA issue 5: refused for its sign-in details, and told so, not called a look-alike.
-      [
-        'https://user:pw@example.com/x',
-        'That address has a sign-in name or password in it, before an @.',
-      ],
-    ])(
-      'refuses %s with fixed copy, saves nothing and puts focus on the field',
-      async (text, copy) => {
-        const user = await opened();
-        await addRecording(user);
-        await user.type(field('Original'), text);
-        // A good link in another field doesn't get saved alone.
-        await user.type(field('Drumless'), SPOTIFY_URL);
-        await user.click(save());
+    // songLinks.test.ts has every kind of refusal; this is how the form takes one.
+    it('refuses a look-alike address with fixed copy, saves nothing and puts focus on the field', async () => {
+      const text = `https://youtube.com.evil.test/watch?v=${VIDEO_ID}`;
+      const copy = 'That address only looks like YouTube or Spotify.';
+      const user = await opened();
+      await addRecording(user);
+      await user.type(field('Original'), text);
+      // A good link in another field doesn't get saved alone.
+      await user.type(field('Drumless'), SPOTIFY_URL);
+      await user.click(save());
 
-        expect(await formAlert()).toHaveTextContent(copy);
-        expect(within(form()).getByRole('alert')).not.toHaveTextContent('evil');
-        expect(field('Original')).toHaveAttribute('aria-invalid', 'true');
-        expect(field('Original')).toHaveFocus();
-        await settle();
-        expect(linkWrites()).toEqual([]);
+      expect(await formAlert()).toHaveTextContent(copy);
+      expect(within(form()).getByRole('alert')).not.toHaveTextContent('evil');
+      expect(field('Original')).toHaveAttribute('aria-invalid', 'true');
+      expect(field('Original')).toHaveFocus();
+      await settle();
+      expect(linkWrites()).toEqual([]);
 
-        // Typing again clears the message; a good link then saves both.
-        await user.clear(field('Original'));
-        expect(within(form()).queryByRole('alert')).not.toBeInTheDocument();
-        await user.type(field('Original'), WATCH_URL);
-        await user.click(save());
-        await waitFor(() => expect(links.rows()).toHaveLength(2));
-      },
-    );
+      // Typing again clears the message; a good link then saves both.
+      await user.clear(field('Original'));
+      expect(within(form()).queryByRole('alert')).not.toBeInTheDocument();
+      await user.type(field('Original'), WATCH_URL);
+      await user.click(save());
+      await waitFor(() => expect(links.rows()).toHaveLength(2));
+    });
 
     it('Save with nothing typed closes the form and sends nothing', async () => {
       const user = await opened();

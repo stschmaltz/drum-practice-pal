@@ -149,7 +149,7 @@ test('fifteen lists and the longest name fit the page, down to a 320 px phone', 
   await expect(listButton(page, long)).toBeFocused();
 });
 
-test('the songs still show when the lists can’t be read, as on a server without their tables', async ({
+test('the songs still show when the lists can’t be read, as on a server without their tables @one-size', async ({
   user,
   page,
 }) => {

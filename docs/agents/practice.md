@@ -26,4 +26,5 @@ Only practice that happened, and all of it (`docs/product.md`, The numbers have 
 ## Tests
 
 - Fake only the clock (`toFake: ['Date']`). `shortSessions(page, 2)` lowers the 30 seconds in e2e. Steps are in `tests/e2e/practicePage.ts`.
+- A new way to practise joins `tests/e2e/every-mode-counts.spec.ts`, which plays every mode in one sitting and checks the seconds saved.
 - For anything that records, test each way it must not: nothing sounding, paused, hidden, failed, left running, the screen left. Assert the row sent, or that none was.
