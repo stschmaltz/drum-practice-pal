@@ -545,6 +545,20 @@ describe('the days routines were played', () => {
     await expect(saveRoutineDay(USER, today)).rejects.toMatchObject({ code: '23514' });
   });
 
+  it('stays on the device when nobody is signed in to send it, which is no answer about it', async () => {
+    const page = open();
+    await page.settled();
+    // Another tab has signed out, and this one hasn't heard of it yet.
+    localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+    page.practise();
+    await waitFor(async () => expect(await offlineDb.outbox.count()).toBe(1));
+    await waitFor(() => expect(hasUnsentWrites(page.queryClient, USER)).toBe(false));
+    await settle();
+    expect(sent()).toEqual([]);
+    expect((await outboxEntries(USER)).map((entry) => entry.id)).toEqual([ID]);
+  });
+
   it("kept through a forced sign-out, it is never another user's to send and goes at its own user's next sign-in", async () => {
     act(() => onlineManager.setOnline(false));
     const page = open();

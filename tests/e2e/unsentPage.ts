@@ -76,6 +76,7 @@ export function everyKindOfEntry(userId: string): object[] {
   const loopA = crypto.randomUUID();
   const loopB = crypto.randomUUID();
   const songA = crypto.randomUUID();
+  const routine = crypto.randomUUID();
   const session = (queuedAt: number) => {
     const id = crypto.randomUUID();
     return {
@@ -120,10 +121,11 @@ export function everyKindOfEntry(userId: string): object[] {
     },
     {
       kind: 'routineDay',
-      id: 'routine-day:left',
+      // Its id is the routine and the day (`routineDayKey`): queued again, it is the same row.
+      id: `routine-day:${routine}:2026-12-01`,
       userId,
       queuedAt: 9,
-      routineId: crypto.randomUUID(),
+      routineId: routine,
       day: '2026-12-01',
     },
   ];

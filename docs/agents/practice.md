@@ -15,6 +15,7 @@ Only practice that happened, and all of it (`docs/product.md`, The numbers have 
 - `usePracticeTracker` feeds the tracker from one effect, because choosing a loop changes the loop and the speed together. Don't split it.
 - A session leaves by the hook's mutation, by `logSessionUnobserved` as the screen unmounts, or by a `keepalive` request from a hidden page; listen to both `visibilitychange` and `pagehide`. All send the same row with the same client id, so a repeat is harmless. `keepaliveInsert` is the one call to PostgREST without supabase-js, and only for a write that must leave a hidden or closing page.
 - `sessionWrite` picks the table by kind. A new kind joins it rather than adding a write of its own.
+- A session played in a run of a saved routine also counts that routine's day, in a write of its own that starts after the session's (`docs/agents/routines.md`).
 - A session that ends after a sign-out is kept in the outbox for that user's next sign-in.
 
 ## On screen

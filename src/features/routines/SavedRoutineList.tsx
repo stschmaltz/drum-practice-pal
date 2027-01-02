@@ -52,6 +52,7 @@ interface Props {
 
 export function SavedRoutineList(props: Props) {
   const { plans, first, deletion, hasDraft, writable } = props;
+  const now = useToday();
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   // Keep Cancel reachable if the plan is renamed remotely during confirmation.
@@ -111,6 +112,7 @@ export function SavedRoutineList(props: Props) {
           <SavedRoutineItem
             {...props}
             plan={top}
+            now={now}
             hint={hints.get(top.id)}
             revealMatch={revealMatch(top)}
             playAgain
@@ -124,6 +126,7 @@ export function SavedRoutineList(props: Props) {
               <SavedRoutineItem
                 {...props}
                 plan={plan}
+                now={now}
                 hint={hints.get(plan.id)}
                 revealMatch={revealMatch(plan)}
               />
@@ -137,6 +140,7 @@ export function SavedRoutineList(props: Props) {
 
 function SavedRoutineItem({
   plan,
+  now,
   hint,
   revealMatch,
   playAgain = false,
@@ -153,12 +157,12 @@ function SavedRoutineItem({
   deletion,
 }: Props & {
   plan: SavedRoutine;
+  now: Date;
   hint?: string;
   revealMatch: boolean;
   /** The one played last: a card with its own buttons, where the others are rows. */
   playAgain?: boolean;
 }) {
-  const now = useToday();
   // With a single exercise match, put the matching instruction and Start in reach.
   // The drummer can still close the outline or keep a manually opened one.
   const [choice, setChoice] = useState<{ revealMatch: boolean; open: boolean } | null>(null);
@@ -252,14 +256,19 @@ function SavedRoutineItem({
       {playAgain && (
         <PlayAgain
           plan={plan}
-          describedBy={name}
+          describedBy={[name, description].filter(Boolean).join(' ')}
           unfinished={unfinished}
           disabledAt={(from, index) => !!deletion.plan || !canStart(from, index)}
           onStart={onStart}
           onResume={onResume}
         />
       )}
-      {expanded && <Outline {...{ plan, hint, sessions, disabledAt, onStart }} />}
+      {expanded && (
+        <Outline
+          {...{ plan, hint, sessions, disabledAt, onStart }}
+          className={playAgain ? 'mt-3' : 'mb-2'}
+        />
+      )}
       {deleting && (
         <div
           role="group"
@@ -364,10 +373,12 @@ function Outline({
   sessions,
   disabledAt,
   onStart,
+  className,
 }: {
   plan: SavedRoutine;
   hint?: string;
   disabledAt: (index: number) => boolean;
+  className: string;
 } & Pick<Props, 'sessions' | 'onStart'>) {
   const outline = useRef<HTMLOListElement>(null);
   useLayoutEffect(() => {
@@ -384,7 +395,7 @@ function Outline({
     <ol
       ref={outline}
       aria-label={`Steps in ${plan.name}`}
-      className="mb-2 divide-y divide-line rounded-control bg-canvas px-3 text-sm"
+      className={`${className} divide-y divide-line rounded-control bg-canvas px-3 text-sm`}
     >
       {plan.steps.map((step, index) => {
         const tempo = stepTempo(step, sessions);

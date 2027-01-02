@@ -39,7 +39,11 @@ async function saveAs(page: Page, name: string) {
   await nameField(page).fill(name);
   await press(page, 'Save routine');
   await expect(savedButton(page, name)).toBeVisible();
-  await expect(savedButton(page, name).locator('..')).toBeFocused();
+  await expect(
+    saved(page)
+      .locator('[data-plan]')
+      .filter({ has: page.getByRole('button', { name, exact: true }) }),
+  ).toBeFocused();
 }
 
 async function savePair(page: Page, name: string) {

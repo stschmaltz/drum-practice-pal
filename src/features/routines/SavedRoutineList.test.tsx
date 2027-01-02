@@ -303,6 +303,26 @@ it('has one main button in the card, whichever routine was left part way', async
     expect(screen.getByRole('button', { name })).toBeDisabled();
 });
 
+it('tells the card’s buttons apart from another routine of the same name', () => {
+  const { props, view } = setup();
+  const second = {
+    ...session(1),
+    id: 'second',
+    steps: session(1).steps.map((step) => ({ ...step, cue: 'Play quietly' })),
+  };
+  view.rerender(
+    <SavedRoutineList
+      {...props}
+      plans={[month[0]!, second]}
+      played={new Map([['second', played(1, 0)]])}
+      first={second}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Play again' })).toHaveAccessibleDescription(
+    'Session 1 Step 1 · Hands · Play quietly',
+  );
+});
+
 it('says in the steps where a tempo began and is now', async () => {
   const { props, view, user } = setup();
   const plan = session(1);

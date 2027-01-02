@@ -42,6 +42,14 @@ Planned work lives here, not on Free practice's first screen or on Songs: Songs 
 - A new kind of step is an unknown one to every older copy of the app, which then can't read the list at all. It needs a reload there, so say so in the release.
 - Where a run was left (`routinePosition.ts`) is kept on the device only. It is never practice, and resuming needs the same revision.
 
+## The days a routine was played
+
+- `routineDays.ts` has every rule: what a session is practice from (`routinePractised`), the count, the words and which comes first. `useRoutineDays.ts` reads and sends them. Say "Played on", never done, complete or missed: nothing here is a goal, a countdown or a lock.
+- `usePracticeTracker` counts a day, beside the session and never in front of it. A session too short to log stays open across End and Start, so `sessionShares.ts` gives each routine only the time played in it, and a day needs the 30 seconds from that.
+- `usePlayedRoutines` holds the order while the list is open, so no late answer moves a routine from under a finger. What it can't know it doesn't say: days never read give "Played today" with no count.
+- The list has one card, for the routine played last, with one main button: Resume if that one was left part way, otherwise Play again. Another left part way is a line in the same card.
+- `stepTempo.ts` goes by the helpers Stats and the drill's screen use, so the numbers agree.
+
 ## Importing and exporting
 
 - The file format is `docs/portable-plan.md`. `portablePlan.ts` checks the whole document both ways, and the size before reading. `planImport.ts` never guesses a match and gives every copy new ids.

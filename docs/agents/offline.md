@@ -8,7 +8,8 @@ The jam space has bad Wi-Fi. A connection never holds up Play and never loses pr
 ## Every write is one of two kinds
 
 - **Online only** (uploads, form saves, deletes): `networkMode: 'always'`, the control off while offline, the handler refusing too, and an `OfflineNote` beside it. All four.
-- **Queued** (session logs, loop speed and status, last played): the default `networkMode` with `queuedWriteRetry`, sent through `sendRefreshingToken`, and an outbox entry put before the send and released when it settles. It must be safe to send twice: a client id with "on conflict do nothing", or fields set to values. Writes that must keep their order share a `scope`.
+- **Queued** (session logs, loop speed and status, last played, a routine's day): the default `networkMode` with `queuedWriteRetry`, sent through `sendRefreshingToken`, and an outbox entry put before the send and released when it settles. It must be safe to send twice: a client id with "on conflict do nothing", or fields set to values. Writes that must keep their order share a `scope`.
+- A new kind of outbox entry needs its branch in the replay and in `countUnsent`, its key in `unsentFilters`, and a line in `everyKindOfEntry` (`tests/e2e/unsentPage.ts`). An older tab takes an unknown kind for an empty loop edit and deletes it, so only queue what can be lost there.
 - A queued write is never sent with no session: supabase-js would sign it as `anon`, and the refusal reads as the server's.
 - Both kinds have a key that `unsentFilters` counts, so sign-out waits for them.
 - A query whose rows a queued write changes doesn't refetch while one is pending, or the old row comes back over the optimistic value.
