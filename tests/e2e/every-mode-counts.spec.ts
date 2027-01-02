@@ -146,4 +146,10 @@ test('every way of practising saves the time it was played, once and under its o
   });
 
   expect(counted).toHaveLength(11);
+  // Leaving the last screen ends whatever it still held. Once another has read the sessions
+  // back, the database has those eleven and no second row for any of them.
+  await navLink(page, 'Stats').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
+  await page.waitForTimeout(2_000);
+  expect((await saved()).map((row) => row.id).sort()).toEqual([...seen].sort());
 });
