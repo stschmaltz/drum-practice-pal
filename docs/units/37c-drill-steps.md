@@ -19,6 +19,10 @@
 - `20270102000000_routine_step_drill.sql`, `"kind": "drill"` in plan files, `DrillPicker`, and the drills `triple-kicks-eighths` and `triple-kicks-sixteenths`.
 - A drill opened by hand now counts a session still on its way to the server for its tempo too.
 
+### Found on the way
+
+Two sends of one new routine at the same moment (a retry while the first is still out) could have the second refused with 23505: `on conflict (id)` leaves the other unique key, `(id, user_id)`, unguarded. It was there since Unit 29, and nothing was lost, since asking again answered. Raced in a scratch database, 3,237 of 16,000 inserts were refused, and none with `on conflict do nothing`, which the new `save_routine` has. `tests/db/routines.test.ts` already had the test, which failed now and then.
+
 ### Decisions (the other option in brackets)
 
 - A swap clears the instruction: the drill's screen says how it is played (copy that text into the step, which then shows twice)

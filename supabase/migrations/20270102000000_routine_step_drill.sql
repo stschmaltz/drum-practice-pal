@@ -26,8 +26,8 @@ alter table public.routine_steps
     else num_nonnulls(beats_per_bar, beat_unit, suggested_bpm, captured_bpm) = 0
   end);
 
--- The function in 20270101220000_save_routine_conflict.sql with the drill beside the rest.
--- `create or replace` keeps its grants.
+-- The function in 20270101220000_save_routine_conflict.sql with the drill beside the rest, and
+-- one fix: see the first insert. `create or replace` keeps its grants.
 create or replace function public.save_routine(
   p_user_id uuid, p_id uuid, p_name text, p_revision integer, p_write_id uuid, p_steps jsonb
 ) returns integer
@@ -49,9 +49,11 @@ begin
   end if;
 
   if p_revision = 0 then
+    -- Any conflict, not only on `id`: of two sends of one new routine at the same moment, the
+    -- second can meet the unique (id, user_id) first, and was refused instead of answered.
     insert into public.routines (id, user_id, name, write_id)
       values (p_id, owner_id, p_name, p_write_id)
-      on conflict (id) do nothing;
+      on conflict do nothing;
     created := found;
   end if;
   if not created then
