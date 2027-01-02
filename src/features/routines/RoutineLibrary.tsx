@@ -29,6 +29,7 @@ import {
   MAX_ROUTINE_NAME,
   type SavedRoutine,
 } from './savedRoutine';
+import { BackToRun } from './BackToRoutine';
 import { RIFF_SUMMARY, RIFF_TITLE } from './riff';
 import { isConflict } from './routinesApi';
 import { clearPosition } from './routinePosition';
@@ -55,6 +56,7 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
     forgetPosition,
   } = routine;
   const online = useOnline();
+  const { live } = routine;
   const saved = query.data?.find((plan) => plan.id === position?.routineId);
   const checking = online && query.isFetching;
   useLayoutEffect(() => {
@@ -63,6 +65,8 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
       forgetPosition();
     }
   }, [online, id, position, query.data, query.isError, checking, saved, forgetPosition]);
+  // A saved routine keeps its Resume card. A draft has only this to go back by.
+  if (live && !live.saved) return <BackToRun run={live} onOpen={routine.reopen} />;
   if (!position || routine.waitingForPlans) return null;
   if (routine.editing && query.isLoadingError) return null;
   const refused = online && query.isError && !routine.usingCachedPlans && (
@@ -97,7 +101,7 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
         type="button"
         className={primaryButtonClass}
         disabled={disabled || !canStartSaved(saved, index)}
-        onClick={() => startSaved(saved, index)}
+        onClick={() => routine.resume(saved, index)}
       >
         Resume
       </button>
@@ -203,6 +207,7 @@ export function RoutineLibrary({
       { kind: 'save', plan },
       {
         onSuccess: () => {
+          routine.forgetRun(plan.id);
           load(null);
           focusPlan(plan.id);
         },
@@ -234,6 +239,7 @@ export function RoutineLibrary({
             clearPosition(id, plan.id);
             routine.forgetPosition();
           }
+          routine.forgetRun(plan.id);
           focusPlan();
           confirmDelete(null);
         },

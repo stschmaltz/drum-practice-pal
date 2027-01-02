@@ -175,7 +175,7 @@ test('swaps a step for a drill with no typing, and the drill comes back at the t
   await expect(current(page)).toContainText('Last click');
 });
 
-test('a change made offline holds for the run and is saved when asked for again', async ({
+test('a change made offline holds for the run and is saved when asked for again @one-size', async ({
   page,
   context,
   user,

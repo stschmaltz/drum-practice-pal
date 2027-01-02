@@ -125,6 +125,8 @@ function Instruction({ cue, compact }: { cue: string; compact: boolean }) {
 }
 
 const control = `${quietButtonClass} min-w-touch px-1! @[24rem]:px-2!`;
+// Previous and Next, as plain to see as each other. In the narrowest row Previous is its arrow.
+const step = `${buttonClass} min-w-touch gap-1! px-2! text-sm font-semibold! ring-1 ring-line-strong ring-inset @[24rem]:px-3! @[28rem]:text-base`;
 
 export function StepNavigation({
   index,
@@ -167,16 +169,16 @@ export function StepNavigation({
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-1 @max-[18rem]:gap-0">
+      <div className="flex flex-wrap items-center gap-1 @max-[23rem]:gap-0.5 @max-[18rem]:gap-0">
         <button
           type="button"
-          className={control}
+          className={step}
           title="Previous"
           disabled={index === 0}
           onClick={() => move(index - 1)}
         >
-          <Icon name="chevronDown" className="rotate-90 @[23rem]:hidden" />
-          <span className="@max-[23rem]:sr-only">Previous</span>
+          <Icon name="chevronDown" className="size-4 rotate-90 text-brand" />
+          <span className="@max-[20rem]:sr-only">Previous</span>
         </button>
         {retry && (
           <button type="button" className={control} onClick={retry}>
@@ -203,11 +205,7 @@ export function StepNavigation({
           End
         </button>
         {next && (
-          <button
-            type="button"
-            className={`${buttonClass} ml-auto min-w-touch gap-1! px-2! font-semibold! ring-1 ring-line-strong ring-inset @[20rem]:px-3! @[24rem]:px-4!`}
-            onClick={() => move(index + 1)}
-          >
+          <button type="button" className={`${step} ml-auto`} onClick={() => move(index + 1)}>
             {ready ? 'Next' : 'Skip'}
             <Icon name="chevronDown" className="size-4 -rotate-90 text-brand @max-[18rem]:hidden" />
           </button>

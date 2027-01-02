@@ -134,6 +134,14 @@ export function showsScore(pathname: string): boolean {
 }
 
 /**
+ * Whether the page offers the way back to a routine that was left (Unit 37a). Not a page
+ * that plays: its first sight is its own Play, and Free practice has Resume.
+ */
+export function offersRoutine(pathname: string): boolean {
+  return pathname !== FREE_PRACTICE_PATH && !showsScore(pathname) && !fillsWindow(pathname);
+}
+
+/**
  * Whether the screen at this path is laid out as one window (Free practice,
  * Unit 23): it is as tall as the window less whatever the app puts above it,
  * with its controls at the window's foot. So the app's banner, when it comes,

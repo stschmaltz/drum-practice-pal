@@ -1,4 +1,5 @@
 import { RoutineRoutes } from '@/features/routines/RoutineRoutes';
+import { RoutineRunProvider } from '@/features/routines/RoutineRunProvider';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { FullPageMessage } from '@/components/FullPageMessage';
@@ -73,7 +74,9 @@ export function App() {
       <Route
         element={
           <RequireAuth>
-            <AppShell />
+            <RoutineRunProvider>
+              <AppShell />
+            </RoutineRunProvider>
           </RequireAuth>
         }
       >

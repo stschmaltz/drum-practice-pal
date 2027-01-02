@@ -8,7 +8,7 @@ import { canKeep, keptSteps } from './stepChanges';
 import { applyEdit, type StepEdit } from './stepEdit';
 import { useEditorFocus } from './useEditorFocus';
 import { useStepChanges } from './useStepChanges';
-import { planOfVisit, selectedStep, stepsOfVisit, useRoutineVisit } from './visit';
+import { selectedStep, stepsOfVisit, useRoutineVisit } from './visit';
 
 // Snapshot the tracker at detachment. A failed player no longer ticks, but
 // its time still belongs to this step, including when Retry remounts it.
@@ -92,20 +92,20 @@ export function SongRoutine({ children }: { children: ReactNode }) {
     heading.current?.focus();
     heading.current?.scrollIntoView?.({ block: 'start' });
   }, [opened, heading]);
-  if (!navigation || !visit || visit.index === null || !step?.song) return children;
+  if (!navigation || !visit || !step?.song) return children;
   const { index } = visit;
   const steps = stepsOfVisit(visit, snapshot);
 
-  function move(to: number | null, retryMs?: number) {
-    if (!navigation || !visit) return;
+  function open(to: number, retryMs?: number) {
     clock?.stop();
-    const now = store.getSnapshot();
-    const plan = planOfVisit(visit, now);
-    const ended = to === null;
+    navigation?.open(to, retryMs);
+  }
+  function end() {
+    if (!visit) return;
+    clock?.stop();
     // An unsaved draft takes what was changed in it home.
-    const back = ended && !visit.saved ? keptSteps(plan.steps, now) : plan.steps;
-    navigation.move({ ...visit, saved: plan.saved, steps: back, index: to, retryMs });
-    if (ended) store.start(null);
+    const draft = visit.saved ? visit.draftSteps : keptSteps(visit.steps, store.getSnapshot());
+    navigation?.finish(draft ?? []);
   }
 
   /** At once. Another song opens as any step does, and words alone leave the player alone. */
@@ -114,7 +114,7 @@ export function SongRoutine({ children }: { children: ReactNode }) {
     setEditor(null);
     if (!current) return;
     store.change(applyEdit(current, edit), { keep });
-    if (edit.swap) move(index);
+    if (edit.swap) open(index);
   }
 
   const source = clock?.label ?? step.label;
@@ -189,11 +189,11 @@ export function SongRoutine({ children }: { children: ReactNode }) {
         <StepNavigation
           index={index}
           steps={steps}
-          move={move}
-          end={() => move(null)}
+          move={open}
+          end={end}
           ready={!!clock}
           preview={!compact}
-          retry={!clock ? () => move(index, frozen() - startMs) : undefined}
+          retry={!clock ? () => open(index, frozen() - startMs) : undefined}
           repeat={clock && step.minutes !== null ? () => setStartMs(clock.eligibleMs()) : undefined}
           change={{
             label: clock ? 'Change' : 'Replace',

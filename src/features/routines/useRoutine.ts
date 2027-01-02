@@ -16,7 +16,7 @@ import {
 } from '@/features/freePractice/freePractices';
 import type { PracticeSetting } from '@/features/freePractice/backing';
 import { makeRiff } from './riff';
-import { clearPosition, positionFor, rememberPosition } from './routinePosition';
+import { clearPosition, positionFor } from './routinePosition';
 import type { RoutineIdentity, RoutineWrite, SavedRoutine } from './savedRoutine';
 import { keptSteps, latestPlan, playedSteps } from './stepChanges';
 import { applyEdit, type StepEdit } from './stepEdit';
@@ -46,6 +46,8 @@ interface Inputs {
 
 export interface RoutineRun {
   index: number;
+  /** The history entry it is open on, where there is a history to keep it. */
+  place: string | null;
   step: RoutineStep;
   /** Counts the steps opened. New words on a step are not another one. */
   entry: number;
@@ -93,19 +95,25 @@ export function useRoutine({
 }: Inputs) {
   const navigation = useRoutineVisit();
   const visit = navigation?.visit;
-  const [draft, setSteps] = useState<readonly RoutineStep[]>(
-    visit?.saved ? (visit.draftSteps ?? []) : (visit?.steps ?? []),
-  );
+  const live = navigation?.live;
+  const { store, snapshot: changes } = useStepChanges();
+  // The draft a run was started over, or is being run itself, comes back with the page.
+  const [came] = useState(() => {
+    const left = navigation?.left;
+    if (left || !live) return { steps: left?.steps ?? [], draftEdit: left?.draftEdit };
+    const steps = live.saved || live.riff ? live.draftSteps : keptSteps(live.steps, changes);
+    return { steps: steps ?? [], draftEdit: live.draftEdit };
+  });
+  const [draft, setDraft] = useState<readonly RoutineStep[]>(came.steps);
   // Trying a saved plan uses its own queue, leaving the unfinished draft intact.
   const [activePlan, setActivePlan] = useState<SavedRoutine | undefined>(
-    visit?.saved && visit.index !== null ? { ...visit.saved, steps: visit.steps } : undefined,
+    visit?.saved ? { ...visit.saved, steps: visit.steps } : undefined,
   );
   // Closing the panel keeps the draft, including its retry identity after a lost response.
-  const previousWrite = useRef<RoutineWrite | null>(visit?.draftEdit?.previousWrite ?? null);
-  const [editor, setEditor] = useState<RoutineIdentity | null>(visit?.draftEdit?.editor ?? null);
+  const previousWrite = useRef<RoutineWrite | null>(came.draftEdit?.previousWrite ?? null);
+  const [editor, setEditor] = useState<RoutineIdentity | null>(came.draftEdit?.editor ?? null);
   // Opening the starter must leave any unfinished draft and its retry identity intact.
-  const [riff, setRiff] = useState<RoutineWrite | null>(null);
-  const { store, snapshot: changes } = useStepChanges();
+  const [riff, setRiff] = useState<RoutineWrite | null>(visit?.riff ?? null);
   /** The plan as it stands, without what was changed while playing it. */
   function planned(now = store.getSnapshot()) {
     const owner = activePlan && latestPlan(activePlan, now);
@@ -116,7 +124,9 @@ export function useRoutine({
   }
   const { key } = useLocation();
   const [entryKey, setEntryKey] = useState(key);
-  const [editing, setEditing] = useState(openRoutines);
+  const [editing, setEditing] = useState(
+    navigation?.atHome ? !!live?.fromLibrary : openRoutines && !navigation?.left,
+  );
   const [run, setRun] = useState<RoutineRun | null>(null);
   // Only in the run: what a run left by another page had changed is no part of a draft.
   const plannedSteps = planned(changes).steps;
@@ -151,7 +161,8 @@ export function useRoutine({
   // history entry once, leaving this player's queue, draft and local toggles intact.
   if (key !== entryKey && (!saving || run)) {
     setEntryKey(key);
-    if (!run) setEditing(openRoutines);
+    // The end of a run has said already what the page shows.
+    if (!run && !navigation?.left) setEditing(openRoutines);
   }
 
   useLayoutEffect(() => {
@@ -162,9 +173,21 @@ export function useRoutine({
   // A save that lands after its run was left moves the remembered place on with it.
   const savedRevision = changes.plan?.revision;
   useLayoutEffect(() => setPosition(positionFor(id)), [id, savedRevision]);
+  /** A draft changed after its run was left is not that run any more. */
+  function dropDraftRun() {
+    if (live && !live.saved && !live.riff && !visit) navigation?.drop();
+  }
+  function setSteps(steps: readonly RoutineStep[]) {
+    dropDraftRun();
+    setDraft(steps);
+  }
   function edit(plan: SavedRoutine | null) {
     setSteps(plan?.steps ?? []);
     setEditor(plan ? { id: plan.id, name: plan.name, revision: plan.revision } : null);
+  }
+  /** Saved or deleted from the library, a routine has to be started again. */
+  function forgetRun(planId: string) {
+    if (live?.saved?.id === planId && !visit) navigation?.drop();
   }
   function canStartSaved(plan: SavedRoutine, index: number) {
     return !saving && !waitingForPlans && !!plan.steps[index];
@@ -175,10 +198,27 @@ export function useRoutine({
     store.start(plan);
     enter(index, undefined, { steps: plan.steps, owner: plan });
   }
+  /** Resume: the run still in memory, with what was changed in it, before a fresh start. */
+  function resume(plan: SavedRoutine, index: number) {
+    if (!canStartSaved(plan, index)) return;
+    if (live?.saved?.id === plan.id && live.index === index) reopen();
+    else startSaved(plan, index);
+  }
+  function reopen(followed = false) {
+    if (!live) return;
+    const owner = live.saved && { ...live.saved, steps: live.steps };
+    setActivePlan(owner);
+    setRiff(live.riff ?? null);
+    const plan = owner && latestPlan(owner, store.getSnapshot());
+    const again = { steps: plan?.steps ?? live.steps, owner: plan, starter: !!live.riff };
+    enter(live.index, undefined, { ...again, again: true }, followed);
+  }
   function startDraft() {
     if (saving) return;
     store.start(null);
-    enter(0);
+    enter(0, undefined, {
+      steps: editor ? draft : withPracticeNames(draft, list),
+    });
   }
   useLayoutEffect(() => {
     if (restoring.current && !editing && !run) {
@@ -201,25 +241,38 @@ export function useRoutine({
     const plan = makeRiff(randomUuid);
     setRiff(plan);
     store.start(null);
-    enter(0, undefined, { steps: plan.steps, starter: true });
+    enter(0, undefined, { steps: plan.steps, starter: true, riff: plan });
   }
 
   function close() {
     restoring.current = true;
     setEditing(false);
   }
-  function end() {
+  /** Takes the run off the page. An unsaved draft keeps what was changed in it. */
+  function putAway() {
     player?.stopForStep();
-    if (!riff && !activePlan) setSteps(keptSteps(draft, store.getSnapshot()));
-    store.start(null);
+    const kept = riff || activePlan ? draft : keptSteps(draft, store.getSnapshot());
+    setDraft(kept);
     setRun(null);
     setRiff(null);
-    if (activePlan) {
-      clearPosition(id, activePlan.id);
-      setPosition(positionFor(id));
-      setActivePlan(undefined);
-    }
+    setActivePlan(undefined);
+    return kept;
+  }
+  function end() {
+    const ended = activePlan;
+    const kept = putAway();
+    if (ended) clearPosition(id, ended.id);
+    store.start(null);
+    navigation?.finish(kept);
+    setPosition(positionFor(id));
     close();
+  }
+  /** Back from the first step: to where the run was started, which can go on from here. */
+  function stepOut() {
+    putAway();
+    setPosition(positionFor(id));
+    if (live?.fromLibrary) setEditing(true);
+    else close();
   }
 
   /** Stops the outgoing source and sets up the step, or returns null when it can't be played. */
@@ -249,7 +302,16 @@ export function useRoutine({
     /** Recovery's way on, for this pass: the same step without what it lacks. */
     replacement?: RoutineStep,
     /** A run that begins with this press, which no render has seen yet. */
-    begun?: { steps: readonly RoutineStep[]; owner?: SavedRoutine; starter?: boolean },
+    begun?: {
+      steps: readonly RoutineStep[];
+      owner?: SavedRoutine;
+      starter?: boolean;
+      riff?: RoutineWrite;
+      /** The run in memory, gone back to. */
+      again?: boolean;
+    },
+    /** The browser is already there: Back, Forward, or a song's screen that led here. */
+    followed = false,
   ) {
     const now = store.getSnapshot();
     const { steps: plan, owner } = begun ?? planned(now);
@@ -259,20 +321,21 @@ export function useRoutine({
     // No run waits for a save: one can only begin with none out, and a change made in it
     // must leave Next, Previous and End alive while it travels.
     if (!step) return;
-    if (step.song) {
-      player?.stopForStep();
-      navigation?.move({
+    if (step.song) player?.stopForStep();
+    let entry = visit?.entry;
+    if (begun && !begun.again)
+      entry = navigation?.begin({
         steps: plan,
         saved: owner,
-        draftSteps: owner ? draft : undefined,
+        riff: begun.riff,
         draftEdit: editor ? { editor, previousWrite: previousWrite.current } : undefined,
         index,
-        pending: pendingFreeSessions(tracker).concat(visit?.pending ?? []),
-      });
-      return;
-    }
-    const original = queue[index];
-    if (owner && original) rememberPosition(id, owner, original.id);
+        pending: [],
+        fromLibrary: editing,
+      })?.entry;
+    else if (!followed && (begun || index !== run?.index || step.song))
+      entry = navigation?.open(index)?.entry;
+    if (step.song) return;
     const practice = list.find((p) => p.id === step.practiceId);
     // Only a list that has been read can say that a practice is gone.
     const missing = !!step.practiceId && !practice && !(readingPractices && !gaveUp);
@@ -290,6 +353,7 @@ export function useRoutine({
         : { ...step, label: practice?.name ?? step.label };
     setRun({
       index,
+      place: entry ?? null,
       step: opened,
       entry: (run?.entry ?? 0) + (run?.step === opened ? 0 : 1),
       awaitsName: !step.practiceId && !!now.kept[step.id]?.create,
@@ -357,14 +421,26 @@ export function useRoutine({
     if (riff && run?.waitingForBacking && !checkingBacking) enter(run.index, run.step);
   });
 
-  // Arriving from a song is a fresh entry. Resolve the click from current history,
-  // including the preceding free session if its save is still in flight.
-  const arrived = useRef(false);
+  // The browser says which step is open: after Back or Forward, and on arriving from a
+  // song. That is a fresh entry, which resolves the click from current history, the
+  // preceding free session included if its save is still in flight.
   useLayoutEffect(() => {
-    if (arrived.current || !visit || visit.index === null) return;
-    arrived.current = true;
-    enter(visit.index);
+    if (!navigation || navigation.moving || run?.place === visit?.entry) return;
+    if (!visit) stepOut();
+    else if (run) enter(visit.index, undefined, undefined, true);
+    else reopen(true);
   });
+  // The page can go without a press here to say so. What only it knows goes with the run.
+  const leaving = useRef(() => {});
+  useLayoutEffect(() => {
+    leaving.current = () =>
+      navigation?.remember((kept) => ({
+        pending: kept.pending.concat(pendingFreeSessions(tracker)),
+        draftEdit: editor ? { editor, previousWrite: previousWrite.current } : undefined,
+        ...((kept.saved || kept.riff) && { draftSteps: draft }),
+      }));
+  });
+  useLayoutEffect(() => () => leaving.current(), []);
 
   function repeat() {
     if (!run?.prepared || run.step.minutes === null) return;
@@ -387,6 +463,10 @@ export function useRoutine({
     run,
     enter,
     startDraft,
+    resume,
+    reopen: () => reopen(),
+    live,
+    forgetRun,
     change,
     end,
     close,

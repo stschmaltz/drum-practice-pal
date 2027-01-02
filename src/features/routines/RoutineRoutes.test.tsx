@@ -8,18 +8,23 @@ import { DEFAULT_FREE_METER } from '@/features/freePractice/clickScore';
 import { useContext, useLayoutEffect } from 'react';
 import { SongRoutine } from './SongRoutine';
 import { SongClockContext, SongStripContext } from './songClock';
-import { VisitContext } from './visit';
+import { RoutineRunProvider } from './RoutineRunProvider';
+import { visiting } from '@/test/visiting';
+import type { RoutineVisit } from './trail';
 import { RoutineRoutes } from './RoutineRoutes';
 import type { SavedRoutine } from './savedRoutine';
 import { StepChanges } from './stepChanges';
 import { StepChangesContext } from './useStepChanges';
-import { useRoutineVisit, type RoutineVisit } from './visit';
+import { useRoutineVisit, VisitContext } from './visit';
 
 vi.mock('@/lib/supabase', async () => (await import('@/test/fakeSupabase')).fakeSupabaseModule);
 
 const queryClient = testQueryClient();
 const privateCue = 'Listen to the bass in the turnaround';
 const visit: RoutineVisit = {
+  id: 'run',
+  entry: 'here',
+  fromLibrary: true,
   index: 0,
   pending: [],
   steps: [
@@ -42,11 +47,11 @@ function CurrentVisit() {
   const location = useLocation();
   return (
     <>
-      <button type="button" onClick={() => navigation?.move(visit)}>
+      <button type="button" onClick={() => navigation?.begin(visit)}>
         Start
       </button>
       <output data-testid="browser-state">{JSON.stringify(location.state)}</output>
-      <p>{navigation?.visit?.steps[0]?.cue ?? 'Independent'}</p>
+      <p>{navigation?.live?.steps[0]?.cue ?? 'Independent'}</p>
     </>
   );
 }
@@ -57,7 +62,13 @@ function routes(account: string) {
       <AuthContext value={signedInAs(account)}>
         <MemoryRouter>
           <Routes>
-            <Route element={<RoutineRoutes />}>
+            <Route
+              element={
+                <RoutineRunProvider>
+                  <RoutineRoutes />
+                </RoutineRunProvider>
+              }
+            >
               <Route path="*" element={<CurrentVisit />} />
             </Route>
           </Routes>
@@ -103,12 +114,12 @@ it('holds the countdown through failure, Retry and Repeat', async () => {
   function view(elapsed: number | null, key = 1) {
     return (
       <VisitContext.Provider
-        value={{
-          visit: current,
-          move: (next) => {
-            current = next;
+        value={visiting(current, {
+          open: (_, retryMs) => {
+            current = { ...current, retryMs };
+            return current;
           },
-        }}
+        })}
       >
         <SongRoutine key={key}>
           <Clock elapsed={elapsed} />
@@ -134,7 +145,7 @@ it('holds the countdown through failure, Retry and Repeat', async () => {
 });
 
 it('carries the time already played into another player of the same step', async () => {
-  const navigation = { visit, move: () => {} };
+  const navigation = visiting(visit);
   const view = (screenKey: string, elapsed: number | null) => (
     <VisitContext.Provider value={navigation}>
       <SongRoutine>
@@ -163,7 +174,8 @@ describe('changing a song step while it plays', () => {
   const field = (name: string) => screen.getByRole('textbox', { name });
   const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   const stop = vi.fn();
-  const move = vi.fn();
+  const open = vi.fn(() => null);
+  const finish = vi.fn();
   function Playing() {
     const attach = useContext(SongClockContext);
     useLayoutEffect(() => {
@@ -179,12 +191,13 @@ describe('changing a song step while it plays', () => {
     }, [attach]);
     return <>{useContext(SongStripContext)}</>;
   }
-  function open(given: RoutineVisit, store = new StepChanges()) {
+  function show(given: RoutineVisit, store = new StepChanges()) {
     stop.mockClear();
-    move.mockClear();
+    open.mockClear();
+    finish.mockClear();
     render(
       <StepChangesContext value={store}>
-        <VisitContext value={{ visit: given, move }}>
+        <VisitContext value={visiting(given, { open, finish })}>
           <SongRoutine>
             <Playing />
           </SongRoutine>
@@ -195,7 +208,7 @@ describe('changing a song step while it plays', () => {
   }
 
   it('takes new words without touching the player, and a draft carries them home', () => {
-    open(visit);
+    show(visit);
     press('Change');
     expect(screen.getByRole('group', { name: 'Change this step' })).toHaveFocus();
     fireEvent.change(field('Name'), { target: { value: 'Learn the turnaround' } });
@@ -203,26 +216,30 @@ describe('changing a song step while it plays', () => {
     fireEvent.click(screen.getByText('10 min'));
     press('Update draft');
     expect(stop).not.toHaveBeenCalled();
-    expect(move).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
     expect(screen.getByRole('heading')).toHaveTextContent('Learn the turnaround · Live title');
     expect(screen.getByText('Bass only')).toBeVisible();
     expect(screen.getByRole('timer')).toHaveTextContent('9:00');
     expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus();
     press('End');
     expect(stop).toHaveBeenCalledOnce();
-    expect(move.mock.calls[0]?.[0]).toMatchObject({
-      index: null,
-      steps: [{ id: 'one', label: 'Learn the turnaround', cue: 'Bass only', minutes: 10 }],
-    });
+    expect(finish).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({
+        id: 'one',
+        label: 'Learn the turnaround',
+        cue: 'Bass only',
+        minutes: 10,
+      }),
+    ]);
   });
 
-  it('a saved routine moves on with the revision its change was given, and its plan as saved', async () => {
+  it('a saved routine keeps what is only for now apart from what is saved', async () => {
     const store = new StepChanges();
     const plan = { id: 'plan', name: 'Set', revision: 4, steps: visit.steps };
     const save = vi.fn(async (write: SavedRoutine) => ({ ...write, revision: 5 }));
     store.connect({ save, name: vi.fn(), landed: vi.fn() });
     store.start(plan);
-    open({ ...visit, saved: plan, steps: [...visit.steps] }, store);
+    show({ ...visit, saved: plan, draftSteps: [] }, store);
     press('Change');
     fireEvent.change(field('Name'), { target: { value: 'Only now' } });
     press('Just this time');
@@ -231,10 +248,8 @@ describe('changing a song step while it plays', () => {
     fireEvent.change(field('Name'), { target: { value: 'From now on' } });
     press('Save to routine');
     await waitFor(() => expect(screen.getByTestId('step-change')).toHaveTextContent('Saved'));
+    expect(screen.getByRole('heading')).toHaveTextContent('From now on');
     press('End');
-    expect(move.mock.calls[0]?.[0]).toMatchObject({
-      saved: { revision: 5 },
-      steps: [{ label: 'From now on' }],
-    });
+    expect(finish).toHaveBeenCalledExactlyOnceWith([]);
   });
 });

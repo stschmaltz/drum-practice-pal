@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { LoadErrorAlert } from '@/components/LoadErrorAlert';
+import { SongBackLink } from './SongBackLink';
 import { PageHeader } from '@/components/PageHeader';
 import { LoadingLine } from '@/components/StatusMessages';
 import {
@@ -73,7 +74,7 @@ import { useHeightOf } from './useHeightOf';
 import { lookUpPracticeLoop } from './practiceLoop';
 import { barsAroundLoop } from './practiceView';
 import { SongFileGate } from './SongFileGate';
-import { BackLink, OfflineMessage, SongGate } from './SongGate';
+import { OfflineMessage, SongGate } from './SongGate';
 import { useJamMode } from './useJamMode';
 import { sessionNoticeKind } from './sessionNotice';
 import { useStaysOnScreen } from './useStaysOnScreen';
@@ -113,7 +114,7 @@ function PracticeScreen({ song, loopId }: { song: Song; loopId: string }) {
   if (useCheckingStepTarget(loops) && verify) return <LoadingLine>Checking loop…</LoadingLine>;
   const lookup = lookUpPracticeLoop(loops, loopId);
 
-  const back = <BackLink to={songPath(song.id)}>{song.title}</BackLink>;
+  const back = <SongBackLink song={song} />;
   if (waitsForNetwork(loops)) {
     return (
       <div className="flex flex-col gap-4">

@@ -9,6 +9,7 @@ import {
   type PlayerService,
   type PlayerSnapshot,
 } from '@/features/player/PlayerService';
+import { usePlannedSong } from '@/features/routines/visit';
 import { songPath, songPlayPath } from '@/lib/routes';
 import { listenGate } from './firstListen';
 import { PlayerStatusLine } from './playerScreen';
@@ -30,6 +31,7 @@ export function FirstListenControls({
   const gate = listenGate(snapshot);
   // The same step of a routine goes on in the normal tab.
   const { state } = useLocation();
+  const planned = !!usePlannedSong();
   const transport = useRef<HTMLDivElement>(null);
   const focusWhenReady = useFocusWhenReady();
 
@@ -102,9 +104,12 @@ export function FirstListenControls({
             Open normal tab
           </Link>
         )}
-        <Link to={songPath(songId)} replace className={ghostButtonClass}>
-          Cancel
-        </Link>
+        {/* A routine's step has its own ways on, and this one would leave the routine. */}
+        {!planned && (
+          <Link to={songPath(songId)} replace className={ghostButtonClass}>
+            Cancel
+          </Link>
+        )}
       </div>
     </section>
   );

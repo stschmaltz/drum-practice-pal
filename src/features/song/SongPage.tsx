@@ -12,6 +12,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { SongRoutine } from '@/features/routines/SongRoutine';
 import { SongStripContext, useSongClock } from '@/features/routines/songClock';
 import { usePlannedSong } from '@/features/routines/visit';
+import { SongBackLink } from './SongBackLink';
 import { PageHeader } from '@/components/PageHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { buttonClass } from '@/components/styles';
@@ -60,7 +61,7 @@ import {
 import { linkedLoopFormOf } from './linkedLoopForm';
 import { useHeightOf } from './useHeightOf';
 import { SongFileGate } from './SongFileGate';
-import { BackLink, SongGate } from './SongGate';
+import { SongGate } from './SongGate';
 import { useControlsFold } from './useControlsFold';
 import { listenGate } from './firstListen';
 import { FirstListenControls } from './FirstListenControls';
@@ -211,7 +212,7 @@ function SongScreen({ song, firstListen }: { song: Song; firstListen: boolean })
   if (sources.missing) return <p>This recording is unavailable. Retry, replace it or move on.</p>;
   return (
     <div className="flex flex-col gap-4">
-      <BackLink to={songPath(song.id)}>{song.title}</BackLink>
+      <SongBackLink song={song} />
       {/* The link above names the song too. In a short window First listen needs the height
           for its transport, with a routine's cue and clock above it. */}
       <div className={firstListen ? 'short:sr-only' : undefined}>

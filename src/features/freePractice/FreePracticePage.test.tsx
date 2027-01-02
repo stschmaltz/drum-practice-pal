@@ -7,7 +7,10 @@ import { MemoryRouter, Route } from 'react-router';
 import type { BarTicks } from '@/features/player/barTicks';
 import type { Meter } from '@/features/player/countIn';
 import type { EngineMount } from '@/features/player/playerEngine';
-import { VisitContext, type RoutineVisit } from '@/features/routines/visit';
+import { RoutineRunProvider } from '@/features/routines/RoutineRunProvider';
+import { visiting } from '@/test/visiting';
+import type { RoutineVisit } from '@/features/routines/trail';
+import { VisitContext } from '@/features/routines/visit';
 import { PracticeReview } from '@/features/stats/ReviewPanel';
 import { sessionKeys } from '@/features/practice/sessionKeys';
 import type { Settings } from '@/features/settings/settingsForm';
@@ -3223,6 +3226,9 @@ describe('Timed routines', () => {
             cue: '',
           },
         ],
+        id: 'run',
+        entry: 'here',
+        fromLibrary: true,
         index: 0,
         pending: [{ ...freeRow({ bpm: 125, practice_id: null }), kind: 'free' }],
       };
@@ -3230,7 +3236,7 @@ describe('Timed routines', () => {
         <Route
           path="/practice"
           element={
-            <VisitContext value={{ visit, move: vi.fn() }}>
+            <VisitContext value={visiting(visit)}>
               <FreePracticePage />
             </VisitContext>
           }
@@ -3914,6 +3920,13 @@ describe('Timed routines', () => {
   });
 });
 
+/** The page under the run's provider and the players' routes, as the app has it. */
+const inRun = (
+  <RoutineRunProvider>
+    <RoutineRoutes />
+  </RoutineRunProvider>
+);
+
 describe('changing a step while it is played', () => {
   const show = (name: string) => fireEvent.click(step(name));
   const current = () => screen.getByRole('region', { name: 'Current step' });
@@ -3980,7 +3993,7 @@ describe('changing a step while it is played', () => {
       if (onName && call.table === 'free_practices' && opArgs(call, 'insert')) return onName();
       return answered(call);
     });
-    const page = await openPage({ layout: <RoutineRoutes /> });
+    const page = await openPage({ layout: inRun });
     show('Routines');
     const hands = await screen.findByRole('button', { name: 'Hands' });
     await waitFor(() => expect(hands).toBeEnabled());
@@ -4234,7 +4247,7 @@ describe('changing a step while it is played', () => {
 
   it('an unsaved draft takes the change with nothing sent, past a rename of its exercise', async () => {
     serve({ practices: [{ id: 'a', name: 'Doubles' }] });
-    await openPage({ layout: <RoutineRoutes /> });
+    await openPage({ layout: inRun });
     await screen.findByRole('button', { name: 'Doubles' });
     show('Doubles');
     show('Routines');
@@ -4282,5 +4295,87 @@ describe('changing a step while it is played', () => {
     expect(playButton()).toBeEnabled();
     expect(current()).toHaveTextContent('One bar of each');
     await waitFor(() => expect(saves()[0]?.p_steps[1]?.practice_id).toBe('ghosts'));
+  });
+
+  describe('going back', () => {
+    const title = () => screen.getByRole('heading', { level: 2 });
+    const back = async (name: string) => {
+      historyBack();
+      await waitFor(() => expect(title()).toHaveTextContent(name));
+    };
+
+    it('Back stops the step being played and opens the one before afresh, and Forward returns', async () => {
+      const { engine, play, seconds, answer } = await startHands();
+      show('Next');
+      await play();
+      seconds(40);
+      const stops = engine.stop.mock.calls.length;
+      await back('Singles and doubles');
+      answer(false);
+      expect(engine.stop.mock.calls.length).toBeGreaterThan(stops);
+      expect(playButton()).toHaveAccessibleName('Play');
+      expect(timer()).toHaveTextContent('5:00');
+      expect(title()).toHaveFocus();
+      await waitFor(() => expect(logged()).toHaveLength(1));
+      expect(logged()[0]).toMatchObject({ duration_seconds: 40 });
+      historyForward();
+      await waitFor(() => expect(title()).toHaveTextContent('Accents'));
+      expect(timer()).toHaveTextContent('5:00');
+      await settle();
+      expect(logged()).toHaveLength(1);
+    });
+
+    it('from the first step leads to the routines, and Resume has what was only for this run', async () => {
+      await startHands();
+      show('Change');
+      fireEvent.change(field('Name'), { target: { value: 'Just doubles' } });
+      show('Just this time');
+      historyBack();
+      expect(await screen.findByRole('heading', { name: 'Routines', level: 1 })).toHaveFocus();
+      expect(screen.queryByRole('region', { name: 'Current step' })).toBeNull();
+      fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+      expect(title()).toHaveTextContent('Just doubles');
+      show('End');
+      await settle();
+      show('Routines');
+      const hands = await screen.findByRole('button', { name: 'Hands' });
+      await waitFor(() => expect(hands).toBeEnabled());
+      fireEvent.click(hands);
+      expect(title()).toHaveTextContent('Singles and doubles');
+    });
+
+    it('choosing a feel further on is one step back to where it was chosen from', async () => {
+      serve();
+      await openPage({ layout: inRun });
+      show('Routines');
+      show('Try it: One riff, three feels');
+      fireEvent.change(screen.getByRole('combobox', { name: 'Feel' }), { target: { value: '2' } });
+      expect(title()).toHaveTextContent('Disco');
+      await back('Rock');
+      historyForward();
+      await waitFor(() => expect(title()).toHaveTextContent('Disco'));
+    });
+
+    it('a draft left by Back keeps its run until it is changed', async () => {
+      serve();
+      await openPage({ layout: inRun });
+      show('Routines');
+      show('Add current');
+      show('Start');
+      show('Change');
+      fireEvent.change(field('Instruction (optional)'), { target: { value: 'Even' } });
+      show('Update draft');
+      historyBack();
+      const line = await screen.findByRole('button', { name: /^Back to routine/ });
+      expect(field('Instruction (optional)')).toHaveValue('Even');
+      fireEvent.click(line);
+      expect(current()).toHaveTextContent('Even');
+      historyBack();
+      await screen.findByRole('button', { name: /^Back to routine/ });
+      fireEvent.change(field('Instruction (optional)'), { target: { value: 'Softer' } });
+      expect(screen.queryByRole('button', { name: /^Back to routine/ })).toBeNull();
+      show('Start');
+      expect(current()).toHaveTextContent('Softer');
+    });
   });
 });
