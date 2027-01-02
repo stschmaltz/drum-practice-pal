@@ -3982,10 +3982,13 @@ describe('changing a step while it is played', () => {
     onSave,
     onDelete,
     layout = inRun,
+    from = 1,
     ...data
   }: {
     steps?: RoutineStep[];
     layout?: ReactNode;
+    /** The step it is started at, counted from 1. */
+    from?: number;
     onDelete?: () => Promise<FakeResult>;
     onSave?: () => Promise<FakeResult>;
   } & Parameters<typeof serve>[0] = {}) {
@@ -4010,7 +4013,11 @@ describe('changing a step while it is played', () => {
     show('Routines');
     const hands = await screen.findByRole('button', { name: 'Hands' });
     await waitFor(() => expect(hands).toBeEnabled());
-    fireEvent.click(hands);
+    if (from === 1) fireEvent.click(hands);
+    else {
+      show('Steps in Hands');
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Start at step ${from} `) }));
+    }
     await waitFor(() => expect(playButton()).toBeEnabled());
     return page;
   }
@@ -4052,6 +4059,30 @@ describe('changing a step while it is played', () => {
     await pause();
     await waitFor(() => expect(logged()).toHaveLength(1));
     expect(logged()[0]).toMatchObject({ duration_seconds: 45, bpm: 80 });
+  });
+
+  // Opened first at step 2, as after a song's or a drill's screen or a reload, the run has
+  // opened as many steps as the step's place in the routine.
+  it('the editor closes and stays with its step when the run is opened further on', async () => {
+    const last: RoutineStep = { ...accents, id: 'three', label: 'Cool down' };
+    await startHands({ steps: [mixed, accents, last], from: 2 });
+    const editors = () => screen.queryAllByRole('group', { name: 'Change this step' });
+    for (const leave of ['Cancel', 'Just this time', 'Save to routine']) {
+      show('Change');
+      expect(editors()).toHaveLength(1);
+      show(leave);
+      expect(editors(), leave).toEqual([]);
+      expect(screen.getAllByTestId('step-change')).toHaveLength(1);
+    }
+    show('Change');
+    fireEvent.change(field('Name'), { target: { value: 'Typed and left' } });
+    show('Next');
+    expect(editors()).toEqual([]);
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Cool down');
+    show('Change');
+    expect(field('Name')).toHaveValue('Cool down');
+    show('Cancel');
+    expect(editors()).toEqual([]);
   });
 
   it('just this time lasts for the run, back and forth, and reaches no server', async () => {

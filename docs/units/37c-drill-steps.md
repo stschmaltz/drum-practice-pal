@@ -51,6 +51,8 @@ It throws on a kind it doesn't know, so once a drill step is saved it can't read
 
 ### Known gaps
 
+- **A swap to a drill can't be fully undone.** The backing it drops can't be chosen again from the list, and an exercise swapped back to comes without the instruction the step had. Just this time leaves the routine as it was. This is the first thing to improve if it bites.
+- On a database from before the migration, one refused drill holds back the run's other changes to that routine too, until it is saved or swapped away.
 - At rest on a small phone and a phone on its side, the first bar is under the window's edge until Play brings it up. Play, the BPM and Next are in view.
 - A drill under 30 seconds in a step is not kept, as anywhere.
 - Chromium only. Nobody has heard the new drills or read them from a kit.
@@ -58,3 +60,12 @@ It throws on a kind it doesn't know, so once a drill step is saved it can't read
 ### How to verify
 
 `npm run check`; `npm run test:db -- tests/db/routines.test.ts`; `drill-steps.spec.ts`, `step-changes.spec.ts`, `every-mode-counts.spec.ts`. By hand: start a routine, swap a step for Double stroke open roll, Save to routine, change the tempo, play a minute, End, and start it again on a second device. For Shane: are the two kick drills the ones you meant, and are 80 and 60 BPM right to begin at?
+
+The hosted database's constraint names and rows were checked on 2027-01-02, and fit the migration.
+
+## Build (fixes)
+
+From QA: 37c passed, and one major came from 37a, live on main. Tests failed first.
+
+- **A click step's editor that couldn't be closed.** After a song's or a drill's screen, or a reload and Resume, Cancel, Back and both saves left it on show, and it went on to the next step, where words typed in it were lost. `StepEditor` was keyed by the count of steps opened and `StepSaveNotice`, beside it, by the step's place; equal, React leaves the old one's elements on the page. Each key has a prefix now. No other component has two keyed siblings outside a list whose keys can meet.
+- **React only warned of it,** so every test passed. `src/test/setup.ts` fails a test on that warning.

@@ -106,9 +106,11 @@ export function RoutineRunner({
           {prepared.setting.bpm === bpm ? prepared.source : 'Adjusted'} · {bpm} BPM
         </p>
       )}
+      {/* Its key and the notice's count different things and can be equal: siblings with one key
+          leave the old one's elements on the page. */}
       {editing ? (
         <StepEditor
-          key={run.entry}
+          key={`editor-${run.entry}`}
           step={steps[index] ?? step}
           exercises={playsSong(step) ? undefined : exercises}
           swapping={editing.swapping}
@@ -148,7 +150,7 @@ export function RoutineRunner({
           />
         )}
       </div>
-      {!riff && <StepSaveNotice key={index} stepId={step.id} />}
+      {!riff && <StepSaveNotice key={`notice-${index}`} stepId={step.id} />}
       <StepNavigation
         index={index}
         steps={steps}
