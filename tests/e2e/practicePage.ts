@@ -47,7 +47,7 @@ export const songSessionCount = (user: E2eUser, options?: { timeout?: number }) 
 export async function freeSessionsOf(user: E2eUser) {
   const { data, error } = await admin
     .from('free_sessions')
-    .select('id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit, drill')
+    .select('id, started_at, duration_seconds, bpm, beats_per_bar, beat_unit, drill, groove')
     .eq('user_id', user.id)
     .order('started_at');
   if (error) throw error;

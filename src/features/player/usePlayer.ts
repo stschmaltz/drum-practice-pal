@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { exposePlayerForDebugging } from './debugPlayer';
-import type { EngineFactory, EngineMount, PlayerEngine } from './playerEngine';
+import type { Backing, EngineFactory, EngineMount, PlayerEngine } from './playerEngine';
 import type { PlayerOptions } from './playerOptions';
 import {
   initialPlayerSnapshot,
@@ -39,6 +39,13 @@ export interface UsePlayerOptions {
    * many rounds of themselves (`EngineMount.exercise`). Read once, on mount.
    */
   exercise?: boolean;
+  /**
+   * The backing an exercise's first MIDI is made with, whether its drums are
+   * heard and how loud it plays, so it never sounds another way first. Read
+   * once, on mount; change them with `player.setBacking`,
+   * `setBackingDrumsMuted` and `setBackingVolume`.
+   */
+  initialBacking?: { backing: Backing | null; drums: boolean; volume: number };
   /** Tests pass a fake; the default loads alphaTab lazily. */
   createEngine?: EngineFactory;
 }
@@ -75,6 +82,7 @@ export function usePlayer({
   initialVisibleBars = null,
   readAlong = false,
   exercise = false,
+  initialBacking,
   backingGuide,
   createEngine = loadAlphaTabEngine,
 }: UsePlayerOptions) {
@@ -94,6 +102,7 @@ export function usePlayer({
     createEngine,
     layout,
     exercise,
+    initialBacking,
   });
 
   useEffect(() => {
@@ -125,6 +134,9 @@ export function usePlayer({
           drumTrackIndex: inputs.drumTrackIndex,
           options: inputs.initialOptions,
           visibleBars: inputs.initialVisibleBars,
+          backing: inputs.initialBacking?.backing,
+          backingDrums: inputs.initialBacking?.drums,
+          backingVolume: inputs.initialBacking?.volume,
         });
         created.load(inputs.fileBytes);
         setPlayer(created);

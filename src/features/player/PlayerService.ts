@@ -23,7 +23,7 @@ import { countsInEveryRepeat, meterAtBar, type Meter } from './countIn';
 import { startCountIn } from './countInRunner';
 import { createEmitter, type Handler } from './emitter';
 import type { LayoutChoice } from './layout';
-import type { PlayerEngine, TrackPlayback, WindowRect } from './playerEngine';
+import type { Backing, PlayerEngine, TrackPlayback, WindowRect } from './playerEngine';
 import { isSameVoice, type MetronomeVoice } from './metronomeSounds';
 import {
   clampSongVolume,
@@ -136,6 +136,12 @@ export interface PlayerSnapshot extends PlayerOptions {
    * metronome. 1 (as the file plays) when a song opens; never stored.
    */
   songVolume: number;
+  /** The key of the backing that plays with an exercise; null for none, and for every song. */
+  backing: string | null;
+  /** Its drum part is silenced: the drummer is the drums. So until it is asked for. */
+  backingDrumsMuted: boolean;
+  /** How loud it plays, 0 to 1, as `songVolume` is for a song. */
+  backingVolume: number;
   range: BarRange | null;
   looping: boolean;
   /** The bars marked on the score: a drawing only, set by the screen (see setHighlight). */
@@ -208,6 +214,12 @@ export interface PlayerServiceConfig {
   clicks?: ClickOutput;
   /** The bars the score starts drawn with (see setVisibleBars); the whole score when absent. */
   visibleBars?: BarRange | null;
+  /** The backing the first MIDI is made with (see setBacking). */
+  backing?: Backing | null;
+  /** That backing's drums are heard from the start. */
+  backingDrums?: boolean;
+  /** How loud it plays from the start (see setBackingVolume); full when absent. */
+  backingVolume?: number;
 }
 
 /** What the player shows before it has loaded anything, also used while the engine starts. */
@@ -232,6 +244,9 @@ export function initialPlayerSnapshot(
     drumsOnly: false,
     allMuted: false,
     songVolume: DEFAULT_SONG_VOLUME,
+    backing: null,
+    backingDrumsMuted: true,
+    backingVolume: DEFAULT_SONG_VOLUME,
     range: null,
     looping: false,
     highlight: null,
@@ -313,6 +328,9 @@ export class PlayerService {
     this.wireEngine();
     // Before any load, so the first drawing is already the bars asked for.
     if (config.visibleBars) this.setVisibleBars(config.visibleBars);
+    if (config.backingVolume !== undefined) this.setBackingVolume(config.backingVolume);
+    if (config.backingDrums) this.setBackingDrumsMuted(false);
+    if (config.backing) this.setBacking(config.backing);
   }
 
   // --- React store contract (useSyncExternalStore) ---
@@ -650,6 +668,50 @@ export class PlayerService {
     const songVolume = clampSongVolume(volume);
     this.update({ songVolume });
     this.engine.setSongVolume(songVolumeGain(songVolume));
+  }
+
+  /**
+   * The band that plays with an exercise, or none, at any time. While playing,
+   * both go on from the first bar together and the status never changes, as
+   * for another backing on the Free practice page; a count-in under way starts
+   * again, to end on the new band's downbeat. At rest nothing moves, and
+   * nothing starts.
+   */
+  setBacking(backing: Backing | null): void {
+    if (this.disposed || (backing?.key ?? null) === this.snapshot.backing) return;
+    const recount = this.cancelCountIn !== null;
+    if (recount) this.stopCountInClicks();
+    else if (isRunning(this.snapshot.status)) {
+      // Playback goes back to the very start, so neither of these says where it is any more.
+      this.pendingSeek = null;
+      this.lastTick = null;
+    }
+    this.update({ backing: backing?.key ?? null });
+    this.engine.setBacking(backing);
+    this.applyBackingMix();
+    if (recount && !this.beginCountIn(this.snapshot.barNumber ?? 1)) this.startEngine();
+  }
+
+  /** Live, like every mute, and kept from one backing to the next. */
+  setBackingDrumsMuted(backingDrumsMuted: boolean): void {
+    if (this.disposed) return;
+    this.update({ backingDrumsMuted });
+    this.applyBackingMix();
+  }
+
+  /** How loud the backing plays (0 to 1, clamped), its drums with it. Live. */
+  setBackingVolume(volume: number): void {
+    if (this.disposed) return;
+    this.update({ backingVolume: clampSongVolume(volume) });
+    this.applyBackingMix();
+  }
+
+  private applyBackingMix(): void {
+    const { backingVolume, backingDrumsMuted } = this.snapshot;
+    this.engine.setBackingMix({
+      volume: songVolumeGain(backingVolume),
+      drumsMuted: backingDrumsMuted,
+    });
   }
 
   /**

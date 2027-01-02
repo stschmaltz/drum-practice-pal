@@ -10,10 +10,12 @@ import { highlightRects, type BarIndexRange } from './barHighlight';
 import { barIndexAtPoint, type SystemBoundsLike } from './barHitTest';
 import { barBounds, scrollToShow, withLeadInOnShow } from './barScroll';
 import { barMeters } from './countIn';
-import type { BarTicks } from './barTicks';
+import { TICKS_PER_QUARTER, type BarTicks } from './barTicks';
 import { createEmitter, type Emitter } from './emitter';
 import type { LayoutChoice } from './layout';
 import type {
+  Backing,
+  BackingMix,
   EngineEvents,
   EngineMount,
   PlayerEngine,
@@ -30,7 +32,7 @@ import {
   playedBuzzes,
 } from './ornaments';
 import { movedBeyondTap, type PointerPoint } from './tapGesture';
-import { repeatRounds } from './repeatRounds';
+import { repeatRounds, setRounds } from './repeatRounds';
 import { NOTATION_SCALE, SCORE_RESOURCES, STICKING_FONT } from './scoreTheme';
 import { barStartTempos } from './tempo';
 import {
@@ -156,12 +158,23 @@ export function createAlphaTabEngine({
     );
   });
   const ornaments = exercise ? createOrnaments(api) : null;
+  // Before the metronome, which takes a channel nothing else has.
+  const backing = exercise ? createBackingBand(api) : null;
+  if (backing) api.midiLoad.on(backing.write);
   const metronome = createMetronomeTrack(api, () => ornaments?.place());
   api.midiLoad.on(metronome.write);
   // After the metronome, which looks through every note there is.
   if (ornaments) api.midiLoad.on(ornaments.write);
   api.midiLoaded.on(metronome.applyVolume);
+  if (backing) {
+    // Before the next line, which can start playback: a drum part that is off must not sound first.
+    api.midiLoaded.on(backing.applyVolumes);
+    api.playerReady.on(backing.applyVolumes);
+  }
   api.midiLoaded.on(metronome.midiReloaded);
+  api.playerStateChanged.on(({ stopped }) => {
+    if (stopped) metronome.rewound();
+  });
   api.playerReady.on(metronome.applyVolume);
   // Track levels (the drum boost) are channel volumes the synth forgets with each
   // new MIDI, as it does the metronome's: sent again at the same two moments.
@@ -239,6 +252,8 @@ export function createAlphaTabEngine({
 
   /** What plays before bar 1's first beat: an exercise's opening grace notes. A song's is left be. */
   const leadInTicks = () => (exercise ? api.midiTickShift : 0);
+  /** The exercise's bars are in a repeat written here, whose rounds follow the backing's length. */
+  let roundsAreOurs = false;
 
   return {
     on(event, handler) {
@@ -251,7 +266,7 @@ export function createAlphaTabEngine({
       const score = loadGuitarPro(bytes);
       metronome.halted();
       if (score === null) return false;
-      if (exercise) repeatRounds(score);
+      if (backing) roundsAreOurs = repeatRounds(score, backing.beats());
       ornaments?.prepare(score);
       return api.load(score, trackIndexes);
     },
@@ -320,9 +335,10 @@ export function createAlphaTabEngine({
     },
     stop() {
       metronome.halted();
+      metronome.rewinds();
       api.stop();
       // Stopped, so a tempo changed while it played can have its flams back for the next start.
-      if (ornaments?.outgrown()) metronome.rebuildIdle(0);
+      if (ornaments?.outgrown()) metronome.rebuildIdle();
     },
     seek(tick) {
       metronome.seeked(tick);
@@ -350,13 +366,25 @@ export function createAlphaTabEngine({
     setTrackVolume(trackIndex, volume) {
       trackVolumes.set(trackIndex, volume);
       applyTrackVolumes();
+      // An exercise's one track is its drum part: the band's kit is lifted over the file as it is.
+      backing?.setKitGain(volume);
     },
     setSongVolume(volume) {
       songVolume = volume;
       songVolumeUsed = true;
       applyTrackVolumes();
     },
+    setBacking(next) {
+      if (!backing) return;
+      backing.choose(next);
+      if (api.score && roundsAreOurs) setRounds(api.score, backing.beats());
+      metronome.rebuildForBacking();
+    },
+    setBackingMix(mix) {
+      backing?.setMix(mix);
+    },
     setPlaybackRange(range) {
+      metronome.rangeChanged(range);
       api.playbackRange = range ? { startTick: range.startTick, endTick: range.endTick } : null;
     },
     setLooping(looping) {
@@ -804,6 +832,14 @@ async function fetchSoundFont(url: string, signal: AbortSignal): Promise<Uint8Ar
   return new Uint8Array(await response.arrayBuffer());
 }
 
+type ReloadTick = number | typeof VERY_START;
+
+/**
+ * Where a new MIDI stands by itself, before any grace note that leads into bar
+ * 1: no tick is set for it, since tick 0 is already past that note.
+ */
+const VERY_START = 'start';
+
 /**
  * Plays the metronome as notes of our own (metronomeSounds.ts) in place of
  * alphaTab's, which are one fixed sound. The MIDI is rewritten on alphaTab's
@@ -815,8 +851,21 @@ function createMetronomeTrack(api: alphaTab.AlphaTabApi, beforeRebuild: () => vo
   let volume = 0;
   let channel: number | null = null;
   let startRequested = false;
+  /**
+   * Stopped by the service since its last play. alphaTab goes on saying it plays until its
+   * worker answers, and a rebuild in between must not take that for playback to carry on.
+   */
+  let isHalted = false;
+  /**
+   * Where a stop goes back to, and only until alphaTab answers it: till then its `tickPosition`
+   * is the one from before. From the answer on that is the truth, whatever becomes of the range.
+   */
+  let rewindingTo: ReloadTick | null = null;
+
+  /** Where playback stands, for a new MIDI to take up. */
+  const place = (): ReloadTick => rewindingTo ?? api.tickPosition;
   /** A rebuild under playback, from setVoice until alphaTab plays again. */
-  let reload: { tick: number; resumed: boolean } | null = null;
+  let reload: { tick: ReloadTick; resumed: boolean } | null = null;
 
   const applyVolume = () => {
     // alphaTab's own metronome stays silent: its ticks are gone from the MIDI anyway.
@@ -849,62 +898,99 @@ function createMetronomeTrack(api: alphaTab.AlphaTabApi, beforeRebuild: () => vo
       voice = next;
       if (channel === null || !api.score) return;
       // A rebuild still under way holds the tick to go back to: alphaTab's own may not be it yet.
-      const tick = reload?.tick ?? api.tickPosition;
-      // Also with a rebuild under way that has asked alphaTab to play and not heard it say so
-      // (23 Test): a second change then stops it again, and nothing else would start it.
-      const restarting = reload !== null;
-      if (api.playerState === alphaTab.synth.PlayerState.Playing || startRequested || restarting) {
-        reload = { tick, resumed: false };
-      }
+      const tick = reload ? reload.tick : place();
+      if (this.isSounding()) reload = { tick, resumed: false };
       beforeRebuild();
       api.loadMidiForScore();
-      api.tickPosition = tick;
+      if (tick !== VERY_START) api.tickPosition = tick;
+    },
+
+    /**
+     * Makes the MIDI again with another backing in it, or none. Playing, it goes
+     * on from the first bar, hidden as for a voice: the band begins with the
+     * exercise. At rest the position is kept.
+     */
+    rebuildForBacking() {
+      // No MIDI yet: the first one will have it.
+      if (channel === null || !api.score) return;
+      if (!this.isSounding()) {
+        this.rebuildIdle();
+        return;
+      }
+      reload = { tick: VERY_START, resumed: false };
+      beforeRebuild();
+      api.loadMidiForScore();
     },
 
     /** alphaTab plays, or has been asked to and hasn't said so yet. */
     isSounding() {
+      if (isHalted) return false;
+      // Also with a rebuild under way that has asked alphaTab to play and not heard it say so
+      // (23 Test): a second change then stops it again, and nothing else would start it.
       return (
         api.playerState === alphaTab.synth.PlayerState.Playing || startRequested || reload !== null
       );
     },
 
     /**
-     * Makes the MIDI again for something else than the voice, with playback left at `tick`;
+     * Makes the MIDI again for something else than the voice, with playback left where it is;
      * only while `isSounding` is false.
      */
-    rebuildIdle(tick = api.tickPosition) {
+    rebuildIdle() {
       if (!api.score) return;
+      const tick = place();
       beforeRebuild();
       api.loadMidiForScore();
-      // A new MIDI stands at its very start, before any grace note that leads into bar 1:
-      // setting tick 0 there would pass over it.
-      if (tick > 0) api.tickPosition = tick;
+      // A new MIDI is at the start already, which alphaTab reports as tick 1. Setting that
+      // would pass over the notes on tick 0.
+      if (tick !== VERY_START && tick > 1) api.tickPosition = tick;
     },
 
     /** On midiLoaded: starts again a playback that a voice change stopped. */
     midiReloaded() {
       if (reload === null || reload.resumed) return;
       reload.resumed = true;
-      // The range can have changed since the tick was kept (another backing chosen).
-      const { playbackRange: range } = api;
-      const outside = range && (reload.tick < range.startTick || reload.tick >= range.endTick);
-      api.tickPosition = outside ? range.startTick : reload.tick;
+      const { tick } = reload;
+      if (tick !== VERY_START) {
+        // The range can have changed since the tick was kept (another backing chosen).
+        const { playbackRange: range } = api;
+        const outside = range && (tick < range.startTick || tick >= range.endTick);
+        api.tickPosition = outside ? range.startTick : tick;
+      }
       api.play();
     },
 
     /** engine.play(): until alphaTab says it plays, a rebuild must start it again. */
     playRequested() {
+      isHalted = false;
       startRequested = true;
     },
 
     /** engine.pause(), stop() and a new score: nothing is to start again. */
     halted() {
+      isHalted = true;
       startRequested = false;
       reload = null;
     },
 
+    /** engine.stop(), which alphaTab always answers once it has a MIDI, playing or not. */
+    rewinds() {
+      if (channel !== null) rewindingTo = api.playbackRange?.startTick ?? VERY_START;
+    },
+
+    /** alphaTab has stopped, and its position is where that left it. */
+    rewound() {
+      rewindingTo = null;
+    },
+
+    /** engine.setPlaybackRange(): a new one moves playback to its start, and clearing one moves nothing. */
+    rangeChanged(range: { startTick: number } | null) {
+      if (range && rewindingTo !== null) rewindingTo = range.startTick;
+    },
+
     /** engine.seek(): a rebuild under way starts again from the new tick. */
     seeked(tick: number) {
+      rewindingTo = null;
       if (reload !== null) reload.tick = tick;
     },
 
@@ -965,6 +1051,174 @@ function createOrnaments(api: alphaTab.AlphaTabApi) {
     /** The speed has moved too far from the one they were timed for. */
     outgrown: () => score !== null && !ornamentsStillFit(placedBpm, bpmNow(score)),
   };
+}
+
+/** One instrument of a backing, as it plays once through the form. */
+interface BackingPart {
+  kind: 'band' | 'drums' | 'cymbals';
+  /** What its channel is sent before anything plays: program, level, pan. None for a kit but its level and pan. */
+  setup: readonly (alphaTab.midi.ControlChangeEvent | alphaTab.midi.ProgramChangeEvent)[];
+  notes: readonly { tick: number; end: number; key: number; velocity: number }[];
+}
+
+/** A backing read into notes: its parts and how long its form lasts. */
+export interface BackingForm {
+  ticks: number;
+  parts: readonly BackingPart[];
+}
+
+/** A channel of a written backing and what it plays, for its level. */
+export interface BackingChannel {
+  kind: BackingPart['kind'];
+  channel: number;
+}
+
+/** The band that plays with an exercise: its notes go into each MIDI the exercise is made into. */
+function createBackingBand(api: alphaTab.AlphaTabApi) {
+  let form: BackingForm | null = null;
+  let channels: readonly BackingChannel[] = [];
+  let mix: BackingMix = { volume: 1, drumsMuted: true };
+  let kitGain = 1;
+
+  const applyVolumes = () => {
+    for (const { kind, channel } of channels) {
+      const level =
+        kind === 'band' ? 1 : mix.drumsMuted ? 0 : kitGain * (kind === 'cymbals' ? CYMBAL_GAIN : 1);
+      api.player?.setChannelVolume(channel, level * mix.volume);
+    }
+  };
+
+  return {
+    choose(next: Backing | null) {
+      form = next && readBacking(next.alphaTex);
+    },
+
+    /** How long the form lasts, in quarter notes; 0 with no backing. */
+    beats: () => (form ? form.ticks / TICKS_PER_QUARTER : 0),
+
+    /** On midiLoad. */
+    write(file: alphaTab.midi.MidiFile) {
+      channels = form ? writeBacking(file, form, playedBars(api).at(-1)?.end ?? 0) : [];
+    },
+
+    /** Sent with each new MIDI: a channel can have been the metronome's or a muted kit's in the last. */
+    applyVolumes,
+
+    setMix(next: BackingMix) {
+      mix = next;
+      applyVolumes();
+    },
+
+    setKitGain(gain: number) {
+      kitGain = gain;
+      applyVolumes();
+    },
+  };
+}
+
+/** A backing's notes, by instrument, from its alphaTex; a kit's cymbals apart, to be lifted as a song's are. */
+export function readBacking(alphaTex: string): BackingForm {
+  const { midi } = alphaTab;
+  const settings = new alphaTab.Settings();
+  const score = alphaTab.importer.ScoreLoader.loadAlphaTex(alphaTex, settings);
+  const file = new midi.MidiFile();
+  const generator = new midi.MidiFileGenerator(
+    score,
+    settings,
+    new midi.AlphaSynthMidiFileHandler(file),
+  );
+  generator.generate();
+  const parts = score.tracks.flatMap((track): BackingPart[] => {
+    const channel = track.playbackInfo.primaryChannel;
+    const setup: (alphaTab.midi.ControlChangeEvent | alphaTab.midi.ProgramChangeEvent)[] = [];
+    const notes: { tick: number; end: number; key: number; velocity: number }[] = [];
+    // A note struck again as it ends: the end is the earlier one's, whichever event comes first.
+    const sounding = new Map<number, typeof notes>();
+    for (const event of file.events) {
+      if (!('channel' in event) || event.channel !== channel) continue;
+      if (event instanceof midi.NoteOnEvent) {
+        const note = {
+          tick: event.tick,
+          end: event.tick,
+          key: event.noteKey,
+          velocity: event.noteVelocity,
+        };
+        notes.push(note);
+        sounding.set(note.key, [...(sounding.get(note.key) ?? []), note]);
+      } else if (event instanceof midi.NoteOffEvent) {
+        const ended = sounding.get(event.noteKey)?.shift();
+        if (ended) ended.end = event.tick;
+      } else if (
+        event.tick === 0 &&
+        (event instanceof midi.ControlChangeEvent || event instanceof midi.ProgramChangeEvent)
+      ) {
+        setup.push(event);
+      }
+    }
+    if (channel !== PERCUSSION_CHANNEL) return [{ kind: 'band', setup, notes }];
+    // playKitOn chooses a kit's bank and program.
+    const mix = setup.filter(
+      (event) => event instanceof midi.ControlChangeEvent && !isBankSelect(event),
+    );
+    const isCymbal = ({ key }: { key: number }) => CYMBAL_KEYS.has(key);
+    return [
+      { kind: 'drums', setup: mix, notes: notes.filter((note) => !isCymbal(note)) },
+      { kind: 'cymbals', setup: [], notes: notes.filter(isCymbal) },
+    ];
+  });
+  return {
+    ticks: generator.tickLookup.masterBars.at(-1)?.end ?? 0,
+    parts: parts.filter((part) => part.notes.length > 0),
+  };
+}
+
+/**
+ * Writes a backing into an exercise's MIDI, its form round and round for
+ * `lengthInTicks` (the exercise's every round, which end as a form does:
+ * `roundsFor`), each part on a channel of its own. So band, click and exercise
+ * are notes of one file played by one synth, and can't part.
+ */
+export function writeBacking(
+  file: alphaTab.midi.MidiFile,
+  form: BackingForm,
+  lengthInTicks: number,
+): BackingChannel[] {
+  const { midi } = alphaTab;
+  const target = file.tracks[0];
+  if (!target || form.ticks <= 0) return [];
+  const used = new Set<number>();
+  for (const event of file.tracks.flatMap((track) => track.events)) {
+    if ('channel' in event && typeof event.channel === 'number') used.add(event.channel);
+  }
+  const channels = form.parts.map(({ kind, setup, notes }): BackingChannel => {
+    const channel = freeChannel(used);
+    used.add(channel);
+    target.events.unshift(
+      ...setup.map((event) =>
+        event instanceof midi.ProgramChangeEvent
+          ? new midi.ProgramChangeEvent(0, 0, channel, event.program)
+          : new midi.ControlChangeEvent(0, 0, channel, event.controller, event.value),
+      ),
+    );
+    if (kind !== 'band') playKitOn(file, channel, new Set(notes.map((note) => note.key)));
+    for (let round = 0; round < lengthInTicks; round += form.ticks) {
+      for (const note of notes) {
+        if (round + note.tick >= lengthInTicks) break;
+        // The file's own ticks start before the score's where a grace note comes before beat one.
+        const at = file.tickShift + round;
+        // Not past the exercise's end: the file would last longer, and the loop's seam come late.
+        const end = Math.min(at + note.end, file.tickShift + lengthInTicks);
+        target.events.push(
+          new midi.NoteOnEvent(0, at + note.tick, channel, note.key, note.velocity),
+          new midi.NoteOffEvent(0, end, channel, note.key, 0),
+        );
+      }
+    }
+    return { kind, channel };
+  });
+  // Once, as for the metronome: addEvent walks back from the file's end for every note.
+  target.events.sort((a, b) => a.tick - b.tick);
+  return channels;
 }
 
 /** How long a bounce is let sound: cut off as the next one lands, all that is left of it is a tick. */

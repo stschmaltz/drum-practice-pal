@@ -12,6 +12,8 @@ import {
   textSpillingOutOf,
 } from './designPage';
 import {
+  backing,
+  bandDrums,
   drillBar,
   drillReady,
   drillRows,
@@ -379,6 +381,14 @@ const textSizes = (page: Page) =>
 // 23 QA issues 2, 3 and 8: the windows phones really give the page, not only an installed
 // app's 390 x 844. One window with nothing to scroll, the beat and the BPM the largest
 // things on it, Play in the lower half, and Tap a target a stick hand can hit.
+/** Unit 38: a drill with its band chosen, and the band's drums on, which is as many controls as it has. */
+async function expectBandWellDrawn(page: Page) {
+  await backing(page).selectOption('reggae');
+  await bandDrums(page).click();
+  await expectWellDrawn(page, 'a drill with a backing');
+  await expectFocusRings(page, 'a drill with a backing');
+}
+
 // Unit 33: the drills. The list whole and as one group, and a drill idle, playing with
 // nothing sounding, paused by itself and at the sizes a phone gives it.
 test('the drills: the list and a drill’s screen', async ({ user, page }) => {
@@ -408,9 +418,14 @@ test('the drills: the list and a drill’s screen', async ({ user, page }) => {
   await page.getByRole('button', { name: /^Type a tempo/ }).click();
   await page.getByRole('textbox', { name: 'BPM' }).fill('240');
   await page.keyboard.press('Enter');
+  await expectBandWellDrawn(page);
   for (const [width, height] of [...ONE_WINDOW_SIZES, ...SMALL_WINDOW_SIZES]) {
     await page.setViewportSize({ width, height });
     await expectWellDrawn(page, `a drill at ${width} x ${height}`);
+    expect(
+      await textSpillingOutOf(page.getByTestId('drill-backing')),
+      `a drill at ${width} x ${height}: text past the backing's edges`,
+    ).toEqual([]);
     expect(
       await textSpillingOutOf(drillBar(page)),
       `a drill at ${width} x ${height}: text past the band's edges`,
