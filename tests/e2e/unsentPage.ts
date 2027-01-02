@@ -118,6 +118,14 @@ export function everyKindOfEntry(userId: string): object[] {
       songId: songA,
       playedAt: new Date().toISOString(),
     },
+    {
+      kind: 'routineDay',
+      id: 'routine-day:left',
+      userId,
+      queuedAt: 9,
+      routineId: crypto.randomUUID(),
+      day: '2026-12-01',
+    },
   ];
 }
 
@@ -127,6 +135,7 @@ export const EVERY_KIND_LINES = [
   '1 loop marked finished',
   '1 other change to a loop',
   'The last-played time of 1 song',
+  '1 day you played a routine',
 ];
 
 /**

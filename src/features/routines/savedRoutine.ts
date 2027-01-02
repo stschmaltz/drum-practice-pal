@@ -10,6 +10,9 @@ import type { RoutinePosition } from './routinePosition';
 export const routineKeys = {
   list: (userId: string) => ['routines', userId] as const,
   writes: (userId: string) => ['write-routine', userId] as const,
+  days: (userId: string) => ['routine-days', userId] as const,
+  /** Apart from `writes`: a day on its way locks nothing in the library. */
+  dayWrites: (userId: string) => ['write-routine-day', userId] as const,
 };
 
 export interface RoutineIdentity {

@@ -207,7 +207,8 @@ export function PlanTransfer({ routine, children, locked, create, header }: Prop
       </div>
       {!hasPlans && (
         <p id={hint} className="text-sm text-ink-soft">
-          Already have a plan from a teacher or an AI assistant? Bring it in as a .json file.
+          Already have a plan from a teacher or an AI assistant? Bring it in as a .json file. One
+          routine can be played for a week, so it needs only a few to repeat, not one for each day.
         </p>
       )}
       {error && <ErrorAlert>{error}</ErrorAlert>}

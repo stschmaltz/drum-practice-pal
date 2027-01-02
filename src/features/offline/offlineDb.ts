@@ -56,7 +56,19 @@ export interface QueuedSongPlayed {
   playedAt: string;
 }
 
-export type OutboxEntry = QueuedSession | QueuedLoopEdit | QueuedSongPlayed;
+/** A saved routine was practised on a local day (Unit 37b). */
+export interface QueuedRoutineDay {
+  kind: 'routineDay';
+  /** The routine and the day, so every session of that day is one entry. */
+  id: string;
+  userId: string;
+  queuedAt: number;
+  routineId: string;
+  /** "2027-01-02", worked out when the session ended: a later change of zone can't move it. */
+  day: string;
+}
+
+export type OutboxEntry = QueuedSession | QueuedLoopEdit | QueuedSongPlayed | QueuedRoutineDay;
 
 export interface StoredValue {
   key: string;

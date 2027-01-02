@@ -1,5 +1,5 @@
 import { fetchAllPages, uniqueById } from '@/lib/fetchAllPages';
-import { PG } from '@/lib/postgresCodes';
+import { isMissingTable, PG } from '@/lib/postgresCodes';
 import { supabase } from '@/lib/supabase';
 import { throwIfError, unwrap } from '@/lib/supabaseResult';
 import { matchingPractice, PRACTICE_SELECT, practiceName } from './freePractices';
@@ -21,13 +21,7 @@ export async function fetchPractices(userId: string) {
     return uniqueById(rows);
   } catch (error) {
     // The Worker can arrive before its additive migration.
-    if (
-      error &&
-      typeof error === 'object' &&
-      'code' in error &&
-      (error.code === 'PGRST205' || error.code === '42P01')
-    )
-      return null;
+    if (isMissingTable(error)) return null;
     throw error;
   }
 }

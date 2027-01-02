@@ -23,6 +23,8 @@ export interface UnsentCounts {
   otherLoopChanges: number;
   /** Songs whose "last played" is waiting. */
   songsPlayed: number;
+  /** Days a routine was played that are waiting. */
+  routineDays: number;
 }
 
 export function countUnsent(entries: readonly OutboxEntry[]): UnsentCounts {
@@ -32,11 +34,14 @@ export function countUnsent(entries: readonly OutboxEntry[]): UnsentCounts {
   const statuses = new Map<string, { status: string; queuedAt: number }>();
   const others = new Set<string>();
   const songs = new Set<string>();
+  let routineDays = 0;
   for (const entry of entries) {
     if (entry.kind === 'session') {
       sessions += 1;
     } else if (entry.kind === 'songPlayed') {
       songs.add(entry.songId);
+    } else if (entry.kind === 'routineDay') {
+      routineDays += 1;
     } else {
       const fields = Object.keys(entry.changes);
       if (fields.includes('speed_ratio')) speeds.add(entry.loopId);
@@ -57,6 +62,7 @@ export function countUnsent(entries: readonly OutboxEntry[]): UnsentCounts {
     loopsReopened: marks.filter((status) => status !== 'finished').length,
     otherLoopChanges: others.size,
     songsPlayed: songs.size,
+    routineDays,
   };
 }
 
@@ -112,6 +118,13 @@ export function unsentLines(counts: UnsentCounts | null, savesInProgress: boolea
         counts.songsPlayed === 1
           ? 'The last-played time of 1 song'
           : `The last-played time of ${counts.songsPlayed} songs`,
+      );
+    }
+    if (counts.routineDays > 0) {
+      lines.push(
+        counts.routineDays === 1
+          ? '1 day you played a routine'
+          : `${counts.routineDays} days you played a routine`,
       );
     }
   }

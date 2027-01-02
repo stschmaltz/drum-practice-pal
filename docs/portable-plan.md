@@ -2,6 +2,8 @@
 
 A version 1 plan is one UTF-8 JSON file. A coach can prepare it without signing in or knowing any account details. Start with the [example hour and 20-minute alternative](../tests/fixtures/plans/coaching-plan.json). For a plan with repeated named exercises, open Free practice and choose New to name each one before importing. Prepare any charts and loops you want to match. You can leave a match open. The imported instruction is still available.
 
+**Write a few routines to repeat, not one a day.** A routine can be played for a week, until it is solid, and Routines puts the one played last on top with Play again and the days it has been played. A month is about four of them, not 16 to do once.
+
 To try a plan without a library, save the following as `pulse.json`.
 
 ```json

@@ -21,3 +21,13 @@ export function isMissingColumn(error: unknown): boolean {
     (error.code === '42703' || error.code === 'PGRST204')
   );
 }
+
+/** The schema lacks a table this build names, for the same reason. */
+export function isMissingTable(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error.code === '42P01' || error.code === 'PGRST205')
+  );
+}

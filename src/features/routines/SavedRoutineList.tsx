@@ -8,13 +8,32 @@ import {
   dangerPanelClass,
   focusRing,
   inputClass,
+  primaryButtonClass,
   quietButtonClass,
   sectionHeadingClass,
 } from '@/components/styles';
+import type { AnySession } from '@/features/practice/songSessions';
+import { useToday } from '@/features/stats/useToday';
+import { playedLine, type Played } from './routineDays';
 import { planSummary, routineHints, stepUnavailable, type SavedRoutine } from './savedRoutine';
+import { stepTempo } from './stepTempo';
+
+/** A run left part way through, and the step it was left at. */
+export interface Unfinished {
+  plan: SavedRoutine;
+  index: number;
+}
 
 interface Props {
   plans: readonly SavedRoutine[];
+  played: ReadonlyMap<string, Played>;
+  /** What the steps' tempos are read from. */
+  sessions: readonly AnySession[];
+  /** The routine played last, in a card over the others. Null until one has been played. */
+  first: SavedRoutine | null;
+  /** Offered in that card, whichever routine it is of. */
+  unfinished: Unfinished | null;
+  onResume: (plan: SavedRoutine, index: number) => void;
   writable: boolean;
   hasDraft: boolean;
   canStart: (plan: SavedRoutine, index: number) => boolean;
@@ -32,7 +51,7 @@ interface Props {
 }
 
 export function SavedRoutineList(props: Props) {
-  const { plans, deletion, hasDraft, writable } = props;
+  const { plans, first, deletion, hasDraft, writable } = props;
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   // Keep Cancel reachable if the plan is renamed remotely during confirmation.
@@ -45,6 +64,10 @@ export function SavedRoutineList(props: Props) {
           step.label.toLowerCase().includes(query) || step.cue.toLowerCase().includes(query),
       ),
   );
+  const top = visible.find((plan) => plan.id === first?.id);
+  const others = visible.filter((plan) => plan !== top);
+  const revealMatch = (plan: SavedRoutine) =>
+    visible.length === 1 && !plan.name.toLowerCase().includes(query);
   // Disambiguate against the full collection, even if the user has narrowed the list.
   const hints = routineHints(plans);
   return (
@@ -78,20 +101,33 @@ export function SavedRoutineList(props: Props) {
           Finish or cancel your draft before making changes to saved routines.
         </p>
       ) : null}
-      {visible.length === 0 ? (
+      {visible.length === 0 && (
         <p role="status" className="text-ink-soft">
           No routines match your search.
         </p>
-      ) : (
+      )}
+      {top && (
+        <div className={`${cardClass} p-3 sm:p-4`}>
+          <SavedRoutineItem
+            {...props}
+            plan={top}
+            hint={hints.get(top.id)}
+            revealMatch={revealMatch(top)}
+            playAgain
+          />
+        </div>
+      )}
+      {others.length > 0 && (
         <ul className={`${cardClass} divide-y divide-line px-3 sm:px-4`}>
-          {visible.map((plan) => (
-            <SavedRoutineRow
-              key={plan.id}
-              {...props}
-              plan={plan}
-              hint={hints.get(plan.id)}
-              revealMatch={visible.length === 1 && !plan.name.toLowerCase().includes(query)}
-            />
+          {others.map((plan) => (
+            <li key={plan.id} className="py-1 sm:py-2">
+              <SavedRoutineItem
+                {...props}
+                plan={plan}
+                hint={hints.get(plan.id)}
+                revealMatch={revealMatch(plan)}
+              />
+            </li>
           ))}
         </ul>
       )}
@@ -99,10 +135,15 @@ export function SavedRoutineList(props: Props) {
   );
 }
 
-function SavedRoutineRow({
+function SavedRoutineItem({
   plan,
   hint,
   revealMatch,
+  playAgain = false,
+  played,
+  sessions,
+  unfinished,
+  onResume,
   writable,
   hasDraft,
   canStart,
@@ -110,7 +151,14 @@ function SavedRoutineRow({
   onEdit,
   onDuplicate,
   deletion,
-}: Props & { plan: SavedRoutine; hint?: string; revealMatch: boolean }) {
+}: Props & {
+  plan: SavedRoutine;
+  hint?: string;
+  revealMatch: boolean;
+  /** The one played last: a card with its own buttons, where the others are rows. */
+  playAgain?: boolean;
+}) {
+  const now = useToday();
   // With a single exercise match, put the matching instruction and Start in reach.
   // The drummer can still close the outline or keep a manually opened one.
   const [choice, setChoice] = useState<{ revealMatch: boolean; open: boolean } | null>(null);
@@ -118,31 +166,50 @@ function SavedRoutineRow({
   const description = hint ? `routine-detail-${plan.id}` : undefined;
   const unavailable = plan.steps.filter(stepUnavailable).length;
   const summary = `routine-summary-${plan.id}`;
+  const name = `routine-name-${plan.id}`;
+  const days = played.get(plan.id);
+  const daysId = days && `routine-days-${plan.id}`;
   const disabledAt = (index: number) => !!deletion.plan || !canStart(plan, index);
   const disabled = !writable || hasDraft || !!deletion.plan;
   const deleting = deletion.plan?.id === plan.id ? deletion.plan : null;
   return (
-    <li className="py-1 sm:py-2">
+    <>
       <div
         data-plan={plan.id}
         tabIndex={-1}
         className={`${focusRing} grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-3`}
       >
+        <div className="min-w-0 max-sm:col-span-full">
+          {playAgain ? (
+            <h3 id={name} className="text-lg font-semibold wrap-anywhere">
+              {plan.name}
+            </h3>
+          ) : (
+            <button
+              type="button"
+              aria-describedby={[summary, daysId, description].filter(Boolean).join(' ')}
+              disabled={disabledAt(0)}
+              className={`${focusRing} group flex min-h-touch w-full min-w-0 items-center gap-3 rounded-control text-left font-semibold wrap-anywhere hover:text-brand disabled:opacity-50`}
+              onClick={() => onStart(plan, 0)}
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-soft text-brand group-hover:bg-brand group-hover:text-on-brand">
+                <Icon name="play" className="size-6" />
+              </span>
+              {plan.name}
+            </button>
+          )}
+          {days && (
+            <p
+              id={daysId}
+              className={`text-sm text-ink-soft tabular-nums ${playAgain ? '' : 'ml-12'}`}
+            >
+              {playedLine(days, now)}
+            </p>
+          )}
+        </div>
         <button
           type="button"
-          aria-describedby={[summary, description].filter(Boolean).join(' ')}
-          disabled={disabledAt(0)}
-          className={`${focusRing} group flex min-h-touch min-w-0 max-sm:col-span-full items-center gap-3 rounded-control text-left font-semibold wrap-anywhere hover:text-brand disabled:opacity-50`}
-          onClick={() => onStart(plan, 0)}
-        >
-          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-soft text-brand group-hover:bg-brand group-hover:text-on-brand">
-            <Icon name="play" className="size-6" />
-          </span>
-          {plan.name}
-        </button>
-        <button
-          type="button"
-          className={`${quietButtonClass} min-w-0 justify-self-start px-1! tabular-nums max-sm:ml-11`}
+          className={`${quietButtonClass} min-w-0 justify-self-start px-1! tabular-nums ${playAgain ? 'max-sm:-ml-1' : 'max-sm:ml-11'}`}
           aria-label={`Steps in ${plan.name}`}
           aria-expanded={expanded}
           aria-describedby={description}
@@ -182,14 +249,27 @@ function SavedRoutineRow({
           {hint}
         </p>
       )}
-      {expanded && <Outline plan={plan} hint={hint} disabledAt={disabledAt} onStart={onStart} />}
+      {playAgain && (
+        <PlayAgain
+          plan={plan}
+          describedBy={name}
+          unfinished={unfinished}
+          disabledAt={(from, index) => !!deletion.plan || !canStart(from, index)}
+          onStart={onStart}
+          onResume={onResume}
+        />
+      )}
+      {expanded && <Outline {...{ plan, hint, sessions, disabledAt, onStart }} />}
       {deleting && (
         <div
           role="group"
           aria-label="Confirm deletion"
           className={`${dangerPanelClass} space-y-2 text-sm wrap-anywhere`}
         >
-          <p>Delete {deleting.name}? Your music and practice history stay.</p>
+          <p>
+            Delete {deleting.name}? {days && 'The days it was played go with it. '}Your music and
+            practice history stay.
+          </p>
           {hint && <p>{hint}</p>}
           <div className="flex flex-wrap gap-2">
             <button
@@ -211,21 +291,84 @@ function SavedRoutineRow({
           </div>
         </div>
       )}
-    </li>
+    </>
+  );
+}
+
+/**
+ * The card's own buttons. One of them is the main one: Resume, where this is the routine
+ * that was left part way, and Play again otherwise. Another routine left part way is a
+ * line under them, so the card is still the one place to go on from.
+ */
+function PlayAgain({
+  plan,
+  describedBy,
+  unfinished,
+  disabledAt,
+  onStart,
+  onResume,
+}: {
+  plan: SavedRoutine;
+  describedBy: string;
+  unfinished: Unfinished | null;
+  disabledAt: (plan: SavedRoutine, index: number) => boolean;
+} & Pick<Props, 'onStart' | 'onResume'>) {
+  const own = unfinished?.plan.id === plan.id;
+  const leftAt = unfinished && (
+    <>
+      Step {unfinished.index + 1} of {unfinished.plan.steps.length} ·{' '}
+      {unfinished.plan.steps[unfinished.index]?.label}
+    </>
+  );
+  const resume = unfinished && (
+    <button
+      type="button"
+      className={own ? primaryButtonClass : buttonClass}
+      aria-describedby={own ? describedBy : 'routine-left'}
+      disabled={disabledAt(unfinished.plan, unfinished.index)}
+      onClick={() => onResume(unfinished.plan, unfinished.index)}
+    >
+      Resume
+    </button>
+  );
+  return (
+    <div className={`mt-2 text-sm ${own ? '' : 'sm:flex sm:items-center sm:gap-4'}`}>
+      {own && <p className="mb-2 text-ink-soft wrap-anywhere">{leftAt}</p>}
+      <div className="flex flex-wrap gap-2">
+        {own && resume}
+        <button
+          type="button"
+          className={own ? buttonClass : primaryButtonClass}
+          aria-describedby={describedBy}
+          disabled={disabledAt(plan, 0)}
+          onClick={() => onStart(plan, 0)}
+        >
+          Play again
+        </button>
+      </div>
+      {unfinished && !own && (
+        <div className="flex min-w-0 flex-1 items-center gap-3 border-line max-sm:mt-3 max-sm:border-t max-sm:pt-3 sm:border-l sm:pl-4">
+          <p id="routine-left" className="mr-auto min-w-0 text-ink-soft wrap-anywhere">
+            <span className="font-semibold text-ink">{unfinished.plan.name}</span> · {leftAt}
+          </p>
+          {resume}
+        </div>
+      )}
+    </div>
   );
 }
 
 function Outline({
   plan,
   hint,
+  sessions,
   disabledAt,
   onStart,
 }: {
   plan: SavedRoutine;
   hint?: string;
   disabledAt: (index: number) => boolean;
-  onStart: Props['onStart'];
-}) {
+} & Pick<Props, 'sessions' | 'onStart'>) {
   const outline = useRef<HTMLOListElement>(null);
   useLayoutEffect(() => {
     // A unique match opens while the player is typing. Keep the search field in view.
@@ -243,34 +386,43 @@ function Outline({
       aria-label={`Steps in ${plan.name}`}
       className="mb-2 divide-y divide-line rounded-control bg-canvas px-3 text-sm"
     >
-      {plan.steps.map((step, index) => (
-        <li key={step.id} className="flex items-start gap-2 py-2">
-          <span className="pt-1 text-ink-muted tabular-nums">{index + 1}.</span>
-          <div className="min-w-0 flex-1 pt-1 wrap-anywhere">
-            <p className="font-medium">
-              {step.label}
-              {stepUnavailable(step) && ' · Unavailable'}
-              <span className="text-ink-muted tabular-nums">
-                {' · '}
-                {step.minutes === null ? 'Untimed' : `${step.minutes} min`}
-              </span>
-            </p>
-            {step.cue && <p className="text-ink-soft whitespace-pre-wrap">{step.cue}</p>}
-          </div>
-          <button
-            type="button"
-            disabled={disabledAt(index)}
-            aria-label={[`Start at step ${index + 1}`, step.label, plan.name, hint]
-              .filter(Boolean)
-              .join(' · ')}
-            className={`${quietButtonClass} shrink-0 px-2!`}
-            onClick={() => onStart(plan, index)}
-          >
-            <Icon name="play" className="size-4 text-brand" />
-            Start
-          </button>
-        </li>
-      ))}
+      {plan.steps.map((step, index) => {
+        const tempo = stepTempo(step, sessions);
+        return (
+          <li key={step.id} className="flex items-start gap-2 py-2">
+            <span className="pt-1 text-ink-muted tabular-nums">{index + 1}.</span>
+            <div className="min-w-0 flex-1 pt-1 wrap-anywhere">
+              <p className="font-medium">
+                {step.label}
+                {stepUnavailable(step) && ' · Unavailable'}
+                <span className="text-ink-muted tabular-nums">
+                  {' · '}
+                  {step.minutes === null ? 'Untimed' : `${step.minutes} min`}
+                  {tempo && (
+                    <>
+                      {' · '}
+                      <span className="whitespace-nowrap">{tempo}</span>
+                    </>
+                  )}
+                </span>
+              </p>
+              {step.cue && <p className="text-ink-soft whitespace-pre-wrap">{step.cue}</p>}
+            </div>
+            <button
+              type="button"
+              disabled={disabledAt(index)}
+              aria-label={[`Start at step ${index + 1}`, step.label, plan.name, hint]
+                .filter(Boolean)
+                .join(' · ')}
+              className={`${quietButtonClass} shrink-0 px-2!`}
+              onClick={() => onStart(plan, index)}
+            >
+              <Icon name="play" className="size-4 text-brand" />
+              Start
+            </button>
+          </li>
+        );
+      })}
     </ol>
   );
 }
