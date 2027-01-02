@@ -27,9 +27,11 @@ Planned work lives here, not on Free practice's first screen or on Songs: Songs 
 - What was asked for from now on outlives the run (`unsaved` in the snapshot), in memory. It goes only when it is saved or the drummer discards it.
 - A name typed for a step sets `ownLabel`, or a draft and a retry would let it follow its exercise's name again.
 
-## Songs and loops as steps
+## Songs, loops and drills as steps
 
 - `songStep.ts` maps a step to a screen and to what it records. A reload ends the run, and pedal or source detours don't.
+- A drill step (`drillKey`) has a screen of its own as a song's does: ask `hasOwnScreen(step)`, never `step.song`, for whether a step leaves the metronome's page, and `pathFor(step)` for where it goes. `SongRoutine` draws the step above all of them, and `useDrillClock` is a drill's `useSongClock`.
+- A drill step has no practice, backing or meter. Its suggested BPM counts only while the drill has no history. A key the app no longer has (`isGoneDrill`) is kept with its label.
 - A step checks its song, loop or video afresh on entry, and goes by the copy on the device after `FRESH_READ_WAIT_MS`. Once a step is playing, a reconnect never remounts its player.
 - The same song twice in a queue is two steps: each opens paused with a clock of its own.
 
@@ -37,12 +39,14 @@ Planned work lives here, not on Free practice's first screen or on Songs: Songs 
 
 - Save through `save_routine` with the revision that was edited and a write id. Retry an uncertain save with the same payload and id. A stale revision answers `PT409`: never raise 40001 in a function a client calls, since older PostgREST retries it without end.
 - A deleted song, loop or practice leaves its labelled step behind.
+- A new kind of step is an unknown one to every older copy of the app, which then can't read the list at all. It needs a reload there, so say so in the release.
 - Where a run was left (`routinePosition.ts`) is kept on the device only. It is never practice, and resuming needs the same revision.
 
 ## Importing and exporting
 
 - The file format is `docs/portable-plan.md`. `portablePlan.ts` checks the whole document both ways, and the size before reading. `planImport.ts` never guesses a match and gives every copy new ids.
 - An interrupted import is kept for its tab and account, and only a press sends the rest.
+- A drill needs no match, and an unknown `drillKey` refuses the file. The guide lists every key, and a test fails when a drill isn't in it.
 - Where names can repeat, a control's accessible name carries what tells it apart.
 
 ## The ready-made exercise

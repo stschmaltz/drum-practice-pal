@@ -4,8 +4,8 @@ Exercises and rudiments written out and played to the click: `/practice/drills` 
 
 ## The catalogue
 
-- A drill is an entry in `catalogue/` and nothing else: write its bars, run `npm run drills`, commit the `.gp`. It needs no migration.
-- A key is saved with practice, so never rename or reuse one. A drill taken out leaves its key in people's sessions: say it with `drillName(key)`.
+- A drill is an entry in `catalogue/` and nothing else: write its bars, run `npm run drills`, commit the `.gp`, and add its key to the list in `docs/portable-plan.md`. It needs no migration.
+- A key is saved with practice and in routines, so never rename or reuse one. A drill taken out leaves its key in people's sessions: say it with `drillName(key)`.
 - `drillScores.ts` holds every Guitar Pro file, some 430 kB: only the lazy `DrillPage` may import it. Stats reads the names, so `catalogue.ts` is in the main bundle: keep it to words.
 - A grace note is `dy pp` and its main note `dy f`.
 
@@ -19,6 +19,7 @@ Exercises and rudiments written out and played to the click: `/practice/drills` 
 ## The screen
 
 - A drill opens where it ended (`reopensAtBpm`); every line on show says the BPM most of a session was played at. Both leave out this visit's own sessions (`drillMemoryBefore`), or they would change under someone at the kit.
+- On a routine's step it opens at the step's suggested BPM when it has no history, and the group's Previous and Next are left out: the routine has its own.
 - Share the metronome's presses rather than copy them: `useIdlePause`, `useClickControls`, `useOpeningOptions`.
 - The way back is the browser's Back when the drill was opened from the list (`FROM_DRILLS_STATE`), which finds the place in it. The filter and search are in the address, written with `replace`.
 
