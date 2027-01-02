@@ -3,6 +3,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { offlineGeneration, stillCurrent } from '@/features/offline/offlineData';
 import type { OutboxHold } from '@/features/offline/outbox';
 import type { PlayerService, PlayerSnapshot } from '@/features/player/PlayerService';
+import { routinePractised, type RoutineDay } from '@/features/routines/routineDays';
+import {
+  keepRoutineDayForNextSignIn,
+  routineDayPractised,
+} from '@/features/routines/useRoutineDays';
+import { usePlannedStep, useRoutineVisit } from '@/features/routines/visit';
+import { dayKeyOf } from '@/features/stats/days';
 import { useAuth, useSignedInUser } from '@/lib/auth';
 import { isOnline } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
@@ -22,6 +29,7 @@ import {
   type TrackedRecord,
   type TrackerState,
 } from './sessionTracker';
+import { giveOut, NO_SHARES, ownedBy, ownersOf } from './sessionShares';
 import { sittingProgress, tallySitting, type SittingProgress, type SittingTally } from './sittings';
 import {
   trackerFeed,
@@ -100,6 +108,9 @@ export interface FreePracticeFeed extends FreePractice {
  *   in the outbox under the user it was practised by and not sent: the replay
  *   logs it when that user signs in here again (`signedOutSince`).
  *
+ * A session played on a saved routine's step also says that routine was practised that day
+ * (Unit 37b), in a write of its own, made after the session's and never waited for.
+ *
  * It also keeps the sitting on the loop or source that is open (sittings.ts):
  * every session since it was opened, added up. `sitting()` reads it; nothing
  * is said when a session is logged (no Session complete: Shane, 2026-11-27).
@@ -127,6 +138,16 @@ export function usePracticeTracker(
   const [waiting, setWaiting] = useState<TrackedRecord[]>([]);
   // The sitting on the loop open now, less the session still open in `tracker`.
   const sittingTally = useRef<SittingTally | null>(null);
+
+  // The routines the open session is practice from. Kept as it is played: End and Next take the
+  // step off before the session they stopped is heard to end.
+  const shares = useRef(NO_SHARES);
+  const saved = useRoutineVisit()?.visit?.saved;
+  const plannedStep = usePlannedStep();
+  const routineOf = useRef<(target: PracticeTarget) => string | null>(() => null);
+  useEffect(() => {
+    routineOf.current = (target) => routinePractised(saved, plannedStep, target);
+  }, [saved, plannedStep]);
 
   const { status, speedRatio } = snapshot;
   const userId = user.id;
@@ -257,6 +278,15 @@ export function usePracticeTracker(
     [queryClient, sendNow, sendOnExit, signedOutSince, userId],
   );
 
+  /** The same rule that logged the session counts its routine's day, whatever becomes of either write. */
+  const countRoutineDay = useCallback(
+    (played: RoutineDay) => {
+      if (signedOutSince()) void keepRoutineDayForNextSignIn(userId, played);
+      else routineDayPractised(queryClient, userId, played, signedInAt.current);
+    },
+    [queryClient, signedOutSince, userId],
+  );
+
   /**
    * The tracker's clock: never past the limit the screen set (free practice's idle
    * stop). What sounded after it isn't practice, however late the tracker hears of it.
@@ -272,11 +302,15 @@ export function usePracticeTracker(
       const hidden = document.visibilityState === 'hidden';
       const now = trackerNow();
       const feed = trackerFeed({ ...latest.current, pageHidden: hidden });
+      const minPlaySeconds = sessionMinPlaySeconds();
+      const played = giveOut(shares.current, tracker.current, now);
       const step = observe(
         tracker.current,
         { ...feed, now, target: leaving ? null : feed.target },
-        { newId: randomUuid, minPlaySeconds: sessionMinPlaySeconds() },
+        { newId: randomUuid, minPlaySeconds },
       );
+      const owner = step.state && routineOf.current(step.state.target);
+      shares.current = ownedBy(played, step.state, owner, now);
       // Free practice accrues on sample reports below. Other sources count
       // through the stop, even if the resulting session is too short to save.
       const previous = tracker.current;
@@ -300,8 +334,11 @@ export function usePracticeTracker(
       if (!step.ended) return;
       // A hidden page may never run another line, so nothing sent from it can wait for an answer.
       send(step.ended, hidden ? 'keepalive' : via);
+      // The day a routine's own share began, as a session's is the day it did (`sessionDay`).
+      for (const { owner: routineId, since } of ownersOf(played, minPlaySeconds))
+        countRoutineDay({ routineId, day: dayKeyOf(new Date(since)) });
     },
-    [send, trackerNow],
+    [countRoutineDay, send, trackerNow],
   );
 
   // Every change the tracker cares about. The loop and the speed arrive in one

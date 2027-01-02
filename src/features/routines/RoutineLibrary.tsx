@@ -17,12 +17,14 @@ import { randomUuid } from '@/lib/randomUuid';
 import { useOnline, isOnline } from '@/lib/network';
 import { useSignedInUser } from '@/lib/auth';
 import { pointerIsFine } from '@/lib/pointer';
+import type { AnySession } from '@/features/practice/songSessions';
 import type { RoutineStep } from './routine';
 import { Icon } from '@/components/icons';
-import { SavedRoutineList } from './SavedRoutineList';
+import { SavedRoutineList, type Unfinished } from './SavedRoutineList';
 import { PlanTransfer } from './PlanTransfer';
 import { RoutineDraft } from './RoutineDraft';
 import { UnsavedChanges } from './UnsavedChanges';
+import { usePlayedRoutines } from './useRoutineDays';
 import { useStepChanges } from './useStepChanges';
 import {
   resumeIndex,
@@ -48,7 +50,20 @@ function CachedPlansNotice() {
   );
 }
 
-export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?: boolean }) {
+/** The saved run left part way through, as far as the copy here can say. */
+function unfinishedRun({ live, position, library: { query } }: Routine): Unfinished | null {
+  if (live && !live.saved) return null;
+  const plan = query.data?.find((saved) => saved.id === position?.routineId);
+  const index = plan && position ? resumeIndex(plan, position) : null;
+  return plan && index !== null ? { plan, index } : null;
+}
+
+/** `carded`: the card of the routine played last has Resume, so only what it can't say is here. */
+export function ResumeRoutine({
+  routine,
+  disabled = false,
+  carded = false,
+}: Props & { disabled?: boolean; carded?: boolean }) {
   const { id } = useSignedInUser();
   const {
     position,
@@ -88,6 +103,7 @@ export function ResumeRoutine({ routine, disabled = false }: Props & { disabled?
         </p>
       </>
     );
+  if (carded) return refused || null;
   return (
     <div className={`${cardClass} flex flex-wrap items-center gap-2 p-3 text-sm`}>
       <div className="mr-auto min-w-0 basis-full grow wrap-anywhere sm:basis-48">
@@ -132,7 +148,13 @@ export function RoutineLibrary({
   routine,
   current,
   header,
-}: Props & { current: Omit<RoutineStep, 'id'>; header?: ReactNode }) {
+  sessions = [],
+}: Props & {
+  current: Omit<RoutineStep, 'id'>;
+  header?: ReactNode;
+  /** Every session read, for where each step's tempo began and is now. */
+  sessions?: readonly AnySession[];
+}) {
   const {
     steps,
     editor,
@@ -154,6 +176,8 @@ export function RoutineLibrary({
   const hasDraft = !!editor || steps.length > 0;
   const plans = query.data ?? [];
   const showDraft = hasDraft || creating || !plans.length;
+  const unfinished = unfinishedRun(routine);
+  const days = usePlayedRoutines(plans, routine.waitingForPlans);
   if (deleting && !plans.some((plan) => plan.id === deleting.id)) confirmDelete(null);
   const saveField = useRef<HTMLInputElement>(null);
   const submit = useRef<HTMLDivElement>(null);
@@ -457,7 +481,12 @@ export function RoutineLibrary({
         />
         {notices}
         {routine.usingCachedPlans && <CachedPlansNotice />}
-        <ResumeRoutine routine={routine} disabled={!!deleting || locked} />
+        <ResumeRoutine
+          routine={routine}
+          // Off while the days are checked, as the list is: they can put the card in its place.
+          disabled={!!deleting || locked || days.checking}
+          carded={!!days.first || days.loading}
+        />
         {!plans.length && readyMade}
         {showDraft && (
           // A late list response must not close the song picker after Add song.
@@ -476,14 +505,22 @@ export function RoutineLibrary({
             />
           </div>
         )}
-        {online && query.isLoading && <p role="status">Loading routines…</p>}
-        {!!plans.length && (
+        {online && (query.isLoading || (plans.length > 0 && days.loading)) && (
+          <p role="status">Loading routines…</p>
+        )}
+        {/* The days decide which is on top, so a first read of them is waited for, a moment at most. */}
+        {!!plans.length && !days.loading && (
           <SavedRoutineList
             key={editorId}
-            plans={plans}
+            plans={days.order}
+            played={days.played}
+            sessions={sessions}
+            first={days.first}
+            unfinished={unfinished}
+            onResume={routine.resume}
             writable={writable}
             hasDraft={hasDraft || creating}
-            canStart={routine.canStartSaved}
+            canStart={(plan, index) => !days.checking && routine.canStartSaved(plan, index)}
             onStart={routine.startSaved}
             onEdit={load}
             onDuplicate={(plan) => load(copyOf(plan))}
@@ -502,7 +539,7 @@ export function RoutineLibrary({
             }}
           />
         )}
-        {!!plans.length && readyMade}
+        {!!plans.length && !days.loading && readyMade}
       </fieldset>
     </PlanTransfer>
   );

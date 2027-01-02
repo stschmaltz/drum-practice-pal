@@ -1,8 +1,9 @@
 import { fetchAllPages, uniqueById } from '@/lib/fetchAllPages';
-import { isMissingColumn, PG } from '@/lib/postgresCodes';
+import { isMissingColumn, isMissingTable, PG } from '@/lib/postgresCodes';
 import { supabase } from '@/lib/supabase';
-import { unwrap } from '@/lib/supabaseResult';
+import { throwIfError, unwrap } from '@/lib/supabaseResult';
 import type { RoutineStep } from './routine';
+import type { RoutineDay, SavedRoutineDay } from './routineDays';
 import {
   stepFromRow,
   stepToRow,
@@ -45,13 +46,7 @@ export async function fetchRoutines(userId: string): Promise<SavedRoutine[] | nu
       steps: routine_steps.sort((a, b) => a.position - b.position).map(stepFromRow),
     }));
   } catch (error) {
-    if (
-      error &&
-      typeof error === 'object' &&
-      'code' in error &&
-      (error.code === '42P01' || error.code === 'PGRST205' || error.code === 'PGRST200')
-    )
-      return null;
+    if (isMissingTable(error) || codeOf(error) === 'PGRST200') return null;
     throw error;
   }
 }
@@ -112,4 +107,51 @@ export async function deleteRoutine(userId: string, plan: RoutineIdentity) {
     'deleted routine',
   );
   if (!removed.length) throw Object.assign(new Error('Routine changed'), { code: STALE_REVISION });
+}
+
+/** Every day any routine was practised on, or null on a database from before they were kept. */
+export async function fetchRoutineDays(userId: string): Promise<SavedRoutineDay[] | null> {
+  try {
+    const rows = await fetchAllPages(async (from, to) =>
+      unwrap(
+        await supabase
+          .from('routine_days')
+          .select('routine_id, day, created_at')
+          .eq('user_id', userId)
+          // The key, so a total order. A row two pages both return counts once (playedRoutines).
+          .order('routine_id')
+          .order('day')
+          .range(from, to),
+        'routine days',
+      ),
+    );
+    return rows.map((row) => ({
+      routineId: row.routine_id,
+      day: row.day,
+      since: row.created_at,
+    }));
+  } catch (error) {
+    if (isMissingTable(error)) return null;
+    throw error;
+  }
+}
+
+/**
+ * Says a routine was practised on a day. A day already there is left alone, so a repeat is
+ * harmless. False when there is nothing to keep it on: the routine was deleted elsewhere,
+ * or the database is from before days were kept.
+ */
+export async function saveRoutineDay(
+  userId: string,
+  { routineId, day }: RoutineDay,
+): Promise<boolean> {
+  const { error } = await supabase
+    .from('routine_days')
+    .upsert(
+      { user_id: userId, routine_id: routineId, day },
+      { onConflict: 'user_id,routine_id,day', ignoreDuplicates: true },
+    );
+  if (isTargetGone(error) || isMissingTable(error)) return false;
+  throwIfError({ error });
+  return true;
 }

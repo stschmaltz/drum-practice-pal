@@ -215,6 +215,36 @@ export type Database = {
           },
         ];
       };
+      routine_days: {
+        Row: {
+          created_at: string;
+          day: string;
+          routine_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          day: string;
+          routine_id: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          day?: string;
+          routine_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'routine_days_routine_fkey';
+            columns: ['routine_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'routines';
+            referencedColumns: ['id', 'user_id'];
+          },
+        ];
+      };
       routine_steps: {
         Row: {
           beat_unit: number | null;

@@ -3,7 +3,7 @@
  * creates and deletes (one mutation key), practice session logs, those sent
  * with `keepalive` from a hidden page included (keepaliveSends.ts), song
  * uploads, edits and deletes, a settings save, a save of a song's links or of a list, a
- * "recording opened" time (Unit 14), and every entry in the outbox,
+ * "recording opened" time (Unit 14), a day a routine was played, and every entry in the outbox,
  * which is shared by the user's tabs on this device. Signing out empties the
  * device, the outbox with it, and ends this tab's session mid-request, so it
  * waits until these have gone (SignOutButton). Paused offline or retrying a
@@ -41,6 +41,7 @@ const unsentFilters = (userId: string) => [
   { mutationKey: settingsKeys.writes(userId) },
   { mutationKey: practiceKeys.writes(userId) },
   { mutationKey: routineKeys.writes(userId) },
+  { mutationKey: routineKeys.dayWrites(userId) },
   { mutationKey: songLinkKeys.writes(userId) },
   { mutationKey: songKeys.plays(userId) },
   { mutationKey: outsideKeys.writes(userId) },

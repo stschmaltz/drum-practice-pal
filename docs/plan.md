@@ -122,6 +122,7 @@ The following tables are owned by `user_id` with row-level security (`song_sessi
 
 - `routines` holds the owner, client-generated ID, display name, revision and timestamps. `routine_steps` holds an ordered list with stable step IDs, one position per routine, target kind, optional minute budget, cue, label and optional suggested settings. A step can be one of the app's drills (`drill`, its key in the catalogue). A starting BPM is a suggestion for a click or a drill only. A repeated target is a separate step.
 - Use owner-qualified foreign keys to the routine and any saved target. Validate that a loop or recording belongs to the selected song. Removing a routine may cascade only to its steps. Removing a reference leaves a repairable step. No cascade into practice history. Enforce ownership, least-privilege grants, constrained kinds and bounds on the server as well as the client.
+- `routine_days` (Unit 37b) holds the local days a saved routine was practised on: user, routine and day are its key, so a day is there once whatever logged it. Written once at least 30 seconds of a logged session were played in a run of that routine. A save of the routine keeps its days and a delete takes them.
 - The active position lives on the device. A routine describes intent. It has no duration in Stats, completion record or session table. Portable plans in 30 contain no private IDs.
 
 **song_lists** and **song_list_items** (After 23: songs grouped under a name the drummer chooses)
@@ -1024,9 +1025,10 @@ Shane (2027-01-01), from the kit: do "the same routine for like a week until you
 - A step left is logged as Next logs it, and a step returned to starts a fresh clock
 - Previous is as plain to see as Next
 
-**37b, play it again.** Full: a migration, and something newly recorded. After 37a and 38.
+**37b, play it again.** Full: a migration, and something newly recorded. After 37a, 37c and 38.
 
-- The routine played last comes first with **Play again**, and the others follow. Each says "Played on 3 days · last on Tuesday"
+- **What it does for a drummer, and what it can't:** practice starts (the routine being worked on is on top, one press from its first step) and is seen to work (the days it has had, and where each step's tempo began and is now). A list of plans or a diary has neither beside the thing that plays. It can't tell a day that went well from one that didn't, or a whole run from one step of it, and says only "Played on"
+- The routine played last comes first with **Play again**, then the others that have been played, the last played first, then the rest. Each says "Played on 3 days · last on Tuesday"
 - A day counts once practice from that routine has been logged on it, never for opening a routine and leaving. It is the same on every device, and a day played offline arrives later
 - Its steps show where each tempo started and is now, from sessions already recorded
 - The drummer decides when it is solid and moves on. No week is counted down, nothing is locked and no day is marked missed

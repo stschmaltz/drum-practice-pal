@@ -6,6 +6,7 @@ import {
   dayOfMonth,
   forgetDateFormats,
   narrowWeekday,
+  recentDay,
   shortDate,
   shortMonth,
   weekdayDate,
@@ -22,6 +23,18 @@ it('writes a day of this year without the year, and of another with it', () => {
 it('names a single day with its weekday', () => {
   expect(weekdayDate(new Date(2026, 10, 14), now, 'en-GB')).toBe('Sat 14 Nov');
   expect(weekdayDate(new Date(2025, 10, 14), now, 'en-GB')).toBe('Fri, 14 Nov 2025');
+});
+
+it('says a day gone by as a drummer would, by the calendar and not by hours', () => {
+  const said = (...day: [number, number, number, number?]) =>
+    recentDay(new Date(...day), new Date(2026, 10, 26, 0, 5));
+  expect(said(2026, 10, 27)).toBe('today');
+  expect(said(2026, 10, 26)).toBe('today');
+  expect(said(2026, 10, 25, 23)).toBe('yesterday');
+  expect(said(2026, 10, 24)).toBe('on Tuesday');
+  expect(said(2026, 10, 20)).toBe('on Friday');
+  expect(said(2026, 10, 19)).toBe('on Nov 19');
+  expect(said(2025, 11, 31)).toBe('on Dec 31, 2025');
 });
 
 it('writes a span, or one date when it starts and ends on the same day', () => {
@@ -101,6 +114,7 @@ describe('with the browser set to German', () => {
     expect(shortDate(new Date(2025, 11, 31), now)).toBe('Dec 31, 2025');
     expect(weekdayDate(new Date(2026, 10, 14), now)).toBe('Sat, Nov 14');
     expect(dateSpan(new Date(2026, 10, 3), new Date(2026, 10, 9), now)).toBe('Nov 3 – Nov 9');
+    expect(recentDay(new Date(2026, 10, 24), now)).toBe('on Tuesday');
     expect(axisDates(new Date(2025, 10, 28), new Date(2026, 10, 27))).toEqual([
       'Nov 28, 2025',
       'Nov 27, 2026',

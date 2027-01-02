@@ -282,6 +282,7 @@ export function MetronomePanel({
           <RoutineLibrary
             header={<RoutineHeader routine={routine} headingRef={heading} />}
             routine={routine}
+            sessions={sessions.data}
             current={{
               practiceId: active?.id ?? null,
               label: active?.name ?? 'Just practising',

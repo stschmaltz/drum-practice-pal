@@ -76,6 +76,7 @@ export function everyKindOfEntry(userId: string): object[] {
   const loopA = crypto.randomUUID();
   const loopB = crypto.randomUUID();
   const songA = crypto.randomUUID();
+  const routine = crypto.randomUUID();
   const session = (queuedAt: number) => {
     const id = crypto.randomUUID();
     return {
@@ -118,6 +119,15 @@ export function everyKindOfEntry(userId: string): object[] {
       songId: songA,
       playedAt: new Date().toISOString(),
     },
+    {
+      kind: 'routineDay',
+      // Its id is the routine and the day (`routineDayKey`): queued again, it is the same row.
+      id: `routine-day:${routine}:2026-12-01`,
+      userId,
+      queuedAt: 9,
+      routineId: routine,
+      day: '2026-12-01',
+    },
   ];
 }
 
@@ -127,6 +137,7 @@ export const EVERY_KIND_LINES = [
   '1 loop marked finished',
   '1 other change to a loop',
   'The last-played time of 1 song',
+  '1 day you played a routine',
 ];
 
 /**

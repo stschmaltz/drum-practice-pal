@@ -14,6 +14,13 @@ import { loopKeys } from '@/features/loops/loopKeys';
 import type { Loop } from '@/features/loops/loopForm';
 import { useUpdateLoop } from '@/features/loops/useLoops';
 import type { SessionRecord } from '@/features/practice/sessionTracker';
+import { checkPositionOwner } from '@/features/routines/routinePosition';
+import { saveRoutineDay } from '@/features/routines/routinesApi';
+import {
+  keepRoutineDayForNextSignIn,
+  routineDayPractised,
+  usePlayedRoutines,
+} from '@/features/routines/useRoutineDays';
 import { queueSession, useLogSession } from '@/features/practice/useSessions';
 import {
   FAKE_AUTH_STORAGE_KEY,
@@ -25,11 +32,13 @@ import {
   type FakeResult,
   type QueryCall,
 } from '@/test/fakeSupabase';
+import { dayKeyOf } from '@/features/stats/days';
 import { LOOP_SONG_ID, loopRow } from '@/test/loopTable';
 import { settle, signedInAs, testQueryClient, wrapperFor } from '@/test/render';
 import { failureKind } from '@/lib/errorCopy';
 import { TokenRefusedError } from '@/lib/tokenRefresh';
 import { clearOfflineData, discardUnsentWrites, offlineGeneration } from './offlineData';
+import { leaveBehind, leftBehind } from './leftBehind';
 import { offlineDb, type OutboxEntry } from './offlineDb';
 import { outboxEntries, takeLeftoverOutboxEntries } from './outbox';
 import { hasUnsentWrites, useHasUnsentWrites } from './unsentWrites';
@@ -402,6 +411,266 @@ describe('useOutboxReplay', () => {
     expect(sessionInserts()).toEqual([]);
     act(() => onlineManager.setOnline(true));
     await waitFor(() => expect(sessionInserts()).toEqual(['s-left']));
+  });
+});
+
+it('sends what a page had no time to write to the outbox, each for its own user, and lets go of the copy', async () => {
+  const left = (id: string, userId: string): OutboxEntry => ({
+    kind: 'session',
+    id,
+    userId,
+    queuedAt: 1,
+    record: record(id),
+  });
+  for (const entry of [left('s1', USER), left('s2', 'user-2')]) leaveBehind(entry);
+  // Nothing else that is stored is taken for one.
+  localStorage.setItem('practicepal.outbox.broken', '{');
+  localStorage.setItem('practicepal.outbox.other', JSON.stringify(left('s1', USER)));
+  queryResult.mockResolvedValue(ok(null));
+  renderHook(() => useOutboxReplay(), {
+    wrapper: wrapperFor(testQueryClient()),
+    reactStrictMode: true,
+  });
+  await waitFor(() => expect(sessionInserts()).toEqual(['s1']));
+  await waitFor(async () =>
+    expect((await offlineDb.outbox.toArray()).map((entry) => entry.id)).toEqual(['s2']),
+  );
+  expect(leftBehind()).toEqual([]);
+  await settle();
+  expect(sessionInserts()).toEqual(['s1']);
+  localStorage.clear();
+});
+
+it('leaves a kind of write it doesn’t know on the device, for the build that does', async () => {
+  const unknown = { kind: 'fromTheFuture', id: 'x', userId: USER, queuedAt: 1 };
+  await offlineDb.outbox.bulkPut([
+    unknown as unknown as OutboxEntry,
+    { kind: 'session', id: 's-left', userId: USER, queuedAt: 2, record: record('s-left') },
+  ]);
+  queryResult.mockResolvedValue(ok(null));
+  renderHook(() => useOutboxReplay(), { wrapper: wrapperFor(testQueryClient()) });
+  await waitFor(() => expect(sessionInserts()).toEqual(['s-left']));
+  await waitFor(async () => expect((await outboxEntries(USER)).map((e) => e.id)).toEqual(['x']));
+});
+
+describe('the days routines were played', () => {
+  const plans = [{ id: 'evening' }, { id: 'morning' }];
+  const today = { routineId: 'morning', day: dayKeyOf(new Date()) };
+  const ID = `routine-day:morning:${today.day}`;
+  const gone: FakeResult = { data: null, error: { message: 'no routine', code: '23503' } };
+  const noTable: FakeResult = { data: null, error: { message: 'no table', code: 'PGRST205' } };
+  let server: FakeResult;
+  let answer: FakeResult;
+
+  const sent = () =>
+    queryResult.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.table === 'routine_days')
+      .flatMap((call) => {
+        const upsert = opArgs(call, 'upsert');
+        if (upsert)
+          expect(upsert[1]).toEqual({
+            onConflict: 'user_id,routine_id,day',
+            ignoreDuplicates: true,
+          });
+        return upsert ? [upsert[0]] : [];
+      });
+  const row = (user = USER) => ({ user_id: user, routine_id: 'morning', day: today.day });
+
+  beforeEach(() => {
+    server = ok([]);
+    answer = ok(null);
+    queryResult.mockImplementation(async (call: QueryCall) =>
+      opArgs(call, 'upsert') ? answer : server,
+    );
+  });
+
+  function open(user = USER, queryClient = testQueryClient()) {
+    const view = renderHook(
+      () => {
+        useOutboxReplay();
+        return usePlayedRoutines(plans);
+      },
+      { wrapper: wrapperFor(queryClient, signedInAs(user)) },
+    );
+    return {
+      queryClient,
+      days: () => view.result.current.played.get('morning')?.days,
+      first: () => view.result.current.first?.id,
+      order: () => view.result.current.order.map(({ id }) => id),
+      settled: () => waitFor(() => expect(view.result.current.checking).toBe(false)),
+      practise: () => act(() => routineDayPractised(queryClient, user, today, offlineGeneration())),
+      unmount: view.unmount,
+    };
+  }
+
+  it('offline, shows at once, is kept on the device and is sent once when the connection is back', async () => {
+    const page = open();
+    await page.settled();
+    expect(page.first()).toBeUndefined();
+    act(() => onlineManager.setOnline(false));
+    page.practise();
+    page.practise();
+    await waitFor(() => expect(page.days()).toBe(1));
+    expect(page.first()).toBe('morning');
+    await waitFor(async () => expect((await outboxEntries(USER)).map((e) => e.id)).toEqual([ID]));
+    expect(sent()).toEqual([]);
+    expect(hasUnsentWrites(page.queryClient, USER)).toBe(true);
+
+    act(() => onlineManager.setOnline(true));
+    await waitFor(async () => expect(await offlineDb.outbox.count()).toBe(0));
+    await settle();
+    expect(sent()).toEqual([row()]);
+  });
+
+  it('left by an earlier page, shows at once offline and is sent once', async () => {
+    const left = { kind: 'routineDay', id: ID, userId: USER, queuedAt: 1, ...today } as const;
+    await offlineDb.outbox.put(left);
+    act(() => onlineManager.setOnline(false));
+    const page = open();
+    // Never read here, so no count is claimed, and it is on top all the same.
+    await waitFor(() => expect(page.days()).toBeNull());
+    expect(page.first()).toBe('morning');
+    server = ok([{ routine_id: 'morning', day: today.day, created_at: '2027-01-01T00:00:00Z' }]);
+    act(() => onlineManager.setOnline(true));
+    await waitFor(async () => expect(await offlineDb.outbox.count()).toBe(0));
+    await waitFor(() => expect(page.days()).toBe(1));
+    expect(page.first()).toBe('morning');
+    expect(sent()).toEqual([row()]);
+  });
+
+  it('is sent once however many sessions the day has, and stays on show through the read after it', async () => {
+    const page = open();
+    await page.settled();
+    page.practise();
+    page.practise();
+    server = ok([{ routine_id: 'morning', day: today.day, created_at: '2027-01-01T00:00:00Z' }]);
+    await waitFor(() => expect(hasUnsentWrites(page.queryClient, USER)).toBe(false));
+    await settle();
+    expect(page.days()).toBe(1);
+    page.practise();
+    await settle();
+    expect(sent()).toEqual([row()]);
+    expect(await offlineDb.outbox.count()).toBe(0);
+  });
+
+  it('stays on show once saved while the days before it have never been read, and claims no count', async () => {
+    server = refused;
+    const page = open();
+    await page.settled();
+    page.practise();
+    await waitFor(() => expect(sent()).toEqual([row()]));
+    await waitFor(() => expect(hasUnsentWrites(page.queryClient, USER)).toBe(false));
+    await settle();
+    expect(page.days()).toBeNull();
+    expect(page.first()).toBe('morning');
+    // It is known to be there: more practice that day sends nothing.
+    page.practise();
+    await settle();
+    expect(sent()).toHaveLength(1);
+
+    // Once they can be read, the count is the whole one and the day is in it once.
+    const days = [today.day, '2026-11-01'];
+    const created_at = '2027-01-01T00:00:00Z';
+    server = ok(days.map((day) => ({ routine_id: 'morning', day, created_at })));
+    await act(() => page.queryClient.invalidateQueries());
+    await waitFor(() => expect(page.days()).toBe(2));
+  });
+
+  it('played again the same day, a routine comes first again, and another user’s last says nothing', async () => {
+    const at = '2027-01-01T00:00:00Z';
+    server = ok([
+      { routine_id: 'morning', day: today.day, created_at: at },
+      { routine_id: 'evening', day: today.day, created_at: '2027-01-01T09:00:00Z' },
+    ]);
+    const page = open();
+    await page.settled();
+    expect(page.order()).toEqual(['evening', 'morning']);
+    // Its day is known, so nothing is sent and nothing is waiting, with the list open.
+    page.practise();
+    expect(sent()).toEqual([]);
+    expect(page.order()).toEqual(['morning', 'evening']);
+    page.unmount();
+    const other = open('user-2');
+    await other.settled();
+    expect(other.order()).toEqual(['evening', 'morning']);
+    other.unmount();
+    // As the place in a run is, it is let go when someone else signs in.
+    checkPositionOwner('user-2');
+    const back = open();
+    await back.settled();
+    expect(back.order()).toEqual(['evening', 'morning']);
+  });
+
+  it('goes again after a dropped request', async () => {
+    const page = open();
+    await page.settled();
+    answer = dropped;
+    page.practise();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(page.days()).toBe(1);
+    expect((await outboxEntries(USER)).map((entry) => entry.id)).toEqual([ID]);
+    answer = ok(null);
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 3000 });
+    await waitFor(async () => expect(await offlineDb.outbox.count()).toBe(0));
+  });
+
+  it('is dropped without a word when its routine is gone, it is refused, or there is no such table', async () => {
+    for (const refusal of [gone, refused, noTable]) {
+      answer = refusal;
+      if (refusal === noTable) server = noTable;
+      const page = open();
+      await page.settled();
+      const before = sent().length;
+      page.practise();
+      await waitFor(() => expect(sent()).toHaveLength(before + 1));
+      await waitFor(async () => expect(await offlineDb.outbox.count()).toBe(0));
+      await waitFor(() => expect(hasUnsentWrites(page.queryClient, USER)).toBe(false));
+      expect(page.days()).toBeUndefined();
+      expect(page.first()).toBeUndefined();
+      page.unmount();
+    }
+    // Any other answer is a failure, which the queue has to hear of.
+    answer = refused;
+    await expect(saveRoutineDay(USER, today)).rejects.toMatchObject({ code: '23514' });
+  });
+
+  it('stays on the device when nobody is signed in to send it, which is no answer about it', async () => {
+    const page = open();
+    await page.settled();
+    // Another tab has signed out, and this one hasn't heard of it yet.
+    localStorage.removeItem(FAKE_AUTH_STORAGE_KEY);
+    fakeSupabase.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+    page.practise();
+    await waitFor(async () => expect(await offlineDb.outbox.count()).toBe(1));
+    await waitFor(() => expect(hasUnsentWrites(page.queryClient, USER)).toBe(false));
+    await settle();
+    expect(sent()).toEqual([]);
+    expect((await outboxEntries(USER)).map((entry) => entry.id)).toEqual([ID]);
+  });
+
+  it("kept through a forced sign-out, it is never another user's to send and goes at its own user's next sign-in", async () => {
+    act(() => onlineManager.setOnline(false));
+    const page = open();
+    page.practise();
+    await waitFor(async () => expect(await offlineDb.outbox.count()).toBe(1));
+    page.queryClient.clear();
+    await act(() => clearOfflineData());
+    page.unmount();
+    // One that ends as the screen goes, a moment after the sign-out.
+    await keepRoutineDayForNextSignIn(USER, today);
+    act(() => onlineManager.setOnline(true));
+    const other = open('user-2');
+    await other.settled();
+    await settle();
+    expect(other.days()).toBeUndefined();
+    expect(sent()).toEqual([]);
+    expect((await offlineDb.outbox.toArray()).map((entry) => entry.userId)).toEqual([USER]);
+    other.unmount();
+
+    open();
+    await waitFor(() => expect(sent()).toEqual([row()]));
+    await waitFor(async () => expect(await offlineDb.outbox.count()).toBe(0));
   });
 });
 

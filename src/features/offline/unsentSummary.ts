@@ -23,6 +23,10 @@ export interface UnsentCounts {
   otherLoopChanges: number;
   /** Songs whose "last played" is waiting. */
   songsPlayed: number;
+  /** Days a routine was played that are waiting. */
+  routineDays: number;
+  /** Writes of a kind this build doesn't know: a newer one, in another tab, queued them. */
+  unknown: number;
 }
 
 export function countUnsent(entries: readonly OutboxEntry[]): UnsentCounts {
@@ -32,11 +36,17 @@ export function countUnsent(entries: readonly OutboxEntry[]): UnsentCounts {
   const statuses = new Map<string, { status: string; queuedAt: number }>();
   const others = new Set<string>();
   const songs = new Set<string>();
+  let routineDays = 0;
+  let unknown = 0;
   for (const entry of entries) {
     if (entry.kind === 'session') {
       sessions += 1;
     } else if (entry.kind === 'songPlayed') {
       songs.add(entry.songId);
+    } else if (entry.kind === 'routineDay') {
+      routineDays += 1;
+    } else if (entry.kind !== 'loopEdit') {
+      unknown += 1;
     } else {
       const fields = Object.keys(entry.changes);
       if (fields.includes('speed_ratio')) speeds.add(entry.loopId);
@@ -57,6 +67,8 @@ export function countUnsent(entries: readonly OutboxEntry[]): UnsentCounts {
     loopsReopened: marks.filter((status) => status !== 'finished').length,
     otherLoopChanges: others.size,
     songsPlayed: songs.size,
+    routineDays,
+    unknown,
   };
 }
 
@@ -114,6 +126,14 @@ export function unsentLines(counts: UnsentCounts | null, savesInProgress: boolea
           : `The last-played time of ${counts.songsPlayed} songs`,
       );
     }
+    if (counts.routineDays > 0) {
+      lines.push(
+        counts.routineDays === 1
+          ? '1 day you played a routine'
+          : `${counts.routineDays} days you played a routine`,
+      );
+    }
+    if (counts.unknown > 0) lines.push(UNSENT_UNKNOWN_LINE);
   }
   if (savesInProgress) lines.push(SAVE_IN_PROGRESS_LINE);
   return lines.length > 0 ? lines : [UNSENT_UNKNOWN_LINE];

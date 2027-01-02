@@ -95,6 +95,9 @@ export function ImportPreview({ plan, saved, canSave, close, onSave }: Props) {
             Cancel
           </button>
         </div>
+        <p className="text-ink-soft">
+          One routine can be played for a week, so choose a few to repeat rather than one a day.
+        </p>
         <div role="status" className="space-y-1">
           <span className="sr-only">
             {selected.size} of {plan.routines.length} selected. {duration}

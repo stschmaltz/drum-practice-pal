@@ -5,6 +5,7 @@
  * isn't this one. Pure; `locale` is for tests.
  */
 import { COPY_LOCALE } from '@/lib/copyLocale';
+import { daysBetween } from './days';
 
 /**
  * One formatter per locale and shape, kept: building one is slow next to
@@ -77,6 +78,19 @@ export function shortDate(date: Date, now: Date, locale = COPY_LOCALE): string {
 /** "Sat, Nov 14": a single day worth naming, with its weekday. */
 export function weekdayDate(date: Date, now: Date, locale = COPY_LOCALE): string {
   return dayMonthFormat(locale, { year: inAnotherYear(date, now), weekday: true }).format(date);
+}
+
+/**
+ * A day gone by, for the middle of a sentence: "today", "yesterday", "on Tuesday" within the
+ * last week, then "on Nov 12". A day ahead of the clock reads as today.
+ */
+export function recentDay(date: Date, now: Date, locale = COPY_LOCALE): string {
+  const daysAgo = daysBetween(date, now);
+  if (daysAgo <= 0) return 'today';
+  if (daysAgo === 1) return 'yesterday';
+  // Seven days ago has today's name.
+  if (daysAgo >= 7) return `on ${shortDate(date, now, locale)}`;
+  return `on ${formatOf(locale, 'long weekday', { weekday: 'long' }).format(date)}`;
 }
 
 /** "Nov 3 – Nov 9", or the one date when both ends are the same day. */

@@ -46,7 +46,8 @@ async function startWarmUp(page: Page) {
   await press(page, 'Routines');
   await page
     .getByRole('region', { name: 'Saved routines' })
-    .getByRole('button', { name: 'Warm-up', exact: true })
+    // By its name, or once it has been played by the card's own button.
+    .getByRole('button', { name: /^(Warm-up|Play again)$/ })
     .click();
   await expect(playButton(page)).toBeEnabled({ timeout: 30_000 });
 }
@@ -237,7 +238,8 @@ test('a drill the app no longer has is said so, and is replaced or skipped @one-
   await expect(page.getByText('1 unavailable')).toBeVisible();
   await page
     .getByRole('region', { name: 'Saved routines' })
-    .getByRole('button', { name: 'Warm-up', exact: true })
+    // By its name, or once it has been played by the card's own button.
+    .getByRole('button', { name: /^(Warm-up|Play again)$/ })
     .click();
   await expect(heading(page)).toContainText('Old friend');
   await expect(page.getByText(/no longer has this drill/)).toBeVisible();

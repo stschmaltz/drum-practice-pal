@@ -5,6 +5,7 @@ import type { LoopEdit } from '@/features/loops/loopForm';
 import { loopKeys } from '@/features/loops/loopKeys';
 import { loopEditOptions, type LoopUpdate } from '@/features/loops/useLoops';
 import { logSessionUnobserved } from '@/features/practice/useSessions';
+import { sendRoutineDay } from '@/features/routines/useRoutineDays';
 import { useSignedInUser } from '@/lib/auth';
 import type { QueuedLoopEdit } from './offlineDb';
 import { takeLeftoverOutboxEntries, type LeftoverEntry } from './outbox';
@@ -74,6 +75,14 @@ function replayEntry(
     ).then(release);
     return;
   }
+  if (entry.kind === 'routineDay') {
+    const { routineId, day } = entry;
+    void sendRoutineDay(queryClient, userId, { routineId, day }, signedInAt).then(release);
+    return;
+  }
+  // A newer build's kind, met on a device that has gone back to this one. Never let go of, so
+  // the row stays for the build that knows it.
+  if (entry.kind !== 'loopEdit') return;
   // An edit made on this page before the outbox was read is newer, and joined the queue
   // first: sent after it, the replay would put the older value back.
   const changes = withoutNewerEdits(entry, editsMadeSince(queryClient, userId, entry));

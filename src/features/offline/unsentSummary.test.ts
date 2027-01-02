@@ -42,6 +42,15 @@ const played = (id: string, songId: string): OutboxEntry => ({
   playedAt: '2026-11-23T18:00:00.000Z',
 });
 
+const routineDay = (routineId: string, date: number): OutboxEntry => ({
+  kind: 'routineDay',
+  id: `${routineId}:${date}`,
+  userId: 'u1',
+  queuedAt: 1,
+  routineId,
+  day: `2027-01-0${date}`,
+});
+
 describe('countUnsent', () => {
   it('counts nothing for an empty outbox', () => {
     expect(countUnsent([])).toEqual({
@@ -51,6 +60,15 @@ describe('countUnsent', () => {
       loopsReopened: 0,
       otherLoopChanges: 0,
       songsPlayed: 0,
+      routineDays: 0,
+      unknown: 0,
+    });
+  });
+
+  it('counts each day a routine was played', () => {
+    expect(countUnsent([routineDay('a', 1), routineDay('a', 2), routineDay('b', 2)])).toEqual({
+      ...countUnsent([]),
+      routineDays: 3,
     });
   });
 
@@ -172,6 +190,18 @@ describe('countUnsent', () => {
   });
 });
 
+describe('a kind of write only a newer build knows', () => {
+  const unknown = { kind: 'fromTheFuture', id: 'x', userId: 'u1', queuedAt: 1 };
+  const entries = [session('a'), unknown as unknown as OutboxEntry];
+
+  it('is said to be waiting, without a name, and breaks nothing', () => {
+    expect(unsentLines(countUnsent(entries), false)).toEqual([
+      '1 practice session',
+      UNSENT_UNKNOWN_LINE,
+    ]);
+  });
+});
+
 describe('unsentLines', () => {
   const none = countUnsent([]);
 
@@ -183,6 +213,7 @@ describe('unsentLines', () => {
       loopEdit('e4', 'bridge', { status: 'active' }),
       loopEdit('e3', 'fill', { name: 'Fill' }),
       played('p1', 'song-1'),
+      routineDay('a', 1),
     ]);
     expect(unsentLines(counts, true)).toEqual([
       '1 practice session',
@@ -191,6 +222,7 @@ describe('unsentLines', () => {
       '1 loop reopened',
       '1 other change to a loop',
       'The last-played time of 1 song',
+      '1 day you played a routine',
       'A save that is still in progress',
     ]);
   });
@@ -203,6 +235,8 @@ describe('unsentLines', () => {
       loopsReopened: 7,
       otherLoopChanges: 5,
       songsPlayed: 6,
+      routineDays: 8,
+      unknown: 0,
     };
     expect(unsentLines(counts, false)).toEqual([
       '3 practice sessions',
@@ -211,6 +245,7 @@ describe('unsentLines', () => {
       '7 loops reopened',
       '5 other changes to loops',
       'The last-played time of 6 songs',
+      '8 days you played a routine',
     ]);
   });
 

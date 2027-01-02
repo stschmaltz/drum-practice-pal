@@ -28,6 +28,7 @@
 import { liveQuery } from 'dexie';
 import { isSignedOutFailure } from '@/lib/tokenRefresh';
 import { offlineGeneration, stillCurrent } from './offlineData';
+import { leaveBehind, leftBehind, notLeftBehind } from './leftBehind';
 import { offlineDb, type OutboxEntry } from './offlineDb';
 
 /**
@@ -163,12 +164,7 @@ function hold(id: string, signedInAt: number): Claim {
  */
 export function putOutboxEntry(entry: OutboxEntry, signedInAt: number): OutboxHold {
   const claim = hold(entry.id, signedInAt);
-  const stored = offlineDb.outbox.put(entry).then(
-    () => {},
-    // See the module comment.
-    () => {},
-  );
-  return { stored, ...claim };
+  return { stored: store(entry), ...claim };
 }
 
 /**
@@ -181,11 +177,15 @@ export function putOutboxEntry(entry: OutboxEntry, signedInAt: number): OutboxHo
  * reads it. Best effort, never rejects.
  */
 export function keepOutboxEntry(entry: OutboxEntry): Promise<void> {
-  return offlineDb.outbox.put(entry).then(
-    () => {},
-    // See the module comment.
-    () => {},
-  );
+  return store(entry);
+}
+
+/** Writes the row, with a copy that outlives the page until it is written (leftBehind.ts). */
+function store(entry: OutboxEntry): Promise<void> {
+  leaveBehind(entry);
+  const done = () => notLeftBehind(entry.id);
+  // Refused, there is no outbox to move the copy into either. See the module comment.
+  return offlineDb.outbox.put(entry).then(done, done);
 }
 
 /**
@@ -201,6 +201,12 @@ export function keepOutboxEntry(entry: OutboxEntry): Promise<void> {
  */
 export async function takeLeftoverOutboxEntries(userId: string): Promise<LeftoverEntry[]> {
   const signedInAt = offlineGeneration();
+  // Rows an earlier page had no time to write, another user's too: each waits for its own.
+  await Promise.all(
+    leftBehind()
+      .filter(({ id }) => !claimsHeldHere(id))
+      .map(store),
+  );
   const entries = await outboxEntries(userId);
   if (!stillCurrent(signedInAt)) return [];
   const leftover = entries.filter((entry) => !claimsHeldHere(entry.id));
