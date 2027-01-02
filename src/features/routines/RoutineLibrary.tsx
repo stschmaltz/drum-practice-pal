@@ -483,7 +483,8 @@ export function RoutineLibrary({
         {routine.usingCachedPlans && <CachedPlansNotice />}
         <ResumeRoutine
           routine={routine}
-          disabled={!!deleting || locked}
+          // Off while the days are checked, as the list is: they can put the card in its place.
+          disabled={!!deleting || locked || days.checking}
           carded={!!days.first || days.loading}
         />
         {!plans.length && readyMade}

@@ -166,6 +166,30 @@ it('gives a routine only the time played in it, when a short session goes on pas
   expect(days()).toEqual([]);
 });
 
+it('counts the day the routine’s own share began, when the session had been open since the day before', async () => {
+  const page = open(null);
+  page.play(20);
+  page.stop();
+  // The page is left open, and the routine is started the next evening.
+  vi.setSystemTime(new Date(2026, 10, 24, 19, 0));
+  page.stop(visitOf('morning'));
+  page.play(40);
+  page.stop();
+  await waitFor(() => expect(days()).toEqual([['morning', '2026-11-24']]));
+  expect(sent('practice_sessions')).toMatchObject([{ duration_seconds: 60 }]);
+  page.hook.unmount();
+
+  // Played across midnight, it is the day it began, as its session is.
+  queryResult.mockClear();
+  vi.setSystemTime(new Date(2026, 10, 24, 23, 59, 30));
+  const across = open(visitOf('evening'));
+  across.play(20);
+  across.stop();
+  across.play(40);
+  across.stop();
+  await waitFor(() => expect(days()).toEqual([['evening', '2026-11-24']]));
+});
+
 it('never holds up or loses the session: a day that hangs or is refused changes nothing for it', async () => {
   const answers = [
     () => new Promise<FakeResult>(() => {}),

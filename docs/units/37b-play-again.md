@@ -56,3 +56,11 @@ A session under 30 seconds stays open across a stop. Twenty seconds of an unname
 ### How to verify
 
 `npm run check`; `npm run test:db -- tests/db/routine-days.test.ts`; `play-again.spec.ts`. By hand: play a routine for a minute, leave it by the nav, open Routines, and again on a phone. Then the same in airplane mode. Ask at the kit: is "Played on 3 days" enough to know which one you are on?
+
+## Build (fixes)
+
+From Copilot on #103. Each has a test that failed first.
+
+- **A day from before the routine was started.** A click of 20 seconds left open overnight and a routine played the next day are one session, and the routine was given the session's day. It is given the day its own share began (`sessionShares.ts`). Played across midnight, that is the day it began, as for a session.
+- **Resume and Start over could be pressed while the days were checked,** and the card then took their place. They wait as the list's buttons do, 2 seconds at most.
+- **A day that was saved while the history had never been read** went from the page until a read succeeded. Days confirmed here are kept apart from the history (`routineKeys.daysSent`), so the card stays and says "Played today", with no count. They are kept for offline too, and the history counts each once when it comes.

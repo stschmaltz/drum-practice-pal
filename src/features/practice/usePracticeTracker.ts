@@ -9,7 +9,7 @@ import {
   routineDayPractised,
 } from '@/features/routines/useRoutineDays';
 import { usePlannedStep, useRoutineVisit } from '@/features/routines/visit';
-import { sessionDay } from '@/features/stats/sessionDay';
+import { dayKeyOf } from '@/features/stats/days';
 import { useAuth, useSignedInUser } from '@/lib/auth';
 import { isOnline } from '@/lib/network';
 import { randomUuid } from '@/lib/randomUuid';
@@ -310,7 +310,7 @@ export function usePracticeTracker(
         { newId: randomUuid, minPlaySeconds },
       );
       const owner = step.state && routineOf.current(step.state.target);
-      shares.current = ownedBy(played, step.state, owner);
+      shares.current = ownedBy(played, step.state, owner, now);
       // Free practice accrues on sample reports below. Other sources count
       // through the stop, even if the resulting session is too short to save.
       const previous = tracker.current;
@@ -334,8 +334,9 @@ export function usePracticeTracker(
       if (!step.ended) return;
       // A hidden page may never run another line, so nothing sent from it can wait for an answer.
       send(step.ended, hidden ? 'keepalive' : via);
-      const day = sessionDay({ started_at: step.ended.startedAt });
-      for (const routineId of ownersOf(played, minPlaySeconds)) countRoutineDay({ routineId, day });
+      // The day a routine's own share began, as a session's is the day it did (`sessionDay`).
+      for (const { owner: routineId, since } of ownersOf(played, minPlaySeconds))
+        countRoutineDay({ routineId, day: dayKeyOf(new Date(since)) });
     },
     [countRoutineDay, send, trackerNow],
   );

@@ -316,3 +316,27 @@ it('goes by the days on the device while it checks, with nothing to press until 
   expect(card()).toBe('Evening');
   expect(button('Play again')).toBeEnabled();
 });
+
+it('keeps Resume and Start over off until the days are checked, a moment at most', async () => {
+  for (const hangs of [false, true]) {
+    rememberPosition('user-1', plan, 'two');
+    const queryClient = testQueryClient();
+    queryClient.setQueryData(routineKeys.days('user-1'), []);
+    const { result, answer } = held();
+    serve({ routines: [both], routine_days: [result] });
+    const view = renderRoutes(<Route path="/" element={<Library />} />, { queryClient });
+    await advance(50);
+    for (const name of ['Resume', 'Start over', 'Evening']) expect(button(name)).toBeDisabled();
+    if (hangs) {
+      await advance(FRESH_READ_WAIT_MS);
+      for (const name of ['Resume', 'Start over', 'Evening']) expect(button(name)).toBeEnabled();
+    } else {
+      answer(dayRows(dayRow('evening', 0)));
+      await advance(50);
+      expect(card()).toBe('Evening');
+      expect(button('Resume')).toBeEnabled();
+      expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull();
+    }
+    view.unmount();
+  }
+});

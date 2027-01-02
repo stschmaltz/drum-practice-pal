@@ -6,6 +6,7 @@
  */
 import { useState } from 'react';
 import {
+  skipToken,
   useMutationState,
   useQuery,
   useQueryClient,
@@ -61,10 +62,13 @@ function routineDayOptions(queryClient: QueryClient, userId: string, signedInAt:
       if (!kept) return;
       // A read already on its way is from before this day.
       await queryClient.cancelQueries({ queryKey });
-      queryClient.setQueryData<SavedRoutineDay[] | null>(queryKey, (days) =>
-        days && !days.some(isSameDay(played))
-          ? [...days, { ...played, since: new Date().toISOString() }]
-          : days,
+      // One day is not the history: with that never read, it is kept by itself, and the
+      // list can say "Played today" without claiming a count.
+      const key = queryClient.getQueryData(queryKey) ? queryKey : routineKeys.daysSent(userId);
+      queryClient.setQueryData<SavedRoutineDay[]>(key, (days = []) =>
+        days.some(isSameDay(played))
+          ? days
+          : [...days, { ...played, since: new Date().toISOString() }],
       );
     },
     // Answered either way, or nobody was signed in to send it (`settleHold`).
@@ -107,12 +111,14 @@ export function routineDayPractised(
   signedInAt: number,
 ): void {
   const same = isSameDay(played);
-  const known = queryClient.getQueryData<SavedRoutineDay[] | null>(routineKeys.days(userId));
+  const known = [routineKeys.days(userId), routineKeys.daysSent(userId)].flatMap(
+    (key) => queryClient.getQueryData<SavedRoutineDay[] | null>(key) ?? [],
+  );
   const onItsWay = queryClient
     .getMutationCache()
     .findAll({ mutationKey: routineKeys.dayWrites(userId), status: 'pending' })
     .some(({ state }) => same(state.variables as RoutineDay));
-  if (known?.some(same) || onItsWay) return;
+  if (known.some(same) || onItsWay) return;
   void sendRoutineDay(queryClient, userId, played, signedInAt);
 }
 
@@ -156,14 +162,20 @@ export function usePlayedRoutines<T extends Plan>(
     },
     queryClient,
   );
-  const played = playedRoutines(query.data, waiting, now);
+  const sent = useQuery<SavedRoutineDay[]>({
+    queryKey: routineKeys.daysSent(id),
+    queryFn: skipToken,
+  }).data;
+  // Practised here, whether or not the history read has them yet.
+  const ours = [...(sent ?? []), ...waiting];
+  const played = playedRoutines(query.data, ours, now);
 
   const reading = online && query.isFetching;
   const gaveUp = useGaveUpWaiting(reading ? id : null);
   const checking = reading && !gaveUp;
 
   const today = now.toDateString();
-  const here = waiting.map(routineDayKey);
+  const here = ours.map(routineDayKey);
   const [held, hold] = useState<{ id: string | null; here: string[]; today: string } | null>(null);
   const holds =
     held !== null &&

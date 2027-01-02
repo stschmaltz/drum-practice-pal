@@ -512,6 +512,29 @@ describe('the days routines were played', () => {
     expect(await offlineDb.outbox.count()).toBe(0);
   });
 
+  it('stays on show once saved while the days before it have never been read, and claims no count', async () => {
+    server = refused;
+    const page = open();
+    await page.settled();
+    page.practise();
+    await waitFor(() => expect(sent()).toEqual([row()]));
+    await waitFor(() => expect(hasUnsentWrites(page.queryClient, USER)).toBe(false));
+    await settle();
+    expect(page.days()).toBeNull();
+    expect(page.first()).toBe('morning');
+    // It is known to be there: more practice that day sends nothing.
+    page.practise();
+    await settle();
+    expect(sent()).toHaveLength(1);
+
+    // Once they can be read, the count is the whole one and the day is in it once.
+    const days = [today.day, '2026-11-01'];
+    const created_at = '2027-01-01T00:00:00Z';
+    server = ok(days.map((day) => ({ routine_id: 'morning', day, created_at })));
+    await act(() => page.queryClient.invalidateQueries());
+    await waitFor(() => expect(page.days()).toBe(2));
+  });
+
   it('goes again after a dropped request', async () => {
     const page = open();
     await page.settled();
