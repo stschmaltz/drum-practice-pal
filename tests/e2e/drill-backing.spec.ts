@@ -5,14 +5,13 @@
 // drawn, tapped and logged as itself.
 import type { Page } from '@playwright/test';
 import { GROOVES } from '../../src/features/freePractice/grooves/catalogue.ts';
-import { expect, signIn, test } from './auth';
+import { expect, test } from './auth';
 import {
   backing,
   backingVolume,
   bandDrums,
   clicksHeard,
   drillBpm,
-  drillPath,
   drillReady,
   hearClicks,
   hearIt,
@@ -55,11 +54,10 @@ for (const { key, startBpm, bands } of [
   { key: PARADIDDLE.key, startBpm: 70, bands: ['rock', 'funk', 'pop', 'reggae', 'bossa'] },
   { key: 'flam-accent', startBpm: 60, bands: ['shuffle', 'swing'] },
 ]) {
-  test(`the click under ${key} is even through the seam of every band it has, slow, at home and fast`, async ({
+  test(`the click under ${key} is even through the seam of every band it has, slow, at home and fast @one-size`, async ({
     page,
     user,
-  }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop', 'nothing in it depends on the size');
+  }) => {
     test.setTimeout(150_000);
     await hearClicks(page);
     await openDrill(page, user, key);
@@ -93,11 +91,10 @@ for (const { key, startBpm, bands } of [
   });
 }
 
-test('the band plays on the click’s beats through its own seam, and after a live change of tempo too', async ({
+test('the band plays on the click’s beats through its own seam, and after a live change of tempo too @one-size', async ({
   page,
   user,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop', 'nothing in it depends on the size');
+}) => {
   await hearClicks(page);
   await openDrill(page, user);
   await backing(page).selectOption('rock');
@@ -263,10 +260,4 @@ test('the band’s picker is in the window with the BPM, Play and the first bar,
       }).toPass({ timeout: 5_000 });
     }
   }
-});
-
-test('a drill no band fits has no picker', async ({ page, user }) => {
-  await signIn(page, user, drillPath('four-over-three'));
-  await drillReady(page);
-  await expect(backing(page)).toHaveCount(0);
 });

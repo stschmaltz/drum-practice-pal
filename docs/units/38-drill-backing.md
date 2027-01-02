@@ -50,8 +50,8 @@ Pause, then another band within a moment, started playing again: alphaTab says "
 - With the band's drums on at full volume the sound passes full scale (peaks of 3.4, where 1 is the limit), on the metronome's page too, so it may distort. Not changed: those levels were tuned by ear.
 - No band in 3/4 (five drills). A waltz would be one more groove.
 - The picker moves the score down by 56 px on a phone and a tablet, 24 on a laptop, and not at all on a phone on its side. All 95 drills still open with their first line in the window, but for the 29 whose foot was already under the edge of a phone on its side.
-- Safari and a real phone weren't run.
+- Run: the unit checks, and 269 browser tests in Chromium over the player, count-in, free practice, drills, offline, design, settings and every way of practising. Not run: the loops, songs, recordings and routines specs, Safari, a real phone.
 
 ### How to verify
 
-`npm run check`; `drill-backing.spec.ts`, `drills.spec.ts`, and "drill" in `design.spec.ts` and `offline.spec.ts`. By hand: Single paradiddle, Backing, Rock, Play, and listen through eight bars; then Flam with Band drums on; then change the band while it plays.
+`npm run check`; `drill-backing.spec.ts`, `drills.spec.ts`, `every-mode-counts.spec.ts`, and "drill" in `design.spec.ts` and `offline.spec.ts`. By hand: Single paradiddle, Backing, Rock, Play, and listen through eight bars; then Flam with Band drums on; then change the band while it plays.
